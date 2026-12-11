@@ -36,6 +36,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/direct-messages',
   'GET /api/workspaces/{slug}/group-conversations',
   'GET /api/workspaces/{slug}/members',
+  'GET /api/workspaces/{slug}/presence',
   'GET /api/workspaces/{slug}/projects',
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
@@ -60,10 +61,17 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/linked-accounts',
   'GET /api/auth/github',
   'GET /api/auth/github/*',
+  // The user's own notification settings: do-not-disturb and working hours (UL-351, UL-352).
+  'GET /api/users/me/dnd',
+  'GET /api/users/me/work-hours',
   // Invites: reading one is the first step of accepting it.
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',
   'GET /api/workspaces/{slug}/channels/{channelId}/invites',
+  // Decisions (UL-377): title and body are free-text copies of messages, PRIVATE channels
+  // included, and the list has no channel filter; the session reads PUBLIC content only.
+  'GET /api/workspaces/{slug}/projects/{key}/decisions',
+  'GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}',
   // AI (§7.6): even a PUBLIC question spends the user's quota and writes as them.
   'GET /api/ai/*',
   // Development-only diagnostics.

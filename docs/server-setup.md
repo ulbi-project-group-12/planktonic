@@ -75,6 +75,46 @@ each app stack: its own Traefik (sticky cookie, health checks) → web, api ×2,
   containers of staging and production never mix.
 - Each clone is checked out at the commit it runs. A deploy moves it (see "Deploys").
 
+### The visitor's address (UL-476)
+
+Per-IP limits (password sign-in, registration, email links, the GitHub start) count `req.ip`.
+A request carries the visitor through three proxies, and each one appends its peer to
+`X-Forwarded-For`:
+
+```text
+visitor ─► Cloudflare ─► edge Traefik ─► stack Traefik ─► api
+X-Forwarded-For at the api: <anything the visitor sent>, <visitor>, <Cloudflare node>, <edge>
+```
+
+- **Edge:** keeps `X-Forwarded-For` only from `CLOUDFLARE_IPS`; from anyone else it drops the
+  header and starts it with that peer (`forwardedHeaders.trustedIPs`, `compose.edge.yml`).
+- **Stack Traefik:** keeps it only from Docker's private ranges, where the edge is
+  (`compose.prod.server.yml`). It publishes no port, so nothing else can reach it.
+- **Api:** walks the list from the right and trusts at most `API_TRUSTED_PROXY_HOPS=3` hops, each
+  only if its address is in `API_TRUSTED_PROXIES` (`loopback,uniquelocal` and `CLOUDFLARE_IPS`).
+  The first address it does not trust is the visitor. What the visitor wrote into the header is
+  further left and never read; a request that bypassed Cloudflare is counted for its own address;
+  a Cloudflare Worker's request (a Cloudflare address in the visitor's place) is counted for the
+  Worker, because the fourth hop is never trusted. `trust proxy = true` is not used: it hands the
+  choice to the client. `CF-Connecting-IP` is not read; the same address is in `X-Forwarded-For`.
+
+`CLOUDFLARE_IPS` is a fixed line in three `.env` files (edge, staging, prod). Cloudflare changes
+its ranges rarely (<https://www.cloudflare.com/ips/>), and the firewall picks them up weekly by
+itself (step 6), but the `.env` files do not: after a change, update all three and recreate the
+edge and the stacks. Until then a visitor behind a new Cloudflare range is counted per
+Cloudflare node, never per spoofed address.
+
+To check on a stack, keep the per-account limit (5 failures) out of it: from one network send
+wrong passwords for many different made-up emails, at most four per email, until the per-IP
+limit (20 in 15 minutes) answers 429. Then sign in to an untouched account: from the same network
+it gets 429, from another network (a phone off Wi-Fi) it signs in.
+
+**Every record stays proxied.** The api trusts whatever address sits right after a Cloudflare
+node. Through the proxy that is the visitor. A DNS-only (grey cloud) record would let anything on
+a Cloudflare address, a Worker for example, reach the edge directly and put an address of its
+choice there. `cloudflare-only.sh` does not help, because the request does come from Cloudflare.
+So do not add a grey-cloud record for a host the edge routes.
+
 ## Steps
 
 Run as root (first login) for step 1, as `deploy` afterwards.
@@ -198,6 +238,7 @@ stack gets its own. The rest:
 | `APPLE_TEAM_ID`         | the Apple Team ID (UL-494, app links)                        | the same                        |
 | `ANDROID_CERT_SHA256`   | upload + Play App Signing + debug keys, comma-separated      | upload + Play App Signing keys  |
 | `MOBILE_LINKS_DEV_APPS` | `true` (also lists the `.staging` and `.dev` builds)         | empty                           |
+| `CLOUDFLARE_IPS`        | the same line as in the edge `.env` (UL-476)                 | the same                        |
 
 The `.well-known` app-link files (UL-494) are served on `LANDING_HOST` by whichever stack owns it:
 while the apex is in the staging stack it publishes staging's `APPLE_TEAM_ID`,
@@ -521,9 +562,12 @@ The checks are `scripts/check-metrics.sh` and `scripts/check-logs.sh`; see prod-
   `LANDING_HOST` too, because the landing's CTA links to the same host. Once web serves only the
   landing there and links to `APP_HOST`, drop that router rule in `compose.prod.server.yml`.
 
-- **Visitor IP in the api.** Cloudflare puts the visitor in `X-Forwarded-For` and both Traefiks
-  keep the chain, but the api trusts one proxy hop (`trust proxy 1`), so `req.ip` is the edge's
-  address. Rate limits by IP need the api to trust three hops (stack Traefik, edge, Cloudflare).
+- **`CLOUDFLARE_IPS` is not refreshed** in the `.env` files the way the firewall refreshes its
+  list (see "The visitor's address"). A stale line only coarsens the per-IP limits for visitors
+  behind the new ranges; it never lets a visitor choose their address.
+- **The RFC 7239 `Forwarded` header** passes both Traefiks as the client sent it. The api does not
+  read it (Express reads only `X-Forwarded-For`); anything that starts reading it must strip it at
+  the edge first (a Headers middleware with `customRequestHeaders.Forwarded: ""`).
 - **Edge updates are manual:** `cd /opt/app/edge && git pull && docker compose -f compose.edge.yml up -d`.
   Deploys never touch the edge.
 - **Backups** are not set up here: the provider snapshot is not a database backup. That covers

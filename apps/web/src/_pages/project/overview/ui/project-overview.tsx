@@ -95,6 +95,12 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
         >
           {t('tasks')}
         </Link>
+        <Link
+          href={routes.projectDecisions(workspaceSlug, projectKey)}
+          className={buttonClassName({ variant: 'secondary', className: 'w-fit' })}
+        >
+          {t('decisions')}
+        </Link>
         {project.data.canEditProject && (
           <Link
             href={routes.projectEdit(workspaceSlug, projectKey)}

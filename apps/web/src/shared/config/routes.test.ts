@@ -34,9 +34,15 @@ describe('routes', () => {
     expect(routes.securitySettings()).toBe('/settings/security');
   });
 
-  it('builds the invite address from the token', () => {
-    expect(routes.invite('abc123')).toBe('/invite/abc123');
-    expect(routes.invite('a/b+c')).toBe('/invite/a%2Fb%2Bc');
+  it('keeps the invite token out of every address a server sees (UL-477)', () => {
+    // The page and every `next` back to it carry no token.
+    expect(routes.invite()).toBe('/invite');
+    expect(routes.login(routes.invite())).toBe('/login?next=%2Finvite');
+    expect(routes.githubSignIn(routes.invite())).toBe('/api/auth/github?next=%2Finvite');
+    // The shared link holds it in the fragment, which a browser never sends.
+    expect(routes.inviteLink('abc123')).toBe('/invite#abc123');
+    expect(routes.inviteLink('a/b+c')).toBe('/invite#a%2Fb%2Bc');
+    expect(new URL(routes.inviteLink('abc123'), 'https://app.example').pathname).toBe('/invite');
   });
 
   it('adds the token to email links only when it is given', () => {

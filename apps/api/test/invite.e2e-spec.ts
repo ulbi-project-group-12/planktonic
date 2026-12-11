@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { expect, it, vi } from 'vitest';
 import { AccessRepository } from '../src/core/access/access.repository.js';
 import { AccessService } from '../src/core/access/access.service.js';
+import { PresenceService } from '../src/core/realtime/presence/presence.service.js';
 import { RealtimePublisher } from '../src/core/realtime/realtime-publisher.js';
 import { InviteController } from '../src/modules/workspace/invite.controller.js';
 import { WorkspaceController } from '../src/modules/workspace/workspace.controller.js';
@@ -28,6 +29,7 @@ it('rejects member creation and lets an owner create a link that can be previewe
       { provide: SettingsService, useValue: settingsStub() },
       WorkspaceService,
       { provide: RealtimePublisher, useValue: { publish: vi.fn(), publishToChannel: vi.fn() } },
+      { provide: PresenceService, useValue: { online: vi.fn() } },
       { provide: AccessRepository, useValue: { findWorkspaceRole } },
       {
         provide: WorkspaceRepository,
@@ -84,8 +86,13 @@ it('rejects member creation and lets an owner create a link that can be previewe
       expiresAt: stored.expiresAt,
     });
 
-    const previewUrl = `${await app.getUrl()}/invites/${token}`;
-    expect((await fetch(previewUrl)).status).toBe(404);
+    const previewUrl = `${await app.getUrl()}/invites/preview`;
+    const previewRequest = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    };
+    expect((await fetch(previewUrl, previewRequest)).status).toBe(404);
     findInvite.mockResolvedValue({
       id: 'invite-id',
       workspaceId: workspace.id,
@@ -96,7 +103,7 @@ it('rejects member creation and lets an owner create a link that can be previewe
       consumedAt: null,
     });
     for (let attempt = 0; attempt < 2; attempt++) {
-      const preview = await fetch(previewUrl);
+      const preview = await fetch(previewUrl, previewRequest);
       expect(preview.status).toBe(200);
       expect(await preview.json()).toEqual({
         workspaceName: workspace.name,

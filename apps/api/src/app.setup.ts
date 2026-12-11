@@ -9,6 +9,7 @@ import {
   type ZodIssueWithInput,
 } from '@app/contracts';
 import { ApiExceptionFilter } from './core/errors/api-exception.filter.js';
+import type { TrustProxyFn } from './core/http/trusted-proxies.js';
 
 export const API_PREFIX = 'api';
 
@@ -61,15 +62,19 @@ function validationException(issues: readonly unknown[]): BadRequestException {
   return new BadRequestException(response);
 }
 
-/** App-wide HTTP setup, shared by main.ts and the e2e tests so both serve the same routes. */
-export function configureApp(app: INestApplication, behindTraefik = false): INestApplication {
+/**
+ * App-wide HTTP setup, shared by main.ts and the e2e tests so both serve the same routes.
+ * `trustProxy` decides which proxies may name the visitor (`req.ip`, `@Ip()`); without it the
+ * socket peer is the client (core/http/trusted-proxies.ts).
+ */
+export function configureApp(app: INestApplication, trustProxy?: TrustProxyFn): INestApplication {
   // Don't advertise the framework (Express sets X-Powered-By by default).
   const server = app.getHttpAdapter().getInstance() as {
     disable(setting: string): unknown;
-    set(setting: string, value: number): unknown;
+    set(setting: string, value: TrustProxyFn): unknown;
   };
   server.disable('x-powered-by');
-  if (behindTraefik) server.set('trust proxy', 1);
+  if (trustProxy) server.set('trust proxy', trustProxy);
   app.setGlobalPrefix(API_PREFIX);
   // Validates every `@Body({ schema })` / `@Param(..., { schema })` against its zod schema (zod 4
   // implements Standard Schema); parameters without a schema pass through untouched.

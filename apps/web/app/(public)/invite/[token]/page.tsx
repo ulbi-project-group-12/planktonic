@@ -1,1 +1,1 @@
-export { InvitePage as default } from '@/_pages/invite';
+export { LegacyInvitePage as default } from '@/_pages/invite';

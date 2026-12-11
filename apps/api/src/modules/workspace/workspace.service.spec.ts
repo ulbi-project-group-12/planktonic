@@ -3,6 +3,7 @@ import { CreateWorkspaceRequestSchema, WorkspaceSlugConflictResponseSchema } fro
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { WorkspaceRepository } from './workspace.repository.js';
+import type { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { WorkspaceService } from './workspace.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -37,6 +38,7 @@ function setup() {
   const publishToChannel = vi
     .fn<RealtimePublisher['publishToChannel']>()
     .mockResolvedValue(undefined);
+  const online = vi.fn<PresenceService['online']>();
   const service = new WorkspaceService(
     {
       createWithOwner,
@@ -60,10 +62,12 @@ function setup() {
       listAllReadableChannelIds,
     } as unknown as AccessService,
     { publish, publishToChannel } as unknown as RealtimePublisher,
+    { online } as unknown as PresenceService,
     settingsStub(),
   );
   return {
     service,
+    online,
     createWithOwner,
     findAllForUser,
     findBySlug,
@@ -208,6 +212,58 @@ describe('WorkspaceService.listMembers', () => {
       expect(listMembers).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('WorkspaceService.presenceSnapshot', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const ada = '019a8f00-0000-7000-8000-000000000005';
+  const bob = '019a8f00-0000-7000-8000-000000000006';
+
+  it('checks workspace.member.list and lists the members who are online', async () => {
+    const { service, findBySlug, can, listMembers, online } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    listMembers.mockResolvedValue([
+      { userId: ada, role: 'ADMIN', user: { name: 'Ada' } },
+      { userId: bob, role: 'MEMBER', user: { name: 'Bob' } },
+    ]);
+    online.mockResolvedValue([bob]);
+
+    await expect(service.presenceSnapshot(input.slug, userId)).resolves.toEqual({
+      onlineUserIds: [bob],
+    });
+    expect(can).toHaveBeenCalledExactlyOnceWith({ id: userId }, 'workspace.member.list', {
+      workspaceId: workspace.id,
+    });
+    expect(online).toHaveBeenCalledExactlyOnceWith([ada, bob]);
+  });
+
+  it.each([workspace, null])(
+    'returns the same 404 for a hidden or absent workspace',
+    async (found) => {
+      const { service, findBySlug, can, online } = setup();
+      findBySlug.mockResolvedValue(found);
+      can.mockResolvedValue(false);
+
+      await expect(service.presenceSnapshot(input.slug, userId)).rejects.toThrow(
+        apiError(404, 'workspace.not_found'),
+      );
+      expect(online).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers 503 instead of an empty list when presence cannot be read', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, findBySlug, can, listMembers, online } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    listMembers.mockResolvedValue([{ userId: ada, role: 'ADMIN', user: { name: 'Ada' } }]);
+    online.mockRejectedValue(new Error('redis down'));
+
+    await expect(service.presenceSnapshot(input.slug, userId)).rejects.toThrow(
+      apiError(503, 'service.unavailable'),
+    );
+  });
 });
 
 describe('WorkspaceService.removeMember', () => {

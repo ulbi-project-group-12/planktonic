@@ -1,5 +1,23 @@
 export { TICKET_KEY_PATTERN, TicketKey } from './ticket-key.js';
 export {
+  type CreateDecisionRequest,
+  CreateDecisionRequestSchema,
+  DECISION_BODY_MAX_LENGTH,
+  DECISION_TITLE_MAX_LENGTH,
+  DecisionBodySchema,
+  type DecisionIdParams,
+  DecisionIdParamsSchema,
+  type DecisionResponse,
+  DecisionResponseSchema,
+  type DecisionSourceMessage,
+  DecisionSourceMessageSchema,
+  type DecisionStatus,
+  DecisionStatusSchema,
+  DecisionTitleSchema,
+  type ListDecisionsResponse,
+  ListDecisionsResponseSchema,
+} from './decision.js';
+export {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
   CHANNEL_NAME_MAX_LENGTH,
   type ChannelIdParams,
@@ -195,8 +213,8 @@ export {
   InviteNotFoundResponseSchema,
   type InviteRole,
   InviteRoleSchema,
-  type InviteTokenParams,
-  InviteTokenParamsSchema,
+  type InviteTokenRequest,
+  InviteTokenRequestSchema,
   type ListInvitesResponse,
   ListInvitesResponseSchema,
 } from './invite.js';
@@ -309,6 +327,8 @@ export {
   PIN_REMOVED_EVENT,
   PinAddedEvent,
   PinRemovedEvent,
+  PRESENCE_CHANGED_EVENT,
+  PresenceChangedEvent,
   type ServerToClientEvents,
   SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
@@ -322,6 +342,13 @@ export {
   ThreadReplyChangedEvent,
   ThreadReplyNewEvent,
 } from './realtime.js';
+export {
+  PRESENCE_OFFLINE_GRACE_MS,
+  PRESENCE_STATUSES,
+  PresenceStatus,
+  type WorkspacePresenceResponse,
+  WorkspacePresenceResponseSchema,
+} from './presence.js';
 export {
   ERROR_CODES,
   ERROR_MESSAGES,
@@ -502,6 +529,27 @@ export {
   USER_NAME_MIN_LENGTH,
   UserName,
 } from './user.js';
+export {
+  DND_MAX_DURATION_MS,
+  DND_MORNING_HOUR,
+  DND_PRESETS,
+  DndPreset,
+  type DndStatusResponse,
+  DndStatusResponseSchema,
+  type SetDndRequest,
+  SetDndRequestSchema,
+} from './dnd.js';
+export {
+  IsoWeekday,
+  WallTime,
+  wallTimeMinutes,
+  type WorkHours,
+  type WorkHoursRequest,
+  WorkHoursRequestSchema,
+  type WorkHoursResponse,
+  WorkHoursResponseSchema,
+  WorkHoursSchema,
+} from './work-hours.js';
 export {
   type AdminModeEnterRequest,
   AdminModeEnterRequestSchema,
