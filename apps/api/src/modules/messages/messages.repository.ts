@@ -482,6 +482,8 @@ export class MessagesRepository {
         },
       });
       if (count === 1) {
+        // A deleted message leaves the channel's pins with it (UL-248), in the same transaction.
+        await tx.pin.deleteMany({ where: { messageId } });
         const row = await tx.message.findUnique({ where: { id: messageId } });
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful soft delete`);
