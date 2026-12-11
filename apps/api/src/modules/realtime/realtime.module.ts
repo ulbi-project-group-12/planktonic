@@ -1,6 +1,9 @@
 import { Global, Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
+import { PresenceConnection } from '../../core/realtime/presence/presence.connection.js';
+import { PresenceRepository } from '../../core/realtime/presence/presence.repository.js';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
@@ -28,6 +31,9 @@ import { RealtimeService } from './realtime.service.js';
     { provide: LocalRealtimeEmitter, useExisting: RealtimeService },
     RealtimeRelaySubscriber,
     RedisConnectionLifecycle,
+    PresenceConnection,
+    PresenceRepository,
+    PresenceService,
   ],
   exports: [
     RealtimeService,
@@ -35,6 +41,7 @@ import { RealtimeService } from './realtime.service.js';
     SessionSockets,
     RedisConnectionLifecycle,
     RealtimeRelaySubscriber,
+    PresenceService,
   ],
 })
 export class RealtimeModule {}

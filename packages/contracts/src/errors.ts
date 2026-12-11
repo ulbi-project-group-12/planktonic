@@ -141,6 +141,11 @@ export const ERROR_MESSAGES = {
   'task.column_not_in_project': 'The column does not belong to the project of the task',
   'task.assignee_not_member': 'The assignee must be a member of the project',
 
+  'decision.not_found': 'Decision not found',
+  'decision.read_forbidden': 'Decision read forbidden',
+  'decision.write_forbidden': 'Decision write forbidden',
+  'decision.source_message_forbidden': 'A decision cannot be saved from this message',
+
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
   'channel.not_found': 'Channel not found',
@@ -164,6 +169,8 @@ export const ERROR_MESSAGES = {
   'message.version_conflict': 'The message has been edited by someone else',
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
+
+  'thread.nested_reply': 'A thread reply cannot have replies of its own',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

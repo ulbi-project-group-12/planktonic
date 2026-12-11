@@ -149,6 +149,9 @@
       "version_conflict": "The message was edited elsewhere. Review it and try again.",
       "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel."
     },
+    "thread": {
+      "nested_reply": "Replies go to the thread of the original message, not to a reply."
+    },
     "pin": {
       "forbidden": "You cannot pin or unpin messages in this channel."
     },
@@ -176,6 +179,12 @@
       "source_message_forbidden": "You cannot create a task from this message.",
       "column_not_in_project": "There is no such column in this project. Reload the page.",
       "assignee_not_member": "Only a project member can be assigned."
+    },
+    "decision": {
+      "not_found": "Decision not found.",
+      "read_forbidden": "You cannot see the decisions of this project.",
+      "write_forbidden": "You cannot save decisions in this project.",
+      "source_message_forbidden": "This message cannot be saved as a decision of the project."
     },
     "settings": {
       "unknown_key": "There is no such setting.",

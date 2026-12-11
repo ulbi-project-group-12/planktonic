@@ -193,6 +193,14 @@ function unavailableMockInvite(invite: MockInvite | undefined) {
   );
 }
 
+/** The token from the body of the invite preview or accept call; '' when there is none. */
+async function mockInviteToken(request: Request): Promise<string> {
+  const body: unknown = await request.json().catch(() => null);
+  const token =
+    typeof body === 'object' && body !== null ? (body as { token?: unknown }).token : '';
+  return typeof token === 'string' ? token : '';
+}
+
 function mockInviteIsActive(invite: MockInvite): boolean {
   return !invite.used && !invite.revoked && Date.parse(invite.expiresAt) > Date.now();
 }
@@ -380,8 +388,9 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       saveMap(INVITES_KEY, invites);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.get('*/api/invites/:token', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    // UL-477: the token travels in the body, as with the real api.
+    http.post('*/api/invites/preview', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       return HttpResponse.json({
         workspaceName: workspaces.get(invite.workspaceSlug)?.name ?? invite.workspaceSlug,
@@ -389,8 +398,8 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
         role: invite.role,
       });
     }),
-    http.post('*/api/invites/:token/accept', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    http.post('*/api/invites/accept', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       invite.used = true;
       saveMap(INVITES_KEY, invites);
@@ -1038,6 +1047,14 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
             (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0),
         );
       return HttpResponse.json(items);
+    }),
+    // UL-237 snapshot: the signed-in user and every second member (in list order) are online.
+    http.get<{ slug: string }>('*/api/workspaces/:slug/presence', ({ params }) => {
+      if (!workspaces.get(params.slug)) return workspaceNotFound();
+      const onlineUserIds = membersOf(params.slug)
+        .filter((member, index) => member.userId === currentUser.id || index % 2 === 0)
+        .map((member) => member.userId);
+      return HttpResponse.json({ onlineUserIds });
     }),
     http.patch<{ slug: string; userId: string }>(
       '*/api/workspaces/:slug/members/:userId/role',

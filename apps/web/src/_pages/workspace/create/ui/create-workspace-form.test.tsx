@@ -60,7 +60,7 @@ describe('CreateWorkspaceForm', () => {
     await user.click(continueButton());
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Invite-ссылка')).toHaveDisplayValue(/\/invite\//);
+      expect(screen.getByLabelText('Invite-ссылка')).toHaveDisplayValue(/\/invite#/);
     });
   });
 

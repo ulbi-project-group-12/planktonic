@@ -1,0 +1,87 @@
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import {
+  type CreateDecisionRequest,
+  CreateDecisionRequestSchema,
+  type DecisionIdParams,
+  DecisionIdParamsSchema,
+  type DecisionResponse,
+  DecisionResponseSchema,
+  HttpErrorResponse,
+  type ListDecisionsResponse,
+  ListDecisionsResponseSchema,
+  type ProjectKeyParams,
+  ProjectKeyParamsSchema,
+  ValidationErrorResponse,
+} from '@app/contracts';
+import { RequireAccess } from '../../core/access/access.decorator.js';
+import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
+import type { AuthenticatedUser } from '../auth/auth.request.js';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { DecisionsService } from './decisions.service.js';
+
+const Unauthorized = HttpErrorResponse.pick({ statusCode: true, code: true, message: true });
+
+/** HTTP adapter only (STACK §3.1): validation here, rules in DecisionsService and AccessService. */
+@Controller('workspaces/:slug')
+@ApiBearerAuth()
+export class DecisionsController {
+  constructor(private readonly decisionsService: DecisionsService) {}
+
+  @Post('projects/:key/decisions')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Save a message as a decision of the project',
+    operationId: 'Decision_create',
+  })
+  @ApiZodResponse(201, 'Decision saved', DecisionResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid decision fields, workspace slug or project key',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Saving decisions or this source message is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  createDecision(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Body({ schema: CreateDecisionRequestSchema }) body: CreateDecisionRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<DecisionResponse> {
+    return this.decisionsService.createDecision(slug, key, body, user.id);
+  }
+
+  @Get('projects/:key/decisions')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List the decisions of a project', operationId: 'Decision_list' })
+  @ApiZodResponse(200, 'Decisions, newest first', ListDecisionsResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Decision list forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listDecisions(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListDecisionsResponse> {
+    return this.decisionsService.listDecisions(slug, key, user.id);
+  }
+
+  @Get('projects/:key/decisions/:decisionId')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Get a decision by its id', operationId: 'Decision_getById' })
+  @ApiZodResponse(200, 'The decision', DecisionResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, project key or decision id',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Decision read forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or decision not found', HttpErrorResponse)
+  getDecision(
+    @Param({ schema: DecisionIdParamsSchema }) { slug, key, decisionId }: DecisionIdParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<DecisionResponse> {
+    return this.decisionsService.getDecision(slug, key, decisionId, user.id);
+  }
+}

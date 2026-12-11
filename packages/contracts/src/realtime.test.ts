@@ -21,6 +21,11 @@ import {
   SOCKET_PATH,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  ThreadReplyChangedEvent,
+  ThreadReplyNewEvent,
 } from './realtime.js';
 
 const message = {
@@ -52,6 +57,45 @@ describe('MessageNewEvent', () => {
         false,
       );
     }
+  });
+});
+
+const reply = {
+  ...message,
+  seq: undefined,
+  id: '00000000-0000-7000-8000-000000000005',
+  parentId: message.id,
+  threadSeq: 1,
+};
+const thread = {
+  replyCount: 1,
+  lastReplyAt: '2026-11-16T10:01:00.000Z',
+  recentReplierIds: [message.authorId],
+};
+
+describe('thread reply events (UL-245)', () => {
+  it('are named under thread:reply', () => {
+    expect([
+      THREAD_REPLY_NEW_EVENT,
+      THREAD_REPLY_UPDATED_EVENT,
+      THREAD_REPLY_DELETED_EVENT,
+    ]).toEqual(['thread:reply:new', 'thread:reply:updated', 'thread:reply:deleted']);
+  });
+
+  it('carries the reply and the root summary on a new reply', () => {
+    expect(ThreadReplyNewEvent.parse({ reply, thread })).toEqual({ reply, thread });
+  });
+
+  it('rejects a new reply without its summary or its threadSeq', () => {
+    expect(ThreadReplyNewEvent.safeParse({ reply }).success).toBe(false);
+    expect(
+      ThreadReplyNewEvent.safeParse({ reply: { ...reply, threadSeq: undefined }, thread }).success,
+    ).toBe(false);
+  });
+
+  it('carries the full reply on an edit or a delete', () => {
+    expect(ThreadReplyChangedEvent.parse({ reply })).toEqual({ reply });
+    expect(ThreadReplyChangedEvent.safeParse({ reply: message }).success).toBe(false);
   });
 });
 
@@ -213,6 +257,9 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         DIRECT_MESSAGES_CHANGED_EVENT,
         CHANNEL_CHANGED_EVENT,
         CHANNEL_UPDATED_EVENT,
+        'thread:reply:new',
+        'thread:reply:updated',
+        'thread:reply:deleted',
         'pin:added',
         'pin:removed',
         READ_UPDATED_EVENT,
@@ -220,6 +267,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'task:created',
         'task:updated',
         'account:impersonation',
+        'presence:changed',
       ].sort(),
     );
   });

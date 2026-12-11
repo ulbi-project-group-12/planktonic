@@ -1,5 +1,23 @@
 export { TICKET_KEY_PATTERN, TicketKey } from './ticket-key.js';
 export {
+  type CreateDecisionRequest,
+  CreateDecisionRequestSchema,
+  DECISION_BODY_MAX_LENGTH,
+  DECISION_TITLE_MAX_LENGTH,
+  DecisionBodySchema,
+  type DecisionIdParams,
+  DecisionIdParamsSchema,
+  type DecisionResponse,
+  DecisionResponseSchema,
+  type DecisionSourceMessage,
+  DecisionSourceMessageSchema,
+  type DecisionStatus,
+  DecisionStatusSchema,
+  DecisionTitleSchema,
+  type ListDecisionsResponse,
+  ListDecisionsResponseSchema,
+} from './decision.js';
+export {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
   CHANNEL_NAME_MAX_LENGTH,
   type ChannelIdParams,
@@ -120,6 +138,8 @@ export {
   TaskResponseSchema,
   type TaskSourceMessage,
   TaskSourceMessageSchema,
+  type TaskThread,
+  TaskThreadSchema,
   type TaskStatus,
   TaskStatusSchema,
   TaskTitleSchema,
@@ -193,8 +213,8 @@ export {
   InviteNotFoundResponseSchema,
   type InviteRole,
   InviteRoleSchema,
-  type InviteTokenParams,
-  InviteTokenParamsSchema,
+  type InviteTokenRequest,
+  InviteTokenRequestSchema,
   type ListInvitesResponse,
   ListInvitesResponseSchema,
 } from './invite.js';
@@ -209,16 +229,29 @@ export {
   GetMessagesResponse,
   MESSAGE_BODY_MAX_LENGTH,
   MESSAGES_PAGE_LIMIT,
+  MessageFieldsSchema,
   MessageResponse,
   MessageSeq,
   MessageTaskSchema,
   type MessageTask,
+  THREAD_RECENT_REPLIERS_LIMIT,
+  type ThreadSummary,
+  ThreadSummarySchema,
   UpdateMessageBody,
   ForwardedMessage,
   ForwardMessageBody,
   type ForwardMessageBodyInput,
 } from './message.js';
 export { GetPinsResponse, PinResponse } from './pin.js';
+export {
+  GetThreadQuery,
+  type GetThreadQueryInput,
+  GetThreadResponse,
+  THREAD_PAGE_LIMIT,
+  ThreadReplyParams,
+  ThreadReplyResponse,
+  ThreadSeq,
+} from './thread.js';
 export {
   MENTION_KINDS,
   MENTION_PATTERN,
@@ -272,6 +305,8 @@ export {
   PIN_REMOVED_EVENT,
   PinAddedEvent,
   PinRemovedEvent,
+  PRESENCE_CHANGED_EVENT,
+  PresenceChangedEvent,
   type ServerToClientEvents,
   SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
@@ -279,7 +314,19 @@ export {
   type SocketConnectErrorCode,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  ThreadReplyChangedEvent,
+  ThreadReplyNewEvent,
 } from './realtime.js';
+export {
+  PRESENCE_OFFLINE_GRACE_MS,
+  PRESENCE_STATUSES,
+  PresenceStatus,
+  type WorkspacePresenceResponse,
+  WorkspacePresenceResponseSchema,
+} from './presence.js';
 export {
   ERROR_CODES,
   ERROR_MESSAGES,
