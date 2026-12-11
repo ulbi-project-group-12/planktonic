@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+import { PinResponse } from './pin.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -107,6 +108,8 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const PIN_ADDED_EVENT = 'pin:added';
+export const PIN_REMOVED_EVENT = 'pin:removed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +213,30 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `pin:added`: a message of the channel was pinned and the pin committed (UL-249). Sent after the
+ * commit to the live sessions of the channel's readers, the pinner's other sockets included, like
+ * `message:new`. It carries the same `PinResponse` the `PUT` returns. A repeated pin of a pinned
+ * message changes nothing and sends nothing.
+ */
+export const PinAddedEvent = z.object({
+  pin: PinResponse,
+});
+
+export type PinAddedEvent = z.infer<typeof PinAddedEvent>;
+
+/**
+ * `pin:removed`: a pin of the channel was removed by an unpin (UL-249), after the commit, to the
+ * channel's readers. A message that is deleted loses its pin without this event: the client
+ * drops the pin on `message:deleted` itself.
+ */
+export const PinRemovedEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+});
+
+export type PinRemovedEvent = z.infer<typeof PinRemovedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +248,8 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [PIN_ADDED_EVENT]: (event: PinAddedEvent) => void;
+  [PIN_REMOVED_EVENT]: (event: PinRemovedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

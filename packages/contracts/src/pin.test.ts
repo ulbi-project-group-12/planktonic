@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GetPinsResponse, PinResponse } from './pin.js';
+import { PIN_ADDED_EVENT, PIN_REMOVED_EVENT, PinAddedEvent, PinRemovedEvent } from './realtime.js';
 
 const message = {
   id: '00000000-0000-7000-8000-000000000003',
@@ -39,5 +40,23 @@ describe('GetPinsResponse', () => {
     expect(GetPinsResponse.safeParse({ pins: [pin] }).success).toBe(true);
     expect(GetPinsResponse.safeParse({ pins: [] }).success).toBe(true);
     expect(GetPinsResponse.safeParse([pin]).success).toBe(false);
+  });
+});
+
+describe('pin events (UL-249)', () => {
+  it('are named pin:added and pin:removed', () => {
+    expect(PIN_ADDED_EVENT).toBe('pin:added');
+    expect(PIN_REMOVED_EVENT).toBe('pin:removed');
+  });
+
+  it('pin:added carries the full pin', () => {
+    expect(PinAddedEvent.parse({ pin })).toEqual({ pin });
+    expect(PinAddedEvent.safeParse({ pin: { ...pin, message: undefined } }).success).toBe(false);
+  });
+
+  it('pin:removed carries the channel and message ids', () => {
+    const removed = { channelId: pin.channelId, messageId: pin.messageId };
+    expect(PinRemovedEvent.parse(removed)).toEqual(removed);
+    expect(PinRemovedEvent.safeParse({ channelId: pin.channelId }).success).toBe(false);
   });
 });

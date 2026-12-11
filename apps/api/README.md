@@ -223,6 +223,10 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   tabs refetch the channel and the workspace's channel lists: a rename, a new description and the
   archive (which disables the composer) show without a reload. Nothing is sent for a refused or
   failed patch;
+- a committed pin or unpin (`PinsService`, UL-249) sends `pin:added { pin }` or
+  `pin:removed { channelId, messageId }` through `publishToChannel`, so every reader's open tabs
+  update the pinned marks and the "Pinned" panel. A repeated pin or an unpin of a message that is
+  not pinned sends nothing; a deleted message loses its pin with `message:deleted` alone;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
