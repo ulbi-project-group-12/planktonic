@@ -106,6 +106,9 @@ describe('loggableUrl', () => {
     // An absolute-form request target: Express routes it by its path all the same.
     ['http://api.example/api/invites/secret-invite-token/accept', '/api/invites/[redacted]/accept'],
     ['HTTPS://api.example:8443/api/invites/secret-invite-token?a=1', '/api/invites/[redacted]?a=1'],
+    // A token that merely starts with a route name is still a token.
+    ['/api/invites/accepted-secret-token', '/api/invites/[redacted]'],
+    ['/api/invites/previewsecret/accept', '/api/invites/[redacted]/accept'],
   ])('replaces the invite token of %s', (url, expected) => {
     expect(loggableUrl(url)).toBe(expected);
   });
@@ -122,6 +125,11 @@ describe('loggableUrl', () => {
     '/api/workspaces/acme/invites',
     '/api/workspaces/acme/invites/0193a5e0-0000-7000-8000-000000000001',
     '/api/workspaces/invites/members',
+    // UL-477: the token is in the body of these two, so their path is safe to log.
+    '/api/invites/preview',
+    '/api/invites/accept',
+    '/api/invites/accept?locale=ru',
+    '/api/auth/github?next=%2Finvite',
   ])('keeps %s as sent', (url) => {
     expect(loggableUrl(url)).toBe(url);
   });

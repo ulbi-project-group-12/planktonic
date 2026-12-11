@@ -4,11 +4,11 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { InviteGet200Role } from './inviteGet200Role';
+import type { InvitePreview200Role } from './invitePreview200Role';
 
-export type InviteGet200 = {
+export type InvitePreview200 = {
   workspaceName: string;
   /** @pattern ^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$ */
   workspaceSlug: string;
-  role: InviteGet200Role;
+  role: InvitePreview200Role;
 };

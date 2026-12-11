@@ -93,7 +93,7 @@ export function InviteLinkPanel({ workspaceSlug, inviterRole, linkHint }: Invite
   // during SSR — the guard documents that and keeps it safe if the flow ever changes.
   const link =
     invite && typeof window !== 'undefined'
-      ? `${window.location.origin}${routes.invite(invite.token)}`
+      ? `${window.location.origin}${routes.inviteLink(invite.token)}`
       : null;
 
   useEffect(
