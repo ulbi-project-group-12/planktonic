@@ -8,6 +8,7 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
 import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 
@@ -78,6 +79,11 @@ async function realtimeWith(
   }: Handshake = {},
 ) {
   const verifier = { verify: vi.fn(verify) };
+  const presence = {
+    connected: vi.fn().mockResolvedValue(undefined),
+    disconnected: vi.fn().mockResolvedValue(undefined),
+    startHeartbeat: vi.fn(),
+  };
   const moduleRef = await Test.createTestingModule({
     controllers: [RealtimeDebugController],
     providers: [
@@ -88,6 +94,7 @@ async function realtimeWith(
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: (key: keyof typeof env) => env[key] } },
       MetricsService,
+      { provide: PresenceService, useValue: presence },
     ],
   }).compile();
   const gateway = moduleRef.get(RealtimeGateway);
@@ -136,6 +143,7 @@ async function realtimeWith(
     connected,
     disconnected,
     metrics,
+    presence,
   };
 }
 
@@ -296,6 +304,24 @@ describe('Rooms on connect', () => {
       // Socket.IO emits `disconnect` once; a second one must not take the gauge below zero.
       disconnected();
       expect(await open()).toBe(0);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('reports an admitted socket to presence when it opens and when it closes', async () => {
+    const { moduleRef, connected, disconnected, presence } = await realtimeWith({
+      NODE_ENV: 'production',
+    });
+    try {
+      expect(presence.startHeartbeat).toHaveBeenCalledOnce();
+      await connected();
+      expect(presence.connected).toHaveBeenCalledWith(expect.objectContaining({ id: 'socket-1' }));
+      expect(presence.disconnected).not.toHaveBeenCalled();
+      disconnected();
+      expect(presence.disconnected).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'socket-1' }),
+      );
     } finally {
       await moduleRef.close();
     }

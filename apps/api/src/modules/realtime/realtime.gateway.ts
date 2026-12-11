@@ -12,6 +12,7 @@ import {
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { reportSocketError } from '../../core/errors/report-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
@@ -53,6 +54,7 @@ export class RealtimeGateway implements OnGatewayInit {
     private readonly realtime: RealtimeService,
     private readonly verifier: AccessTokenVerifier,
     private readonly metrics: MetricsService,
+    private readonly presence: PresenceService,
   ) {}
 
   afterInit(server: Server): void {
@@ -86,8 +88,11 @@ export class RealtimeGateway implements OnGatewayInit {
     // committed before this check is caught by it, one that commits later finds the socket.
     server.on('connection', (socket: AppSocket) => {
       this.countConnection(socket);
+      this.trackPresence(socket);
       void this.confirm(socket);
     });
+    // The heartbeat refreshes this replica's own sockets only; the others refresh theirs.
+    this.presence.startHeartbeat(() => server.of('/').sockets.values());
   }
 
   /**
@@ -100,6 +105,18 @@ export class RealtimeGateway implements OnGatewayInit {
     socket.once('disconnect', () => {
       this.metrics.wsConnections.dec();
     });
+  }
+
+  /**
+   * Presence (UL-237): only admitted sockets reach `connection`, and the disconnect is registered
+   * before the open is recorded, so a socket that closes at once (`confirm`) is still released.
+   * Both go through one Redis connection in this order, so the release is applied after the open.
+   */
+  private trackPresence(socket: AppSocket): void {
+    socket.once('disconnect', () => {
+      void this.presence.disconnected(socket);
+    });
+    void this.presence.connected(socket);
   }
 
   /** The check after registration; a socket whose session ended meanwhile is disconnected. */

@@ -313,6 +313,11 @@ import type {
   WorkspaceGetBySlug400,
   WorkspaceGetBySlug401,
   WorkspaceGetBySlug404,
+  WorkspaceGetPresence200,
+  WorkspaceGetPresence400,
+  WorkspaceGetPresence401,
+  WorkspaceGetPresence404,
+  WorkspaceGetPresence503,
   WorkspaceList200Item,
   WorkspaceList401,
   WorkspaceListMembers200Item,
@@ -6930,6 +6935,172 @@ export function useWorkspaceListMembers<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getWorkspaceListMembersQueryOptions(slug, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getWorkspaceGetPresenceUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/presence`;
+};
+
+/**
+ * @summary List the workspace members who are online now
+ */
+export const workspaceGetPresence = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceGetPresence200> => {
+  return apiFetch<WorkspaceGetPresence200>(getWorkspaceGetPresenceUrl(slug), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getWorkspaceGetPresenceQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/presence`] as const;
+};
+
+export const getWorkspaceGetPresenceQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceGetPresence>>,
+  TError = ErrorType<
+    | WorkspaceGetPresence400
+    | WorkspaceGetPresence401
+    | WorkspaceGetPresence404
+    | WorkspaceGetPresence503
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceGetPresence>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getWorkspaceGetPresenceQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof workspaceGetPresence>>> = ({ signal }) =>
+    workspaceGetPresence(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof workspaceGetPresence>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type WorkspaceGetPresenceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceGetPresence>>
+>;
+export type WorkspaceGetPresenceQueryError = ErrorType<
+  | WorkspaceGetPresence400
+  | WorkspaceGetPresence401
+  | WorkspaceGetPresence404
+  | WorkspaceGetPresence503
+>;
+
+/** @summary List the workspace members who are online now */
+export function useWorkspaceGetPresence<
+  TData = Awaited<ReturnType<typeof workspaceGetPresence>>,
+  TError = ErrorType<
+    | WorkspaceGetPresence400
+    | WorkspaceGetPresence401
+    | WorkspaceGetPresence404
+    | WorkspaceGetPresence503
+  >,
+>(
+  slug: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceGetPresence>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceGetPresence>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceGetPresence>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the workspace members who are online now */
+export function useWorkspaceGetPresence<
+  TData = Awaited<ReturnType<typeof workspaceGetPresence>>,
+  TError = ErrorType<
+    | WorkspaceGetPresence400
+    | WorkspaceGetPresence401
+    | WorkspaceGetPresence404
+    | WorkspaceGetPresence503
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceGetPresence>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceGetPresence>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceGetPresence>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the workspace members who are online now */
+export function useWorkspaceGetPresence<
+  TData = Awaited<ReturnType<typeof workspaceGetPresence>>,
+  TError = ErrorType<
+    | WorkspaceGetPresence400
+    | WorkspaceGetPresence401
+    | WorkspaceGetPresence404
+    | WorkspaceGetPresence503
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceGetPresence>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the workspace members who are online now */
+export function useWorkspaceGetPresence<
+  TData = Awaited<ReturnType<typeof workspaceGetPresence>>,
+  TError = ErrorType<
+    | WorkspaceGetPresence400
+    | WorkspaceGetPresence401
+    | WorkspaceGetPresence404
+    | WorkspaceGetPresence503
+  >,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof workspaceGetPresence>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getWorkspaceGetPresenceQueryOptions(slug, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
