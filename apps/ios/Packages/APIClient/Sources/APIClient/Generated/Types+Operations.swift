@@ -871,6 +871,1467 @@ public enum Operations {
             }
         }
     }
+    /// Sign in as a user for support, read-only (returns a one-time handoff ticket)
+    ///
+    /// - Remark: HTTP `POST /api/admin/impersonations`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)`.
+    public enum AdminStartImpersonation {
+        public static let id: Swift.String = "Admin_startImpersonation"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminStartImpersonation.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminStartImpersonation.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AdminStartImpersonation.Input.Headers
+            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// Why; kept in the journal.
+                    ///
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/requestBody/json/reason`.
+                    public var reason: Swift.String
+                    /// The support ticket this sign-in answers.
+                    ///
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/requestBody/json/ticketRef`.
+                    public var ticketRef: Swift.String
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/requestBody/json/userId`.
+                    public var userId: Swift.String
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - reason: Why; kept in the journal.
+                    ///   - ticketRef: The support ticket this sign-in answers.
+                    ///   - userId:
+                    public init(
+                        reason: Swift.String,
+                        ticketRef: Swift.String,
+                        userId: Swift.String
+                    ) {
+                        self.reason = reason
+                        self.ticketRef = ticketRef
+                        self.userId = userId
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case reason
+                        case ticketRef
+                        case userId
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/requestBody/content/application\/json`.
+                case json(Operations.AdminStartImpersonation.Input.Body.JsonPayload)
+            }
+            public var body: Operations.AdminStartImpersonation.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.AdminStartImpersonation.Input.Headers = .init(),
+                body: Operations.AdminStartImpersonation.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/201/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/201/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/201/content/json/expiresAt`.
+                        public var expiresAt: Foundation.Date
+                        /// One-time ticket for `POST /api/auth/impersonation/exchange`, valid one minute. Never put it in a URL.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/201/content/json/handoff`.
+                        public var handoff: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/201/content/json/impersonationId`.
+                        public var impersonationId: Swift.String
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - expiresAt:
+                        ///   - handoff: One-time ticket for `POST /api/auth/impersonation/exchange`, valid one minute. Never put it in a URL.
+                        ///   - impersonationId:
+                        public init(
+                            expiresAt: Foundation.Date,
+                            handoff: Swift.String,
+                            impersonationId: Swift.String
+                        ) {
+                            self.expiresAt = expiresAt
+                            self.handoff = handoff
+                            self.impersonationId = impersonationId
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case expiresAt
+                            case handoff
+                            case impersonationId
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.expiresAt = try container.decode(
+                                Foundation.Date.self,
+                                forKey: .expiresAt
+                            )
+                            self.handoff = try container.decode(
+                                Swift.String.self,
+                                forKey: .handoff
+                            )
+                            self.impersonationId = try container.decode(
+                                Swift.String.self,
+                                forKey: .impersonationId
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "expiresAt",
+                                "handoff",
+                                "impersonationId"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/201/content/application\/json`.
+                    case json(Operations.AdminStartImpersonation.Output.Created.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStartImpersonation.Output.Created.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStartImpersonation.Output.Created.Body
+                /// Creates a new `Created`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStartImpersonation.Output.Created.Body) {
+                    self.body = body
+                }
+            }
+            /// Started; exchange the ticket for the access token
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)/responses/201`.
+            ///
+            /// HTTP response code: `201 created`.
+            case created(Operations.AdminStartImpersonation.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
+            ///
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            public var created: Operations.AdminStartImpersonation.Output.Created {
+                get throws {
+                    switch self {
+                    case let .created(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/code`.
+                        public var code: Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/issues`.
+                        public var issues: Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/400/content/application\/json`.
+                    case json(Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStartImpersonation.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStartImpersonation.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStartImpersonation.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid request
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.AdminStartImpersonation.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.AdminStartImpersonation.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/401/content/json/error`.
+                        public var error: Operations.AdminStartImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            error: Operations.AdminStartImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.error = try container.decode(
+                                Operations.AdminStartImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "error",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/401/content/application\/json`.
+                    case json(Operations.AdminStartImpersonation.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStartImpersonation.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStartImpersonation.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStartImpersonation.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AdminStartImpersonation.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AdminStartImpersonation.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json/params`.
+                        public var params: Operations.AdminStartImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminStartImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminStartImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/403/content/application\/json`.
+                    case json(Operations.AdminStartImpersonation.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStartImpersonation.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStartImpersonation.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStartImpersonation.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Admin Mode required, or this account cannot be signed in as
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.AdminStartImpersonation.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.AdminStartImpersonation.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json/params`.
+                        public var params: Operations.AdminStartImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminStartImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminStartImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/404/content/application\/json`.
+                    case json(Operations.AdminStartImpersonation.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStartImpersonation.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStartImpersonation.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStartImpersonation.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Unknown user, or impersonation is switched off
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.AdminStartImpersonation.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.AdminStartImpersonation.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json/params`.
+                        public var params: Operations.AdminStartImpersonation.Output.Conflict.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminStartImpersonation.Output.Conflict.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminStartImpersonation.Output.Conflict.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/POST/responses/409/content/application\/json`.
+                    case json(Operations.AdminStartImpersonation.Output.Conflict.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStartImpersonation.Output.Conflict.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStartImpersonation.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStartImpersonation.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// Another sign-in as a user is still active
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.AdminStartImpersonation.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.AdminStartImpersonation.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// End a sign-in as a user
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/impersonations/{impersonationId}`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)`.
+    public enum AdminStopImpersonation {
+        public static let id: Swift.String = "Admin_stopImpersonation"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/path/impersonationId`.
+                public var impersonationId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - impersonationId:
+                public init(impersonationId: Swift.String) {
+                    self.impersonationId = impersonationId
+                }
+            }
+            public var path: Operations.AdminStopImpersonation.Input.Path
+            /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminStopImpersonation.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminStopImpersonation.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AdminStopImpersonation.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.AdminStopImpersonation.Input.Path,
+                headers: Operations.AdminStopImpersonation.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/200/content/json/ended`.
+                        public var ended: Swift.Bool
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - ended:
+                        public init(ended: Swift.Bool) {
+                            self.ended = ended
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case ended
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.ended = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .ended
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "ended"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/200/content/application\/json`.
+                    case json(Operations.AdminStopImpersonation.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStopImpersonation.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStopImpersonation.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStopImpersonation.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Ended
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AdminStopImpersonation.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AdminStopImpersonation.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/401/content/json/error`.
+                        public var error: Operations.AdminStopImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            error: Operations.AdminStopImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.error = try container.decode(
+                                Operations.AdminStopImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "error",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/401/content/application\/json`.
+                    case json(Operations.AdminStopImpersonation.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStopImpersonation.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStopImpersonation.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStopImpersonation.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AdminStopImpersonation.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AdminStopImpersonation.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json/params`.
+                        public var params: Operations.AdminStopImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminStopImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminStopImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/403/content/application\/json`.
+                    case json(Operations.AdminStopImpersonation.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStopImpersonation.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStopImpersonation.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStopImpersonation.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Admin Mode required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.AdminStopImpersonation.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.AdminStopImpersonation.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json/params`.
+                        public var params: Operations.AdminStopImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminStopImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminStopImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/impersonations/{impersonationId}/DELETE/responses/404/content/application\/json`.
+                    case json(Operations.AdminStopImpersonation.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminStopImpersonation.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminStopImpersonation.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminStopImpersonation.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// No such active sign-in of this admin
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.AdminStopImpersonation.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.AdminStopImpersonation.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// Get Admin Mode of the current session
     ///
     /// - Remark: HTTP `GET /api/admin/mode`.
@@ -9072,6 +10533,1481 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "serviceUnavailable",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// The current impersonation session
+    ///
+    /// - Remark: HTTP `GET /api/auth/impersonation`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)`.
+    public enum AuthImpersonation {
+        public static let id: Swift.String = "Auth_impersonation"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthImpersonation.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthImpersonation.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AuthImpersonation.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.AuthImpersonation.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json/adminName`.
+                        public var adminName: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json/expiresAt`.
+                        public var expiresAt: Foundation.Date
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json/impersonationId`.
+                        public var impersonationId: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json/reason`.
+                        public var reason: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json/startedAt`.
+                        public var startedAt: Foundation.Date
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json/ticketRef`.
+                        public var ticketRef: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/json/userId`.
+                        public var userId: Swift.String
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - adminName:
+                        ///   - expiresAt:
+                        ///   - impersonationId:
+                        ///   - reason:
+                        ///   - startedAt:
+                        ///   - ticketRef:
+                        ///   - userId:
+                        public init(
+                            adminName: Swift.String,
+                            expiresAt: Foundation.Date,
+                            impersonationId: Swift.String,
+                            reason: Swift.String,
+                            startedAt: Foundation.Date,
+                            ticketRef: Swift.String,
+                            userId: Swift.String
+                        ) {
+                            self.adminName = adminName
+                            self.expiresAt = expiresAt
+                            self.impersonationId = impersonationId
+                            self.reason = reason
+                            self.startedAt = startedAt
+                            self.ticketRef = ticketRef
+                            self.userId = userId
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case adminName
+                            case expiresAt
+                            case impersonationId
+                            case reason
+                            case startedAt
+                            case ticketRef
+                            case userId
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.adminName = try container.decode(
+                                Swift.String.self,
+                                forKey: .adminName
+                            )
+                            self.expiresAt = try container.decode(
+                                Foundation.Date.self,
+                                forKey: .expiresAt
+                            )
+                            self.impersonationId = try container.decode(
+                                Swift.String.self,
+                                forKey: .impersonationId
+                            )
+                            self.reason = try container.decode(
+                                Swift.String.self,
+                                forKey: .reason
+                            )
+                            self.startedAt = try container.decode(
+                                Foundation.Date.self,
+                                forKey: .startedAt
+                            )
+                            self.ticketRef = try container.decode(
+                                Swift.String.self,
+                                forKey: .ticketRef
+                            )
+                            self.userId = try container.decode(
+                                Swift.String.self,
+                                forKey: .userId
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "adminName",
+                                "expiresAt",
+                                "impersonationId",
+                                "reason",
+                                "startedAt",
+                                "ticketRef",
+                                "userId"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/200/content/application\/json`.
+                    case json(Operations.AuthImpersonation.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthImpersonation.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthImpersonation.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthImpersonation.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Who signed in as whom, why and until when
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AuthImpersonation.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AuthImpersonation.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/401/content/json/error`.
+                        public var error: Operations.AuthImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            error: Operations.AuthImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.error = try container.decode(
+                                Operations.AuthImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "error",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/401/content/application\/json`.
+                    case json(Operations.AuthImpersonation.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthImpersonation.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthImpersonation.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthImpersonation.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AuthImpersonation.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AuthImpersonation.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json/params`.
+                        public var params: Operations.AuthImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AuthImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AuthImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/GET/responses/404/content/application\/json`.
+                    case json(Operations.AuthImpersonation.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthImpersonation.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthImpersonation.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthImpersonation.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Not an impersonation session
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.AuthImpersonation.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.AuthImpersonation.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Exchange a handoff ticket for the impersonation access token
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/exchange`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)`.
+    public enum AuthExchangeImpersonation {
+        public static let id: Swift.String = "Auth_exchangeImpersonation"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthExchangeImpersonation.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthExchangeImpersonation.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AuthExchangeImpersonation.Input.Headers
+            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/requestBody/json/handoff`.
+                    public var handoff: Swift.String
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - handoff:
+                    public init(handoff: Swift.String) {
+                        self.handoff = handoff
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case handoff
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/requestBody/content/application\/json`.
+                case json(Operations.AuthExchangeImpersonation.Input.Body.JsonPayload)
+            }
+            public var body: Operations.AuthExchangeImpersonation.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.AuthExchangeImpersonation.Input.Headers = .init(),
+                body: Operations.AuthExchangeImpersonation.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/200/content/json/accessToken`.
+                        public var accessToken: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/200/content/json/expiresAt`.
+                        public var expiresAt: Foundation.Date
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - accessToken:
+                        ///   - expiresAt:
+                        public init(
+                            accessToken: Swift.String,
+                            expiresAt: Foundation.Date
+                        ) {
+                            self.accessToken = accessToken
+                            self.expiresAt = expiresAt
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case accessToken
+                            case expiresAt
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.accessToken = try container.decode(
+                                Swift.String.self,
+                                forKey: .accessToken
+                            )
+                            self.expiresAt = try container.decode(
+                                Foundation.Date.self,
+                                forKey: .expiresAt
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "accessToken",
+                                "expiresAt"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/200/content/application\/json`.
+                    case json(Operations.AuthExchangeImpersonation.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthExchangeImpersonation.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthExchangeImpersonation.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthExchangeImpersonation.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The access token; no refresh token exists
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AuthExchangeImpersonation.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AuthExchangeImpersonation.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/code`.
+                        public var code: Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/issues`.
+                        public var issues: Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/400/content/application\/json`.
+                    case json(Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthExchangeImpersonation.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthExchangeImpersonation.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthExchangeImpersonation.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid request
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.AuthExchangeImpersonation.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.AuthExchangeImpersonation.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json/params`.
+                        public var params: Operations.AuthExchangeImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AuthExchangeImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AuthExchangeImpersonation.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/403/content/application\/json`.
+                    case json(Operations.AuthExchangeImpersonation.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthExchangeImpersonation.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthExchangeImpersonation.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthExchangeImpersonation.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Unknown, used or expired ticket
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.AuthExchangeImpersonation.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.AuthExchangeImpersonation.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json/params`.
+                        public var params: Operations.AuthExchangeImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AuthExchangeImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AuthExchangeImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/exchange/POST/responses/404/content/application\/json`.
+                    case json(Operations.AuthExchangeImpersonation.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthExchangeImpersonation.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthExchangeImpersonation.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthExchangeImpersonation.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Impersonation is switched off
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.AuthExchangeImpersonation.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.AuthExchangeImpersonation.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// End the current impersonation session
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/stop`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)`.
+    public enum AuthStopImpersonation {
+        public static let id: Swift.String = "Auth_stopImpersonation"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthStopImpersonation.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AuthStopImpersonation.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AuthStopImpersonation.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.AuthStopImpersonation.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/200/content/json/ended`.
+                        public var ended: Swift.Bool
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - ended:
+                        public init(ended: Swift.Bool) {
+                            self.ended = ended
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case ended
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.ended = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .ended
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "ended"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/200/content/application\/json`.
+                    case json(Operations.AuthStopImpersonation.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthStopImpersonation.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthStopImpersonation.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthStopImpersonation.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Ended
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AuthStopImpersonation.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AuthStopImpersonation.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/401/content/json/error`.
+                        public var error: Operations.AuthStopImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            error: Operations.AuthStopImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.error = try container.decode(
+                                Operations.AuthStopImpersonation.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "error",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/401/content/application\/json`.
+                    case json(Operations.AuthStopImpersonation.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthStopImpersonation.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthStopImpersonation.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthStopImpersonation.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AuthStopImpersonation.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AuthStopImpersonation.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json/params`.
+                        public var params: Operations.AuthStopImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AuthStopImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AuthStopImpersonation.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/auth/impersonation/stop/POST/responses/404/content/application\/json`.
+                    case json(Operations.AuthStopImpersonation.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AuthStopImpersonation.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AuthStopImpersonation.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AuthStopImpersonation.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Not an impersonation session
+            ///
+            /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.AuthStopImpersonation.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.AuthStopImpersonation.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
                             response: self
                         )
                     }

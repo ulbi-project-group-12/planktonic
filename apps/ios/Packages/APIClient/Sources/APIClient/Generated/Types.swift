@@ -14,6 +14,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/admin/audit`.
     /// - Remark: Generated from `#/paths//api/admin/audit/get(Admin_audit)`.
     func adminAudit(_ input: Operations.AdminAudit.Input) async throws -> Operations.AdminAudit.Output
+    /// Sign in as a user for support, read-only (returns a one-time handoff ticket)
+    ///
+    /// - Remark: HTTP `POST /api/admin/impersonations`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)`.
+    func adminStartImpersonation(_ input: Operations.AdminStartImpersonation.Input) async throws -> Operations.AdminStartImpersonation.Output
+    /// End a sign-in as a user
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/impersonations/{impersonationId}`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)`.
+    func adminStopImpersonation(_ input: Operations.AdminStopImpersonation.Input) async throws -> Operations.AdminStopImpersonation.Output
     /// Get Admin Mode of the current session
     ///
     /// - Remark: HTTP `GET /api/admin/mode`.
@@ -93,6 +103,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/github/link/complete`.
     /// - Remark: Generated from `#/paths//api/auth/github/link/complete/post(Auth_completeGithubLink)`.
     func authCompleteGithubLink(_ input: Operations.AuthCompleteGithubLink.Input) async throws -> Operations.AuthCompleteGithubLink.Output
+    /// The current impersonation session
+    ///
+    /// - Remark: HTTP `GET /api/auth/impersonation`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)`.
+    func authImpersonation(_ input: Operations.AuthImpersonation.Input) async throws -> Operations.AuthImpersonation.Output
+    /// Exchange a handoff ticket for the impersonation access token
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/exchange`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)`.
+    func authExchangeImpersonation(_ input: Operations.AuthExchangeImpersonation.Input) async throws -> Operations.AuthExchangeImpersonation.Output
+    /// End the current impersonation session
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/stop`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)`.
+    func authStopImpersonation(_ input: Operations.AuthStopImpersonation.Input) async throws -> Operations.AuthStopImpersonation.Output
     /// List linked external accounts
     ///
     /// - Remark: HTTP `GET /api/auth/linked-accounts`.
@@ -413,6 +438,32 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Sign in as a user for support, read-only (returns a one-time handoff ticket)
+    ///
+    /// - Remark: HTTP `POST /api/admin/impersonations`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)`.
+    public func adminStartImpersonation(
+        headers: Operations.AdminStartImpersonation.Input.Headers = .init(),
+        body: Operations.AdminStartImpersonation.Input.Body
+    ) async throws -> Operations.AdminStartImpersonation.Output {
+        try await adminStartImpersonation(Operations.AdminStartImpersonation.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// End a sign-in as a user
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/impersonations/{impersonationId}`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)`.
+    public func adminStopImpersonation(
+        path: Operations.AdminStopImpersonation.Input.Path,
+        headers: Operations.AdminStopImpersonation.Input.Headers = .init()
+    ) async throws -> Operations.AdminStopImpersonation.Output {
+        try await adminStopImpersonation(Operations.AdminStopImpersonation.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// Get Admin Mode of the current session
     ///
     /// - Remark: HTTP `GET /api/admin/mode`.
@@ -561,6 +612,33 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// The current impersonation session
+    ///
+    /// - Remark: HTTP `GET /api/auth/impersonation`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)`.
+    public func authImpersonation(headers: Operations.AuthImpersonation.Input.Headers = .init()) async throws -> Operations.AuthImpersonation.Output {
+        try await authImpersonation(Operations.AuthImpersonation.Input(headers: headers))
+    }
+    /// Exchange a handoff ticket for the impersonation access token
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/exchange`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)`.
+    public func authExchangeImpersonation(
+        headers: Operations.AuthExchangeImpersonation.Input.Headers = .init(),
+        body: Operations.AuthExchangeImpersonation.Input.Body
+    ) async throws -> Operations.AuthExchangeImpersonation.Output {
+        try await authExchangeImpersonation(Operations.AuthExchangeImpersonation.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// End the current impersonation session
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/stop`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)`.
+    public func authStopImpersonation(headers: Operations.AuthStopImpersonation.Input.Headers = .init()) async throws -> Operations.AuthStopImpersonation.Output {
+        try await authStopImpersonation(Operations.AuthStopImpersonation.Input(headers: headers))
     }
     /// List linked external accounts
     ///
