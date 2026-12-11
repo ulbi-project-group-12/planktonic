@@ -22,6 +22,7 @@ import { SessionRepository } from '../../src/modules/auth/session/session.reposi
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasskeyRepository } from '../../src/modules/auth/passkey/passkey.repository.js';
+import { SettingsTestingModule } from '../../src/core/settings/settings.testing.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000001';
@@ -71,7 +72,7 @@ function signAccess(sid: string = currentSessionId, sub: string = userId): strin
 }
 
 beforeAll(async () => {
-  const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+  const moduleRef = await Test.createTestingModule({ imports: [AuthModule, SettingsTestingModule] })
     .overrideProvider(ConfigService)
     .useValue({ get: () => accessSecret })
     .overrideProvider(LoginAttemptsConnection)

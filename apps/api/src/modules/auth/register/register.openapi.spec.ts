@@ -12,9 +12,10 @@ import { GithubOAuthRepository } from '../github/github.repository.js';
 import { TwoFactorRepository } from '../two-factor/two-factor.repository.js';
 import { PasskeyRepository } from '../passkey/passkey.repository.js';
 import { RegisterRepository } from './register.repository.js';
+import { SettingsTestingModule } from '../../../core/settings/settings.testing.js';
 
 it('documents the registration request and current responses', async () => {
-  const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+  const moduleRef = await Test.createTestingModule({ imports: [AuthModule, SettingsTestingModule] })
     .overrideProvider(RegisterRepository)
     .useValue({})
     .overrideProvider(LoginRepository)

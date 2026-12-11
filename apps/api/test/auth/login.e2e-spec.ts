@@ -18,6 +18,7 @@ import { EmailVerificationRepository } from '../../src/modules/auth/email-verifi
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasskeyRepository } from '../../src/modules/auth/passkey/passkey.repository.js';
+import { SettingsTestingModule } from '../../src/core/settings/settings.testing.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
@@ -36,7 +37,7 @@ let passwordHash: string;
 
 beforeAll(async () => {
   passwordHash = await hash(request.password);
-  const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+  const moduleRef = await Test.createTestingModule({ imports: [AuthModule, SettingsTestingModule] })
     .overrideProvider(ConfigService)
     .useValue({
       get: (key: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET') =>

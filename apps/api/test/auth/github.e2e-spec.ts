@@ -21,6 +21,7 @@ import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-atte
 import { LoginRepository } from '../../src/modules/auth/login/login.repository.js';
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
+import { SettingsTestingModule } from '../../src/core/settings/settings.testing.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000001';
@@ -87,7 +88,7 @@ const redis = fakeRedis();
 
 beforeAll(async () => {
   const store = new GithubOAuthStore(redis);
-  const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+  const moduleRef = await Test.createTestingModule({ imports: [AuthModule, SettingsTestingModule] })
     .overrideProvider(ConfigService)
     .useValue({
       get: (key: string) =>
