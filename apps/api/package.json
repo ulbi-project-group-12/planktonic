@@ -57,6 +57,7 @@
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
     "socket.io": "catalog:",
+    "web-push": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -65,6 +66,7 @@
     "@nestjs/testing": "catalog:",
     "@swc/core": "catalog:",
     "@types/node": "catalog:",
+    "@types/web-push": "catalog:",
     "eslint": "catalog:",
     "socket.io-client": "catalog:",
     "tsx": "catalog:",

@@ -46,6 +46,9 @@ export const ERROR_MESSAGES = {
   'app.client_invalid': 'X-Client must be ios or android',
   'app.version_invalid': 'X-App-Version must be a version like 1.4.0',
 
+  // Web push (UL-361).
+  'push.not_configured': 'Push notifications are not set up on this server',
+
   'auth.unauthorized': 'Unauthorized',
   'auth.invalid_credentials': 'Invalid email or password',
   'auth.too_many_login_attempts': 'Too many login attempts',

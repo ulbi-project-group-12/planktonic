@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import webPush from 'web-push';
 import { appPublicUrl, resolveMailTransport, validateEnv } from './env.js';
 
 /** The message validateEnv throws for `raw`; fails the test if it does not throw. */
@@ -558,5 +559,71 @@ describe('native app settings (UL-493)', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
+});
+
+describe('web push settings (UL-361)', () => {
+  // A throwaway pair made per run, never a real deployment's key.
+  const { publicKey, privateKey } = webPush.generateVAPIDKeys();
+  const VAPID_SUBJECT = 'mailto:ops@example.com';
+
+  it('reads a full VAPID set', () => {
+    expect(
+      validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        VAPID_PUBLIC_KEY: publicKey,
+        VAPID_PRIVATE_KEY: privateKey,
+        VAPID_SUBJECT,
+      }),
+    ).toMatchObject({
+      VAPID_PUBLIC_KEY: publicKey,
+      VAPID_PRIVATE_KEY: privateKey,
+      VAPID_SUBJECT,
+    });
+  });
+
+  it('leaves web push off when all three are empty', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      VAPID_PUBLIC_KEY: '',
+      VAPID_PRIVATE_KEY: '',
+      VAPID_SUBJECT: '',
+    });
+    expect(env.VAPID_PUBLIC_KEY).toBeUndefined();
+  });
+
+  it('refuses half a set', () => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, VAPID_PUBLIC_KEY: publicKey })).toContain(
+      'VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together',
+    );
+  });
+
+  it("refuses a public key that is not the private key's pair", () => {
+    const other = webPush.generateVAPIDKeys();
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        VAPID_PUBLIC_KEY: other.publicKey,
+        VAPID_PRIVATE_KEY: privateKey,
+        VAPID_SUBJECT,
+      }),
+    ).toContain('VAPID_PUBLIC_KEY: does not match VAPID_PRIVATE_KEY');
+  });
+
+  it('refuses swapped keys and a subject that is neither mailto: nor https, without echoing them', () => {
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      VAPID_PUBLIC_KEY: privateKey,
+      VAPID_PRIVATE_KEY: publicKey,
+      VAPID_SUBJECT: 'ops@example.com',
+    });
+    expect(message).toContain('VAPID_PUBLIC_KEY: must be a 65-byte base64url key');
+    expect(message).toContain('VAPID_PRIVATE_KEY: must be a 32-byte base64url key');
+    expect(message).toContain('VAPID_SUBJECT: must be a mailto: address or an https URL');
+    expect(message).not.toContain(privateKey);
   });
 });

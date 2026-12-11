@@ -14,6 +14,7 @@ import {
 import { PRODUCT_SLUG } from '@app/config/product';
 import { createStore } from 'zustand/vanilla';
 import { forgetProfileLocale } from '@/shared/i18n';
+import { dropBrowserPushSubscription } from '@/shared/lib/pwa';
 import {
   authGithubComplete,
   authLogin,
@@ -374,6 +375,8 @@ export async function signOut(): Promise<void> {
   // The saved language belonged to the account (UL-451); the switcher's cookie keeps the
   // language on screen for the next visitor.
   forgetProfileLocale();
+  // Web push belonged to the account (UL-361): the next person on this browser must not get it.
+  void dropBrowserPushSubscription();
   let localTimeout: ReturnType<typeof setTimeout> | undefined;
   const localCleanup = new Promise<void>((resolve) => {
     localTimeout = setTimeout(() => {

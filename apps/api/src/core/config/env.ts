@@ -2,6 +2,7 @@
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
 import { APP_VERSION_PATTERN } from '@app/contracts';
+import { createECDH } from 'node:crypto';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
@@ -23,6 +24,42 @@ const storeUrl = () =>
       .pipe(z.url({ protocol: /^https$/ }))
       .optional(),
   );
+
+/** Bytes of a base64url VAPID key, or null when it is not base64url without padding. */
+function base64UrlBytes(value: string): number | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  return Buffer.from(value, 'base64url').length;
+}
+
+/**
+ * A VAPID key as `npx web-push generate-vapid-keys` prints it (UL-361): base64url without
+ * padding, `bytes` long once decoded (65 for the public P-256 point, 32 for the private scalar).
+ */
+const vapidKey = (bytes: number) =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => base64UrlBytes(value) === bytes, {
+        message: `must be a ${String(bytes)}-byte base64url key (generate with: npx web-push generate-vapid-keys)`,
+      })
+      .optional(),
+  );
+
+/**
+ * Whether `publicKey` is the P-256 public point of `privateKey` (both base64url). A key from
+ * another pair would let browsers subscribe and then have every push refused with 403.
+ */
+export function vapidKeysMatch(publicKey: string, privateKey: string): boolean {
+  try {
+    const ecdh = createECDH('prime256v1');
+    ecdh.setPrivateKey(Buffer.from(privateKey, 'base64url'));
+    return ecdh.getPublicKey().toString('base64url') === publicKey;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Decodes TWO_FACTOR_ENCRYPTION_KEY: standard base64 of exactly 32 bytes, as printed by
@@ -165,6 +202,22 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Web push (UL-361, apps/api/README.md): the server's VAPID key pair and the contact the push
+  // services may write to about this sender (`mailto:` or an https URL). The three come together
+  // (checked below); unset turns web push off: GET /api/push/config gives no key and the browser
+  // cannot subscribe.
+  VAPID_PUBLIC_KEY: vapidKey(65),
+  VAPID_PRIVATE_KEY: vapidKey(32),
+  VAPID_SUBJECT: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^(mailto:\S+@\S+|https:\/\/\S+)$/, {
+        message: 'must be a mailto: address or an https URL',
+      })
+      .optional(),
+  ),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
@@ -305,9 +358,35 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+// Half a VAPID set would silently leave web push off; a typo should stop the api instead.
+const vapidComplete = twoFactorKeyed
+  .refine(
+    (env) => {
+      const set = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].filter(
+        (value) => value !== undefined,
+      );
+      return set.length === 0 || set.length === 3;
+    },
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message:
+        'VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together or not at all',
+    },
+  )
+  .refine(
+    (env) =>
+      env.VAPID_PUBLIC_KEY === undefined ||
+      env.VAPID_PRIVATE_KEY === undefined ||
+      vapidKeysMatch(env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY),
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message: 'does not match VAPID_PRIVATE_KEY (generate both together)',
+    },
+  );
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = twoFactorKeyed.safeParse(raw);
+  const result = vapidComplete.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,
