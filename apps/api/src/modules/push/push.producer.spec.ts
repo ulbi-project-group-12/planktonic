@@ -1,0 +1,24 @@
+import type { Queue } from 'bullmq';
+import { describe, expect, it, vi } from 'vitest';
+import { PUSH_DELAY_MS, PUSH_MESSAGE_JOB, PushProducer } from './push.producer.js';
+
+describe('PushProducer', () => {
+  it('queues one delayed job per message, keyed by the message id', async () => {
+    const add = vi.fn().mockResolvedValue({});
+    const producer = new PushProducer({ add } as unknown as Queue<{ messageId: string }>);
+
+    await producer.messageCreated('message-1');
+    expect(add).toHaveBeenCalledExactlyOnceWith(
+      PUSH_MESSAGE_JOB,
+      { messageId: 'message-1' },
+      { jobId: 'message-message-1', delay: PUSH_DELAY_MS },
+    );
+  });
+
+  it('never fails the send when Redis is down', async () => {
+    const add = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
+    const producer = new PushProducer({ add } as unknown as Queue<{ messageId: string }>);
+
+    await expect(producer.messageCreated('message-1')).resolves.toBeUndefined();
+  });
+});
