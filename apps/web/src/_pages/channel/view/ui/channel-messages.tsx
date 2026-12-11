@@ -18,8 +18,9 @@ import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message
 import { useMarkRead } from '@/features/mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
-import { Button, Spinner, Typography } from '@/shared/ui';
+import { Button, Separator, Spinner, Typography } from '@/shared/ui';
 import { getNewMessagesStore } from '../model/new-messages';
+import { dividerRowKey, useNewMessagesDivider } from '../model/new-divider';
 import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
@@ -214,6 +215,9 @@ export function ChannelMessages({
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
     [confirmed, pendingSends, currentUserId],
   );
+  // «New» stands above the first message that was unread when the channel was opened (UL-232).
+  const firstUnreadSeq = useNewMessagesDivider(channelId);
+  const dividerKey = dividerRowKey(rows, firstUnreadSeq, hasNextPage);
   // Moving the first index back by the number of prepended rows keeps the reading position.
   const firstItemIndex = INITIAL_ITEM_INDEX + (messages.data?.offset ?? 0);
 
@@ -797,7 +801,16 @@ export function ChannelMessages({
             deferredOlderChannelRef.current = undefined;
           }
         }}
-        itemContent={(_, row) => <div className="py-0.5">{renderFeedRow(row)}</div>}
+        itemContent={(_, row) => (
+          <div className="py-0.5">
+            {row.key === dividerKey ? (
+              <Separator tone="brand" section decorative={false} className="my-2 px-3">
+                {t('newDivider')}
+              </Separator>
+            ) : null}
+            {renderFeedRow(row)}
+          </div>
+        )}
       />
       {editingId !== undefined && !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.
