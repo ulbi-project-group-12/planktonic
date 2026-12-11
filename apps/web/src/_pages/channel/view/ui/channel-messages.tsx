@@ -145,12 +145,19 @@ interface ReadingPosition {
   top: number;
 }
 
+/**
+ * The first message row on screen. A virtual list renders the rows of a new scroll offset a frame
+ * or more after the scroll: until then the rows in the DOM can all lie outside the viewport, and
+ * none of them is where the reader is, so there is no position to read.
+ */
 function readPosition(scroller: HTMLElement, channelId: string): ReadingPosition | undefined {
-  const top = scroller.getBoundingClientRect().top;
+  const { top, bottom } = scroller.getBoundingClientRect();
   for (const row of scroller.querySelectorAll<HTMLElement>('[data-message-seq]')) {
     const rect = row.getBoundingClientRect();
     const seq = row.dataset.messageSeq;
-    if (seq && rect.bottom > top) return { channelId, seq, top: rect.top - top };
+    if (seq && rect.bottom > top) {
+      return rect.top < bottom ? { channelId, seq, top: rect.top - top } : undefined;
+    }
   }
   return undefined;
 }
@@ -566,6 +573,25 @@ export function ChannelMessages({
       loadOlder();
     }
   }, [channelId, isFetching, isFetchNextPageError, loadOlder]);
+
+  // The position kept across a prepend is the one the reader sees when the older page lands. The
+  // one read when the request starts can be stale: Home or a fling reaches the top before the list
+  // renders the rows there, and no scroll event follows to read it again. So while an older page
+  // loads, the position is read on every frame; the last one before the page commits is kept.
+  useLayoutEffect(() => {
+    if (!messages.isFetchingNextPage) return;
+    let frame = 0;
+    const track = () => {
+      const scroller = scrollerRef.current;
+      const position = scroller ? readPosition(scroller, channelId) : undefined;
+      if (position) readingPositionRef.current = position;
+      frame = requestAnimationFrame(track);
+    };
+    frame = requestAnimationFrame(track);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [channelId, messages.isFetchingNextPage]);
 
   const oldestSeq = messages.data?.messages[0]?.seq;
   const previousOldestRef = useRef<{ channelId: string; seq: string | undefined } | undefined>(
@@ -1137,7 +1163,8 @@ export function ChannelMessages({
         }}
         onScroll={(event) => {
           if (messages.isFetchingNextPage) {
-            readingPositionRef.current = readPosition(event.currentTarget, channelId);
+            const position = readPosition(event.currentTarget, channelId);
+            if (position) readingPositionRef.current = position;
           }
           atBottomRef.current = isAtBottom(event.currentTarget);
           const isReadingHistory = !atBottomRef.current;

@@ -45,8 +45,10 @@ import { WorkspaceSlug } from './workspace.js';
  *
  * ## Events
  *
- * Server → client: {@link ServerToClientEvents}. Client → server: none
- * ({@link ClientToServerEvents}); every write goes over REST.
+ * Server → client: {@link ServerToClientEvents}. Client → server: {@link ClientToServerEvents},
+ * transient signals only (`typing`, UL-240); every write that is stored goes over REST. The server
+ * checks every client event on its own (STACK §4.6), not just the handshake, and drops one it does
+ * not allow without an answer.
  */
 
 /** The Socket.IO endpoint, on the same origin as the page and `/api`. */
@@ -123,6 +125,18 @@ export const READ_UPDATED_EVENT = 'read:updated';
 export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
+/** Both directions: the client says it is typing, the server relays it to the other readers. */
+export const TYPING_EVENT = 'typing';
+
+/**
+ * How often a client may send `typing` while its user keeps typing in one channel (STACK §4.5),
+ * and how long a receiver shows the indicator after the last `typing` from that user. The window
+ * is longer than the interval, so a steady typist never blinks out; an explicit "stopped" signal
+ * is not needed (UL-240, UL-241): the receiver lets the indicator expire, and clears it at once
+ * when that user's `message:new` arrives in the channel.
+ */
+export const TYPING_SEND_INTERVAL_MS = 3_000;
+export const TYPING_EXPIRES_AFTER_MS = 5_000;
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -224,6 +238,34 @@ export const ChannelUpdatedEvent = z.object({
 });
 
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
+
+/**
+ * `typing` from the client: "my user is typing in this channel". Sent at most once per
+ * {@link TYPING_SEND_INTERVAL_MS} while the user types (the server rate limit arrives with
+ * UL-417). The server checks on every event that the user may post in the channel and that this
+ * socket's session is still live; otherwise it drops the event silently. Nothing is stored.
+ */
+export const TypingRequest = z.object({
+  channelId: z.uuid(),
+});
+
+export type TypingRequest = z.infer<typeof TypingRequest>;
+
+/**
+ * `typing` to the client: `userId` is typing in `channelId`. Relayed as `volatile` (a socket that
+ * cannot take it right now simply misses it) to the live sessions of the channel's other readers
+ * on every instance, never to the typing user's own sockets. Show it for
+ * {@link TYPING_EXPIRES_AFTER_MS} after the last one; nothing is stored and nothing is caught up
+ * after a client reconnect. Between replicas it rides the adapter's Redis stream like every
+ * broadcast, so a replica whose stream reads stalled can still deliver one late once it resumes:
+ * the indicator then shows for at most the expiry window, and that user's `message:new` clears it.
+ */
+export const TypingEvent = z.object({
+  channelId: z.uuid(),
+  userId: z.uuid(),
+});
+
+export type TypingEvent = z.infer<typeof TypingEvent>;
 
 /**
  * `file:ready`: the worker settled an image attached to one of the channel's messages (UL-268):
@@ -440,6 +482,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [TYPING_EVENT]: (event: TypingEvent) => void;
   [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
   [PRESENCE_CHANGED_EVENT]: (event: PresenceChangedEvent) => void;
   [THREAD_REPLY_NEW_EVENT]: (event: ThreadReplyNewEvent) => void;
@@ -479,11 +522,17 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [MENTION_NEW_EVENT]: MentionNewEvent,
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [TYPING_EVENT]: TypingEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
   [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };
 
-/** Client → server events. None yet: sending goes over REST, the socket only delivers. */
-export type ClientToServerEvents = Record<string, never>;
+/**
+ * Client → server events: transient signals only, never data that is stored (that goes over
+ * REST). The payload is `unknown` on the server, which validates it with the schema.
+ */
+export interface ClientToServerEvents {
+  [TYPING_EVENT]: (request: TypingRequest) => void;
+}

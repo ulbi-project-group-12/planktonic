@@ -19,6 +19,7 @@ import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
 import { MessageComposer, type MentionSource } from './message-composer';
+import { TypingIndicator } from './typing-indicator';
 import { ThreadPanel } from './thread-panel';
 
 interface ChannelViewProps {
@@ -265,6 +266,7 @@ export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: Chan
               return document.activeElement === input;
             }}
           />
+          <TypingIndicator workspaceSlug={workspaceSlug} channelId={channelId} />
           {isDirectMessage && peer?.active !== true ? (
             <Typography color="text-secondary" role="status">
               {t('directMessageUnavailable')}

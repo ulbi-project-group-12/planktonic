@@ -3193,16 +3193,20 @@ describe('ChannelView', () => {
     const restore = layOutFeed();
     let scroller: HTMLElement | undefined;
     const originalRect = Element.prototype.getBoundingClientRect;
-    // Every row sits 500 px below the top of the feed, moved by the feed's own scroll position.
+    // The feed is the 300 px window of `layOutFeed`; every row sits 100 px below its top, moved by
+    // the feed's own scroll position, so the reader has a row on screen to keep.
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
     ) {
+      if (scroller && this === scroller)
+        return DOMRect.fromRect({ x: 0, y: 0, width: 100, height: 300 });
       if (!(this instanceof HTMLElement) || !this.dataset.messageSeq || !scroller) {
         return originalRect.call(this);
       }
-      const top = 500 - scroller.scrollTop;
+      const top = 100 - scroller.scrollTop;
       return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 60 });
     });
+    let lookups: MockInstance<Element['querySelector']> | undefined;
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 0;
     // Frames run only when the test says so, from the history load on.
@@ -3242,7 +3246,12 @@ describe('ChannelView', () => {
         ).toHaveLength(2);
       });
 
+      // The restore starts: it looks its anchor row up by seq.
+      lookups = vi.spyOn(Element.prototype, 'querySelector');
       flushFrame();
+      expect(
+        lookups.mock.calls.some(([selector]) => selector.startsWith('[data-message-seq=')),
+      ).toBe(true);
       // The reader scrolls while the rows are still being measured.
       fireEvent.wheel(feed);
       feed.scrollTop = 250;
@@ -3251,7 +3260,123 @@ describe('ChannelView', () => {
 
       expect(feed.scrollTop).toBe(250);
     } finally {
+      lookups?.mockRestore();
       for (const spy of heldFrames) spy.mockRestore();
+      rect.mockRestore();
+      restore();
+    }
+  });
+
+  it('keeps the last on-screen position read while an older page loads', async () => {
+    const channel = await postChannel({ name: 'track-while-loading' });
+    for (let i = 1; i <= 51; i += 1) await postMessage(channel.id, `old ${String(i)}`);
+    let releasePage = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releasePage = resolve;
+    });
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        if (new URL(request.url).searchParams.get('beforeSeq') === null) return undefined;
+        await gate;
+        return undefined;
+      }),
+    );
+    const restore = layOutFeed();
+    let scroller: HTMLElement | undefined;
+    // Moves the rendered rows without a scroll, as a list does when it renders a new range late.
+    let shift = 0;
+    const originalRect = Element.prototype.getBoundingClientRect;
+    // The feed is the 300 px window of `layOutFeed`; the rendered rows stack 60 px apart from its
+    // top, moved by the feed's own scroll position.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (scroller && this === scroller) {
+        return DOMRect.fromRect({ x: 0, y: 0, width: 100, height: 300 });
+      }
+      if (!(this instanceof HTMLElement) || !this.dataset.messageSeq || !scroller) {
+        return originalRect.call(this);
+      }
+      const index = [...scroller.querySelectorAll('[data-message-seq]')].indexOf(this);
+      const top = shift + index * 60 - scroller.scrollTop;
+      return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 60 });
+    });
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    // Frames run only when the test says so, from the history load on.
+    const holdFrames = () => [
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        nextFrame += 1;
+        frames.set(nextFrame, callback);
+        return nextFrame;
+      }),
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+        frames.delete(id);
+      }),
+    ];
+    let heldFrames: { mockRestore: () => void }[] = [];
+    const flushFrame = () => {
+      const pending = [...frames.values()];
+      frames.clear();
+      act(() => {
+        for (const callback of pending) callback(performance.now());
+      });
+    };
+    const seqAt = (index: number) =>
+      scroller?.querySelectorAll<HTMLElement>('[data-message-seq]')[index]?.dataset.messageSeq;
+    let lookups: MockInstance<Element['querySelector']> | undefined;
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      scroller = feed;
+      await within(feed).findByText('old 51');
+      // Near the top, but not yet close enough to read history: the oldest rows are rendered.
+      feed.scrollTop = 130;
+      fireEvent.scroll(feed);
+      await within(feed).findByText('old 2');
+      heldFrames = holdFrames();
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      await waitFor(() => {
+        expect(queryClient.getQueryState(messagesQueryKey(channel.id))?.fetchStatus).toBe(
+          'fetching',
+        );
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('status', { name: 'Loading older messages' })).toBeInTheDocument();
+      });
+
+      // The feed moves with no scroll event: the second row is now the first one on screen.
+      feed.scrollTop = 90;
+      flushFrame();
+      const kept = seqAt(1);
+      expect(kept).toBeDefined();
+      // The rows of a new range are not rendered yet: none is on screen, so nothing is read.
+      shift = 1000;
+      flushFrame();
+      shift = 0;
+
+      lookups = vi.spyOn(Element.prototype, 'querySelector');
+      releasePage();
+      await waitFor(() => {
+        expect(
+          queryClient.getQueryData<InfiniteData<unknown>>(messagesQueryKey(channel.id))?.pages,
+        ).toHaveLength(2);
+      });
+      for (let frame = 0; frame < 6; frame += 1) flushFrame();
+
+      const anchorLookups = lookups.mock.calls
+        .map(([selector]) => selector)
+        .filter((selector) => selector.startsWith('[data-message-seq='));
+      expect(anchorLookups).toContain(`[data-message-seq="${String(kept)}"]`);
+      expect(new Set(anchorLookups).size).toBe(1);
+      // The kept row is back where the reader saw it: 30 px above the top of the feed.
+      const row = feed.querySelector<HTMLElement>(`[data-message-seq="${String(kept)}"]`);
+      expect(row?.getBoundingClientRect().top).toBe(-30);
+    } finally {
+      lookups?.mockRestore();
+      for (const spy of heldFrames) spy.mockRestore();
+      releasePage();
       rect.mockRestore();
       restore();
     }
@@ -3277,15 +3402,21 @@ describe('ChannelView', () => {
     );
     const restore = layOutFeed();
     const originalRect = Element.prototype.getBoundingClientRect;
-    // Rows sit 500 px below the top of their feed, so the reader has a position to keep.
+    // Each feed is the 300 px window of `layOutFeed`; rows sit 100 px below its top, so the reader
+    // has a row on screen whose position is kept.
+    let rowsReadOnScreen = 0;
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
     ) {
+      if (this instanceof HTMLElement && this.getAttribute('role') === 'log') {
+        return DOMRect.fromRect({ x: 0, y: 0, width: 100, height: 300 });
+      }
       const feed = this.closest<HTMLElement>('[role="log"]');
       if (!(this instanceof HTMLElement) || !this.dataset.messageSeq || !feed) {
         return originalRect.call(this);
       }
-      const top = 500 - feed.scrollTop;
+      const top = 100 - feed.scrollTop;
+      if (top + 60 > 0 && top < 300) rowsReadOnScreen += 1;
       return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 60 });
     });
     let lookups: MockInstance<Element['querySelector']> | undefined;
@@ -3304,6 +3435,8 @@ describe('ChannelView', () => {
       await waitFor(() => {
         expect(historyRead).toHaveBeenCalledOnce();
       });
+      // The previous channel did record a position: a row on screen was read for it.
+      expect(rowsReadOnScreen).toBeGreaterThan(0);
 
       // Restoring a position looks its anchor row up by seq; seq 44 also exists in the next channel.
       lookups = vi.spyOn(Element.prototype, 'querySelector');
