@@ -21,6 +21,7 @@ export const ERROR_MESSAGES = {
   'access.forbidden': 'Forbidden',
   'server.internal': 'Internal server error',
   'service.unavailable': 'Service unavailable',
+  'service.maintenance': 'The service is in maintenance; changes are paused',
 
   // A request that failed its contract: the top-level code of every validation 400.
   'validation.failed': 'Validation failed',
@@ -92,6 +93,28 @@ export const ERROR_MESSAGES = {
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
+
+  // Platform admin (ADR-0007).
+  'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
+  'platform.admin_has_no_workspace_roles':
+    'A platform admin account cannot create or join workspaces',
+  'platform.admin_mode_required':
+    'Confirm with your authentication code to open the platform admin',
+  'settings.unknown_key': 'Unknown setting',
+  'settings.env_only': 'This setting is set only in the environment',
+  'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',
+  'settings.reason_required': 'Give a reason for this change',
+  'settings.invalid_value': 'Invalid setting value',
+  'settings.not_restorable': 'This journal record cannot be restored',
+  'impersonation.read_only': 'Signed in as the user for support: nothing can be changed',
+  'impersonation.forbidden': 'Not available while signed in as the user for support',
+  'impersonation.target_forbidden':
+    'Support cannot sign in as this account (a platform admin, yourself or a deactivated user)',
+  'impersonation.already_active': 'You are already signed in as a user; stop that first',
+  'impersonation.handoff_invalid': 'This sign-in ticket is unknown, used or expired',
+  'impersonation.not_found': 'No such active sign-in as a user',
+  'platform.two_factor_locked':
+    'Two-factor authentication cannot be turned off while the account is a platform admin',
 
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',

@@ -1,0 +1,19 @@
+# compose.livekit.yml on a laptop (UL-439), for the local check in docs/prod-compose.md:
+#
+#   docker compose --env-file .env.livekit -f compose.livekit.yml -f compose.livekit.local.yml up -d
+#   scripts/check-livekit.sh
+#
+# - NODE_IP: LiveKit advertises loopback in its ICE candidates instead of the public address
+#   it would find through STUN, so clients on the same machine reach it directly.
+# - UDP_PORT: media on one UDP port (7882) instead of the 50000-60000 range. Docker Desktop
+#   forwards the ports a host-network container listens on to the Mac, and a single fixed port
+#   is what that forwarding handles reliably.
+#
+# Docker Desktop needs "Enable host networking" (Settings > Resources > Network); the host is
+# then its Linux VM.
+
+services:
+  livekit:
+    environment:
+      NODE_IP: ${LIVEKIT_NODE_IP:-127.0.0.1}
+      UDP_PORT: '7882'
