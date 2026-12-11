@@ -23,6 +23,7 @@ import {
   ProjectKeyParamsSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   TaskKeyParamsSchema,
+  TaskMentionsQuerySchema,
   type TaskResponse,
   type TaskStatus,
   UpdateChannelMemberRoleRequestSchema,
@@ -806,6 +807,34 @@ function createTaskHandlers(
           // The list pays no per-row channel access check: sourceMessage stays out entirely.
           .map(toTaskResponse);
         return HttpResponse.json(items);
+      },
+    ),
+    // Before `tasks/:taskKey`, like the api route: `mentions` is not a task key (UL-291).
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+      ({ params, request }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsedQuery = TaskMentionsQuerySchema.safeParse({
+          keys: new URL(request.url).searchParams.get('keys') ?? undefined,
+        });
+        if (!parsedQuery.success) {
+          return validationFailed(parsedQuery.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        // Missing and hidden tasks are both just absent, and so is an unknown project.
+        if (!findProject(slug, key)) return HttpResponse.json([]);
+        const found = parsedQuery.data.keys
+          .map((taskKey) => findTask(slug, key, taskKey))
+          .filter((task) => task !== undefined)
+          .sort((a, b) => a.number - b.number)
+          .map((task) => {
+            const { key: taskKey, title, status } = toTaskResponse(task);
+            return { key: taskKey, title, status };
+          });
+        return HttpResponse.json(found);
       },
     ),
     http.get<{ slug: string; key: string; taskKey: string }>(

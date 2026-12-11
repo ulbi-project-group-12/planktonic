@@ -68,7 +68,8 @@ interface ChannelMessagesProps {
   channelType?: ChannelType;
   /**
    * The key of the project the channel belongs to, `null` for a DM or a group: the
-   * create-task dialog prefills its project selector with it (UL-283).
+   * create-task dialog prefills its project selector with it (UL-283), and the feed links
+   * this project's task keys in message text (UL-290).
    */
   channelProjectKey?: string | null;
   /**
@@ -653,6 +654,7 @@ export function ChannelMessages({
           tabIndex={-1}
           className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
           workspaceSlug={workspaceSlug}
+          projectKey={channelProjectKey}
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
@@ -675,6 +677,8 @@ export function ChannelMessages({
       return (
         <MessageRow
           message={message}
+          workspaceSlug={workspaceSlug}
+          projectKey={channelProjectKey}
           authorName={ownName}
           isOwnMessage
           timeAccessories={
@@ -693,6 +697,8 @@ export function ChannelMessages({
     return (
       <MessageRow
         message={message}
+        workspaceSlug={workspaceSlug}
+        projectKey={channelProjectKey}
         authorName={ownName}
         isOwnMessage
         timeAccessories={
