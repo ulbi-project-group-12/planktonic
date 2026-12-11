@@ -26,7 +26,7 @@ export class VoiceController {
   @ApiOperation({
     summary: "Get a join token for the channel's voice room",
     description:
-      'A LiveKit token for the room `ch_<channelId>` only, valid for 10 minutes: connect with it ' +
+      'A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it ' +
       'before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read ' +
       'the channel.',
     operationId: 'Voice_createToken',

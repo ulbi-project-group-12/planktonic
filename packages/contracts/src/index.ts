@@ -382,7 +382,8 @@ export {
   UserName,
 } from './user.js';
 export {
-  VOICE_ROOM_PREFIX,
+  VOICE_CHANNEL_ROOM_PREFIX,
+  VOICE_ROOM_ENV_PATTERN,
   VOICE_TOKEN_TTL_SECONDS,
   type VoiceTokenParams,
   VoiceTokenParamsSchema,

@@ -14,6 +14,7 @@ const LIVEKIT = {
   LIVEKIT_URL: 'wss://voice.example.com',
   LIVEKIT_API_KEY: 'test-key',
   LIVEKIT_API_SECRET: 'test-only-livekit-secret-of-32-chars',
+  LIVEKIT_ROOM_PREFIX: 'staging',
 } as const;
 
 const WORKSPACE_ID = '0193a4f2-0000-7000-8000-000000000001';
@@ -103,7 +104,18 @@ describe('VoiceService.issueToken (UL-441)', () => {
 
   it.each([
     ['nothing is configured', {}],
-    ['the values are blank', { LIVEKIT_URL: ' ', LIVEKIT_API_KEY: ' ', LIVEKIT_API_SECRET: ' ' }],
+    [
+      'the values are blank',
+      { LIVEKIT_URL: ' ', LIVEKIT_API_KEY: ' ', LIVEKIT_API_SECRET: ' ', LIVEKIT_ROOM_PREFIX: ' ' },
+    ],
+    [
+      'the room prefix is missing',
+      {
+        LIVEKIT_URL: LIVEKIT.LIVEKIT_URL,
+        LIVEKIT_API_KEY: LIVEKIT.LIVEKIT_API_KEY,
+        LIVEKIT_API_SECRET: LIVEKIT.LIVEKIT_API_SECRET,
+      },
+    ],
   ])('answers 503 when %s', async (_case, env) => {
     const { service } = setup({ env });
 
@@ -120,13 +132,13 @@ describe('VoiceService.issueToken (UL-441)', () => {
     expect((await failure(service.issueToken('team', CHANNEL_ID, USER))).status).toBe(404);
   });
 
-  it('issues a 10-minute token for ch_<channelId> only, with explicit grants', async () => {
+  it('issues a 10-minute token for <env>:ch_<channelId> only, with explicit grants', async () => {
     const { service } = setup();
 
     const response = VoiceTokenResponseSchema.parse(
       await service.issueToken('team', CHANNEL_ID, USER),
     );
-    const room = `ch_${CHANNEL_ID.toLowerCase()}`;
+    const room = `staging:ch_${CHANNEL_ID.toLowerCase()}`;
     expect(response).toMatchObject({ url: LIVEKIT.LIVEKIT_URL, room });
 
     // Verifies the signature with the configured pair, as the LiveKit server does.
@@ -170,9 +182,25 @@ describe('VoiceService.issueToken (UL-441)', () => {
     const verifier = new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, LIVEKIT.LIVEKIT_API_SECRET);
     const firstRoom = (await verifier.verify(first.token)).video?.room;
     const secondRoom = (await verifier.verify(second.token)).video?.room;
-    expect(firstRoom).toBe(`ch_${CHANNEL_ID.toLowerCase()}`);
-    expect(secondRoom).toBe(`ch_${OTHER_CHANNEL_ID}`);
+    expect(firstRoom).toBe(`staging:ch_${CHANNEL_ID.toLowerCase()}`);
+    expect(secondRoom).toBe(`staging:ch_${OTHER_CHANNEL_ID}`);
     expect(firstRoom).not.toBe(secondRoom);
+  });
+
+  it('puts the configured environment prefix into the room the token opens', async () => {
+    const staging = await setup().service.issueToken('team', CHANNEL_ID, USER);
+    const prod = await setup({
+      env: { ...LIVEKIT, LIVEKIT_ROOM_PREFIX: 'prod' },
+    }).service.issueToken('team', CHANNEL_ID, USER);
+
+    const verifier = new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, LIVEKIT.LIVEKIT_API_SECRET);
+    const stagingRoom = (await verifier.verify(staging.token)).video?.room;
+    const prodRoom = (await verifier.verify(prod.token)).video?.room;
+    expect(stagingRoom).toBe(`staging:ch_${CHANNEL_ID.toLowerCase()}`);
+    expect(prodRoom).toBe(`prod:ch_${CHANNEL_ID.toLowerCase()}`);
+    expect(prod.room).toBe(prodRoom);
+    // The same channel on a shared LiveKit server: staging and prod never meet in one room.
+    expect(stagingRoom).not.toBe(prodRoom);
   });
 
   it('signs with the configured secret: another secret does not verify the token', async () => {

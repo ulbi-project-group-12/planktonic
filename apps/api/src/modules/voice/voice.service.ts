@@ -80,12 +80,14 @@ export class VoiceService {
     const url = this.config.get('LIVEKIT_URL', { infer: true });
     const apiKey = this.config.get('LIVEKIT_API_KEY', { infer: true });
     const apiSecret = this.config.get('LIVEKIT_API_SECRET', { infer: true });
+    // Staging and prod share one LiveKit server, so every room name starts with this env prefix.
+    const roomPrefix = this.config.get('LIVEKIT_ROOM_PREFIX', { infer: true });
     // `ConfigService.get` may return a raw blank process.env value; blank means voice is off.
-    if (!url?.trim() || !apiKey?.trim() || !apiSecret?.trim()) {
+    if (!url?.trim() || !apiKey?.trim() || !apiSecret?.trim() || !roomPrefix?.trim()) {
       throw apiError(503, 'voice.unavailable');
     }
 
-    const room = voiceRoomName(channel.id);
+    const room = voiceRoomName(roomPrefix, channel.id);
     const token = new AccessToken(apiKey, apiSecret, {
       // The user id: UL-442 removes a participant by it when they lose access to the channel.
       identity: user.id,

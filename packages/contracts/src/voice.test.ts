@@ -4,16 +4,27 @@ import { VoiceTokenResponseSchema, voiceRoomName } from './voice.js';
 const CHANNEL_ID = '0193A4F2-7C1D-7B3E-8F00-123456789ABC';
 
 describe('voiceRoomName', () => {
-  it('is ch_ and the channel id in lowercase', () => {
-    expect(voiceRoomName(CHANNEL_ID)).toBe('ch_0193a4f2-7c1d-7b3e-8f00-123456789abc');
+  it('is <env>:ch_ and the channel id in lowercase', () => {
+    expect(voiceRoomName('prod', CHANNEL_ID)).toBe('prod:ch_0193a4f2-7c1d-7b3e-8f00-123456789abc');
   });
+
+  it('gives each environment its own room for the same channel', () => {
+    expect(voiceRoomName('staging', CHANNEL_ID)).not.toBe(voiceRoomName('prod', CHANNEL_ID));
+  });
+
+  it.each(['', 'Prod', 'prod:', 'pr od', '1prod', 'a'.repeat(33)])(
+    'refuses the environment prefix %j',
+    (environment) => {
+      expect(() => voiceRoomName(environment, CHANNEL_ID)).toThrow();
+    },
+  );
 });
 
 describe('VoiceTokenResponseSchema', () => {
   const valid = {
     token: 'header.payload.signature',
     url: 'wss://voice.example.com',
-    room: voiceRoomName(CHANNEL_ID),
+    room: voiceRoomName('prod', CHANNEL_ID),
     expiresAt: '2026-12-10T12:10:00.000Z',
   };
 
@@ -29,7 +40,8 @@ describe('VoiceTokenResponseSchema', () => {
 
   it.each([
     ['an http server', { url: 'https://voice.example.com' }],
-    ['a room outside the channel rooms', { room: 'other' }],
+    ['a room without the environment prefix', { room: 'ch_0193a4f2-7c1d-7b3e-8f00-123456789abc' }],
+    ['a room outside the channel rooms', { room: 'prod:other' }],
     ['an empty token', { token: '' }],
     ['a date without time', { expiresAt: '2026-12-10' }],
   ])('rejects %s', (_case, patch) => {

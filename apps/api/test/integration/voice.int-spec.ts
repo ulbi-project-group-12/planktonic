@@ -126,14 +126,15 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
     expect(response.status).toBe(404);
   });
 
-  it('issues a channel member a 10-minute token that opens only ch_<channelId>', async () => {
+  it('issues a channel member a 10-minute token that opens only <env>:ch_<channelId>', async () => {
     const { admin, privateChannel } = await setup();
 
     const before = Math.floor(Date.now() / 1000);
     const response = await requestToken(admin.id, tokenPath(privateChannel.id.toUpperCase()));
     expect(response.status).toBe(200);
     const body = VoiceTokenResponseSchema.parse(await response.json());
-    const room = `ch_${privateChannel.id}`;
+    // vitest.integration.config.ts sets LIVEKIT_ROOM_PREFIX to int-test.
+    const room = `int-test:ch_${privateChannel.id}`;
     expect(body.room).toBe(room);
     expect(body.url).toBe(process.env.LIVEKIT_URL);
 
@@ -168,8 +169,8 @@ describe('POST /api/workspaces/:slug/channels/:channelId/voice/token (UL-441)', 
     const claims = await verifier().verify(
       VoiceTokenResponseSchema.parse(await response.json()).token,
     );
-    expect(claims.video?.room).toBe(`ch_${publicChannel.id}`);
-    expect(claims.video?.room).not.toBe(`ch_${privateChannel.id}`);
+    expect(claims.video?.room).toBe(`int-test:ch_${publicChannel.id}`);
+    expect(claims.video?.room).not.toBe(`int-test:ch_${privateChannel.id}`);
   });
 
   it('refuses an archived channel with 403 (ADR-0002 §5), though its member may read it', async () => {

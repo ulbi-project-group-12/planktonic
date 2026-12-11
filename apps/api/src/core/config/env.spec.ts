@@ -567,19 +567,25 @@ describe('voice room settings (UL-441)', () => {
     LIVEKIT_URL: 'wss://voice.example.com',
     LIVEKIT_API_KEY: 'test-key',
     LIVEKIT_API_SECRET: 'test-only-livekit-secret-of-32-chars',
+    LIVEKIT_ROOM_PREFIX: 'staging',
   };
 
-  it('accepts all three unset (voice off) and all three set', () => {
+  it('accepts all four unset (voice off) and all four set', () => {
     expect(validateEnv({ DATABASE_URL, REDIS_URL }).LIVEKIT_URL).toBeUndefined();
     expect(validateEnv({ DATABASE_URL, REDIS_URL, ...livekit })).toMatchObject(livekit);
   });
 
   it('treats empty values as unset', () => {
-    const empty = { LIVEKIT_URL: '', LIVEKIT_API_KEY: '', LIVEKIT_API_SECRET: '' };
+    const empty = {
+      LIVEKIT_URL: '',
+      LIVEKIT_API_KEY: '',
+      LIVEKIT_API_SECRET: '',
+      LIVEKIT_ROOM_PREFIX: '',
+    };
     expect(validateEnv({ DATABASE_URL, REDIS_URL, ...empty }).LIVEKIT_API_KEY).toBeUndefined();
   });
 
-  it.each(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'] as const)(
+  it.each(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'LIVEKIT_ROOM_PREFIX'] as const)(
     'refuses a partial set without %s, naming it and never a value',
     (missing) => {
       const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, [missing]: undefined });
@@ -596,6 +602,24 @@ describe('voice room settings (UL-441)', () => {
     expect(
       errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'https://voice.example.com' }),
     ).toContain('LIVEKIT_URL');
+  });
+
+  it.each(['Prod', 'prod:', 'pr od', '1prod', 'prod_eu', 'a'.repeat(33)])(
+    'refuses the room prefix %j at startup',
+    (prefix) => {
+      expect(
+        errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix }),
+      ).toContain('LIVEKIT_ROOM_PREFIX: must be lowercase letters');
+    },
+  );
+
+  it('accepts a room prefix like prod or eu-staging', () => {
+    for (const prefix of ['prod', 'eu-staging', 'dev2']) {
+      expect(
+        validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix })
+          .LIVEKIT_ROOM_PREFIX,
+      ).toBe(prefix);
+    }
   });
 
   it('refuses a secret shorter than LiveKit accepts', () => {

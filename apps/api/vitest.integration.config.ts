@@ -45,6 +45,7 @@ export default defineConfig({
       LIVEKIT_URL: 'ws://127.0.0.1:7880',
       LIVEKIT_API_KEY: 'integration-test-key',
       LIVEKIT_API_SECRET: 'integration-test-only-livekit-secret',
+      LIVEKIT_ROOM_PREFIX: 'int-test',
     },
   },
 });

@@ -4897,7 +4897,7 @@ export const getVoiceCreateTokenResponseMock = (
 ): VoiceTokenResponse => ({
   token: faker.string.alpha({ length: { min: 1, max: 20 } }),
   url: faker.internet.url(),
-  room: faker.helpers.fromRegExp('^ch_.*'),
+  room: faker.helpers.fromRegExp('^[a-z][a-z0-9-]{0,31}:ch_[0-9a-f-]+$'),
   expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   ...overrideResponse,
 });
@@ -4907,7 +4907,7 @@ export const getVoiceCreateTokenResponseMock200 = (
 ): VoiceTokenResponse => ({
   token: faker.string.alpha({ length: { min: 1, max: 20 } }),
   url: faker.internet.url(),
-  room: faker.helpers.fromRegExp('^ch_.*'),
+  room: faker.helpers.fromRegExp('^[a-z][a-z0-9-]{0,31}:ch_[0-9a-f-]+$'),
   expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   ...overrideResponse,
 });
