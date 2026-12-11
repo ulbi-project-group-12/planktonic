@@ -33,6 +33,7 @@ import {
   insertMention,
   keepPresentPicks,
   type MentionCandidate,
+  withMentionLabels,
 } from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
 import { ComposerToolbar } from './composer-toolbar';
@@ -42,6 +43,8 @@ import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
 const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
 const MIN_HEIGHT_PX = 60;
 const MAX_HEIGHT_PX = 160;
+// The `@` suggestions reuse a roster read this recent instead of fetching it for every `@`.
+const ROSTER_STALE_MS = 60_000;
 
 /**
  * Who the `@` suggestions offer (UL-253). A project channel loads its roster (the whole project
@@ -90,7 +93,8 @@ export function MessageComposer({
   // when the channel changes.
   const [caret, setCaret] = useState<{ channelId: string; position: number } | null>(null);
   // The `@` whose list was closed with Escape: it stays closed until another `@` is typed.
-  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<{ channelId: string; start: number } | null>(null);
+  const dismissedAt = dismissed?.channelId === channelId ? dismissed.start : null;
   const [activeIndex, setActiveIndex] = useState(0);
   const listId = `${textareaId}-mentions`;
 
@@ -103,6 +107,7 @@ export function MessageComposer({
     fromChannel ? mentionSource.workspaceSlug : '',
     channelId,
     fromChannel && trigger !== null,
+    ROSTER_STALE_MS,
   );
   const currentUserId = useAuthMe().data?.id;
   const candidates = useMemo<MentionCandidate[]>(() => {
@@ -111,7 +116,7 @@ export function MessageComposer({
         ? mentionSource.people
         : (roster.data?.members ?? []).map(({ userId, name }) => ({ userId, name }));
     // Mentioning yourself notifies nobody (the server drops it), so you are not offered.
-    return people.filter((person) => person.userId !== currentUserId);
+    return withMentionLabels(people.filter((person) => person.userId !== currentUserId));
   }, [mentionSource, roster.data, currentUserId]);
   const offerHere = mentionSource?.kind === 'people' ? mentionSource.offerHere : true;
   const options =
@@ -163,14 +168,14 @@ export function MessageComposer({
     setCaret({ channelId, position: event.target.selectionStart });
     setActiveIndex(0);
     const nextTrigger = findMentionTrigger(next, event.target.selectionStart);
-    if (nextTrigger?.start !== dismissedAt) setDismissedAt(null);
+    if (nextTrigger?.start !== dismissedAt) setDismissed(null);
     const kept = keepPresentPicks(next, mentionPicks);
     if (kept.length !== mentionPicks.length) setChannelMentions(channelId, kept);
   };
 
   const pickMention = (option: MentionCandidate) => {
     if (!trigger || caret === null) return;
-    const label = option.userId === HERE_PICK_ID ? HERE_PICK_ID : option.name;
+    const label = option.userId === HERE_PICK_ID ? HERE_PICK_ID : (option.label ?? option.name);
     const result = insertMention(draft, trigger, caret.position, label);
     setChannelDraft(channelId, result.value);
     setChannelMentions(channelId, [
@@ -223,7 +228,7 @@ export function MessageComposer({
       }
       if (event.key === 'Escape' && trigger) {
         event.preventDefault();
-        setDismissedAt(trigger.start);
+        setDismissed({ channelId, start: trigger.start });
         return;
       }
     }
@@ -265,6 +270,8 @@ export function MessageComposer({
     if (result.value !== draft) {
       setChannelDraft(channelId, result.value);
       setActiveFormat(result.unwrapped ? null : format);
+      const kept = keepPresentPicks(result.value, mentionPicks);
+      if (kept.length !== mentionPicks.length) setChannelMentions(channelId, kept);
     }
     pendingSelectionRef.current = { start: result.selectionStart, end: result.selectionEnd };
   };

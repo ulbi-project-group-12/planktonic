@@ -317,6 +317,9 @@ catalogs:
     lucide-react:
       specifier: 1.64.0
       version: 1.64.0
+    mdast-util-from-markdown:
+      specifier: 2.1.0
+      version: 2.1.0
     msw:
       specifier: 3.0.4
       version: 3.0.4
@@ -617,6 +620,9 @@ importers:
       lucide-react:
         specifier: 'catalog:'
         version: 1.64.0(@types/react@19.3.0)(react@19.3.1)
+      mdast-util-from-markdown:
+        specifier: 'catalog:'
+        version: 2.1.0(supports-color@8.1.1)
       next:
         specifier: 'catalog:'
         version: 16.4.5(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.10.0)(@playwright/test@1.65.0)(@types/node@26.6.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
