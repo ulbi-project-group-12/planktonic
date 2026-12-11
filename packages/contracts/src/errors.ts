@@ -49,6 +49,9 @@ export const ERROR_MESSAGES = {
   'app.client_invalid': 'X-Client must be ios or android',
   'app.version_invalid': 'X-App-Version must be a version like 1.4.0',
 
+  // Web push (UL-361).
+  'push.not_configured': 'Push notifications are not set up on this server',
+
   'auth.unauthorized': 'Unauthorized',
   'auth.invalid_credentials': 'Invalid email or password',
   'auth.too_many_login_attempts': 'Too many login attempts',
@@ -85,6 +88,16 @@ export const ERROR_MESSAGES = {
     'Unlinking GitHub would lock you out: set a password first, email sign-in is unavailable',
   'auth.account_not_linked': 'No such linked account',
   'auth.too_many_github_requests': 'Too many GitHub sign-in attempts',
+  'auth.external_unavailable': 'This sign-in method is unavailable',
+  'auth.external_token_invalid': 'The sign-in token is invalid or has expired',
+  'auth.external_no_verified_email': 'The account has no verified email address',
+  'auth.external_email_unverified': 'Confirm your email address before signing in this way',
+  'auth.external_email_ambiguous':
+    'The email address matches more than one account here; sign in another way',
+  'auth.external_unlinked':
+    'This account was unlinked; sign in another way and link it again in the settings',
+  'auth.external_account_taken': 'This account is already linked to another user',
+  'auth.too_many_external_requests': 'Too many sign-in attempts',
   'auth.two_factor_required': 'Two-factor authentication required',
   'auth.two_factor_invalid': 'Invalid authentication code',
   'auth.two_factor_challenge_invalid': 'This sign-in attempt is invalid or has expired',
@@ -124,6 +137,8 @@ export const ERROR_MESSAGES = {
   'impersonation.not_found': 'No such active sign-in as a user',
   'platform.two_factor_locked':
     'Two-factor authentication cannot be turned off while the account is a platform admin',
+
+  'push_device.not_found': 'Push device not found',
 
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
@@ -202,6 +217,9 @@ export const ERROR_MESSAGES = {
   'invite.list_forbidden': 'Invitation list forbidden',
   'invite.revoke_forbidden': 'Invitation revocation forbidden',
   'invite.accept_forbidden': 'Invitation acceptance forbidden',
+
+  'voice.unavailable': 'Voice rooms are unavailable',
+  'voice.channel_archived': 'The channel is archived: its voice room is closed',
 } as const satisfies Record<string, string>;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

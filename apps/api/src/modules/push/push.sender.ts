@@ -1,0 +1,58 @@
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { PUSH_PROVIDERS, type PushProviders } from './push-providers.js';
+import type { PushOutcome, PushPayload } from './push-provider.js';
+import { type DeliverableDevice, PushRepository } from './push.repository.js';
+
+export interface PushReport {
+  sent: number;
+  failed: number;
+  removed: number;
+}
+
+/**
+ * Sends one notification to every live device of some users (UL-497) and deletes the tokens the
+ * push service called dead. A platform without keys is skipped silently: its devices stay
+ * registered for when the keys arrive.
+ */
+@Injectable()
+export class PushSender implements OnApplicationShutdown {
+  private readonly logger = new Logger(PushSender.name);
+
+  constructor(
+    private readonly repository: PushRepository,
+    @Inject(PUSH_PROVIDERS) private readonly providers: PushProviders,
+  ) {}
+
+  get enabled(): boolean {
+    return Object.keys(this.providers).length > 0;
+  }
+
+  async sendToUsers(userIds: string[], payload: PushPayload): Promise<PushReport> {
+    const report: PushReport = { sent: 0, failed: 0, removed: 0 };
+    if (!this.enabled || userIds.length === 0) return report;
+    const devices = await this.repository.findDeliverableDevices(userIds, new Date());
+    const outcomes = await Promise.all(
+      devices.map(async (device): Promise<[DeliverableDevice, PushOutcome] | null> => {
+        const provider = this.providers[device.platform];
+        return provider ? [device, await provider.send(device.token, payload)] : null;
+      }),
+    );
+    const dead: DeliverableDevice[] = [];
+    for (const entry of outcomes) {
+      if (!entry) continue;
+      const [device, outcome] = entry;
+      if (outcome === 'sent') report.sent += 1;
+      else if (outcome === 'dead') dead.push(device);
+      else report.failed += 1;
+    }
+    report.removed = await this.repository.deleteDead(dead);
+    if (report.removed > 0) {
+      this.logger.log(`Removed ${String(report.removed)} dead push token(s)`);
+    }
+    return report;
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await Promise.all(Object.values(this.providers).map((provider) => provider.close()));
+  }
+}

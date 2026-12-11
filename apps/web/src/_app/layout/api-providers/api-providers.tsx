@@ -5,7 +5,12 @@ import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useChannelAccessEvents, useUnreadEvents } from '@/entities/channel';
 import { usePresenceEvents } from '@/entities/workspace';
-import { createQueryClient, ensureSessionHandlers, ensureSocketSession } from '@/shared/api';
+import {
+  createQueryClient,
+  ensurePushBinding,
+  ensureSessionHandlers,
+  ensureSocketSession,
+} from '@/shared/api';
 import { Button } from '@/shared/ui';
 
 /** App-wide socket listeners that need the query client; rendered inside its provider. */
@@ -30,6 +35,8 @@ export function ApiProviders({ children }: { children: ReactNode }) {
     // One socket per tab, connected while somebody is signed in (UL-184). The mocks answer REST
     // only, so with them there is no api to open a socket to.
     if (!mocking) ensureSocketSession();
+    // Web push follows the signed-in account (UL-361); the mocks have no push routes.
+    if (!mocking) ensurePushBinding();
   }, [mocking]);
 
   useEffect(() => {

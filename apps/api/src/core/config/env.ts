@@ -1,7 +1,12 @@
 // Environment schema for the api (D-13): validated by zod through @nestjs/config's `validate`
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
-import { APP_VERSION_PATTERN, FILE_DOWNLOAD_URL_TTL_SECONDS } from '@app/contracts';
+import {
+  APP_VERSION_PATTERN,
+  FILE_DOWNLOAD_URL_TTL_SECONDS,
+  VOICE_ROOM_ENV_PATTERN,
+} from '@app/contracts';
+import { createECDH, createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { parseTrustedProxies } from '../http/trusted-proxies.js';
@@ -35,6 +40,30 @@ export function isNativeRedirectUri(value: string): boolean {
 }
 
 /**
+ * The Android deep link of the Apple relay (UL-525): an app's own scheme (`app.example:/oauth/apple`)
+ * or an https app link. The relay appends its query, so the address has none, nor a fragment;
+ * `http:` and the script-capable schemes are refused.
+ */
+export function isAppDeepLink(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (value.includes('?') || value.includes('#')) return false;
+  if (url.protocol === 'https:') return url.hostname !== '';
+  if (
+    ['http:', 'javascript:', 'data:', 'file:', 'blob:', 'about:', 'vbscript:'].includes(
+      url.protocol,
+    )
+  ) {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol);
+}
+
+/**
  * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
  * native clients parse differently (Kotlin `java.net.URI` rejects it), so any whitespace is
  * refused here rather than sent in the 426 and GET /api/config/mobile.
@@ -49,6 +78,42 @@ const storeUrl = () =>
       .optional(),
   );
 
+/** Bytes of a base64url VAPID key, or null when it is not base64url without padding. */
+function base64UrlBytes(value: string): number | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  return Buffer.from(value, 'base64url').length;
+}
+
+/**
+ * A VAPID key as `npx web-push generate-vapid-keys` prints it (UL-361): base64url without
+ * padding, `bytes` long once decoded (65 for the public P-256 point, 32 for the private scalar).
+ */
+const vapidKey = (bytes: number) =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => base64UrlBytes(value) === bytes, {
+        message: `must be a ${String(bytes)}-byte base64url key (generate with: npx web-push generate-vapid-keys)`,
+      })
+      .optional(),
+  );
+
+/**
+ * Whether `publicKey` is the P-256 public point of `privateKey` (both base64url). A key from
+ * another pair would let browsers subscribe and then have every push refused with 403.
+ */
+export function vapidKeysMatch(publicKey: string, privateKey: string): boolean {
+  try {
+    const ecdh = createECDH('prime256v1');
+    ecdh.setPrivateKey(Buffer.from(privateKey, 'base64url'));
+    return ecdh.getPublicKey().toString('base64url') === publicKey;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Decodes TWO_FACTOR_ENCRYPTION_KEY: standard base64 of exactly 32 bytes, as printed by
  * `openssl rand -base64 32`. Returns null for anything else, so no caller echoes the value.
@@ -59,6 +124,55 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   const key = Buffer.from(trimmed, 'base64');
   return key.length === 32 ? key : null;
 }
+
+/**
+ * A PEM private key from the environment (UL-497). A `.env` line or a secret store often keeps it
+ * on one line with literal `\n`, so those are turned back into newlines. Null when it does not
+ * parse, so no caller echoes the value.
+ */
+export function parsePemPrivateKey(value: string): string | null {
+  const pem = value.trim().replaceAll('\\n', '\n');
+  try {
+    createPrivateKey(pem);
+    return pem;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A PEM private key variable of one kind: unset, or a key that parses and is of that kind (the
+ * message never has the value). APNs signs ES256, so its `.p8` is a P-256 EC key; an FCM service
+ * account signs RS256 with an RSA key. A wrong kind would pass startup and fail every send.
+ */
+const pemPrivateKey = (kind: 'p256' | 'rsa') =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .transform((value, context) => {
+        const pem = parsePemPrivateKey(value);
+        if (pem === null) {
+          context.addIssue({ code: 'custom', message: 'must be a PEM private key' });
+          return z.NEVER;
+        }
+        const key = createPrivateKey(pem);
+        const ok =
+          kind === 'rsa'
+            ? key.asymmetricKeyType === 'rsa'
+            : key.asymmetricKeyType === 'ec' &&
+              key.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+        if (!ok) {
+          context.addIssue({
+            code: 'custom',
+            message: kind === 'rsa' ? 'must be an RSA private key' : 'must be a P-256 (ES256) key',
+          });
+          return z.NEVER;
+        }
+        return pem;
+      })
+      .optional(),
+  );
 
 /**
  * An S3 endpoint (UL-260): an http(s) origin, optionally with a path prefix, never a query or a
@@ -178,6 +292,58 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  // Sign-in with Google (UL-526): the OAuth client ids whose ID tokens the api accepts as `aud`.
+  // The web id also serves Android (Credential Manager asks for a token for the server's web
+  // client); iOS has its own. Public values, no secret: the api only verifies Google's signature.
+  // Neither set disables `/api/auth/google*` (503).
+  GOOGLE_OAUTH_WEB_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GOOGLE_OAUTH_IOS_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // Sign in with Apple (UL-522). The identity token's `aud` is the iOS bundle id or the Services
+  // ID (web, Android); either set enables `/api/auth/apple*`. The Sign in with Apple key (team,
+  // key id, the .p8 PEM) signs the client secret that exchanges the authorization code and revokes
+  // the stored refresh token, so it is required with either id. The PEM may carry `\n` escapes.
+  APPLE_SIGNIN_BUNDLE_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  APPLE_SIGNIN_SERVICES_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  APPLE_SIGNIN_WEB_REDIRECT_URI: storeUrl(),
+  // Sign in with Apple on Android (UL-525): the app's deep link the api's form_post relay sends
+  // the person back to, e.g. `app.example:/oauth/apple` (or an https app link). Apple itself
+  // returns to `<APP_PUBLIC_URL>/api/auth/apple/android-callback`, a second return URL of the
+  // Services ID. Unset disables `/api/auth/apple/android/*` (503).
+  APPLE_SIGNIN_ANDROID_REDIRECT_URI: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine(isAppDeepLink, {
+        message: 'must be an app scheme or https:// address, without a query or fragment',
+      })
+      .optional(),
+  ),
+  APPLE_SIGNIN_TEAM_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/, { message: 'must be the 10-character Apple team id' })
+      .optional(),
+  ),
+  APPLE_SIGNIN_KEY_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/, { message: 'must be the 10-character key id' })
+      .optional(),
+  ),
+  APPLE_SIGNIN_PRIVATE_KEY: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => value.includes('-----BEGIN PRIVATE KEY-----'), {
+        message: 'must be the PKCS#8 PEM of the .p8 key',
+      })
+      .optional(),
+  ),
   GITHUB_OAUTH_NATIVE_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_NATIVE_CLIENT_SECRET: z.preprocess(
     emptyAsUnset,
@@ -294,6 +460,28 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Voice rooms (UL-441, phase 15): the LiveKit server the clients connect to (`wss://…`, `ws://…`
+  // locally), the API key pair that signs their join tokens and the room prefix. All four or none
+  // (checked below);
+  // unset turns voice off and POST …/voice/token answers 503. The secret never leaves the api.
+  LIVEKIT_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^wss?$/ }).optional()),
+  LIVEKIT_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // LiveKit refuses secrets shorter than 32 characters, so a shorter one fails here, at startup.
+  LIVEKIT_API_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
+  // The environment every room name starts with (`<prefix>:ch_<channelId>`), e.g. `staging` or
+  // `prod`. Required with the others: environments can share one LiveKit server, and its room names
+  // are one namespace for every API key, so without it a staging token could open a prod room.
+  // Each environment sharing a server needs its own value.
+  LIVEKIT_ROOM_PREFIX: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(VOICE_ROOM_ENV_PATTERN, {
+        message: 'must be lowercase letters, digits or dashes, starting with a letter (e.g. prod)',
+      })
+      .optional(),
+  ),
   // Object storage (UL-260, apps/api/README.md "Files"). Required, all of them: files, previews and
   // downloads cannot work without the store, so a missing variable stops the api at startup
   // instead of failing the first upload. Two addresses: S3_ENDPOINT is what the api and the
@@ -316,6 +504,66 @@ export const envSchema = z.object({
       .default('false')
       .transform((value) => value === 'true'),
   ),
+  // Web push (UL-361, apps/api/README.md): the server's VAPID key pair and the contact the push
+  // services may write to about this sender (`mailto:` or an https URL). The three come together
+  // (checked below); unset turns web push off: GET /api/push/config gives no key and the browser
+  // cannot subscribe.
+  VAPID_PUBLIC_KEY: vapidKey(65),
+  VAPID_PRIVATE_KEY: vapidKey(32),
+  VAPID_SUBJECT: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^(mailto:\S+@\S+|https:\/\/\S+)$/, {
+        message: 'must be a mailto: address or an https URL',
+      })
+      .optional(),
+  ),
+  // Push notifications (UL-497, docs/push.md). APNs signs in with a token key (.p8): its Key ID, the
+  // Apple Team ID, the app's bundle id (the apns-topic) and the key itself, PEM, `\n` allowed for
+  // newlines. All four or none; none turns iOS push off. APNS_ENVIRONMENT picks the gateway:
+  // `production` (App Store and TestFlight builds) or `sandbox` (Xcode builds); unset means
+  // production under NODE_ENV=production and sandbox otherwise.
+  APNS_KEY_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/)
+      .optional(),
+  ),
+  APNS_TEAM_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/)
+      .optional(),
+  ),
+  APNS_BUNDLE_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/)
+      .optional(),
+  ),
+  APNS_PRIVATE_KEY: pemPrivateKey('p256'),
+  APNS_ENVIRONMENT: z.preprocess(emptyAsUnset, z.enum(['production', 'sandbox']).optional()),
+  // FCM HTTP v1 for Android: the Firebase project id and a service account's client email and
+  // private key (the `project_id`, `client_email` and `private_key` of its JSON key file). All three
+  // or none; none turns Android push off.
+  FCM_PROJECT_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9-]+$/)
+      .optional(),
+  ),
+  FCM_CLIENT_EMAIL: z.preprocess(emptyAsUnset, z.email().optional()),
+  FCM_PRIVATE_KEY: pemPrivateKey('rsa'),
   // Platform admin, env only by decision (ADR-0007 §5): what a hijacked admin account must not be
   // able to loosen from the admin. Read-only in GET /admin/settings.
   // Whether the admin may start a support session as a user (UL-550); off unless set to true.
@@ -512,13 +760,73 @@ const githubOAuthPaired = mailConfigured
 
 // Production has enrolled authenticators to decrypt: starting without the key would lock every
 // two-factor user out at their next login, so it is a startup error instead of a 503.
-const twoFactorKeyed = githubOAuthPaired.refine(
+const appleSignInKeyed = githubOAuthPaired
+  .superRefine((env, context) => {
+    if (env.APPLE_SIGNIN_BUNDLE_ID === undefined && env.APPLE_SIGNIN_SERVICES_ID === undefined) {
+      return;
+    }
+    for (const path of [
+      'APPLE_SIGNIN_TEAM_ID',
+      'APPLE_SIGNIN_KEY_ID',
+      'APPLE_SIGNIN_PRIVATE_KEY',
+    ] as const) {
+      if (env[path] === undefined) {
+        context.addIssue({
+          code: 'custom',
+          path: [path],
+          message: 'is required for Sign in with Apple',
+        });
+      }
+    }
+  })
+  .refine(
+    (env) =>
+      env.APPLE_SIGNIN_SERVICES_ID === undefined || env.APPLE_SIGNIN_WEB_REDIRECT_URI !== undefined,
+    {
+      path: ['APPLE_SIGNIN_WEB_REDIRECT_URI'],
+      message: 'is required together with APPLE_SIGNIN_SERVICES_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.APPLE_SIGNIN_ANDROID_REDIRECT_URI === undefined ||
+      env.APPLE_SIGNIN_SERVICES_ID !== undefined,
+    {
+      path: ['APPLE_SIGNIN_ANDROID_REDIRECT_URI'],
+      message: 'needs APPLE_SIGNIN_SERVICES_ID: Android signs in through the web flow',
+    },
+  );
+
+const twoFactorKeyed = appleSignInKeyed.refine(
   (env) => env.NODE_ENV !== 'production' || env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
   {
     path: ['TWO_FACTOR_ENCRYPTION_KEY'],
     message: 'is required in production (generate with: openssl rand -base64 32)',
   },
 );
+
+// Voice needs the server address, both halves of the key pair and the room prefix: a partial set
+// would turn voice off silently, sign tokens for no server or for rooms another environment shares,
+// so it is a startup error instead.
+const LIVEKIT_VARIABLES = [
+  'LIVEKIT_URL',
+  'LIVEKIT_API_KEY',
+  'LIVEKIT_API_SECRET',
+  'LIVEKIT_ROOM_PREFIX',
+] as const;
+const livekitComplete = twoFactorKeyed.superRefine((env, context) => {
+  const set = LIVEKIT_VARIABLES.filter((name) => env[name] !== undefined);
+  if (set.length === 0 || set.length === LIVEKIT_VARIABLES.length) return;
+  for (const name of LIVEKIT_VARIABLES) {
+    if (env[name] === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `is required together with ${set.join(', ')}`,
+      });
+    }
+  }
+});
 
 const GITHUB_APP_VARIABLES = [
   'GITHUB_APP_ID',
@@ -530,7 +838,7 @@ const GITHUB_APP_VARIABLES = [
 // installation tokens fail on first use, so it is a startup error naming what is missing. None
 // at all is allowed for now, production included: the servers get their App with UL-321, which
 // then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
-const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
+const githubAppConfigured = livekitComplete.superRefine((env, context) => {
   const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
   if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;
   for (const name of missing) {
@@ -542,9 +850,58 @@ const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
   }
 });
 
+// Half a VAPID set would silently leave web push off; a typo should stop the api instead.
+const vapidComplete = githubAppConfigured
+  .refine(
+    (env) => {
+      const set = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].filter(
+        (value) => value !== undefined,
+      );
+      return set.length === 0 || set.length === 3;
+    },
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message:
+        'VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together or not at all',
+    },
+  )
+  .refine(
+    (env) =>
+      env.VAPID_PUBLIC_KEY === undefined ||
+      env.VAPID_PRIVATE_KEY === undefined ||
+      vapidKeysMatch(env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY),
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message: 'does not match VAPID_PRIVATE_KEY (generate both together)',
+    },
+  );
+
+const APNS_VARIABLES = [
+  'APNS_KEY_ID',
+  'APNS_TEAM_ID',
+  'APNS_BUNDLE_ID',
+  'APNS_PRIVATE_KEY',
+] as const;
+const FCM_VARIABLES = ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY'] as const;
+
+// A partial set would silently turn a platform's push off: name what is missing instead.
+const pushConfigured = vapidComplete.superRefine((env, context) => {
+  for (const group of [APNS_VARIABLES, FCM_VARIABLES]) {
+    const set = group.filter((name) => env[name] !== undefined);
+    if (set.length === 0 || set.length === group.length) continue;
+    for (const name of group.filter((variable) => env[variable] === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `is required together with ${set.join(', ')}`,
+      });
+    }
+  }
+});
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = githubAppConfigured.safeParse(raw);
+  const result = pushConfigured.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

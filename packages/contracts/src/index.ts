@@ -378,6 +378,11 @@ export {
   THREAD_REPLY_UPDATED_EVENT,
   ThreadReplyChangedEvent,
   ThreadReplyNewEvent,
+  TYPING_EVENT,
+  TYPING_EXPIRES_AFTER_MS,
+  TYPING_SEND_INTERVAL_MS,
+  TypingEvent,
+  TypingRequest,
 } from './realtime.js';
 export {
   PRESENCE_OFFLINE_GRACE_MS,
@@ -423,6 +428,34 @@ export {
   MobilePlatformConfigSchema,
   MobilePlatformSchema,
 } from './mobile.js';
+export {
+  PUSH_TOKEN_MAX_LENGTH,
+  type PushDevice,
+  type PushDeviceNotFoundResponse,
+  PushDeviceNotFoundResponseSchema,
+  type PushDeviceParams,
+  PushDeviceParamsSchema,
+  PushDeviceSchema,
+  PushTokenSchema,
+  type RegisterPushDeviceRequest,
+  RegisterPushDeviceRequestSchema,
+} from './push-device.js';
+export {
+  isPushServiceUrl,
+  PUSH_ENDPOINT_MAX_LENGTH,
+  PUSH_SERVICE_HOSTS,
+  PUSH_TEXT_MAX_LENGTH,
+  type PushConfigResponse,
+  PushConfigResponseSchema,
+  type PushPayload,
+  PushPayloadSchema,
+  type PushSubscriptionRequest,
+  PushSubscriptionRequestSchema,
+  type PushTestResponse,
+  PushTestResponseSchema,
+  type PushUnsubscribeRequest,
+  PushUnsubscribeRequestSchema,
+} from './push.js';
 export {
   type LoginRequest,
   LoginRequestSchema,
@@ -512,6 +545,36 @@ export {
   RevokeOtherAuthSessionsResponseSchema,
 } from './auth/sessions.js';
 export {
+  EXTERNAL_ID_TOKEN_MAX_LENGTH,
+  EXTERNAL_NONCE_PATTERN,
+  EXTERNAL_SIGNIN_REFUSAL_CODES,
+  type ExternalIdTokenSignInRequest,
+  ExternalIdTokenSignInRequestSchema,
+  type ExternalNonceResponse,
+  ExternalNonceResponseSchema,
+  type ExternalRateLimitResponse,
+  ExternalRateLimitResponseSchema,
+  type ExternalSigninRefusedResponse,
+  ExternalSigninRefusedResponseSchema,
+  type ExternalTokenInvalidResponse,
+  ExternalTokenInvalidResponseSchema,
+} from './auth/external.js';
+export {
+  APPLE_AUTHORIZATION_CODE_PATTERN,
+  type AppleAndroidCompleteRequest,
+  AppleAndroidCompleteRequestSchema,
+  type AppleAndroidStartRequest,
+  AppleAndroidStartRequestSchema,
+  type AppleAndroidStartResponse,
+  AppleAndroidStartResponseSchema,
+  type AppleFormPost,
+  AppleFormPostSchema,
+  type AppleNonceResponse,
+  AppleNonceResponseSchema,
+  type AppleSignInRequest,
+  AppleSignInRequestSchema,
+} from './auth/apple.js';
+export {
   GITHUB_OAUTH_ERROR_CODES,
   GITHUB_OAUTH_TICKET_PATTERN,
   type GithubAccountNotLinkedResponse,
@@ -586,6 +649,16 @@ export {
   USER_NAME_MIN_LENGTH,
   UserName,
 } from './user.js';
+export {
+  VOICE_CHANNEL_ROOM_PREFIX,
+  VOICE_ROOM_ENV_PATTERN,
+  VOICE_TOKEN_TTL_SECONDS,
+  type VoiceTokenParams,
+  VoiceTokenParamsSchema,
+  type VoiceTokenResponse,
+  VoiceTokenResponseSchema,
+  voiceRoomName,
+} from './voice.js';
 export {
   DND_MAX_DURATION_MS,
   DND_MORNING_HOUR,

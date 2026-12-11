@@ -1,5 +1,6 @@
 import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import webPush from 'web-push';
 import {
   appPublicUrl,
   isNativeRedirectUri,
@@ -643,6 +644,291 @@ describe('native app settings (UL-493)', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
+
+  describe('push keys (UL-497)', () => {
+    const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+      type: 'pkcs8',
+      format: 'pem',
+    });
+    const apns = {
+      APNS_KEY_ID: 'KEY1234567',
+      APNS_TEAM_ID: 'TEAM123456',
+      APNS_BUNDLE_ID: 'app.example.ios',
+      APNS_PRIVATE_KEY: pem,
+    };
+
+    it('accepts a full APNs set, with the key on one line and literal \\n', () => {
+      const env = validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        ...apns,
+        APNS_PRIVATE_KEY: pem.trim().replaceAll('\n', '\\n'),
+      });
+      expect(env.APNS_PRIVATE_KEY).toBe(pem.trim());
+      expect(env.APNS_ENVIRONMENT).toBeUndefined();
+    });
+
+    it('names the missing variables of a partial set', () => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, APNS_KEY_ID: 'KEY1234567' });
+      expect(message).toContain('APNS_TEAM_ID: is required together with APNS_KEY_ID');
+      expect(message).toContain('APNS_PRIVATE_KEY');
+      expect(errorOf({ DATABASE_URL, REDIS_URL, FCM_PROJECT_ID: 'demo' })).toContain(
+        'FCM_PRIVATE_KEY',
+      );
+    });
+
+    it('refuses a key of the wrong kind for its service', () => {
+      const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+      });
+      expect(errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: rsa })).toContain(
+        'APNS_PRIVATE_KEY: must be a P-256 (ES256) key',
+      );
+      expect(
+        errorOf({
+          DATABASE_URL,
+          REDIS_URL,
+          FCM_PROJECT_ID: 'demo',
+          FCM_CLIENT_EMAIL: 'push@demo.iam.gserviceaccount.com',
+          FCM_PRIVATE_KEY: pem,
+        }),
+      ).toContain('FCM_PRIVATE_KEY: must be an RSA private key');
+    });
+
+    it('refuses a private key that does not parse, without echoing it', () => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: 'not-a-key' });
+      expect(message).toContain('APNS_PRIVATE_KEY: must be a PEM private key');
+      expect(message).not.toContain('not-a-key');
+    });
+  });
+});
+
+describe('Sign in with Apple settings (UL-522)', () => {
+  const key = {
+    APPLE_SIGNIN_TEAM_ID: 'TEAM123456',
+    APPLE_SIGNIN_KEY_ID: 'KEY1234567',
+    APPLE_SIGNIN_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nMIGT\\n-----END PRIVATE KEY-----',
+  };
+
+  it('takes the iOS id alone with the key, and the Services ID with its return URL', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_BUNDLE_ID: 'app.ios', ...key })
+        .APPLE_SIGNIN_BUNDLE_ID,
+    ).toBe('app.ios');
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      APPLE_SIGNIN_SERVICES_ID: 'app.web',
+      APPLE_SIGNIN_WEB_REDIRECT_URI: 'https://app.example.com/login',
+      ...key,
+    });
+    expect(env.APPLE_SIGNIN_SERVICES_ID).toBe('app.web');
+  });
+
+  it('needs the whole key with either id', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_BUNDLE_ID: 'app.ios' });
+    expect(message).toContain('APPLE_SIGNIN_TEAM_ID');
+    expect(message).toContain('APPLE_SIGNIN_KEY_ID');
+    expect(message).toContain('APPLE_SIGNIN_PRIVATE_KEY');
+  });
+
+  it('rejects a Services ID without its return URL, and malformed key parts', () => {
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_SERVICES_ID: 'app.web', ...key }),
+    ).toContain('APPLE_SIGNIN_WEB_REDIRECT_URI');
+    expect(errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_TEAM_ID: 'team' })).toContain(
+      'APPLE_SIGNIN_TEAM_ID',
+    );
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_PRIVATE_KEY: 'not a pem' }),
+    ).toContain('APPLE_SIGNIN_PRIVATE_KEY');
+  });
+
+  it('never echoes the private key in an error', () => {
+    const secret = '-----BEGIN RSA KEY----- super-secret-material';
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_PRIVATE_KEY: secret }),
+    ).not.toContain('super-secret-material');
+  });
+});
+
+describe('APPLE_SIGNIN_ANDROID_REDIRECT_URI (UL-525)', () => {
+  const apple = {
+    DATABASE_URL,
+    REDIS_URL,
+    APPLE_SIGNIN_SERVICES_ID: 'com.example.web',
+    APPLE_SIGNIN_WEB_REDIRECT_URI: 'https://example.com/login',
+    APPLE_SIGNIN_TEAM_ID: 'ABCDE12345',
+    APPLE_SIGNIN_KEY_ID: 'KEY1234567',
+    APPLE_SIGNIN_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nx\\n-----END PRIVATE KEY-----',
+  };
+
+  it.each(['app.example:/oauth/apple', 'https://example.com/oauth/apple'])(
+    'accepts the deep link %s',
+    (value) => {
+      expect(
+        validateEnv({ ...apple, APPLE_SIGNIN_ANDROID_REDIRECT_URI: value })
+          .APPLE_SIGNIN_ANDROID_REDIRECT_URI,
+      ).toBe(value);
+    },
+  );
+
+  it.each([
+    'http://example.com/oauth/apple',
+    'javascript:alert(1)',
+    'app.example:/oauth/apple?x=1',
+    'app.example:/oauth/apple#x',
+    'not a url',
+  ])('refuses the deep link %s', (value) => {
+    expect(errorOf({ ...apple, APPLE_SIGNIN_ANDROID_REDIRECT_URI: value })).toContain(
+      'APPLE_SIGNIN_ANDROID_REDIRECT_URI',
+    );
+  });
+
+  it('needs the Services ID', () => {
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        APPLE_SIGNIN_ANDROID_REDIRECT_URI: 'app.example:/oauth/apple',
+      }),
+    ).toContain('APPLE_SIGNIN_ANDROID_REDIRECT_URI');
+  });
+});
+
+describe('web push settings (UL-361)', () => {
+  // A throwaway pair made per run, never a real deployment's key.
+  const { publicKey, privateKey } = webPush.generateVAPIDKeys();
+  const VAPID_SUBJECT = 'mailto:ops@example.com';
+
+  it('reads a full VAPID set', () => {
+    expect(
+      validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        VAPID_PUBLIC_KEY: publicKey,
+        VAPID_PRIVATE_KEY: privateKey,
+        VAPID_SUBJECT,
+      }),
+    ).toMatchObject({
+      VAPID_PUBLIC_KEY: publicKey,
+      VAPID_PRIVATE_KEY: privateKey,
+      VAPID_SUBJECT,
+    });
+  });
+
+  it('leaves web push off when all three are empty', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      VAPID_PUBLIC_KEY: '',
+      VAPID_PRIVATE_KEY: '',
+      VAPID_SUBJECT: '',
+    });
+    expect(env.VAPID_PUBLIC_KEY).toBeUndefined();
+  });
+
+  it('refuses half a set', () => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, VAPID_PUBLIC_KEY: publicKey })).toContain(
+      'VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together',
+    );
+  });
+
+  it("refuses a public key that is not the private key's pair", () => {
+    const other = webPush.generateVAPIDKeys();
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        VAPID_PUBLIC_KEY: other.publicKey,
+        VAPID_PRIVATE_KEY: privateKey,
+        VAPID_SUBJECT,
+      }),
+    ).toContain('VAPID_PUBLIC_KEY: does not match VAPID_PRIVATE_KEY');
+  });
+
+  it('refuses swapped keys and a subject that is neither mailto: nor https, without echoing them', () => {
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      VAPID_PUBLIC_KEY: privateKey,
+      VAPID_PRIVATE_KEY: publicKey,
+      VAPID_SUBJECT: 'ops@example.com',
+    });
+    expect(message).toContain('VAPID_PUBLIC_KEY: must be a 65-byte base64url key');
+    expect(message).toContain('VAPID_PRIVATE_KEY: must be a 32-byte base64url key');
+    expect(message).toContain('VAPID_SUBJECT: must be a mailto: address or an https URL');
+    expect(message).not.toContain(privateKey);
+  });
+});
+
+describe('voice room settings (UL-441)', () => {
+  // Dummy values: a LiveKit secret must be at least 32 characters.
+  const livekit = {
+    LIVEKIT_URL: 'wss://voice.example.com',
+    LIVEKIT_API_KEY: 'test-key',
+    LIVEKIT_API_SECRET: 'test-only-livekit-secret-of-32-chars',
+    LIVEKIT_ROOM_PREFIX: 'staging',
+  };
+
+  it('accepts all four unset (voice off) and all four set', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).LIVEKIT_URL).toBeUndefined();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...livekit })).toMatchObject(livekit);
+  });
+
+  it('treats empty values as unset', () => {
+    const empty = {
+      LIVEKIT_URL: '',
+      LIVEKIT_API_KEY: '',
+      LIVEKIT_API_SECRET: '',
+      LIVEKIT_ROOM_PREFIX: '',
+    };
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...empty }).LIVEKIT_API_KEY).toBeUndefined();
+  });
+
+  it.each(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'LIVEKIT_ROOM_PREFIX'] as const)(
+    'refuses a partial set without %s, naming it and never a value',
+    (missing) => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, [missing]: undefined });
+      expect(message).toContain(`${missing}: is required together with`);
+      expect(message).not.toContain(livekit.LIVEKIT_API_SECRET);
+    },
+  );
+
+  it('accepts ws:// for a local server and refuses an http address', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'ws://localhost:7880' })
+        .LIVEKIT_URL,
+    ).toBe('ws://localhost:7880');
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'https://voice.example.com' }),
+    ).toContain('LIVEKIT_URL');
+  });
+
+  it.each(['Prod', 'prod:', 'pr od', '1prod', 'prod_eu', 'a'.repeat(33)])(
+    'refuses the room prefix %j at startup',
+    (prefix) => {
+      expect(
+        errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix }),
+      ).toContain('LIVEKIT_ROOM_PREFIX: must be lowercase letters');
+    },
+  );
+
+  it('accepts a room prefix like prod or eu-staging', () => {
+    for (const prefix of ['prod', 'eu-staging', 'dev2']) {
+      expect(
+        validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix })
+          .LIVEKIT_ROOM_PREFIX,
+      ).toBe(prefix);
+    }
+  });
+
+  it('refuses a secret shorter than LiveKit accepts', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_API_SECRET: 'short' });
+    expect(message).toContain('LIVEKIT_API_SECRET');
+    expect(message).not.toContain('short');
   });
 });
 

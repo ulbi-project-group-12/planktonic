@@ -65,6 +65,28 @@ import type {
   AdminUpdateSetting404,
   AdminUpdateSetting409,
   AdminUpdateSettingBody,
+  AuthAppleAndroidComplete200,
+  AuthAppleAndroidComplete400,
+  AuthAppleAndroidComplete401,
+  AuthAppleAndroidComplete403,
+  AuthAppleAndroidComplete429,
+  AuthAppleAndroidComplete503,
+  AuthAppleAndroidCompleteBody,
+  AuthAppleAndroidStart200,
+  AuthAppleAndroidStart400,
+  AuthAppleAndroidStart429,
+  AuthAppleAndroidStart503,
+  AuthAppleAndroidStartBody,
+  AuthAppleNonce200,
+  AuthAppleNonce429,
+  AuthAppleNonce503,
+  AuthAppleSignIn200,
+  AuthAppleSignIn400,
+  AuthAppleSignIn401,
+  AuthAppleSignIn403,
+  AuthAppleSignIn429,
+  AuthAppleSignIn503,
+  AuthAppleSignInBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
@@ -95,6 +117,16 @@ import type {
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
+  AuthGoogleNonce200,
+  AuthGoogleNonce429,
+  AuthGoogleNonce503,
+  AuthGoogleSignIn200,
+  AuthGoogleSignIn400,
+  AuthGoogleSignIn401,
+  AuthGoogleSignIn403,
+  AuthGoogleSignIn429,
+  AuthGoogleSignIn503,
+  AuthGoogleSignInBody,
   AuthImpersonation200,
   AuthImpersonation401,
   AuthImpersonation404,
@@ -422,7 +454,27 @@ import type {
   ProjectUpdate403,
   ProjectUpdate404,
   ProjectUpdateBody,
+  PushConfig401,
+  PushConfigResponse,
+  PushDevice,
+  PushDevicesRegister400,
+  PushDevicesRegister401,
+  PushDevicesRegister403,
+  PushDevicesRemove400,
+  PushDevicesRemove401,
+  PushDevicesRemove404,
+  PushSubscribe400,
+  PushSubscribe401,
+  PushSubscribe503,
+  PushSubscriptionRequest,
+  PushTest401,
+  PushTest503,
+  PushTestResponse,
+  PushUnsubscribe400,
+  PushUnsubscribe401,
+  PushUnsubscribeRequest,
   RateLimitedResponse,
+  RegisterPushDeviceRequest,
   SearchMessages200,
   SearchMessages400,
   SearchMessages401,
@@ -490,6 +542,12 @@ import type {
   UsersUpdateMe400,
   UsersUpdateMe401,
   UsersUpdateMeBody,
+  VoiceCreateToken400,
+  VoiceCreateToken401,
+  VoiceCreateToken403,
+  VoiceCreateToken404,
+  VoiceCreateToken503,
+  VoiceTokenResponse,
   WorkHoursGet200,
   WorkHoursGet401,
   WorkHoursSet200,
@@ -2889,7 +2947,7 @@ export const getAuthGithubCompleteUrl = () => {
 };
 
 /**
- * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+ * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Spend the sign-in ticket
  */
 export const authGithubComplete = async (
@@ -2973,7 +3031,7 @@ export type AuthGithubCompleteMutationError = ErrorType<
 export type AuthGithubCompleteMutationVariables = { data: AuthGithubCompleteBody };
 
 /**
- * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+ * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Spend the sign-in ticket
  */
 export const useAuthGithubComplete = <
@@ -3123,7 +3181,7 @@ export const getAuthCompleteGithubNativeUrl = () => {
 };
 
 /**
- * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Finish sign-in with GitHub in a native app
  */
 export const authCompleteGithubNative = async (
@@ -3217,7 +3275,7 @@ export type AuthCompleteGithubNativeMutationError = ErrorType<
 export type AuthCompleteGithubNativeMutationVariables = { data: AuthCompleteGithubNativeBody };
 
 /**
- * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Finish sign-in with GitHub in a native app
  */
 export const useAuthCompleteGithubNative = <
@@ -3452,6 +3510,649 @@ export const useAuthCompleteGithubLink = <
   TContext
 > => {
   return useMutation(getAuthCompleteGithubLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthGoogleNonceUrl = () => {
+  return `/api/auth/google/nonce`;
+};
+
+/**
+ * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+ * @summary Get a nonce for sign-in with Google
+ */
+export const authGoogleNonce = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthGoogleNonce200> => {
+  return apiFetch<AuthGoogleNonce200>(getAuthGoogleNonceUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthGoogleNonceMutationKey = () => ['authGoogleNonce'] as const;
+
+export const getAuthGoogleNonceMutationOptions = <
+  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authGoogleNonce>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
+  const mutationKey = getAuthGoogleNonceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authGoogleNonce>>, void> = () => {
+    return authGoogleNonce(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthGoogleNonceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authGoogleNonce>>
+>;
+
+export type AuthGoogleNonceMutationError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>;
+
+/**
+ * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+ * @summary Get a nonce for sign-in with Google
+ */
+export const useAuthGoogleNonce = <
+  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authGoogleNonce>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
+  return useMutation(getAuthGoogleNonceMutationOptions(options), queryClient);
+};
+
+export const getAuthGoogleSignInUrl = () => {
+  return `/api/auth/google`;
+};
+
+/**
+ * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with a Google ID token
+ */
+export const authGoogleSignIn = async (
+  authGoogleSignInBody: AuthGoogleSignInBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthGoogleSignIn200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthGoogleSignIn200>(getAuthGoogleSignInUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authGoogleSignInBody),
+  });
+};
+
+export const getAuthGoogleSignInMutationKey = () => ['authGoogleSignIn'] as const;
+
+export const getAuthGoogleSignInMutationOptions = <
+  TError = ErrorType<
+    | AuthGoogleSignIn400
+    | AuthGoogleSignIn401
+    | AuthGoogleSignIn403
+    | AuthGoogleSignIn429
+    | AuthGoogleSignIn503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authGoogleSignIn>>,
+    TError,
+    AuthGoogleSignInMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authGoogleSignIn>>,
+  TError,
+  AuthGoogleSignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthGoogleSignInMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authGoogleSignIn>>,
+    AuthGoogleSignInMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authGoogleSignIn(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthGoogleSignInMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authGoogleSignIn>>
+>;
+export type AuthGoogleSignInMutationBody = AuthGoogleSignInBody;
+export type AuthGoogleSignInMutationError = ErrorType<
+  | AuthGoogleSignIn400
+  | AuthGoogleSignIn401
+  | AuthGoogleSignIn403
+  | AuthGoogleSignIn429
+  | AuthGoogleSignIn503
+>;
+export type AuthGoogleSignInMutationVariables = { data: AuthGoogleSignInBody };
+
+/**
+ * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with a Google ID token
+ */
+export const useAuthGoogleSignIn = <
+  TError = ErrorType<
+    | AuthGoogleSignIn400
+    | AuthGoogleSignIn401
+    | AuthGoogleSignIn403
+    | AuthGoogleSignIn429
+    | AuthGoogleSignIn503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authGoogleSignIn>>,
+      TError,
+      AuthGoogleSignInMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authGoogleSignIn>>,
+  TError,
+  AuthGoogleSignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthGoogleSignInMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleNonceUrl = () => {
+  return `/api/auth/apple/nonce`;
+};
+
+/**
+ * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+ * @summary Get a nonce for Sign in with Apple
+ */
+export const authAppleNonce = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleNonce200> => {
+  return apiFetch<AuthAppleNonce200>(getAuthAppleNonceUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthAppleNonceMutationKey = () => ['authAppleNonce'] as const;
+
+export const getAuthAppleNonceMutationOptions = <
+  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
+  const mutationKey = getAuthAppleNonceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authAppleNonce>>, void> = () => {
+    return authAppleNonce(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleNonceMutationResult = NonNullable<Awaited<ReturnType<typeof authAppleNonce>>>;
+
+export type AuthAppleNonceMutationError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>;
+
+/**
+ * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+ * @summary Get a nonce for Sign in with Apple
+ */
+export const useAuthAppleNonce = <
+  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleNonce>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
+  return useMutation(getAuthAppleNonceMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleSignInUrl = () => {
+  return `/api/auth/apple`;
+};
+
+/**
+ * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with an Apple identity token
+ */
+export const authAppleSignIn = async (
+  authAppleSignInBody: AuthAppleSignInBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleSignIn200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleSignIn200>(getAuthAppleSignInUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleSignInBody),
+  });
+};
+
+export const getAuthAppleSignInMutationKey = () => ['authAppleSignIn'] as const;
+
+export const getAuthAppleSignInMutationOptions = <
+  TError = ErrorType<
+    | AuthAppleSignIn400
+    | AuthAppleSignIn401
+    | AuthAppleSignIn403
+    | AuthAppleSignIn429
+    | AuthAppleSignIn503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleSignIn>>,
+    TError,
+    AuthAppleSignInMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleSignIn>>,
+  TError,
+  AuthAppleSignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleSignInMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleSignIn>>,
+    AuthAppleSignInMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleSignIn(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleSignInMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleSignIn>>
+>;
+export type AuthAppleSignInMutationBody = AuthAppleSignInBody;
+export type AuthAppleSignInMutationError = ErrorType<
+  | AuthAppleSignIn400
+  | AuthAppleSignIn401
+  | AuthAppleSignIn403
+  | AuthAppleSignIn429
+  | AuthAppleSignIn503
+>;
+export type AuthAppleSignInMutationVariables = { data: AuthAppleSignInBody };
+
+/**
+ * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with an Apple identity token
+ */
+export const useAuthAppleSignIn = <
+  TError = ErrorType<
+    | AuthAppleSignIn400
+    | AuthAppleSignIn401
+    | AuthAppleSignIn403
+    | AuthAppleSignIn429
+    | AuthAppleSignIn503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleSignIn>>,
+      TError,
+      AuthAppleSignInMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleSignIn>>,
+  TError,
+  AuthAppleSignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleSignInMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleAndroidStartUrl = () => {
+  return `/api/auth/apple/android/start`;
+};
+
+/**
+ * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+ * @summary Start Sign in with Apple on Android
+ */
+export const authAppleAndroidStart = async (
+  authAppleAndroidStartBody: AuthAppleAndroidStartBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleAndroidStart200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleAndroidStart200>(getAuthAppleAndroidStartUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleAndroidStartBody),
+  });
+};
+
+export const getAuthAppleAndroidStartMutationKey = () => ['authAppleAndroidStart'] as const;
+
+export const getAuthAppleAndroidStartMutationOptions = <
+  TError = ErrorType<
+    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleAndroidStart>>,
+    TError,
+    AuthAppleAndroidStartMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>,
+  TError,
+  AuthAppleAndroidStartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleAndroidStartMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleAndroidStart>>,
+    AuthAppleAndroidStartMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleAndroidStart(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleAndroidStartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>
+>;
+export type AuthAppleAndroidStartMutationBody = AuthAppleAndroidStartBody;
+export type AuthAppleAndroidStartMutationError = ErrorType<
+  AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+>;
+export type AuthAppleAndroidStartMutationVariables = { data: AuthAppleAndroidStartBody };
+
+/**
+ * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+ * @summary Start Sign in with Apple on Android
+ */
+export const useAuthAppleAndroidStart = <
+  TError = ErrorType<
+    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleAndroidStart>>,
+      TError,
+      AuthAppleAndroidStartMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>,
+  TError,
+  AuthAppleAndroidStartMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleAndroidStartMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleAndroidCompleteUrl = () => {
+  return `/api/auth/apple/android/complete`;
+};
+
+/**
+ * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+ * @summary Finish Sign in with Apple on Android
+ */
+export const authAppleAndroidComplete = async (
+  authAppleAndroidCompleteBody: AuthAppleAndroidCompleteBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleAndroidComplete200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleAndroidComplete200>(getAuthAppleAndroidCompleteUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleAndroidCompleteBody),
+  });
+};
+
+export const getAuthAppleAndroidCompleteMutationKey = () => ['authAppleAndroidComplete'] as const;
+
+export const getAuthAppleAndroidCompleteMutationOptions = <
+  TError = ErrorType<
+    | AuthAppleAndroidComplete400
+    | AuthAppleAndroidComplete401
+    | AuthAppleAndroidComplete403
+    | AuthAppleAndroidComplete429
+    | AuthAppleAndroidComplete503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+    TError,
+    AuthAppleAndroidCompleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+  TError,
+  AuthAppleAndroidCompleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleAndroidCompleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+    AuthAppleAndroidCompleteMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleAndroidComplete(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleAndroidCompleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>
+>;
+export type AuthAppleAndroidCompleteMutationBody = AuthAppleAndroidCompleteBody;
+export type AuthAppleAndroidCompleteMutationError = ErrorType<
+  | AuthAppleAndroidComplete400
+  | AuthAppleAndroidComplete401
+  | AuthAppleAndroidComplete403
+  | AuthAppleAndroidComplete429
+  | AuthAppleAndroidComplete503
+>;
+export type AuthAppleAndroidCompleteMutationVariables = { data: AuthAppleAndroidCompleteBody };
+
+/**
+ * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+ * @summary Finish Sign in with Apple on Android
+ */
+export const useAuthAppleAndroidComplete = <
+  TError = ErrorType<
+    | AuthAppleAndroidComplete400
+    | AuthAppleAndroidComplete401
+    | AuthAppleAndroidComplete403
+    | AuthAppleAndroidComplete429
+    | AuthAppleAndroidComplete503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+      TError,
+      AuthAppleAndroidCompleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+  TError,
+  AuthAppleAndroidCompleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleAndroidCompleteMutationOptions(options), queryClient);
 };
 
 export const getAuthListLinkedAccountsUrl = () => {
@@ -6949,6 +7650,115 @@ export const useChannelUpdate = <
   return useMutation(getChannelUpdateMutationOptions(options), queryClient);
 };
 
+export const getVoiceCreateTokenUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/voice/token`;
+};
+
+/**
+ * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+ * @summary Get a join token for the channel's voice room
+ */
+export const voiceCreateToken = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VoiceTokenResponse> => {
+  return apiFetch<VoiceTokenResponse>(getVoiceCreateTokenUrl(slug, channelId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getVoiceCreateTokenMutationKey = () => ['voiceCreateToken'] as const;
+
+export const getVoiceCreateTokenMutationOptions = <
+  TError = ErrorType<
+    | VoiceCreateToken400
+    | VoiceCreateToken401
+    | VoiceCreateToken403
+    | VoiceCreateToken404
+    | VoiceCreateToken503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof voiceCreateToken>>,
+    TError,
+    VoiceCreateTokenMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof voiceCreateToken>>,
+  TError,
+  VoiceCreateTokenMutationVariables,
+  TContext
+> => {
+  const mutationKey = getVoiceCreateTokenMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof voiceCreateToken>>,
+    VoiceCreateTokenMutationVariables
+  > = (props) => {
+    const { slug, channelId } = props ?? {};
+
+    return voiceCreateToken(slug, channelId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type VoiceCreateTokenMutationResult = NonNullable<
+  Awaited<ReturnType<typeof voiceCreateToken>>
+>;
+
+export type VoiceCreateTokenMutationError = ErrorType<
+  | VoiceCreateToken400
+  | VoiceCreateToken401
+  | VoiceCreateToken403
+  | VoiceCreateToken404
+  | VoiceCreateToken503
+>;
+export type VoiceCreateTokenMutationVariables = { slug: string; channelId: string };
+
+/**
+ * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+ * @summary Get a join token for the channel's voice room
+ */
+export const useVoiceCreateToken = <
+  TError = ErrorType<
+    | VoiceCreateToken400
+    | VoiceCreateToken401
+    | VoiceCreateToken403
+    | VoiceCreateToken404
+    | VoiceCreateToken503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof voiceCreateToken>>,
+      TError,
+      VoiceCreateTokenMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof voiceCreateToken>>,
+  TError,
+  VoiceCreateTokenMutationVariables,
+  TContext
+> => {
+  return useMutation(getVoiceCreateTokenMutationOptions(options), queryClient);
+};
+
 export const getFilesCreateUploadUrlUrl = () => {
   return `/api/files/upload-url`;
 };
@@ -10071,6 +10881,592 @@ export const usePinsUnpin = <
   TContext
 > => {
   return useMutation(getPinsUnpinMutationOptions(options), queryClient);
+};
+
+export const getPushDevicesRegisterUrl = () => {
+  return `/api/me/push-devices`;
+};
+
+/**
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * @summary Register this device for push notifications
+ */
+export const pushDevicesRegister = async (
+  registerPushDeviceRequest: RegisterPushDeviceRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PushDevice> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<PushDevice>(getPushDevicesRegisterUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(registerPushDeviceRequest),
+  });
+};
+
+export const getPushDevicesRegisterMutationKey = () => ['pushDevicesRegister'] as const;
+
+export const getPushDevicesRegisterMutationOptions = <
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushDevicesRegister>>,
+    TError,
+    PushDevicesRegisterMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushDevicesRegister>>,
+  TError,
+  PushDevicesRegisterMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushDevicesRegisterMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushDevicesRegister>>,
+    PushDevicesRegisterMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return pushDevicesRegister(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushDevicesRegisterMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pushDevicesRegister>>
+>;
+export type PushDevicesRegisterMutationBody = RegisterPushDeviceRequest;
+export type PushDevicesRegisterMutationError = ErrorType<
+  PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403
+>;
+export type PushDevicesRegisterMutationVariables = { data: RegisterPushDeviceRequest };
+
+/**
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * @summary Register this device for push notifications
+ */
+export const usePushDevicesRegister = <
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushDevicesRegister>>,
+      TError,
+      PushDevicesRegisterMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushDevicesRegister>>,
+  TError,
+  PushDevicesRegisterMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushDevicesRegisterMutationOptions(options), queryClient);
+};
+
+export const getPushDevicesRemoveUrl = (id: string) => {
+  return `/api/me/push-devices/${encodeURIComponent(String(id))}`;
+};
+
+/**
+ * For when the user turns notifications off in the app without signing out.
+ * @summary Stop push notifications to a device
+ */
+export const pushDevicesRemove = async (
+  id: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getPushDevicesRemoveUrl(id), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getPushDevicesRemoveMutationKey = () => ['pushDevicesRemove'] as const;
+
+export const getPushDevicesRemoveMutationOptions = <
+  TError = ErrorType<PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushDevicesRemove>>,
+    TError,
+    PushDevicesRemoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushDevicesRemove>>,
+  TError,
+  PushDevicesRemoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushDevicesRemoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushDevicesRemove>>,
+    PushDevicesRemoveMutationVariables
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return pushDevicesRemove(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushDevicesRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pushDevicesRemove>>
+>;
+
+export type PushDevicesRemoveMutationError = ErrorType<
+  PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404
+>;
+export type PushDevicesRemoveMutationVariables = { id: string };
+
+/**
+ * For when the user turns notifications off in the app without signing out.
+ * @summary Stop push notifications to a device
+ */
+export const usePushDevicesRemove = <
+  TError = ErrorType<PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushDevicesRemove>>,
+      TError,
+      PushDevicesRemoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushDevicesRemove>>,
+  TError,
+  PushDevicesRemoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushDevicesRemoveMutationOptions(options), queryClient);
+};
+
+export const getPushConfigUrl = () => {
+  return `/api/push/config`;
+};
+
+/**
+ * @summary The VAPID public key browsers subscribe with
+ */
+export const pushConfig = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PushConfigResponse> => {
+  return apiFetch<PushConfigResponse>(getPushConfigUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getPushConfigQueryKey = () => {
+  return [`/api/push/config`] as const;
+};
+
+export const getPushConfigQueryOptions = <
+  TData = Awaited<ReturnType<typeof pushConfig>>,
+  TError = ErrorType<PushConfig401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pushConfig>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getPushConfigQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof pushConfig>>> = ({ signal }) =>
+    pushConfig({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof pushConfig>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type PushConfigQueryResult = NonNullable<Awaited<ReturnType<typeof pushConfig>>>;
+export type PushConfigQueryError = ErrorType<PushConfig401>;
+
+/** @summary The VAPID public key browsers subscribe with */
+export function usePushConfig<
+  TData = Awaited<ReturnType<typeof pushConfig>>,
+  TError = ErrorType<PushConfig401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof pushConfig>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof pushConfig>>,
+          TError,
+          Awaited<ReturnType<typeof pushConfig>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The VAPID public key browsers subscribe with */
+export function usePushConfig<
+  TData = Awaited<ReturnType<typeof pushConfig>>,
+  TError = ErrorType<PushConfig401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pushConfig>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof pushConfig>>,
+          TError,
+          Awaited<ReturnType<typeof pushConfig>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The VAPID public key browsers subscribe with */
+export function usePushConfig<
+  TData = Awaited<ReturnType<typeof pushConfig>>,
+  TError = ErrorType<PushConfig401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pushConfig>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The VAPID public key browsers subscribe with */
+export function usePushConfig<
+  TData = Awaited<ReturnType<typeof pushConfig>>,
+  TError = ErrorType<PushConfig401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pushConfig>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getPushConfigQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getPushSubscribeUrl = () => {
+  return `/api/push/subscriptions`;
+};
+
+/**
+ * @summary Save this browser's push subscription
+ */
+export const pushSubscribe = async (
+  pushSubscriptionRequest: PushSubscriptionRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<void>(getPushSubscribeUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(pushSubscriptionRequest),
+  });
+};
+
+export const getPushSubscribeMutationKey = () => ['pushSubscribe'] as const;
+
+export const getPushSubscribeMutationOptions = <
+  TError = ErrorType<PushSubscribe400 | PushSubscribe401 | PushSubscribe503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushSubscribe>>,
+    TError,
+    PushSubscribeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushSubscribe>>,
+  TError,
+  PushSubscribeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushSubscribeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushSubscribe>>,
+    PushSubscribeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return pushSubscribe(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushSubscribeMutationResult = NonNullable<Awaited<ReturnType<typeof pushSubscribe>>>;
+export type PushSubscribeMutationBody = PushSubscriptionRequest;
+export type PushSubscribeMutationError = ErrorType<
+  PushSubscribe400 | PushSubscribe401 | PushSubscribe503
+>;
+export type PushSubscribeMutationVariables = { data: PushSubscriptionRequest };
+
+/** @summary Save this browser's push subscription */
+export const usePushSubscribe = <
+  TError = ErrorType<PushSubscribe400 | PushSubscribe401 | PushSubscribe503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushSubscribe>>,
+      TError,
+      PushSubscribeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushSubscribe>>,
+  TError,
+  PushSubscribeMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushSubscribeMutationOptions(options), queryClient);
+};
+
+export const getPushUnsubscribeUrl = () => {
+  return `/api/push/unsubscribe`;
+};
+
+/**
+ * @summary Forget this browser's push subscription
+ */
+export const pushUnsubscribe = async (
+  pushUnsubscribeRequest: PushUnsubscribeRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<void>(getPushUnsubscribeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(pushUnsubscribeRequest),
+  });
+};
+
+export const getPushUnsubscribeMutationKey = () => ['pushUnsubscribe'] as const;
+
+export const getPushUnsubscribeMutationOptions = <
+  TError = ErrorType<PushUnsubscribe400 | PushUnsubscribe401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushUnsubscribe>>,
+    TError,
+    PushUnsubscribeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushUnsubscribe>>,
+  TError,
+  PushUnsubscribeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushUnsubscribeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushUnsubscribe>>,
+    PushUnsubscribeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return pushUnsubscribe(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushUnsubscribeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pushUnsubscribe>>
+>;
+export type PushUnsubscribeMutationBody = PushUnsubscribeRequest;
+export type PushUnsubscribeMutationError = ErrorType<PushUnsubscribe400 | PushUnsubscribe401>;
+export type PushUnsubscribeMutationVariables = { data: PushUnsubscribeRequest };
+
+/** @summary Forget this browser's push subscription */
+export const usePushUnsubscribe = <
+  TError = ErrorType<PushUnsubscribe400 | PushUnsubscribe401>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushUnsubscribe>>,
+      TError,
+      PushUnsubscribeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushUnsubscribe>>,
+  TError,
+  PushUnsubscribeMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushUnsubscribeMutationOptions(options), queryClient);
+};
+
+export const getPushTestUrl = () => {
+  return `/api/push/test`;
+};
+
+/**
+ * @summary Send a test notification to the user's subscribed browsers
+ */
+export const pushTest = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PushTestResponse> => {
+  return apiFetch<PushTestResponse>(getPushTestUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getPushTestMutationKey = () => ['pushTest'] as const;
+
+export const getPushTestMutationOptions = <
+  TError = ErrorType<PushTest401 | PushTest503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof pushTest>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof pushTest>>, TError, void, TContext> => {
+  const mutationKey = getPushTestMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof pushTest>>, void> = () => {
+    return pushTest(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushTestMutationResult = NonNullable<Awaited<ReturnType<typeof pushTest>>>;
+
+export type PushTestMutationError = ErrorType<PushTest401 | PushTest503>;
+
+/** @summary Send a test notification to the user's subscribed browsers */
+export const usePushTest = <TError = ErrorType<PushTest401 | PushTest503>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof pushTest>>, TError, void, TContext>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof pushTest>>, TError, void, TContext> => {
+  return useMutation(getPushTestMutationOptions(options), queryClient);
 };
 
 export const getChannelMarkReadUrl = (channelId: string) => {

@@ -1,0 +1,214 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import {
+  Headphones,
+  Mic,
+  MicOff,
+  MonitorOff,
+  MonitorUp,
+  PhoneOff,
+  RotateCcw,
+  Volume2,
+} from 'lucide-react';
+import { useStore } from 'zustand';
+import { Button, Typography } from '@/shared/ui';
+import {
+  getVoiceRoomStore,
+  MIC_ERRORS,
+  type VoiceError,
+  type VoiceRoomStore,
+} from '../model/voice-room-store';
+
+interface VoiceRoomControlsProps {
+  workspaceSlug: string;
+  channelId: string;
+  /** Archived channels have no room: the api refuses their token. */
+  disabled?: boolean;
+  /** Tests and stories pass their own store; the app uses the tab's one. */
+  store?: VoiceRoomStore;
+}
+
+/**
+ * The channel's voice room (UL-443): join, mute or unmute the microphone, leave. A call keeps
+ * running when the user opens another channel; there these controls say so and offer Leave, or
+ * Join to move the call here.
+ *
+ * The first button is always rendered in the same place (Join, Move call here or Leave), so
+ * React keeps its DOM node and keyboard focus stays on it when a click changes its role.
+ * Share screen / Stop sharing (UL-446) sits next to the microphone.
+ */
+export function VoiceRoomControls({
+  workspaceSlug,
+  channelId,
+  disabled = false,
+  store,
+}: VoiceRoomControlsProps) {
+  // getVoiceRoomStore touches `window`: create it on first render in the browser only.
+  const [voiceStore] = useState(() => store ?? getVoiceRoomStore());
+  const t = useTranslations('channel.voice');
+  const status = useStore(voiceStore, (s) => s.status);
+  const callChannelId = useStore(voiceStore, (s) => s.channelId);
+  const micEnabled = useStore(voiceStore, (s) => s.micEnabled);
+  const audioBlocked = useStore(voiceStore, (s) => s.audioBlocked);
+  const error = useStore(voiceStore, (s) => s.error);
+  const errorChannelId = useStore(voiceStore, (s) => s.errorChannelId);
+  const screenSharing = useStore(voiceStore, (s) => s.screenSharing);
+  const screenPending = useStore(voiceStore, (s) => s.screenPending);
+  const { join, leave, toggleMic, retryMic, startAudio, toggleScreenShare } = voiceStore.getState();
+  // The error notice unmounts when its action works; focus then moves to a button that stays.
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const micRef = useRef<HTMLButtonElement>(null);
+
+  const inCall = status !== 'idle';
+  const here = inCall && callChannelId === channelId;
+  const elsewhere = inCall && !here;
+  const statusText = here ? t(`status.${status}`) : '';
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('label')}>
+      {here ? (
+        <Button
+          ref={primaryRef}
+          type="button"
+          variant="solid"
+          palette="danger"
+          size="s"
+          onClick={() => void leave()}
+        >
+          <PhoneOff aria-hidden />
+          {t('leave')}
+        </Button>
+      ) : (
+        <Button
+          ref={primaryRef}
+          type="button"
+          variant="secondary"
+          size="s"
+          disabled={disabled}
+          onClick={() => void join(workspaceSlug, channelId)}
+        >
+          <Headphones aria-hidden />
+          {elsewhere ? t('switchHere') : t('join')}
+        </Button>
+      )}
+      {here ? (
+        <Button
+          ref={micRef}
+          type="button"
+          variant="secondary"
+          size="s"
+          disabled={status === 'connecting'}
+          onClick={() => void toggleMic()}
+        >
+          {micEnabled ? <Mic aria-hidden /> : <MicOff aria-hidden />}
+          {micEnabled ? t('mute') : t('unmute')}
+        </Button>
+      ) : null}
+      {here ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="s"
+          disabled={status === 'connecting'}
+          // Not `disabled` while the picker is open: that would drop keyboard focus.
+          aria-disabled={screenPending || undefined}
+          className="aria-disabled:cursor-default aria-disabled:opacity-45"
+          onClick={() => {
+            if (!screenPending) void toggleScreenShare();
+          }}
+        >
+          {screenSharing ? <MonitorOff aria-hidden /> : <MonitorUp aria-hidden />}
+          {screenSharing ? t('stopSharing') : t('shareScreen')}
+        </Button>
+      ) : null}
+      {here && audioBlocked ? (
+        <Button type="button" variant="subtle" size="s" onClick={() => void startAudio()}>
+          <Volume2 aria-hidden />
+          {t('enableAudio')}
+        </Button>
+      ) : null}
+      {elsewhere ? (
+        <Button type="button" variant="subtle" size="s" onClick={() => void leave()}>
+          <PhoneOff aria-hidden />
+          {t('leaveOther')}
+        </Button>
+      ) : null}
+      {/* One live region for the call: its state, then whether we are presenting. */}
+      <span className="sr-only" role="status">
+        {here && screenSharing ? `${statusText}. ${t('screen.youArePresenting')}` : statusText}
+      </span>
+      {here && (status === 'connecting' || status === 'reconnecting') ? (
+        <Typography
+          size="caption"
+          color={status === 'reconnecting' ? 'warning' : 'text-secondary'}
+          aria-hidden
+        >
+          {statusText}
+        </Typography>
+      ) : null}
+      {error && errorChannelId === channelId ? (
+        <VoiceErrorNotice
+          error={error}
+          onRetryMic={() => {
+            void retryMic().then(() => {
+              if (voiceStore.getState().micEnabled) micRef.current?.focus();
+            });
+          }}
+          onJoinAgain={() => {
+            // The first button stays in place through join (Join, then Leave).
+            primaryRef.current?.focus();
+            void join(workspaceSlug, channelId);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Errors after which the call is over and the user can start it again. */
+const REJOIN_ERRORS: readonly VoiceError[] = [
+  'removed',
+  'roomClosed',
+  'duplicate',
+  'dropped',
+  'connectFailed',
+  'tokenFailed',
+];
+
+interface VoiceErrorNoticeProps {
+  error: VoiceError;
+  onRetryMic: () => void;
+  onJoinAgain: () => void;
+}
+
+/**
+ * What went wrong and what the user can do (UL-445). A microphone error keeps the user in the
+ * room as a listener and offers Try again with a hint where to allow access; a call that ended
+ * says why and offers Join again. Each case has its own text.
+ */
+function VoiceErrorNotice({ error, onRetryMic, onJoinAgain }: VoiceErrorNoticeProps) {
+  const t = useTranslations('channel.voice');
+  const isMic = MIC_ERRORS.includes(error);
+  const canRejoin = REJOIN_ERRORS.includes(error);
+  return (
+    <div role="alert" className="flex basis-full flex-wrap items-center gap-2">
+      <Typography size="caption" color="danger">
+        {t(`error.${error}`)}
+      </Typography>
+      {isMic ? (
+        <Button type="button" variant="subtle" size="s" onClick={onRetryMic}>
+          <RotateCcw aria-hidden />
+          {t('retryMic')}
+        </Button>
+      ) : null}
+      {canRejoin ? (
+        <Button type="button" variant="subtle" size="s" onClick={onJoinAgain}>
+          <Headphones aria-hidden />
+          {t('joinAgain')}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

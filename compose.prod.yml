@@ -190,6 +190,21 @@ services:
       GITHUB_OAUTH_NATIVE_REDIRECT_URI: ${GITHUB_OAUTH_NATIVE_REDIRECT_URI:-}
       GITHUB_OAUTH_NATIVE_CLIENT_ID: ${GITHUB_OAUTH_NATIVE_CLIENT_ID:-}
       GITHUB_OAUTH_NATIVE_CLIENT_SECRET: ${GITHUB_OAUTH_NATIVE_CLIENT_SECRET:-}
+      # Sign-in with Google (UL-526): the OAuth client ids accepted as the ID token audience.
+      # Public values; neither set means unavailable.
+      GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}
+      GOOGLE_OAUTH_IOS_CLIENT_ID: ${GOOGLE_OAUTH_IOS_CLIENT_ID:-}
+      # Sign in with Apple (UL-522): the audiences (iOS bundle id, Services ID for web/Android),
+      # the Services ID return URL, and the Sign in with Apple key (.p8 PEM) for the client secret.
+      APPLE_SIGNIN_BUNDLE_ID: ${APPLE_SIGNIN_BUNDLE_ID:-}
+      APPLE_SIGNIN_SERVICES_ID: ${APPLE_SIGNIN_SERVICES_ID:-}
+      APPLE_SIGNIN_WEB_REDIRECT_URI: ${APPLE_SIGNIN_WEB_REDIRECT_URI:-}
+      # Android (UL-525): the app deep link the form_post relay returns to, e.g.
+      # app.<slug>:/oauth/apple. Apple posts to <APP_PUBLIC_URL>/api/auth/apple/android-callback.
+      APPLE_SIGNIN_ANDROID_REDIRECT_URI: ${APPLE_SIGNIN_ANDROID_REDIRECT_URI:-}
+      APPLE_SIGNIN_TEAM_ID: ${APPLE_SIGNIN_TEAM_ID:-}
+      APPLE_SIGNIN_KEY_ID: ${APPLE_SIGNIN_KEY_ID:-}
+      APPLE_SIGNIN_PRIVATE_KEY: ${APPLE_SIGNIN_PRIVATE_KEY:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`
@@ -201,6 +216,19 @@ services:
       MOBILE_MIN_VERSION_ANDROID: ${MOBILE_MIN_VERSION_ANDROID:-}
       MOBILE_STORE_URL_IOS: ${MOBILE_STORE_URL_IOS:-}
       MOBILE_STORE_URL_ANDROID: ${MOBILE_STORE_URL_ANDROID:-}
+      # Web push (UL-361): the VAPID pair (npx web-push generate-vapid-keys) and a contact,
+      # mailto: or https. All three or none; empty turns web push off. Never rotate the pair once
+      # browsers subscribed: every subscription is bound to the public key.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Voice rooms (UL-441): the LiveKit server the clients connect to, the key pair that signs
+      # join tokens and the room prefix (one per stack on a shared server). All four or none;
+      # empty turns voice off (POST …/voice/token answers 503).
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-}
       # Object storage (UL-260): the api calls the gateway on `data`; the browser uploads and
       # downloads through S3_PUBLIC_ENDPOINT, which every presigned link is signed for. It is
       # the S3 route below, https://<S3_HOST> (UL-274): the same scheme and host the browser
@@ -300,6 +328,16 @@ services:
       # After SIGTERM the worker waits this long for its active jobs, then exits (UL-255);
       # below stop_grace_period, so it never ends in SIGKILL.
       WORKER_SHUTDOWN_TIMEOUT_MS: ${WORKER_SHUTDOWN_TIMEOUT_MS:-25000}
+      # Push notifications (UL-497, docs/push.md): the worker sends them, the api never needs the
+      # keys. Empty means unset: iOS or Android push is off until its whole set is there.
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-}
+      APNS_PRIVATE_KEY: ${APNS_PRIVATE_KEY:-}
+      APNS_ENVIRONMENT: ${APNS_ENVIRONMENT:-}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      FCM_CLIENT_EMAIL: ${FCM_CLIENT_EMAIL:-}
+      FCM_PRIVATE_KEY: ${FCM_PRIVATE_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

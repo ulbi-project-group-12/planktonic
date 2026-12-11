@@ -22,6 +22,8 @@ import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PinsModule } from './modules/pins/pins.module.js';
+import { PushDevicesModule } from './modules/push-devices/push-devices.module.js';
+import { PushModule } from './modules/push/push.module.js';
 import { QueueDebugModule } from './modules/queue-debug/queue-debug.module.js';
 import { ReadStateModule } from './modules/read-state/read-state.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
@@ -30,6 +32,7 @@ import { SearchModule } from './modules/search/search.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
 import { ThreadsModule } from './modules/threads/threads.module.js';
 import { UsersModule } from './modules/users/users.module.js';
+import { VoiceModule } from './modules/voice/voice.module.js';
 import { WorkspaceModule } from './modules/workspace/workspace.module.js';
 
 /** The HTTP + Socket.IO app (main.ts). Background jobs run in `WorkerModule` (worker.ts). */
@@ -64,6 +67,8 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MessagesModule,
     NotificationsModule,
     PinsModule,
+    PushDevicesModule,
+    PushModule,
     QueueDebugModule,
     ReadStateModule,
     RealtimeModule,
@@ -72,6 +77,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     DecisionsModule,
     ThreadsModule,
     UsersModule,
+    VoiceModule,
     WorkspaceModule,
   ],
 })

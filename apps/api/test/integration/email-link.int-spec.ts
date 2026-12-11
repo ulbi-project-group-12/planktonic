@@ -16,16 +16,16 @@ import { SessionIssuer } from '../../src/modules/auth/session/session-issuer.js'
 import { encryptTotpSecret } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
+import { createMailbox } from './support/mail.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
 
 // Every letter either replica sends, in order.
-const letters: MailMessage[] = [];
-const send = vi.spyOn(LogMailTransport.prototype, 'send').mockImplementation((message) => {
-  letters.push(message);
-  return Promise.resolve();
-});
+const mailbox = createMailbox();
+const { letters } = mailbox;
+const send = vi.spyOn(LogMailTransport.prototype, 'send').mockImplementation(mailbox.capture);
 // Every log line, to prove that no token, code or address is written.
 const logged: string[] = [];
 const logSpies = (['log', 'warn', 'error'] as const).map((level) =>
@@ -38,7 +38,7 @@ afterAll(() => {
   for (const spy of logSpies) spy.mockRestore();
 });
 beforeEach(() => {
-  letters.length = 0;
+  mailbox.reset();
   logged.length = 0;
 });
 afterEach(() => {
@@ -92,11 +92,12 @@ async function requestLetter(
   options: { instance?: number; headers?: Record<string, string> } = {},
 ): Promise<MailMessage> {
   const before = letters.length;
+  const next = mailbox.nextMail();
   const response = await post('/auth/email-link', { email }, options);
   expect(response.status).toBe(202);
-  // Issuing the link and delivering the letter can outlast the HTTP response on CI.
-  await expect.poll(() => letters.length, { timeout: 5_000 }).toBe(before + 1);
-  return letters.at(-1)!;
+  const letter = await next;
+  expect(letters.length).toBe(before + 1);
+  return letter;
 }
 
 function tokenOf(letter: MailMessage): string {
@@ -153,9 +154,8 @@ it('answers the same for a registered and an unknown address, and mails only the
   expect(unknownMs).toBeGreaterThanOrEqual(390);
   expect(knownMs).toBeGreaterThanOrEqual(390);
 
-  await vi.waitFor(() => {
-    expect(letters).toHaveLength(1);
-  });
+  await mailbox.waitForCount(1);
+  expect(letters).toHaveLength(1);
   const letter = letters[0]!;
   // To the address as stored, not as typed.
   expect(letter.to).toBe('ada@example.com');
@@ -335,12 +335,12 @@ const INVITE_NEXT = '/invite/0123456789abcdef-secret-invite-token';
 /** Requests a letter that remembers `next`, and waits for it. */
 async function requestLetterWithNext(next: string, instance = 0): Promise<MailMessage> {
   const before = letters.length;
+  const letter = mailbox.nextMail();
   const response = await post('/auth/email-link', { email: EMAIL, next }, { instance });
   expect(response.status).toBe(202);
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
-  return letters.at(-1)!;
+  const received = await letter;
+  expect(letters.length).toBe(before + 1);
+  return received;
 }
 
 it('keeps an invite return address with the link and returns it after the link', async () => {
@@ -464,17 +464,21 @@ it('refuses an expired link and its code', async () => {
   );
 });
 
-it('replaces the previous letter with a new one', async () => {
-  const userId = await createUser();
-  const first = await requestLetter();
-  const second = await requestLetter(EMAIL, { instance: 1 });
+it(
+  'replaces the previous letter with a new one',
+  async () => {
+    const userId = await createUser();
+    const first = await requestLetter();
+    const second = await requestLetter(EMAIL, { instance: 1 });
 
-  expect(tokenOf(second)).not.toBe(tokenOf(first));
-  await expectInvalid(await post('/auth/email-link/verify', { token: tokenOf(first) }));
-  await expectSession(await post('/auth/email-link/verify', { token: tokenOf(second) }));
-  const rows = await stand.prisma.signInLink.findMany({ where: { userId } });
-  expect(rows.filter((row) => row.usedAt === null && row.supersededAt === null)).toHaveLength(0);
-});
+    expect(tokenOf(second)).not.toBe(tokenOf(first));
+    await expectInvalid(await post('/auth/email-link/verify', { token: tokenOf(first) }));
+    await expectSession(await post('/auth/email-link/verify', { token: tokenOf(second) }));
+    const rows = await stand.prisma.signInLink.findMany({ where: { userId } });
+    expect(rows.filter((row) => row.usedAt === null && row.supersededAt === null)).toHaveLength(0);
+  },
+  caseTimeout(2),
+);
 
 it('refuses unknown tokens and a code for an unknown address with the same error', async () => {
   await expectInvalid(await post('/auth/email-link/verify', { token: 'A'.repeat(43) }));
@@ -502,16 +506,22 @@ it('kills the code after five wrong tries but keeps the link working', async () 
   await expectSession(await post('/auth/email-link/verify', { token: tokenOf(letter) }));
 });
 
-it('writes the letter in the language of the request when the account has none saved', async () => {
-  await createUser();
-  const russian = await requestLetter(EMAIL, { headers: { 'accept-language': 'ru-RU,ru;q=0.9' } });
-  expect(russian.subject).toContain('код для входа');
-  expect(russian.text).toContain('действуют 15 минут');
-  expect(russian.html).toContain('lang="ru"');
+it(
+  'writes the letter in the language of the request when the account has none saved',
+  async () => {
+    await createUser();
+    const russian = await requestLetter(EMAIL, {
+      headers: { 'accept-language': 'ru-RU,ru;q=0.9' },
+    });
+    expect(russian.subject).toContain('код для входа');
+    expect(russian.text).toContain('действуют 15 минут');
+    expect(russian.html).toContain('lang="ru"');
 
-  const english = await requestLetter(EMAIL, { headers: { 'accept-language': 'de, en;q=0.5' } });
-  expect(english.subject).toContain('sign-in code');
-});
+    const english = await requestLetter(EMAIL, { headers: { 'accept-language': 'de, en;q=0.5' } });
+    expect(english.subject).toContain('sign-in code');
+  },
+  caseTimeout(2),
+);
 
 it('writes the letter in the recipient’s saved language, whatever the request’s (UL-451)', async () => {
   await createUser(EMAIL, false, 'ru');
@@ -520,33 +530,37 @@ it('writes the letter in the recipient’s saved language, whatever the request�
   expect(letter.html).toContain('lang="ru"');
 });
 
-it('saves the language of the first sign-in by the link for an account without one', async () => {
-  const userId = await createUser();
-  const letter = await requestLetter();
-  await expectSession(
-    await post(
-      '/auth/email-link/verify',
-      { token: tokenOf(letter) },
-      { headers: { 'accept-language': 'ru' } },
-    ),
-  );
-  await expect(
-    stand.prisma.user.findUniqueOrThrow({ where: { id: userId } }),
-  ).resolves.toMatchObject({ locale: 'ru' });
+it(
+  'saves the language of the first sign-in by the link for an account without one',
+  async () => {
+    const userId = await createUser();
+    const letter = await requestLetter();
+    await expectSession(
+      await post(
+        '/auth/email-link/verify',
+        { token: tokenOf(letter) },
+        { headers: { 'accept-language': 'ru' } },
+      ),
+    );
+    await expect(
+      stand.prisma.user.findUniqueOrThrow({ where: { id: userId } }),
+    ).resolves.toMatchObject({ locale: 'ru' });
 
-  // A saved choice stays.
-  const next = await requestLetter();
-  await expectSession(
-    await post(
-      '/auth/email-link/verify',
-      { email: EMAIL, code: codeOf(next) },
-      { headers: { 'accept-language': 'en' } },
-    ),
-  );
-  await expect(
-    stand.prisma.user.findUniqueOrThrow({ where: { id: userId } }),
-  ).resolves.toMatchObject({ locale: 'ru' });
-});
+    // A saved choice stays.
+    const next = await requestLetter();
+    await expectSession(
+      await post(
+        '/auth/email-link/verify',
+        { email: EMAIL, code: codeOf(next) },
+        { headers: { 'accept-language': 'en' } },
+      ),
+    );
+    await expect(
+      stand.prisma.user.findUniqueOrThrow({ where: { id: userId } }),
+    ).resolves.toMatchObject({ locale: 'ru' });
+  },
+  caseTimeout(2),
+);
 
 it('limits letters per address across both replicas, unknown addresses included', async () => {
   for (const instance of [0, 1, 0]) {

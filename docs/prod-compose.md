@@ -591,15 +591,15 @@ check"); ask again.
 ## Voice (LiveKit)
 
 `compose.livekit.yml` (UL-439) is the media server of the voice rooms (phase 15): LiveKit
-`v1.13.11` and a Redis of its own, project `livekit`. It is a separate file and project, not an
+`v1.14.0` and a Redis of its own, project `livekit`. It is a separate file and project, not an
 overlay of `compose.prod.yml`: one media server per host, started once, next to the edge and the
 app stacks. The config is `infra/livekit/livekit.yaml`; the variables are in
 `.env.livekit.example`.
 
-| Service         | Image                     | Network | Listens on                                                     |
-| --------------- | ------------------------- | ------- | -------------------------------------------------------------- |
-| `livekit`       | `livekit-server:v1.13.11` | host    | 7880/tcp API + signalling, 7881/tcp ICE, 50000-60000/udp media |
-| `livekit-redis` | `redis:8.10.3`            | host    | `127.0.0.1:56380` only, password, no persistence               |
+| Service         | Image                    | Network | Listens on                                                     |
+| --------------- | ------------------------ | ------- | -------------------------------------------------------------- |
+| `livekit`       | `livekit-server:v1.14.0` | host    | 7880/tcp API + signalling, 7881/tcp ICE, 50000-60000/udp media |
+| `livekit-redis` | `redis:8.10.3`           | host    | `127.0.0.1:56380` only, password, no persistence               |
 
 **Why the host network.** Media takes two UDP ports per participant out of 50000-60000. Behind
 a compose bridge each of them is a NAT rule and ICE sees the bridge address; on the host network
@@ -610,8 +610,15 @@ production, and its config generator does the same. The price: ports of the host
 
 **Why its own Redis.** The app's Redis sits on the internal `data` network, which a host-network
 container cannot reach, and publishing it would expose the Socket.IO adapter. LiveKit keeps
-only room and participant state there, so `livekit-redis` runs without persistence, on loopback,
-with its own password.
+only room and participant state and the token revocation list there, so `livekit-redis` runs
+without persistence, on loopback, with its own password.
+
+**Token revocation.** `infra/livekit/livekit.yaml` turns on LiveKit's token revocation list
+(v1.14.0+). When someone loses access to a channel, the api removes them from its room with a
+cutoff (UL-442), and the server then refuses their join tokens signed before it, so they cannot
+rejoin with a token issued earlier. The list is kept in `livekit-redis` for 11m10s, longer than
+a join token lives (10 minutes). A restart of `livekit-redis` forgets it; that reopens the
+window only for tokens issued less than 10 minutes before a removal.
 
 **How clients reach it.** Three paths, each with its own rule:
 
@@ -759,8 +766,9 @@ Not done in the repository: these steps need the server, DNS and the firewall.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through
   Cloudflare: every participant of a call learns the address Cloudflare otherwise hides, and
   those ports have no Cloudflare protection.
-- One LiveKit per host: staging and production would share it. Rooms are named after channel
-  ids, so two key pairs (one per stack, `LIVEKIT_KEYS` takes several) keep tokens apart but
-  not room names. Which stacks get voice is the lead's call before UL-441 ships.
+- One LiveKit per host: staging and production share it, and its room names are one namespace
+  for every key pair. So every room is `<LIVEKIT_ROOM_PREFIX>:ch_<channelId>` (UL-441): each
+  stack sets its own prefix (`staging`, `prod`) next to its own key pair (`LIVEKIT_KEYS` takes
+  several), and a token of one stack never names a room of the other.
 - LiveKit's port 7880 listens on every interface of the host; only `ufw` keeps it closed from
   outside.

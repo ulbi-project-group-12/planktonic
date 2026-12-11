@@ -47,6 +47,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
       'delete /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_delete',
       'delete /api/channels/{channelId}/pins/{messageId} Pins_unpin',
+      'delete /api/me/push-devices/{id} PushDevices_remove',
       'delete /api/users/me/dnd Dnd_clear',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
@@ -68,6 +69,7 @@ describe('pnpm openapi:export', () => {
       'get /api/files/{fileId}/download Files_download',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
+      'get /api/push/config Push_config',
       'get /api/users/me/dnd Dnd_get',
       'get /api/users/me/work-hours WorkHours_get',
       'get /api/workspaces Workspace_list',
@@ -105,6 +107,10 @@ describe('pnpm openapi:export', () => {
       'post /api/admin/impersonations Admin_startImpersonation',
       'post /api/admin/mode Admin_enterMode',
       'post /api/admin/settings/restore Admin_restoreSetting',
+      'post /api/auth/apple Auth_appleSignIn',
+      'post /api/auth/apple/android/complete Auth_appleAndroidComplete',
+      'post /api/auth/apple/android/start Auth_appleAndroidStart',
+      'post /api/auth/apple/nonce Auth_appleNonce',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/github/complete Auth_githubComplete',
@@ -112,6 +118,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/github/link/complete Auth_completeGithubLink',
       'post /api/auth/github/native/complete Auth_completeGithubNative',
       'post /api/auth/github/native/start Auth_startGithubNative',
+      'post /api/auth/google Auth_googleSignIn',
+      'post /api/auth/google/nonce Auth_googleNonce',
       'post /api/auth/impersonation/exchange Auth_exchangeImpersonation',
       'post /api/auth/impersonation/stop Auth_stopImpersonation',
       'post /api/auth/login Auth_login',
@@ -135,10 +143,14 @@ describe('pnpm openapi:export', () => {
       'post /api/invites/accept Invite_accept',
       'post /api/invites/preview Invite_preview',
       'post /api/invites/{inviteId}/revoke Invite_revoke',
+      'post /api/me/push-devices PushDevices_register',
+      'post /api/push/test Push_test',
+      'post /api/push/unsubscribe Push_unsubscribe',
       'post /api/workspaces Workspace_create',
       'post /api/workspaces/{slug}/channels/{channelId}/invites Channel_createInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId}/accept Channel_acceptInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/leave Channel_leave',
+      'post /api/workspaces/{slug}/channels/{channelId}/voice/token Voice_createToken',
       'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
       'post /api/workspaces/{slug}/group-conversations Channel_createGroupConversation',
       'post /api/workspaces/{slug}/invites Invite_create',
@@ -148,6 +160,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
       'put /api/admin/settings/{key} Admin_updateSetting',
       'put /api/channels/{channelId}/pins/{messageId} Pins_pin',
+      'put /api/push/subscriptions Push_subscribe',
       'put /api/users/me/dnd Dnd_set',
       'put /api/users/me/work-hours WorkHours_set',
     ]);
@@ -367,6 +380,21 @@ describe('pnpm openapi:export', () => {
 
     expect(responsesOf('/api/auth/github/complete')).toEqual(['200', '400', '401', '429', '503']);
     expect(responsesOf('/api/auth/github/link')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/google/nonce')).toEqual(['200', '429', '503']);
+    expect(responsesOf('/api/auth/google')).toEqual(['200', '400', '401', '403', '429', '503']);
+    expect(responsesOf('/api/auth/apple/nonce')).toEqual(['200', '429', '503']);
+    expect(responsesOf('/api/auth/apple')).toEqual(['200', '400', '401', '403', '429', '503']);
+    expect(responsesOf('/api/auth/apple/android/start')).toEqual(['200', '400', '429', '503']);
+    // Apple's return URL, not a client route.
+    expect(document.paths['/api/auth/apple/android-callback']).toBeUndefined();
+    expect(responsesOf('/api/auth/apple/android/complete')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '503',
+    ]);
     expect(responsesOf('/api/auth/github/native/start')).toEqual(['200', '400', '429', '503']);
     expect(responsesOf('/api/auth/github/native/complete')).toEqual([
       '200',
