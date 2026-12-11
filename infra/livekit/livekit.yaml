@@ -1,0 +1,40 @@
+# LiveKit server config (UL-439), read by compose.livekit.yml. Runbook: docs/prod-compose.md,
+# "Voice (LiveKit)".
+#
+# No secrets in this file. compose passes them as environment variables, which livekit-server
+# reads on top of this file:
+#   LIVEKIT_KEYS     "<api key>: <api secret>" (LIVEKIT_API_KEY, LIVEKIT_API_SECRET in .env)
+#   REDIS_HOST       127.0.0.1:<LIVEKIT_REDIS_PORT>, the livekit-redis service
+#   REDIS_PASSWORD   LIVEKIT_REDIS_PASSWORD
+#   NODE_IP          only in compose.livekit.local.yml (a laptop); the server finds its public
+#                    address itself (use_external_ip below)
+#
+# The container runs on the host network (compose.livekit.yml explains why), so every port
+# below is a port of the host.
+
+# API and signalling WebSocket. Never open it in the firewall: the edge Traefik terminates TLS
+# for LIVEKIT_HOST on 443 and forwards to this port (infra/edge/routes.yml).
+port: 7880
+
+rtc:
+  # ICE over TCP, the fallback for networks that block UDP. Open in the firewall, never behind a
+  # proxy or TLS: clients connect to it directly.
+  tcp_port: 7881
+  # Media over UDP, two ports per participant. Open in the firewall.
+  port_range_start: 50000
+  port_range_end: 60000
+  # Ask STUN for the public address and advertise it in ICE candidates. Needed on the server,
+  # where the default interface may carry a private address; compose.livekit.local.yml sets
+  # NODE_IP instead.
+  use_external_ip: true
+
+# Rooms are created by the first participant who joins with a valid token. The api's token
+# endpoint (UL-441) only signs tokens for rooms of channels the user may join.
+room:
+  empty_timeout: 300
+  departure_timeout: 20
+
+logging:
+  level: info
+  # JSON lines for Alloy and Loki, like the rest of the stack.
+  json: true

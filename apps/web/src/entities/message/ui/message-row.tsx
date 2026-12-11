@@ -151,6 +151,7 @@ const MessageRow = memo(function MessageRow({
           <Markdown
             content={message.body}
             softBreaks
+            mentions
             taskMentions={taskMentions}
             className="mt-0.5 wrap-anywhere"
           />

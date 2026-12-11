@@ -8,6 +8,8 @@ import { AuthRepository } from '../auth.repository.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { REFRESH_RETRY_GRACE_SECONDS, RefreshService } from './refresh.service.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
@@ -39,6 +41,7 @@ async function setup(
   };
   const moduleRef = await Test.createTestingModule({
     providers: [
+      { provide: SettingsService, useValue: settingsStub() },
       RefreshService,
       { provide: JwtService, useValue: jwt },
       { provide: ConfigService, useValue: { get: config.get } },
