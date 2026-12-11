@@ -118,3 +118,20 @@ it('says there was no standup on a day without one', async () => {
 
   expect(await screen.findByText('В этот день стендапа не было')).toBeInTheDocument();
 });
+
+it('says the project is missing when the project itself is not found', async () => {
+  server.use(
+    http.get(runUrl, () =>
+      HttpResponse.json(
+        { statusCode: 404, code: 'project.not_found', message: 'Project not found' },
+        { status: 404 },
+      ),
+    ),
+  );
+  renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />, {
+    locale: 'ru',
+  });
+
+  expect(await screen.findByText('Проект не найден')).toBeInTheDocument();
+  expect(screen.queryByText('В этот день стендапа не было')).not.toBeInTheDocument();
+});

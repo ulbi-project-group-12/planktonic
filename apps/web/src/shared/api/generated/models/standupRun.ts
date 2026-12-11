@@ -9,6 +9,10 @@ import type { StandupRunQuestionsItem } from './standupRunQuestionsItem';
 export interface StandupRun {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   id: string;
+  /**
+   * Local date of the standup day, `YYYY-MM-DD`.
+   * @pattern ^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$
+   */
   localDate: string;
   questions: StandupRunQuestionsItem[];
   /**

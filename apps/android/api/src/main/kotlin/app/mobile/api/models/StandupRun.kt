@@ -34,7 +34,7 @@ import kotlinx.serialization.Contextual
  * @param channelId
  * @param createdAt
  * @param id
- * @param localDate
+ * @param localDate Local date of the standup day, `YYYY-MM-DD`.
  * @param questions
  * @param threadRootId
  */
@@ -54,6 +54,7 @@ data class StandupRun (
     @Contextual @SerialName(value = "id")
     val id: java.util.UUID,
 
+    /* Local date of the standup day, `YYYY-MM-DD`. */
     @SerialName(value = "localDate")
     val localDate: kotlin.String,
 

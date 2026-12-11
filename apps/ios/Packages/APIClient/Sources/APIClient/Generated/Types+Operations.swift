@@ -81648,6 +81648,8 @@ public enum Operations {
                 @frozen public enum Body: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/standup/runs/GET/responses/200/content/json`.
                     public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// Local date of the standup day, `YYYY-MM-DD`.
+                        ///
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/standup/runs/GET/responses/200/content/json/nextBefore`.
                         public var nextBefore: Swift.String?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/standup/runs/GET/responses/200/content/json/runs`.
@@ -81655,7 +81657,7 @@ public enum Operations {
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
-                        ///   - nextBefore:
+                        ///   - nextBefore: Local date of the standup day, `YYYY-MM-DD`.
                         ///   - runs:
                         public init(
                             nextBefore: Swift.String? = nil,

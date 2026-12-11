@@ -8,6 +8,10 @@ import type { StandupRun } from './standupRun';
 
 export type StandupListRuns200 = {
   runs: StandupRun[];
-  /** @nullable */
+  /**
+   * Local date of the standup day, `YYYY-MM-DD`.
+   * @nullable
+   * @pattern ^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$
+   */
   nextBefore: string | null;
 };

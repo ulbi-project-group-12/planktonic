@@ -865,6 +865,8 @@ extension Components {
             public var createdAt: Foundation.Date
             /// - Remark: Generated from `#/components/schemas/StandupRun/id`.
             public var id: Swift.String
+            /// Local date of the standup day, `YYYY-MM-DD`.
+            ///
             /// - Remark: Generated from `#/components/schemas/StandupRun/localDate`.
             public var localDate: Swift.String
             /// - Remark: Generated from `#/components/schemas/StandupRun/QuestionsPayload`.
@@ -918,7 +920,7 @@ extension Components {
             ///   - channelId:
             ///   - createdAt:
             ///   - id:
-            ///   - localDate:
+            ///   - localDate: Local date of the standup day, `YYYY-MM-DD`.
             ///   - questions:
             ///   - threadRootId:
             public init(

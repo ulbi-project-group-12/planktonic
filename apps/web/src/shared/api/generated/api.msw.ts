@@ -10094,7 +10094,7 @@ export const getStandupListRunsResponseMock = (
 ): StandupListRuns200 => ({
   runs: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
     id: faker.string.uuid(),
-    localDate: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
     questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
       () => ({
         id: faker.string.uuid(),
@@ -10110,7 +10110,7 @@ export const getStandupListRunsResponseMock = (
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   })),
   nextBefore: faker.helpers.arrayElement([
-    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
     null,
   ]),
   ...overrideResponse,
@@ -10121,7 +10121,7 @@ export const getStandupListRunsResponseMock200 = (
 ): StandupListRuns200 => ({
   runs: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
     id: faker.string.uuid(),
-    localDate: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
     questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
       () => ({
         id: faker.string.uuid(),
@@ -10137,7 +10137,7 @@ export const getStandupListRunsResponseMock200 = (
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   })),
   nextBefore: faker.helpers.arrayElement([
-    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
     null,
   ]),
   ...overrideResponse,
@@ -10204,7 +10204,7 @@ export const getStandupGetRunResponseMock = (
   overrideResponse: Partial<Extract<StandupRun, object>> = {},
 ): StandupRun => ({
   id: faker.string.uuid(),
-  localDate: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
   questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({ id: faker.string.uuid(), text: faker.string.alpha({ length: { min: 10, max: 20 } }) }),
   ),
@@ -10222,7 +10222,7 @@ export const getStandupGetRunResponseMock200 = (
   overrideResponse: Partial<Extract<StandupRun, object>> = {},
 ): StandupRun => ({
   id: faker.string.uuid(),
-  localDate: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
   questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({ id: faker.string.uuid(), text: faker.string.alpha({ length: { min: 10, max: 20 } }) }),
   ),

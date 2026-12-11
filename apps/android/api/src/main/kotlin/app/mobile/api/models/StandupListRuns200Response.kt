@@ -30,13 +30,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * @param nextBefore
+ * @param nextBefore Local date of the standup day, `YYYY-MM-DD`.
  * @param runs
  */
 @Serializable
 
 data class StandupListRuns200Response (
 
+    /* Local date of the standup day, `YYYY-MM-DD`. */
     @SerialName(value = "nextBefore")
     val nextBefore: kotlin.String?,
 

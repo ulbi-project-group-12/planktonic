@@ -114,7 +114,7 @@ async function fixture() {
   }
   await stand.prisma.message.update({ where: { id: rootId }, data: { replyCount: 3 } });
 
-  return { slug, admin, member, outsider, stranger, channel, rootId };
+  return { slug, admin, member, outsider, stranger, channel, rootId, configId: config.id };
 }
 
 async function get(slug: string, userId: string, path: string) {
@@ -201,11 +201,31 @@ describe('standup history (UL-375)', () => {
     }
   });
 
+  it('dates a day by the standup time zone, not by UTC', async () => {
+    const { slug, member, configId } = await fixture();
+    await stand.prisma.standupConfig.update({
+      where: { id: configId },
+      data: { tz: 'Asia/Vladivostok' },
+    });
+    // 09:00 in Vladivostok (UTC+10) on 11 December is still 10 December in UTC.
+    const runs = new StandupRunRepository(stand.prisma as unknown as PrismaService);
+    const opened = await runs.openRun(configId, new Date('2026-12-10T23:00:00.000Z'));
+    expect(opened).toMatchObject({ status: 'created', localDate: '2026-12-11' });
+
+    const response = await get(slug, member.id, 'runs?limit=2');
+    const page = (await response.json()) as { runs: RunBody[] };
+    expect(page.runs.map((run) => run.localDate)).toEqual(['2026-12-11', '2026-12-10']);
+    expect((await get(slug, member.id, 'runs/2026-12-11')).status).toBe(200);
+  });
+
   it('rejects a malformed page query or date', async () => {
     const { slug, member } = await fixture();
 
     expect((await get(slug, member.id, 'runs?limit=0')).status).toBe(400);
     expect((await get(slug, member.id, 'runs?before=yesterday')).status).toBe(400);
     expect((await get(slug, member.id, 'runs/10-12-2026')).status).toBe(400);
+    // A date the calendar does not have is a bad request, not a missing day.
+    expect((await get(slug, member.id, 'runs/2026-02-30')).status).toBe(400);
+    expect((await get(slug, member.id, 'runs?before=2026-02-30')).status).toBe(400);
   });
 });

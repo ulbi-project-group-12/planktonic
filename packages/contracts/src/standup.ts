@@ -184,6 +184,12 @@ export const STANDUP_RUNS_PAGE_LIMIT = 30;
 export const StandupLocalDate = z
   .string()
   .regex(/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/, 'Expected a date like 2026-12-10')
+  // The pattern lets 2026-02-30 through: only a day the calendar has survives the round trip.
+  .refine((date) => {
+    const parsed = new Date(`${date}T00:00:00.000Z`);
+    // An unparseable string is already rejected by the pattern; `toISOString` would throw on it.
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  }, 'Expected a date that exists in the calendar')
   .meta({ description: 'Local date of the standup day, `YYYY-MM-DD`.', example: '2026-12-10' });
 
 /**
@@ -195,7 +201,7 @@ export const StandupLocalDate = z
 export const StandupRunSchema = z
   .object({
     id: z.uuid(),
-    localDate: z.string(),
+    localDate: StandupLocalDate,
     /** The questions in force when the day was opened; later edits of the settings do not change them. */
     questions: z.array(StandupQuestionSchema),
     channelId: ChannelId.nullable(),
@@ -233,7 +239,7 @@ export type ListStandupRunsQuery = z.output<typeof ListStandupRunsQuerySchema>;
 /** One page of the history; `nextBefore` is the cursor of the next (older) page, or `null` at the end. */
 export const ListStandupRunsResponseSchema = z.object({
   runs: z.array(StandupRunSchema),
-  nextBefore: z.string().nullable(),
+  nextBefore: StandupLocalDate.nullable(),
 });
 
 export type ListStandupRunsResponse = z.infer<typeof ListStandupRunsResponseSchema>;

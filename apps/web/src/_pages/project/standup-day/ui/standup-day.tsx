@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useMemo } from 'react';
 import { formatStandupDate, useStandupRun } from '@/entities/standup';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { hasApiStatus, type StandupRun, useThreadsList } from '@/shared/api';
+import { getApiErrorCode, hasApiStatus, type StandupRun, useThreadsList } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Markdown, Spinner, Typography } from '@/shared/ui';
 
@@ -26,6 +26,7 @@ const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
  */
 export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayProps) {
   const t = useTranslations('project.standupDay');
+  const tStandups = useTranslations('project.standups');
   const locale = useLocale();
   const run = useStandupRun(workspaceSlug, projectKey, localDate);
   const back = routes.projectStandups(workspaceSlug, projectKey);
@@ -43,7 +44,13 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
       <main className={columnClass}>
         <Alert
           palette="danger"
-          title={hasApiStatus(run.error, 404) ? t('notFound') : t('loadFailed')}
+          title={
+            !hasApiStatus(run.error, 404)
+              ? t('loadFailed')
+              : getApiErrorCode(run.error)?.code === 'project.not_found'
+                ? tStandups('notFound')
+                : t('notFound')
+          }
         />
         <Link href={back}>{t('backToStandup')}</Link>
       </main>
