@@ -39,6 +39,7 @@ describe('validateEnv', () => {
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -72,6 +73,7 @@ describe('validateEnv', () => {
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 

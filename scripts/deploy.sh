@@ -12,7 +12,7 @@
 #   2. make sure Postgres, Redis, S3 and the stack's Traefik run (no-op when they do);
 #   3. run the one-shot `migrate` service from the new api image. If it fails, nothing else
 #      changes: the old replicas keep serving the old code;
-#   4. replace the api replicas, then web, one generation at a time: start new containers next
+#   4. replace the api replicas, then the worker, then web, one generation at a time: start new containers next
 #      to the old ones, wait until every new one is healthy, then stop the old ones. Traefik
 #      only routes to healthy containers, so the site stays up. If a new container does not
 #      become healthy, it is removed and the old ones keep running;
@@ -172,6 +172,10 @@ roll() { # $1 = service, $2 = replicas wanted
 
 replicas=$(env_value API_REPLICAS)
 roll api "${replicas:-2}"
+# The worker (UL-257) has no port: its healthcheck is a heartbeat file it writes once its
+# processors run. The old worker gets `docker stop -t 30`, so it finishes its active jobs within
+# WORKER_SHUTDOWN_TIMEOUT_MS (UL-255); the new one is already taking jobs by then.
+roll worker 1
 roll web 1
 
 # The new replicas now serve and the old ones are gone, so .env must keep the new tag: putting the
