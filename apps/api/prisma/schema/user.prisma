@@ -41,7 +41,10 @@ model User {
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
   projectMemberships        ProjectMember[]
-  sessions                  Session[]
+  sessions                  Session[]                  @relation("SessionUser")
+  impersonatorSessions      Session[]                  @relation("SessionImpersonator")
+  impersonationsAsAdmin     Impersonation[]            @relation("ImpersonationAdmin")
+  impersonationsAsTarget    Impersonation[]            @relation("ImpersonationTarget")
   externalAccounts          ExternalAccount[]
   externalAccountTombstones ExternalAccountTombstone[]
   signInLinks               SignInLink[]

@@ -65,6 +65,11 @@ export default defineConfig({
       // Letters go to the log transport, which the email-link spec intercepts, whatever mail
       // settings the shell exports.
       MAIL_TRANSPORT: 'log',
+      // System settings (UL-545): a short snapshot TTL, so the spec of a lost settings:changed
+      // message waits seconds, not the production 30.
+      SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: '5',
+      // Support sign-in as a user (UL-550): on, so its spec can start one; off is the default.
+      IMPERSONATION_ENABLED: 'true',
     },
   },
 });

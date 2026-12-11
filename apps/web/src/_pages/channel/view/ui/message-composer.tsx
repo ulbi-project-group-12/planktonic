@@ -6,29 +6,52 @@ import {
   useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type SubmitEvent,
 } from 'react';
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
+import { useChannelMembers } from '@/entities/channel';
+import { useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
 import { Button, Tooltip } from '@/shared/ui';
 import {
   addPendingChannelSend,
   setChannelDraft,
+  setChannelMentions,
   useComposerDraft,
+  useComposerMentions,
   usePendingChannelSends,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
+import {
+  encodeMentions,
+  filterMentionCandidates,
+  findMentionTrigger,
+  HERE_PICK_ID,
+  insertMention,
+  keepPresentPicks,
+  type MentionCandidate,
+} from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
 import { ComposerToolbar } from './composer-toolbar';
+import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
 
 // The counter appears at 80% of the limit (3200 of 4000).
 const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
 const MIN_HEIGHT_PX = 60;
 const MAX_HEIGHT_PX = 160;
+
+/**
+ * Who the `@` suggestions offer (UL-253). A project channel loads its roster (the whole project
+ * for a PUBLIC channel) when the first `@` is typed; a DM or group passes its participants.
+ */
+export type MentionSource =
+  | { kind: 'channel'; workspaceSlug: string }
+  | { kind: 'people'; people: readonly MentionCandidate[]; offerHere: boolean };
 
 interface MessageComposerProps {
   channelId: string;
@@ -40,6 +63,8 @@ interface MessageComposerProps {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   /** Receives the composer's file queue, so files dropped on the channel area join it (UL-271). */
   addFilesRef?: RefObject<((files: Iterable<File>) => void) | null>;
+  /** Where the `@` suggestions come from; without it only `@here` is offered. */
+  mentionSource?: MentionSource;
 }
 
 /**
@@ -53,6 +78,7 @@ export function MessageComposer({
   onSend,
   inputRef,
   addFilesRef,
+  mentionSource,
 }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
   const draft = useComposerDraft(channelId);
@@ -78,8 +104,46 @@ export function MessageComposer({
   );
   const uploading = uploads.some((upload) => upload.status === 'uploading');
   useImperativeHandle(addFilesRef, () => addFiles, [addFiles]);
+  const mentionPicks = useComposerMentions(channelId);
+  // The caret as of the last change or selection, per channel: the composer is not remounted
+  // when the channel changes.
+  const [caret, setCaret] = useState<{ channelId: string; position: number } | null>(null);
+  // The `@` whose list was closed with Escape: it stays closed until another `@` is typed.
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listId = `${textareaId}-mentions`;
 
-  const length = draft.length;
+  const trigger =
+    focused && !isArchived && caret?.channelId === channelId
+      ? findMentionTrigger(draft, caret.position)
+      : null;
+  const fromChannel = mentionSource?.kind === 'channel';
+  const roster = useChannelMembers(
+    fromChannel ? mentionSource.workspaceSlug : '',
+    channelId,
+    fromChannel && trigger !== null,
+  );
+  const currentUserId = useAuthMe().data?.id;
+  const candidates = useMemo<MentionCandidate[]>(() => {
+    const people =
+      mentionSource?.kind === 'people'
+        ? mentionSource.people
+        : (roster.data?.members ?? []).map(({ userId, name }) => ({ userId, name }));
+    // Mentioning yourself notifies nobody (the server drops it), so you are not offered.
+    return people.filter((person) => person.userId !== currentUserId);
+  }, [mentionSource, roster.data, currentUserId]);
+  const offerHere = mentionSource?.kind === 'people' ? mentionSource.offerHere : true;
+  const options =
+    trigger === null || trigger.start === dismissedAt
+      ? []
+      : filterMentionCandidates(candidates, trigger.query, offerHere);
+  const listOpen = options.length > 0;
+  const active = Math.min(activeIndex, options.length - 1);
+
+  // What the server gets: the picked `@Name` as `<@userId>`; the limit applies to this text.
+  const body = useMemo(() => encodeMentions(draft, mentionPicks), [draft, mentionPicks]);
+
+  const length = body.length;
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
@@ -116,6 +180,26 @@ export function MessageComposer({
     const next = event.target.value;
     setChannelDraft(channelId, next);
     setActiveFormat(null);
+    setCaret({ channelId, position: event.target.selectionStart });
+    setActiveIndex(0);
+    const nextTrigger = findMentionTrigger(next, event.target.selectionStart);
+    if (nextTrigger?.start !== dismissedAt) setDismissedAt(null);
+    const kept = keepPresentPicks(next, mentionPicks);
+    if (kept.length !== mentionPicks.length) setChannelMentions(channelId, kept);
+  };
+
+  const pickMention = (option: MentionCandidate) => {
+    if (!trigger || caret === null) return;
+    const label = option.userId === HERE_PICK_ID ? HERE_PICK_ID : option.name;
+    const result = insertMention(draft, trigger, caret.position, label);
+    setChannelDraft(channelId, result.value);
+    setChannelMentions(channelId, [
+      ...mentionPicks.filter((pick) => pick.label !== label),
+      { label, userId: option.userId },
+    ]);
+    setCaret({ channelId, position: result.caret });
+    setActiveIndex(0);
+    pendingSelectionRef.current = { start: result.caret, end: result.caret };
   };
 
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
@@ -123,24 +207,30 @@ export function MessageComposer({
     if (sendDisabled) return;
     // One key per logical message; Retry on the failed row reuses it.
     const clientMsgId = uuidv7();
-    // A message of files alone has no text; text with only spaces is still sent as typed.
-    const body = trimmed === '' ? '' : draft;
+    // A message of files alone has no text; text with only spaces is still sent as typed, with
+    // its mentions encoded (UL-253).
+    const sentBody = trimmed === '' ? '' : body;
     const attachmentIds = readyFileIds;
     // Not redundant with the mutation's `onMutate`: that one runs a microtask later, and the
     // optimistic row must appear in the same commit that clears the draft.
     addPendingChannelSend(channelId, {
       clientMsgId,
-      body,
+      body: sentBody,
       ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       createdAt: Date.now(),
       status: 'pending',
     });
     send.mutate({
       channelId,
-      data: { clientMsgId, body, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) },
+      data: {
+        clientMsgId,
+        body: sentBody,
+        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+      },
     });
     setChannelDraft(channelId, '');
     clearUploads();
+    setChannelMentions(channelId, []);
     onSend?.();
   };
 
@@ -149,6 +239,27 @@ export function MessageComposer({
     // compositionend, with isComposing already false.
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- the only signal Safari gives here
     const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    // The open suggestion list takes the arrows, Enter, Tab and Escape before anything else:
+    // Enter picks the person and does not send.
+    if (listOpen && !composing) {
+      const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+      if (step !== 0) {
+        event.preventDefault();
+        setActiveIndex((active + step + options.length) % options.length);
+        return;
+      }
+      const option = options[active];
+      if (((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') && option) {
+        event.preventDefault();
+        pickMention(option);
+        return;
+      }
+      if (event.key === 'Escape' && trigger) {
+        event.preventDefault();
+        setDismissedAt(trigger.start);
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !composing) {
       event.preventDefault();
       handleSubmit();
@@ -194,7 +305,15 @@ export function MessageComposer({
   const containerInvalid = overLimit;
 
   return (
-    <form aria-label={t('form')} className="flex flex-col gap-1.5" onSubmit={handleSubmit}>
+    <form aria-label={t('form')} className="relative flex flex-col gap-1.5" onSubmit={handleSubmit}>
+      {listOpen ? (
+        <MentionSuggestions
+          id={listId}
+          options={options}
+          activeIndex={active}
+          onPick={pickMention}
+        />
+      ) : null}
       <div
         className={cn(
           'relative overflow-hidden rounded-lg border bg-surface transition-colors',
@@ -220,11 +339,20 @@ export function MessageComposer({
             }}
             id={textareaId}
             aria-label={t('label')}
+            // The `@` suggestions (UL-253): the WAI-ARIA combobox pattern, focus stays here.
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={listOpen}
+            aria-controls={listOpen ? listId : undefined}
+            aria-activedescendant={listOpen ? mentionOptionId(listId, active) : undefined}
             aria-invalid={containerInvalid || undefined}
             aria-describedby={describedBy}
             value={draft}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
+            onSelect={(event) => {
+              setCaret({ channelId, position: event.currentTarget.selectionStart });
+            }}
             onFocus={() => {
               setFocused(true);
             }}

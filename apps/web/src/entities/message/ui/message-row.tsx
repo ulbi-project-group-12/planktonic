@@ -121,7 +121,7 @@ const MessageRow = memo(function MessageRow({
         ) : (
           /* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
              them as line breaks in paragraphs and list items alike. */
-          <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
+          <Markdown content={message.body} softBreaks mentions className="mt-0.5 wrap-anywhere" />
         )}
         {!isDeleted && message.attachments !== undefined && message.attachments.length > 0 ? (
           <MessageAttachments attachments={message.attachments} />

@@ -7,8 +7,12 @@ import { LoggingModule } from './core/logging/logging.module.js';
 import { MetricsModule } from './core/metrics/metrics.module.js';
 import { OutboxModule } from './core/outbox/outbox.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { MaintenanceModule } from './core/settings/maintenance.module.js';
+import { SettingsModule } from './core/settings/settings.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { StorageModule } from './core/storage/storage.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
+import { ImpersonationModule } from './modules/impersonation/impersonation.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
 import { FilesModule } from './modules/files/files.module.js';
@@ -34,6 +38,8 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     PrismaModule,
     AuditModule,
     OutboxModule,
+    SettingsModule,
+    MaintenanceModule,
     // The api only enqueues: no processor is a provider here (UL-254, worker.module.ts).
     QueueModule.forRoot('producer'),
     StorageModule,
@@ -42,6 +48,8 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     // their modules are registered; app-version.e2e-spec.ts checks it.
     MobileModule,
     AuthModule,
+    AdminModule,
+    ImpersonationModule,
     ChannelsModule,
     FilesModule,
     HealthModule,

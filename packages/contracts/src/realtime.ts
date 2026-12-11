@@ -240,6 +240,23 @@ export const FileReadyEvent = z.discriminatedUnion('status', [
 export type FileReadyEvent = z.infer<typeof FileReadyEvent>;
 
 /**
+ * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
+ * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
+ * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
+ */
+export const ACCOUNT_IMPERSONATION_EVENT = 'account:impersonation';
+
+export const AccountImpersonationEvent = z.object({
+  impersonationId: z.uuid(),
+  state: z.enum(['started', 'ended']),
+  reason: z.string(),
+  ticketRef: z.string(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type AccountImpersonationEvent = z.infer<typeof AccountImpersonationEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -252,6 +269,7 @@ export interface ServerToClientEvents {
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
   [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
+  [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
 }
 
 /**
@@ -270,6 +288,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
   [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
   [FILE_READY_EVENT]: FileReadyEvent,
+  [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

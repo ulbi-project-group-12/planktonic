@@ -98,6 +98,10 @@
       "rateLimited": "Too many uploads. Retry in {seconds} s.",
       "rateLimitedOver": "Too many uploads. You can retry now.",
       "failed": "The upload failed. Retry."
+    },
+    "mentions": {
+      "list": "People to mention",
+      "here": "Everyone in this channel"
     }
   },
   "editor": {
