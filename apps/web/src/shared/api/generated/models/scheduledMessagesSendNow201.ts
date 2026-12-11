@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ScheduledMessagesSendNow201Forwarded } from './scheduledMessagesSendNow201Forwarded';
 import type { ScheduledMessagesSendNow201TasksItem } from './scheduledMessagesSendNow201TasksItem';
 
 export type ScheduledMessagesSendNow201 = {
@@ -37,4 +38,5 @@ export type ScheduledMessagesSendNow201 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: ScheduledMessagesSendNow201TasksItem[];
+  forwarded?: ScheduledMessagesSendNow201Forwarded;
 };

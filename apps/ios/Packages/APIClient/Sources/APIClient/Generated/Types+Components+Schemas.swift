@@ -266,6 +266,7 @@ extension Components {
             case message_editForbidden = "message.edit_forbidden"
             case message_deleteForbidden = "message.delete_forbidden"
             case message_versionConflict = "message.version_conflict"
+            case message_forwardForbidden = "message.forward_forbidden"
             case scheduledMessage_notFound = "scheduled_message.not_found"
             case scheduledMessage_sendAtInvalid = "scheduled_message.send_at_invalid"
             case scheduledMessage_sending = "scheduled_message.sending"

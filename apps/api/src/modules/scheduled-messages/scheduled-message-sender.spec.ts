@@ -40,6 +40,10 @@ const stored: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  forwardedFromId: null,
+  forwardedChannelId: null,
+  forwardedBody: null,
+  forwardedCreatedAt: null,
 };
 
 function setup(create: MessagesService['create'], earlier: MessageRow | null = null) {

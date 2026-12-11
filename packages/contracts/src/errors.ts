@@ -162,6 +162,7 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'message.forward_forbidden': 'Forwarding this message there is forbidden',
 
   'scheduled_message.not_found': 'Scheduled message not found',
   'scheduled_message.send_at_invalid':
