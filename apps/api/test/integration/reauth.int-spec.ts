@@ -379,7 +379,10 @@ describe('re-authentication before enabling 2FA (UL-484)', () => {
         403,
       );
     }
-    expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(429);
+    // Refused again and again: the journal keeps one `throttled` row per window.
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(429);
+    }
     const outcomes = (await reauthRows(user.id)).map(
       (row) => (row.meta as { outcome: string }).outcome,
     );

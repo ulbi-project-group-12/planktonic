@@ -38,6 +38,10 @@ const RESEND_AFTER_MS = MINUTE_MS;
 
 /** 5 failed proofs per 15 minutes per user (UL-484 decision): password guesses and code guesses alike. */
 const FAILURE_LIMITS = [{ scope: 'reauth:failure:user', limit: 5, windowMs: 15 * MINUTE_MS }];
+/** At most one `throttled` journal row per failure window. */
+const THROTTLED_AUDIT_LIMITS = [
+  { scope: 'reauth:throttled-audit:user', limit: 1, windowMs: 15 * MINUTE_MS },
+];
 /** One letter a minute, and a daily ceiling so the route cannot be used to flood a mailbox. */
 const SEND_LIMITS = [
   { scope: 'reauth:code:user:minute', limit: 1, windowMs: RESEND_AFTER_MS },
@@ -187,7 +191,12 @@ export class ReauthService {
 
     const decision = await this.limiter.consumeAttempt(buckets(FAILURE_LIMITS, userId));
     if (!decision.allowed) {
-      await this.repository.transaction((tx) => this.journal(tx, caller, method, 'throttled'));
+      // One `throttled` row per window, not one per refused request: a stolen session hammering
+      // the route must not grow the journal without bound.
+      const firstRefusal = await this.limiter.consume(buckets(THROTTLED_AUDIT_LIMITS, userId));
+      if (firstRefusal.allowed) {
+        await this.repository.transaction((tx) => this.journal(tx, caller, method, 'throttled'));
+      }
       throw tooMany('auth.too_many_reauth_attempts', decision.retryAfterMs);
     }
 

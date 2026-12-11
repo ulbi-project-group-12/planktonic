@@ -38,9 +38,13 @@ const CONSUME = `
 // Each window carries a generation (`<key>:gen`, set when the window opens, with the same TTL),
 // and the script returns it, so the give-back can only ever touch the window it was counted in:
 // once that window has expired, a later window's failures stay counted.
+// KEYS holds the n counters, then their n generation keys (`<key>:gen`): every key a script
+// touches is declared, as Redis Cluster requires.
 const CONSUME_ATTEMPT = `
+  local n = #KEYS / 2
   local retry = 0
-  for i, key in ipairs(KEYS) do
+  for i = 1, n do
+    local key = KEYS[i]
     local limit = tonumber(ARGV[i * 2 - 1])
     local count = tonumber(redis.call('GET', key) or '0')
     if count >= limit then
@@ -50,10 +54,11 @@ const CONSUME_ATTEMPT = `
     end
   end
   if retry > 0 then return { retry } end
-  local generation = ARGV[#KEYS * 2 + 1]
+  local generation = ARGV[n * 2 + 1]
   local result = { 0 }
-  for i, key in ipairs(KEYS) do
-    local genKey = key .. ':gen'
+  for i = 1, n do
+    local key = KEYS[i]
+    local genKey = KEYS[n + i]
     if redis.call('INCR', key) == 1 then
       redis.call('PEXPIRE', key, ARGV[i * 2])
       redis.call('SET', genKey, generation, 'PX', ARGV[i * 2])
@@ -67,16 +72,22 @@ const CONSUME_ATTEMPT = `
   return result
 `;
 
-// Gives one hit back to each bucket whose window is still the one of the receipt.
+// Gives one hit back to each bucket whose window is still the one of the receipt. KEYS as above.
 const RELEASE_ATTEMPT = `
-  for i, key in ipairs(KEYS) do
-    if redis.call('GET', key .. ':gen') == ARGV[i] then
-      local count = tonumber(redis.call('GET', key) or '0')
-      if count > 0 then redis.call('DECR', key) end
+  local n = #KEYS / 2
+  for i = 1, n do
+    if redis.call('GET', KEYS[n + i]) == ARGV[i] then
+      local count = tonumber(redis.call('GET', KEYS[i]) or '0')
+      if count > 0 then redis.call('DECR', KEYS[i]) end
     end
   end
   return 0
 `;
+
+/** A counter and its generation key, in the order the attempt scripts take them. */
+function attemptKeys(keys: readonly string[]): string[] {
+  return [...keys, ...keys.map((key) => `${key}:gen`)];
+}
 
 /** Which windows an attempt was counted in: what {@link RateLimitStore.release} gives back to. */
 export interface AttemptReceipt {
@@ -108,7 +119,7 @@ export class RateLimitStore {
   async consumeAttempt(buckets: readonly RateLimitBucket[]): Promise<AttemptDecision> {
     const keys = buckets.map(bucketKey);
     const result = await this.redis.eval(CONSUME_ATTEMPT, {
-      keys,
+      keys: attemptKeys(keys),
       arguments: [
         ...buckets.flatMap((bucket) => [String(bucket.limit), String(bucket.windowMs)]),
         randomUUID(),
@@ -127,6 +138,9 @@ export class RateLimitStore {
 
   /** Gives the attempt back, only to the windows it was counted in. */
   async release(receipt: AttemptReceipt): Promise<void> {
-    await this.redis.eval(RELEASE_ATTEMPT, { keys: receipt.keys, arguments: receipt.generations });
+    await this.redis.eval(RELEASE_ATTEMPT, {
+      keys: attemptKeys(receipt.keys),
+      arguments: receipt.generations,
+    });
   }
 }
