@@ -23,24 +23,21 @@
 
 package app.mobile.api.models
 
+import app.mobile.api.models.PinsList200ResponsePinsInner
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * @param id
- * @param name
+ * @param pins
  */
 @Serializable
 
-data class TaskListEvents200ResponseEventsInnerActor (
+data class PinsList200Response (
 
-    @Contextual @SerialName(value = "id")
-    val id: java.util.UUID,
-
-    @SerialName(value = "name")
-    val name: kotlin.String
+    @SerialName(value = "pins")
+    val pins: kotlin.collections.List<PinsList200ResponsePinsInner>
 
 ) {
 

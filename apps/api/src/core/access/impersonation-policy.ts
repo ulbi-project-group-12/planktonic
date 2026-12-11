@@ -23,6 +23,7 @@ export const IMPERSONATION_SELF_ROUTES: ReadonlySet<string> = new Set([
 /** GET routes an impersonation session reads as the user does, minus closed channels. */
 export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/channels/{channelId}/messages',
+  'GET /api/channels/{channelId}/pins',
   'GET /api/config/mobile',
   'GET /api/health',
   'GET /api/health/ready',
@@ -36,8 +37,11 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects',
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
+  'GET /api/workspaces/{slug}/projects/{key}/columns',
+  'GET /api/workspaces/{slug}/projects/{key}/assignees',
   'GET /api/workspaces/{slug}/projects/{key}/tasks',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}',
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events',
 ]);
 
 /** GET routes closed to an impersonation session, by exact route or by prefix (`…/*`). */
