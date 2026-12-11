@@ -21,6 +21,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // Forwarding opens from the same message menu as create-task: the channel feed today, the
+    // thread view (UL-246) and later feeds next — kept as a feature rather than copied per page.
+    files: ['./src/features/forward-message/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // Pin and unpin (UL-248): the menu and the panel live on the channel page today; the thread
     // view (UL-242) and live updates (UL-249) plug into the same slice.
     files: ['./src/features/pin-message/**'],

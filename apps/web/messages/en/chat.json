@@ -55,7 +55,10 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
-    }
+    },
+    "forwardAction": "Forward",
+    "forwarded": "Forwarded",
+    "forwardedOpen": "Open original"
   },
   "pins": {
     "open": "Pinned",
@@ -180,5 +183,20 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "forward": {
+    "title": "Forward message",
+    "target": "Send to",
+    "targetPlaceholder": "Choose a channel or conversation",
+    "loadingTargets": "Loading channels…",
+    "closedToPublicHint": "Public channels are not offered: a message from a private channel or a conversation stays out of them.",
+    "note": "Note",
+    "notePlaceholder": "Add a note (optional)",
+    "noteTooLong": "Shorten the note to {max} characters",
+    "submit": "Forward",
+    "failed": "Couldn’t forward the message",
+    "done": "Message forwarded",
+    "openCopy": "Open",
+    "groupFallback": "Group conversation"
   }
 }

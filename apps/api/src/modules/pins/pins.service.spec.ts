@@ -37,6 +37,10 @@ const pinRow: PinRow = {
     deletedAt: null,
     deletedById: null,
     version: 1,
+    forwardedFromId: null,
+    forwardedChannelId: null,
+    forwardedBody: null,
+    forwardedCreatedAt: null,
   },
 };
 

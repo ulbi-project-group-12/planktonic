@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { PinsList200PinsItemMessageForwarded } from './pinsList200PinsItemMessageForwarded';
 import type { PinsList200PinsItemMessageTasksItem } from './pinsList200PinsItemMessageTasksItem';
 
 export type PinsList200PinsItemMessage = {
@@ -37,4 +38,5 @@ export type PinsList200PinsItemMessage = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: PinsList200PinsItemMessageTasksItem[];
+  forwarded?: PinsList200PinsItemMessageForwarded;
 };

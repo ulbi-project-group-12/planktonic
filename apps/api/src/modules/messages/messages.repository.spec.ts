@@ -21,6 +21,10 @@ const row: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  forwardedFromId: null,
+  forwardedChannelId: null,
+  forwardedBody: null,
+  forwardedCreatedAt: null,
 };
 
 const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
@@ -342,6 +346,8 @@ describe('MessagesRepository.delete', () => {
         deletedById: AUTHOR.toLowerCase(),
         body: '',
         bodyText: '',
+        // A deleted forward drops its copy of the original text too (UL-200).
+        forwardedBody: null,
         version: { increment: 1 },
       },
     });
