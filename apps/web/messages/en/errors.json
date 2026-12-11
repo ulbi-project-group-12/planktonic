@@ -120,6 +120,9 @@
       "too_many_reauth_attempts": "Too many failed attempts. Try again later.",
       "too_many_reauth_codes": "A code was sent a moment ago. Wait a minute before asking for another."
     },
+    "push_device": {
+      "not_found": "This device is no longer registered for notifications."
+    },
     "dnd": {
       "until_in_past": "The end must be in the future.",
       "until_too_far": "Choose a time at most 7 days ahead.",

@@ -13,6 +13,7 @@ import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout, waitFor } from './support/wait.js';
 
 // UL-484: enabling 2FA needs a fresh re-authentication of the session (decision: UL-484 #105).
 
@@ -159,56 +160,60 @@ describe('re-authentication before enabling 2FA (UL-484)', () => {
     expect(JSON.stringify(rows)).not.toContain(password);
   });
 
-  it('asks again once the 10-minute window has passed, at setup and at the binding step', async () => {
-    const user = await signedIn();
-    expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(200);
-    const setup = TwoFactorSetupStartResponseSchema.parse(
-      await (await post('/api/auth/two-factor/setup', {}, user.accessToken)).json(),
-    );
-
-    // The window does not slide: using it (the setup above) did not extend it.
-    await stand.prisma.session.update({
-      where: { id: user.sessionId },
-      data: { reauthenticatedAt: new Date(Date.now() - 10 * MINUTE_MS - 1_000) },
-    });
-    const code = totpAt(setup.secret, Math.floor(Date.now() / 1000 / 30));
-    const stale = await post('/api/auth/two-factor/confirm', { code }, user.accessToken);
-    expect(stale.status).toBe(403);
-    expect(await codeOf(stale)).toBe('auth.reauth_required');
-    const restart = await post('/api/auth/two-factor/setup', {}, user.accessToken);
-    expect(restart.status).toBe(403);
-    expect(await codeOf(restart)).toBe('auth.reauth_required');
-    expect(
-      ReauthStatusResponseSchema.parse(
-        await (await api('/api/auth/reauth', {}, user.accessToken)).json(),
-      ).expiresAt,
-    ).toBeNull();
-    const still = await stand.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(still.totpEnabledAt).toBeNull();
-
-    expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(200);
-    const confirm = await post('/api/auth/two-factor/confirm', { code }, user.accessToken);
-    expect(confirm.status).toBe(200);
-    TwoFactorSetupConfirmResponseSchema.parse(await confirm.json());
-
-    const [enabled] = await stand.prisma.auditLog.findMany({
-      where: { action: 'two_factor.enable', subjectUserId: user.id },
-    });
-    expect(enabled).toMatchObject({
-      actorUserId: user.id,
-      sessionId: user.sessionId,
-      after: { enabled: true },
-    });
-    // The existing UL-485 notice, with its "this was not me" path, still follows the enable.
-    await vi.waitFor(() => {
-      const notice = letters.find(
-        (message) =>
-          message.to === user.email &&
-          message.subject.includes('Two-factor authentication enabled'),
+  it(
+    'asks again once the 10-minute window has passed, at setup and at the binding step',
+    async () => {
+      const user = await signedIn();
+      expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(200);
+      const setup = TwoFactorSetupStartResponseSchema.parse(
+        await (await post('/api/auth/two-factor/setup', {}, user.accessToken)).json(),
       );
-      expect(notice?.text).toContain('/settings/security');
-    });
-  });
+
+      // The window does not slide: using it (the setup above) did not extend it.
+      await stand.prisma.session.update({
+        where: { id: user.sessionId },
+        data: { reauthenticatedAt: new Date(Date.now() - 10 * MINUTE_MS - 1_000) },
+      });
+      const code = totpAt(setup.secret, Math.floor(Date.now() / 1000 / 30));
+      const stale = await post('/api/auth/two-factor/confirm', { code }, user.accessToken);
+      expect(stale.status).toBe(403);
+      expect(await codeOf(stale)).toBe('auth.reauth_required');
+      const restart = await post('/api/auth/two-factor/setup', {}, user.accessToken);
+      expect(restart.status).toBe(403);
+      expect(await codeOf(restart)).toBe('auth.reauth_required');
+      expect(
+        ReauthStatusResponseSchema.parse(
+          await (await api('/api/auth/reauth', {}, user.accessToken)).json(),
+        ).expiresAt,
+      ).toBeNull();
+      const still = await stand.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      expect(still.totpEnabledAt).toBeNull();
+
+      expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(200);
+      const confirm = await post('/api/auth/two-factor/confirm', { code }, user.accessToken);
+      expect(confirm.status).toBe(200);
+      TwoFactorSetupConfirmResponseSchema.parse(await confirm.json());
+
+      const [enabled] = await stand.prisma.auditLog.findMany({
+        where: { action: 'two_factor.enable', subjectUserId: user.id },
+      });
+      expect(enabled).toMatchObject({
+        actorUserId: user.id,
+        sessionId: user.sessionId,
+        after: { enabled: true },
+      });
+      // The existing UL-485 notice, with its "this was not me" path, still follows the enable.
+      await waitFor(() => {
+        const notice = letters.find(
+          (message) =>
+            message.to === user.email &&
+            message.subject.includes('Two-factor authentication enabled'),
+        );
+        expect(notice?.text).toContain('/settings/security');
+      });
+    },
+    caseTimeout(1),
+  );
 
   it('keeps the window to the session that re-authenticated', async () => {
     const user = await signedIn();

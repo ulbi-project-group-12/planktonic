@@ -12,6 +12,7 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { withTimeout } from './support/events.js';
 import { createChannel, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const { apps } = stand;
@@ -121,7 +122,7 @@ describe('socket event limit across two instances', () => {
 
     one.emit('typing', { channelId: randomUUIDv7() });
     const key = bucketKey({ scope: 'user:typing:2000', subject: DEFAULT_AUTHOR_ID });
-    await expect.poll(() => stand.redis.get(key)).toBe('1');
+    await expect.poll(() => stand.redis.get(key), WAIT).toBe('1');
 
     const ack: unknown = await withTimeout(
       two.emitWithAck('typing', { channelId: randomUUIDv7() }),

@@ -55,6 +55,7 @@ model User {
   impersonatorSessions      Session[]                  @relation("SessionImpersonator")
   impersonationsAsAdmin     Impersonation[]            @relation("ImpersonationAdmin")
   impersonationsAsTarget    Impersonation[]            @relation("ImpersonationTarget")
+  pushDevices               PushDevice[]
   externalAccounts          ExternalAccount[]
   externalAccountTombstones ExternalAccountTombstone[]
   appleRefreshTokens        AppleRefreshToken[]

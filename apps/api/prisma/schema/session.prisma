@@ -61,6 +61,7 @@ model Session {
   childSessions         Session[]       @relation("SessionParent")
   impersonation         Impersonation?  @relation("ImpersonationSession")
   impersonationsStarted Impersonation[] @relation("ImpersonationParentSession")
+  pushDevices           PushDevice[]
 
   @@index([userId, revokedAt, expiresAt])
   @@index([parentSessionId])
