@@ -133,6 +133,11 @@
       "here": "Everyone in this channel"
     }
   },
+  "typing": {
+    "one": "{name} is typing…",
+    "two": "{first} and {second} are typing…",
+    "many": "{first}, {second} and {count, plural, one {# other} other {# others}} are typing…"
+  },
   "editor": {
     "label": "Edit message",
     "save": "Save",
