@@ -49,12 +49,14 @@ model Message {
   forwardedCreatedAt DateTime? @map("forwarded_created_at") @db.Timestamptz(3)
 
   /// Tasks created from this message (UL-283).
-  sourceTasks   Task[]      @relation("TaskSourceMessage")
-  threadTasks   Task[]      @relation("TaskThreadRoot")
+  sourceTasks     Task[]     @relation("TaskSourceMessage")
+  threadTasks     Task[]     @relation("TaskThreadRoot")
+  /// Decisions saved from this message (UL-377).
+  sourceDecisions Decision[] @relation("DecisionSourceMessage")
   /// The people this message mentions (UL-234).
-  mentions      Mention[]
+  mentions        Mention[]
   /// Where this message is pinned (UL-248); the soft delete removes these rows.
-  pins          Pin[]
+  pins            Pin[]
 
   // The channel's `seq` uniqueness is the partial index messages_channel_id_seq_key
   // `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` (raw SQL, ADR-0003 R-3): replies have no `seq`.

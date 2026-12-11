@@ -17,7 +17,13 @@ export default defineConfig([
     // The dialog opens from the message menu of the channel feed only, but the same menu row is
     // rendered in the thread view (UL-246) and later feeds — the feature stays separate from the
     // channel page rather than being copied per consumer.
-    files: ['./src/features/create-task-from-message/**'],
+    files: ['./src/features/create-task-from-message/**', './src/features/save-decision/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // The decisions tab and the save-decision window use it today; the thread view (UL-378), the
+    // replacement flow (UL-379) and the task card links (UL-380) join next.
+    files: ['./src/entities/decision/**'],
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
