@@ -28,7 +28,7 @@ const BOB = '019a8f00-0000-7000-8000-00000000000b';
 
 /** `userId: null`: a socket the handshake did not admit (no `socket.data.userId`). */
 function socket(id: string, userId: string | null = ADA, connected = true): PresenceSocket {
-  return { id, connected, data: userId === null ? {} : { userId } };
+  return { id, connected, data: userId === null ? {} : { userId, present: true } };
 }
 
 function setup() {
@@ -99,7 +99,7 @@ describe('PresenceService', () => {
     const admin: PresenceSocket = {
       id: 's1',
       connected: true,
-      data: { userId: ADA, impersonating: true },
+      data: { userId: ADA, impersonating: true, present: true },
     };
     service.startHeartbeat(() => [admin].values());
 
@@ -158,6 +158,16 @@ describe('PresenceService', () => {
     await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS);
 
     expect(store.settle).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes only the sockets the gateway tracks', async () => {
+    const { service, store } = setup();
+    const untracked: PresenceSocket = { id: 's9', connected: true, data: { userId: ADA } };
+    service.startHeartbeat(() => [untracked].values());
+
+    await vi.advanceTimersByTimeAsync(PRESENCE_HEARTBEAT_MS);
+
+    expect(store.touch).not.toHaveBeenCalled();
   });
 
   it('refreshes the live sockets of this replica on every heartbeat', async () => {

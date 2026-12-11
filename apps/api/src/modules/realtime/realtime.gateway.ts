@@ -28,6 +28,8 @@ export interface SocketData {
    * for their presence (UL-237).
    */
   impersonating?: true;
+  /** Set once presence tracks the socket (UL-237): the heartbeat refreshes only these. */
+  present?: true;
 }
 
 /** A socket as the handshake sees it: the contracts' event maps and typed `socket.data`. */
@@ -98,10 +100,11 @@ export class RealtimeGateway implements OnGatewayInit {
       // Per-user limits on client events (UL-417), before any handler sees them.
       socket.use(socketRateLimit(this.limits, socket.data.userId));
       this.countConnection(socket);
-      // The re-check first: it sends its query before presence does any work (UL-237), so it
-      // reads the session as soon after the handshake as it can.
-      void this.confirm(socket);
-      this.trackPresence(socket);
+      // Presence starts only once the re-check has kept the socket (UL-237): a socket it drops
+      // never makes its user online, and presence's own reads cannot delay the re-check.
+      void this.confirm(socket).then((live) => {
+        if (live && socket.connected) this.trackPresence(socket);
+      });
     });
     // The heartbeat refreshes this replica's own sockets only; the others refresh theirs.
     this.presence.startHeartbeat(() => server.of('/').sockets.values());
@@ -120,21 +123,26 @@ export class RealtimeGateway implements OnGatewayInit {
   }
 
   /**
-   * Presence (UL-237): only admitted sockets reach `connection`, and the disconnect is registered
-   * before the open is recorded, so a socket that closes at once (`confirm`) is still released.
+   * Presence (UL-237), for a socket the re-check kept and that is still open. The disconnect is
+   * registered before the open is recorded, so a socket that closes at once is still released.
    * Both go through one Redis connection in this order, so the release is applied after the open.
+   * `data.present` lets the heartbeat refresh only the sockets presence knows about.
    */
   private trackPresence(socket: AppSocket): void {
     // An admin reading as the user is not the user coming online (ADR-0007 §7.5).
     if (socket.data.impersonating) return;
+    socket.data.present = true;
     socket.once('disconnect', () => {
       void this.presence.disconnected(socket);
     });
     void this.presence.connected(socket);
   }
 
-  /** The check after registration; a socket whose session ended meanwhile is disconnected. */
-  private async confirm(socket: AppSocket): Promise<void> {
+  /**
+   * The check after registration; a socket whose session ended meanwhile is disconnected.
+   * Resolves with whether the socket was kept.
+   */
+  private async confirm(socket: AppSocket): Promise<boolean> {
     const auth = SocketHandshakeAuth.safeParse(socket.handshake.auth);
     let live = false;
     try {
@@ -148,6 +156,7 @@ export class RealtimeGateway implements OnGatewayInit {
       reportSocketError(error, 'recheck');
     }
     if (!live) socket.disconnect(true);
+    return live;
   }
 
   /**

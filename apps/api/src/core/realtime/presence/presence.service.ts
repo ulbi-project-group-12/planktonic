@@ -17,8 +17,11 @@ import {
 export interface PresenceSocket {
   readonly id: string;
   readonly connected: boolean;
-  /** `impersonating`: an admin reading as the user (ADR-0007 §7.5), never counted for presence. */
-  readonly data: { userId?: string; impersonating?: true };
+  /**
+   * `impersonating`: an admin reading as the user (ADR-0007 §7.5), never counted for presence.
+   * `present`: the gateway tracks this socket; the heartbeat refreshes only such sockets.
+   */
+  readonly data: { userId?: string; impersonating?: true; present?: true };
 }
 
 /**
@@ -172,7 +175,8 @@ export class PresenceService implements OnApplicationShutdown {
 
   private async beat(sockets: Iterable<PresenceSocket>): Promise<void> {
     const live = [...sockets].filter(
-      (socket) => socket.connected && socket.data.userId && !socket.data.impersonating,
+      (socket) =>
+        socket.connected && socket.data.present && socket.data.userId && !socket.data.impersonating,
     );
     // Each refresh is queued on the connection in the same tick as the `connected` check, so a
     // close that comes later is applied after it and cannot be undone by it.

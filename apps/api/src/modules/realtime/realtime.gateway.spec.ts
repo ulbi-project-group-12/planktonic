@@ -136,7 +136,7 @@ async function realtimeWith(
     const once = (event: string, listener: () => void) => {
       if (event === 'disconnect') disconnectListeners.push(listener);
     };
-    onConnection?.({ ...socket, disconnect, once, use: socketUse });
+    onConnection?.({ ...socket, connected: true, disconnect, once, use: socketUse });
     await vi.waitFor(() => {
       expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
@@ -353,12 +353,36 @@ describe('Rooms on connect', () => {
     try {
       expect(presence.startHeartbeat).toHaveBeenCalledOnce();
       await connected();
-      expect(presence.connected).toHaveBeenCalledWith(expect.objectContaining({ id: 'socket-1' }));
+      await vi.waitFor(() => {
+        expect(presence.connected).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'socket-1' }),
+        );
+      });
       expect(presence.disconnected).not.toHaveBeenCalled();
       disconnected();
       expect(presence.disconnected).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'socket-1' }),
       );
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('reports nothing to presence for a socket the re-check drops (UL-237)', async () => {
+    const answers = [access, null];
+    const { moduleRef, connected, disconnected, presence } = await realtimeWith(
+      { NODE_ENV: 'production' },
+      { verify: () => Promise.resolve(answers.shift() ?? null) },
+    );
+    try {
+      const disconnect = await connected();
+      await vi.waitFor(() => {
+        expect(disconnect).toHaveBeenCalledWith(true);
+      });
+      disconnected();
+      await Promise.resolve();
+      expect(presence.connected).not.toHaveBeenCalled();
+      expect(presence.disconnected).not.toHaveBeenCalled();
     } finally {
       await moduleRef.close();
     }
