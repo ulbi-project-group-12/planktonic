@@ -15,7 +15,7 @@
 // `stand.link(app)` + `connect(app, label, { through: link })` give a client whose network the
 // test can drop and restore (support/network.ts, UL-133).
 // Teardown always goes clients → links → apps → Redis → Prisma and reports every failure together.
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createClient } from 'redis';
@@ -45,6 +45,11 @@ export interface StandOptions {
    * false gives the plain Socket.IO adapter, so apps do not see each other's broadcasts.
    */
   realtime?: boolean;
+  /**
+   * Extra modules loaded next to AppModule, for a spec that needs a route the app does not serve
+   * yet (for example a probe behind an access rule no production route uses so far).
+   */
+  modules?: readonly Type[];
 }
 
 export interface StartOptions {
@@ -273,7 +278,9 @@ export function useStand(options: StandOptions): Stand {
 
     async startApp(instanceId, start = {}) {
       // INSTANCE_ID is a provider, not env: ConfigModule caches one process.env for both apps.
-      const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      const moduleRef = await Test.createTestingModule({
+        imports: [AppModule, ...(options.modules ?? [])],
+      })
         .overrideProvider(INSTANCE_ID)
         .useValue(instanceId)
         .compile();
