@@ -141,6 +141,7 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
 | `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
 | `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
+| `WORKER_METRICS_PORT`        | worker's metrics port (UL-258); same switch and host as above  | `9465`                                                   |
 | `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
 | `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
 | `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
@@ -152,6 +153,7 @@ variable and the rule, never the value, and the process exits 1.
 | `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
 | `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
 | `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
+| `WORKER_SHUTDOWN_TIMEOUT_MS` | worker: ms to wait for active jobs after SIGTERM (1000–600000) | `25000`                                                  |
 | `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
 | `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
 | `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
@@ -305,6 +307,15 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
+takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
+and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the
+container's `stop_grace_period` (30 s in compose; Docker's default is 10 s). A job still running at
+the deadline is cut off: the process exits with code 1, the job keeps its lock until it expires
+(`lockDuration`, 30 s by default), and the next worker finds it stalled and runs it again. A job
+can therefore run twice, so **every processor must be idempotent**: a second run of the same job
+must change nothing more than the first.
+
 **Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
 is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
 service writes an event inside its transaction, and the worker relays it:
@@ -384,6 +395,14 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 `/api/workspaces/:slug`; unmatched URLs use the fixed value `unmatched`. Socket.IO transport
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
+
+**Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
+(`http://127.0.0.1:9465/metrics` in host development), switched by the same
+`API_METRICS_ENABLED`. Besides the Node.js defaults it serves `bullmq_queue_jobs{queue, state}`:
+the jobs of every queue in `QUEUES` in the states `waiting`, `active`, `failed` and `delayed`,
+read from Redis at each scrape (`Queue.getJobCounts`). Only the worker reports it: the counts
+belong to the queue, so two api replicas would count each job twice. If Redis does not answer
+within 3 s the scrape carries no queue series rather than stale counts.
 
 ## Logs
 

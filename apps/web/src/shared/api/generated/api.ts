@@ -233,6 +233,10 @@ import type {
   ChannelListMembers400,
   ChannelListMembers401,
   ChannelListMembers404,
+  ChannelMarkRead200,
+  ChannelMarkRead400,
+  ChannelMarkRead404,
+  ChannelMarkReadBody,
   ChannelOpenDirectMessage200,
   ChannelOpenDirectMessage400,
   ChannelOpenDirectMessage401,
@@ -297,6 +301,12 @@ import type {
   MessagesDelete400,
   MessagesDelete403,
   MessagesDelete404,
+  MessagesForward201,
+  MessagesForward400,
+  MessagesForward403,
+  MessagesForward404,
+  MessagesForward409,
+  MessagesForwardBody,
   MessagesList200,
   MessagesList400,
   MessagesList404,
@@ -7051,6 +7061,121 @@ export function useMessagesList<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getMessagesForwardUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/forward`;
+};
+
+export const messagesForward = async (
+  channelId: string,
+  messageId: string,
+  messagesForwardBody: MessagesForwardBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<MessagesForward201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<MessagesForward201>(getMessagesForwardUrl(channelId, messageId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(messagesForwardBody),
+  });
+};
+
+export const getMessagesForwardMutationKey = () => ['messagesForward'] as const;
+
+export const getMessagesForwardMutationOptions = <
+  TError = ErrorType<
+    MessagesForward400 | MessagesForward403 | MessagesForward404 | MessagesForward409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof messagesForward>>,
+    TError,
+    MessagesForwardMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof messagesForward>>,
+  TError,
+  MessagesForwardMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMessagesForwardMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof messagesForward>>,
+    MessagesForwardMutationVariables
+  > = (props) => {
+    const { channelId, messageId, data } = props ?? {};
+
+    return messagesForward(channelId, messageId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MessagesForwardMutationResult = NonNullable<
+  Awaited<ReturnType<typeof messagesForward>>
+>;
+export type MessagesForwardMutationBody = MessagesForwardBody;
+export type MessagesForwardMutationError = ErrorType<
+  MessagesForward400 | MessagesForward403 | MessagesForward404 | MessagesForward409
+>;
+export type MessagesForwardMutationVariables = {
+  channelId: string;
+  messageId: string;
+  data: MessagesForwardBody;
+};
+
+export const useMessagesForward = <
+  TError = ErrorType<
+    MessagesForward400 | MessagesForward403 | MessagesForward404 | MessagesForward409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof messagesForward>>,
+      TError,
+      MessagesForwardMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof messagesForward>>,
+  TError,
+  MessagesForwardMutationVariables,
+  TContext
+> => {
+  return useMutation(getMessagesForwardMutationOptions(options), queryClient);
+};
+
 export const getMessagesUpdateUrl = (channelId: string, messageId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}`;
 };
@@ -8592,6 +8717,114 @@ export function useTaskListEvents<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getChannelMarkReadUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/read`;
+};
+
+/**
+ * @summary Mark a channel read up to a seq
+ */
+export const channelMarkRead = async (
+  channelId: string,
+  channelMarkReadBody: ChannelMarkReadBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelMarkRead200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelMarkRead200>(getChannelMarkReadUrl(channelId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelMarkReadBody),
+  });
+};
+
+export const getChannelMarkReadMutationKey = () => ['channelMarkRead'] as const;
+
+export const getChannelMarkReadMutationOptions = <
+  TError = ErrorType<ChannelMarkRead400 | ChannelMarkRead404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelMarkRead>>,
+    TError,
+    ChannelMarkReadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelMarkRead>>,
+  TError,
+  ChannelMarkReadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelMarkReadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelMarkRead>>,
+    ChannelMarkReadMutationVariables
+  > = (props) => {
+    const { channelId, data } = props ?? {};
+
+    return channelMarkRead(channelId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelMarkReadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelMarkRead>>
+>;
+export type ChannelMarkReadMutationBody = ChannelMarkReadBody;
+export type ChannelMarkReadMutationError = ErrorType<ChannelMarkRead400 | ChannelMarkRead404>;
+export type ChannelMarkReadMutationVariables = { channelId: string; data: ChannelMarkReadBody };
+
+/** @summary Mark a channel read up to a seq */
+export const useChannelMarkRead = <
+  TError = ErrorType<ChannelMarkRead400 | ChannelMarkRead404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelMarkRead>>,
+      TError,
+      ChannelMarkReadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelMarkRead>>,
+  TError,
+  ChannelMarkReadMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
+};
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;

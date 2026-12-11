@@ -1196,6 +1196,9 @@ it('lists and opens only the groups the mock user is in, like the api', async ()
           { userId: maria, name: 'Мария Соколова', active: true },
           { userId: dmitry, name: 'Дмитрий Лебедев', active: true },
         ],
+        lastReadSeq: '0',
+        unreadCount: 0,
+        mentionCount: 0,
       },
     ]);
     const own = await fetch(

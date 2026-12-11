@@ -9,20 +9,31 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, CornerUpRight, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
-import type { MessageResponse } from '@app/contracts';
+import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { ForwardMessageDialog } from '@/features/forward-message';
+import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
-import { Button, MentionsProvider, Spinner, Typography, type MentionDirectory } from '@/shared/ui';
+import {
+  Button,
+  MentionsProvider,
+  Separator,
+  Spinner,
+  Typography,
+  type MentionDirectory,
+} from '@/shared/ui';
 import { getNewMessagesStore } from '../model/new-messages';
+import { dividerRowKey, useNewMessagesDivider } from '../model/new-divider';
 import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
   buildFeedRows,
+  CHANNEL_MESSAGES_LIMIT,
   type FeedRow,
   keyOf,
   removeOutgoingMessage,
@@ -44,10 +55,14 @@ import {
 } from '../model/composer-drafts';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
+import { UnreadWindowFeed } from './unread-window-feed';
+import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
   channelId: string;
+  /** The channel's type: a closed channel never forwards to a public one (UL-200). */
+  channelType?: ChannelType;
   /**
    * The key of the project the channel belongs to, `null` for a DM or a group: the
    * create-task dialog prefills its project selector with it (UL-283).
@@ -141,6 +156,7 @@ export function ChannelMessages({
   workspaceSlug,
   channelId,
   channelProjectKey = null,
+  channelType = 'PUBLIC',
   sendCount = 0,
   onFocusComposer,
   isArchived = false,
@@ -156,6 +172,33 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  // A channel whose unread messages do not fit on the live page opens on the first of them, in a
+  // window of its own (UL-233); the live feed keeps loading and listening underneath.
+  const unreadTarget = useUnreadWindowTarget(
+    workspaceSlug,
+    channelId,
+    { projectKey: channelProjectKey, isConversation },
+    CHANNEL_MESSAGES_LIMIT,
+  );
+  const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
+  const inUnreadWindow = unreadTarget.aroundSeq !== null;
+  const windowMessages = unreadWindow.data?.messages;
+  const { leave: leaveUnreadWindow } = unreadTarget;
+  // The window's own scroller: its rows are read by the same rule as the live feed's (UL-231).
+  const [windowScroller, setWindowScroller] = useState<HTMLElement | null>(null);
+  const setWindowScrollerElement = useCallback((element: HTMLElement | Window | null) => {
+    setWindowScroller(element instanceof HTMLElement ? element : null);
+  }, []);
+  // Where the live feed opens after the window reached its end: at the window's last message,
+  // so messages that arrived meanwhile wait below instead of being skipped over.
+  const [liveAnchor, setLiveAnchor] = useState<{ channelId: string; seq: string } | null>(null);
+  const leaveWindowAt = useCallback(
+    (newestSeq?: string) => {
+      setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq });
+      leaveUnreadWindow();
+    },
+    [channelId, leaveUnreadWindow],
+  );
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
@@ -174,6 +217,8 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the forward dialog is open for (UL-200); null while it is closed.
+  const [forwardSource, setForwardSource] = useState<MessageResponse | null>(null);
   // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
   // channel must not stay open here (the DELETE or the POST would go with the other channel's
   // message id).
@@ -182,13 +227,24 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setForwardSource(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
+  // The scroller as state too: the read marks watch its rows once Virtuoso has mounted it (UL-231).
+  const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
   const setScroller = useCallback((element: HTMLElement | Window | null) => {
     scrollerRef.current = element instanceof HTMLElement ? element : null;
+    setScrollerElement(scrollerRef.current);
   }, []);
+  // Messages count as read once on screen in a visible, focused tab (UL-231), in the live feed or
+  // in the unread window, whichever is shown. Nothing is read before the window decision is made
+  // (UL-233): a mark sent first would move the pointer the decision is made from.
+  useMarkRead(
+    channelId,
+    unreadTarget.pending ? null : inUnreadWindow ? windowScroller : scrollerElement,
+  );
   const deferredOlderChannelRef = useRef<string | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
@@ -214,6 +270,9 @@ export function ChannelMessages({
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
     [confirmed, pendingSends, currentUserId],
   );
+  // «New» stands above the first message that was unread when the channel was opened (UL-232).
+  const firstUnreadSeq = useNewMessagesDivider(channelId);
+  const dividerKey = dividerRowKey(rows, firstUnreadSeq, hasNextPage);
   // Moving the first index back by the number of prepended rows keeps the reading position.
   const firstItemIndex = INITIAL_ITEM_INDEX + (messages.data?.offset ?? 0);
 
@@ -223,8 +282,8 @@ export function ChannelMessages({
   // so nothing goes stale. The refs always point at the latest render's values.
   const startEditRef = useRef(editing.start);
   startEditRef.current = editing.start;
-  const confirmedRef = useRef(confirmed);
-  confirmedRef.current = confirmed;
+  const confirmedRef = useRef<readonly MessageResponse[]>(confirmed);
+  confirmedRef.current = inUnreadWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed;
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
@@ -238,6 +297,16 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) startEditRef.current(full);
+        },
+      },
+      {
+        id: 'forward',
+        label: t('forwardAction'),
+        icon: <CornerUpRight className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setForwardSource(full);
         },
       },
       {
@@ -383,6 +452,14 @@ export function ChannelMessages({
     frame = requestAnimationFrame(restore);
     return stop;
   }, [channelId, messages.isFetchingNextPage, oldestSeq, rows]);
+
+  // An own send lands in the live feed: the unread window gives way to it.
+  const windowSendCountRef = useRef(sendCount);
+  useEffect(() => {
+    if (windowSendCountRef.current === sendCount) return;
+    windowSendCountRef.current = sendCount;
+    if (inUnreadWindow) leaveUnreadWindow();
+  }, [sendCount, inUnreadWindow, leaveUnreadWindow]);
 
   // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
   // describes the position the user chose, not the one a new message pushed the content to.
@@ -702,6 +779,18 @@ export function ChannelMessages({
           }}
         />
       ) : null}
+      {forwardSource ? (
+        <ForwardMessageDialog
+          key={forwardSource.id}
+          workspaceSlug={workspaceSlug}
+          source={{ channelId, type: channelType, projectKey: channelProjectKey }}
+          message={forwardSource}
+          isShown
+          onClose={() => {
+            setForwardSource(null);
+          }}
+        />
+      ) : null}
     </>
   );
 
@@ -713,6 +802,20 @@ export function ChannelMessages({
       {dialogs}
     </MentionsProvider>
   );
+
+  if (unreadTarget.aroundSeq !== null && !accessDenied) {
+    return withStatus(
+      <UnreadWindowFeed
+        channelId={channelId}
+        aroundSeq={unreadTarget.aroundSeq}
+        feed={unreadWindow}
+        currentUserId={currentUserId}
+        renderRow={renderFeedRow}
+        scrollerRef={setWindowScrollerElement}
+        onLeave={leaveWindowAt}
+      />,
+    );
+  }
 
   // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls
   // through to the error state below and resumes by itself when the network is back.
@@ -754,6 +857,16 @@ export function ChannelMessages({
     );
   }
 
+  // After the unread window: open at its last message when newer ones arrived meanwhile.
+  const anchorIndex =
+    liveAnchor?.channelId === channelId
+      ? rows.findIndex((row) => row.status === 'confirmed' && row.message.seq === liveAnchor.seq)
+      : -1;
+  const liveStartIndex =
+    anchorIndex >= 0 && anchorIndex < rows.length - 1
+      ? { index: anchorIndex, align: 'end' as const }
+      : { index: 'LAST' as const, align: 'end' as const };
+
   return withStatus(
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
@@ -767,7 +880,7 @@ export function ChannelMessages({
         className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         data={rows}
         firstItemIndex={firstItemIndex}
-        initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
+        initialTopMostItemIndex={liveStartIndex}
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
         totalListHeightChanged={(height) => {
@@ -804,7 +917,16 @@ export function ChannelMessages({
             deferredOlderChannelRef.current = undefined;
           }
         }}
-        itemContent={(_, row) => <div className="py-0.5">{renderFeedRow(row)}</div>}
+        itemContent={(_, row) => (
+          <div className="py-0.5">
+            {row.key === dividerKey ? (
+              <Separator tone="brand" section decorative={false} className="my-2 px-3">
+                {t('newDivider')}
+              </Separator>
+            ) : null}
+            {renderFeedRow(row)}
+          </div>
+        )}
       />
       {editingId !== undefined && !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.
