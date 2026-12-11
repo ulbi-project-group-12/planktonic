@@ -67,6 +67,7 @@ model User {
   uploadedFiles             File[]                     @relation("FileUploader")
   twoFactorBackupCodes      TwoFactorBackupCode[]
   twoFactorLoginChallenges  TwoFactorLoginChallenge[]
+  pushSubscriptions         PushSubscription[]
 
   @@map("users")
 }

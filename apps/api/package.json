@@ -74,6 +74,7 @@
     "rxjs": "catalog:",
     "sharp": "catalog:",
     "socket.io": "catalog:",
+    "web-push": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -83,6 +84,7 @@
     "@swc/core": "catalog:",
     "@types/mdast": "catalog:",
     "@types/node": "catalog:",
+    "@types/web-push": "catalog:",
     "eslint": "catalog:",
     "socket.io-client": "catalog:",
     "tsx": "catalog:",
