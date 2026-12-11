@@ -13,6 +13,7 @@ import { routes } from '@/shared/config';
 import { Avatar, Skeleton } from '@/shared/ui';
 import { CreateGroupConversation } from './create-group-conversation';
 import { NavItem } from './nav-item';
+import { UnreadBadge } from './unread-badge';
 
 export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
   const t = useTranslations('layout.sidebar');
@@ -21,16 +22,30 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
   const conversations = useDirectMessages(workspaceSlug);
   const groups = useGroupConversations(workspaceSlug);
   const { presenceOf } = useWorkspacePresence(workspaceSlug);
-  const entries: { channelId: string; title: string; peer?: { userId: string; name: string } }[] = [
-    ...(conversations.isSuccess ? conversations.data : []).map(({ channelId, peer }) => ({
-      channelId,
-      title: peer.name,
-      peer,
-    })),
-    ...(groups.isSuccess ? groups.data : []).map(({ channelId, participants }) => ({
-      channelId,
-      title: groupConversationTitle(participants, tChannel('groupConversation')),
-    })),
+  const entries: {
+    channelId: string;
+    title: string;
+    peer?: { userId: string; name: string };
+    unreadCount: number;
+    mentionCount: number;
+  }[] = [
+    ...(conversations.isSuccess ? conversations.data : []).map(
+      ({ channelId, peer, unreadCount, mentionCount }) => ({
+        channelId,
+        title: peer.name,
+        peer,
+        unreadCount,
+        mentionCount,
+      }),
+    ),
+    ...(groups.isSuccess ? groups.data : []).map(
+      ({ channelId, participants, unreadCount, mentionCount }) => ({
+        channelId,
+        title: groupConversationTitle(participants, tChannel('groupConversation')),
+        unreadCount,
+        mentionCount,
+      }),
+    ),
   ];
 
   return (
@@ -54,11 +69,19 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
       ) : null}
       {entries.length > 0 ? (
         <ul className="flex flex-col gap-1 pl-4">
-          {entries.map(({ channelId, title, peer }) => {
+          {entries.map(({ channelId, title, peer, unreadCount, mentionCount }) => {
             const href = routes.channel(workspaceSlug, channelId);
             return (
               <li key={channelId}>
-                <NavItem href={href} active={pathname === href}>
+                <NavItem
+                  href={href}
+                  active={pathname === href}
+                  badge={
+                    pathname === href ? null : (
+                      <UnreadBadge count={unreadCount} mentionCount={mentionCount} />
+                    )
+                  }
+                >
                   {peer ? (
                     // Decorative: the link is named by the text beside it, not by the initials.
                     <span aria-hidden className="contents">
