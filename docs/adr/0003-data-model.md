@@ -95,6 +95,8 @@ erDiagram
     Project |o--o{ Channel : "канал проекта"
     Channel ||--o{ ChannelMember : "участники"
     User ||--o{ ChannelMember : "состоит"
+    Channel ||--o{ ChannelReadState : "прочтение"
+    User ||--o{ ChannelReadState : "читает"
     Channel ||--o{ Message : "seq"
     User ||--o{ Message : "автор"
     User |o--o{ Message : "удалил (deleted_by)"
@@ -137,8 +139,13 @@ erDiagram
     ChannelMember {
         uuid channel_id PK, FK
         uuid user_id PK, FK
-        bigint last_read_seq
         timestamptz created_at "вступление: преемник последнего админа PRIVATE (ADR-0002 §6)"
+    }
+    ChannelReadState {
+        uuid user_id PK, FK
+        uuid channel_id PK, FK
+        bigint last_read_seq "только растёт: GREATEST"
+        timestamptz last_read_at
     }
     Message {
         uuid id PK
@@ -161,7 +168,7 @@ erDiagram
 1. В одной транзакции: `UPDATE channels SET last_seq = last_seq + 1 WHERE id = $1 RETURNING last_seq`, затем `INSERT` сообщения с этим `seq`. `UPDATE` берёт блокировку строки канала, поэтому параллельные отправки в один канал выстраиваются в очередь и номера идут без пропусков. Упавшая вставка откатывает и номер. Никогда не `max(seq) + 1` и не порядок по времени клиента или UUIDv7.
 2. Повтор с тем же `clientMsgId` упирается в `UNIQUE (author_id, client_msg_id)`. Сервер возвращает уже сохранённое сообщение (канонический ответ), дубля нет. Номер не тратится только если транзакция с `UPDATE` откатывается при конфликте: при `P2002` Postgres помечает транзакцию как прерванную, и существующую строку нужно читать уже вне её (UL-126).
 3. Событие `message:new` уходит только после `COMMIT` (ADR-0001).
-4. Непрочитанное = `channels.last_seq − channel_members.last_read_seq`, без подсчёта строк. Отметка о прочтении монотонна: `GREATEST(last_read_seq, $seq)`.
+4. Непрочитанное = `channels.last_seq − channel_read_states.last_read_seq`, без подсчёта строк. Отметка о прочтении монотонна: `GREATEST(last_read_seq, $seq)`. `lastReadSeq` живёт в отдельной таблице `channel_read_states` с ключом `(user_id, channel_id)`, а не в `channel_members`: у открытого канала строки участника нет, а читают его все участники проекта (UL-229, решение лида). Нет строки — прочитано 0, то есть непрочитано всё; строка появляется при первой отметке или первой своей отправке (своё сообщение двигает свой указатель в той же транзакции). Миграция UL-229 заводит строки на текущий `last_seq` для тех, кто уже читал каналы, чтобы старая история не стала непрочитанной.
 5. Мягкое удаление очищает `body` / `bodyText`, упоминания, закрепы и фрагменты ИИ, но строка остаётся, и `seq` не рвётся.
 6. Ответы в ветке получают `thread_seq` и не получают `seq` канала — поэтому уникальность `(channel_id, seq)` частичная.
 7. Номер задачи (`WEB-123`) выдаётся тем же приёмом: `UPDATE projects SET task_seq = task_seq + 1 … RETURNING` в транзакции создания.
@@ -177,6 +184,7 @@ erDiagram
 | Пользователи и вход       | `User`, `Session`, `EmailVerification`, `OAuthAccount`, `RecoveryCode` (+ поля TOTP у `User`) | `UNIQUE (lower(email))`, `telegramChatId` UNIQUE; `Session` INDEX `(userId, revokedAt)`; `OAuthAccount` PK `(provider, providerUserId)`                                                                       | 3 · UL-139, UL-141, UL-158, UL-160, UL-161     |
 | Пространства и проекты    | `Workspace`, `WorkspaceMember`, `Invite`, `Project`, `ProjectMember`                          | `slug` UNIQUE; составные PK участников; `Invite.tokenHash` UNIQUE; `Project` UNIQUE `(workspaceId, key)`                                                                                                      | 3 · UL-143, UL-146, UL-148–150                 |
 | Каналы и сообщения        | `Channel`, `ChannelMember`, `Message`                                                         | `dmKey` UNIQUE (включает `workspaceId`, ADR-0002); `UNIQUE (authorId, clientMsgId)`; частичный `UNIQUE (channelId, seq)`; INDEX `(channelId, seq DESC)`, `(parentId, threadSeq)`                              | 2 · UL-125/126 (урезанные), 5 · UL-178, UL-183 |
+| Непрочитанное             | `ChannelReadState`                                                                            | PK `(userId, channelId)`; INDEX `(channelId)`. `lastReadSeq` только растёт (`GREATEST`)                                                                                                                       | 6 · UL-229                                     |
 | Приглашения в каналы      | `ChannelInvite`                                                                               | `UNIQUE (channelId, recipientId)`. Адресное приглашение имеет срок действия и хранится отдельно от членства (`ChannelMember`).                                                                                | 5 · UL-179                                     |
 | Вокруг сообщений          | `Mention`, `ThreadSubscription`, `Reaction`, `Pin`, `SavedMessage`, `ScheduledMessage`        | составные PK; `Mention` INDEX `(userId, channelId, seq)`                                                                                                                                                      | 6 · UL-49, UL-51–53, UL-201                    |
 | Файлы                     | `File`, `Attachment`                                                                          | `storageKey` UNIQUE; `CHECK` ровно один владелец                                                                                                                                                              | 7 · UL-56                                      |
