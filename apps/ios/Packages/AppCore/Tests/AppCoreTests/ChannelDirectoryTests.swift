@@ -4,9 +4,9 @@ import Testing
 @testable import AppCore
 
 private let projects = #"[{"id":"0190f5c4-0000-7000-8000-0000000000a1","name":"Backend","key":"BE","description":"","canCreateChannel":true},{"id":"0190f5c4-0000-7000-8000-0000000000a2","name":"Mobile","key":"MOB","description":"","canCreateChannel":false}]"#
-private let backendChannels = #"[{"id":"0190f5c4-0000-7000-8000-0000000000c1","name":"general","description":"","type":"PUBLIC","archivedAt":null},{"id":"0190f5c4-0000-7000-8000-0000000000c2","name":"ops","description":"","type":"PRIVATE","archivedAt":null},{"id":"0190f5c4-0000-7000-8000-0000000000c3","name":"old","description":"","type":"PUBLIC","archivedAt":"2026-11-01T10:00:00.000Z"}]"#
-private let directMessages = #"[{"channelId":"0190f5c4-0000-7000-8000-0000000000d1","peer":{"userId":"00000000-0000-4000-8000-000000000002","name":"Grace","active":true}}]"#
-private let groups = #"[{"channelId":"0190f5c4-0000-7000-8000-0000000000e1","participants":[{"userId":"00000000-0000-4000-8000-000000000002","name":"Grace","active":true},{"userId":"00000000-0000-4000-8000-000000000003","name":"Linus","active":false}]}]"#
+private let backendChannels = #"[{"id":"0190f5c4-0000-7000-8000-0000000000c1","name":"general","description":"","type":"PUBLIC","archivedAt":null,"lastReadSeq":"0","unreadCount":0,"mentionCount":0},{"id":"0190f5c4-0000-7000-8000-0000000000c2","name":"ops","description":"","type":"PRIVATE","archivedAt":null,"lastReadSeq":"0","unreadCount":0,"mentionCount":0},{"id":"0190f5c4-0000-7000-8000-0000000000c3","name":"old","description":"","type":"PUBLIC","archivedAt":"2026-11-01T10:00:00.000Z","lastReadSeq":"0","unreadCount":0,"mentionCount":0}]"#
+private let directMessages = #"[{"channelId":"0190f5c4-0000-7000-8000-0000000000d1","peer":{"userId":"00000000-0000-4000-8000-000000000002","name":"Grace","active":true},"lastReadSeq":"0","unreadCount":0,"mentionCount":0}]"#
+private let groups = #"[{"channelId":"0190f5c4-0000-7000-8000-0000000000e1","participants":[{"userId":"00000000-0000-4000-8000-000000000002","name":"Grace","active":true},{"userId":"00000000-0000-4000-8000-000000000003","name":"Linus","active":false}],"lastReadSeq":"0","unreadCount":0,"mentionCount":0}]"#
 
 private func signedIn() -> InMemoryTokenStore {
     InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
@@ -48,7 +48,7 @@ struct ChannelDirectoryTests {
         #expect(directory.title(for: "0190f5c4-0000-7000-8000-0000000000c2") == "ops")
         #expect(directory.title(for: "0190f5c4-0000-7000-8000-0000000000e1") == "Grace, Linus")
         #expect(directory.title(for: "unknown") == nil)
-        // No unread state on the server yet.
+        // The server counts unread messages now (UL-229); the app does not show them yet (UL-504).
         #expect(directory.projects[0].channels.allSatisfy { $0.unreadCount == nil })
     }
 
