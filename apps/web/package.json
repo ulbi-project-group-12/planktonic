@@ -20,6 +20,7 @@
     "@app/contracts": "workspace:*",
     "@hookform/resolvers": "catalog:",
     "@sentry/nextjs": "catalog:",
+    "@simplewebauthn/browser": "catalog:",
     "@tanstack/react-query": "catalog:",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",

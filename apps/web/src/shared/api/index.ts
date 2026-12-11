@@ -31,6 +31,7 @@ export {
   signIn,
   signInWithEmailLink,
   signInWithGithub,
+  signInWithPasskey,
   type EmailLinkSignIn,
   type PasswordSignInResult,
   signOut,
