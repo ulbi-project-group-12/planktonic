@@ -299,17 +299,30 @@ export type EmailLinkSignIn =
 /**
  * Signs in with the one-time ticket of the GitHub flow's redirect (UL-160). Resolves with the
  * return address the api kept with the flow's state (`/invite/…`), unchecked: callers pass it
- * through `routes.afterLogin`.
+ * through `routes.afterLogin`. An account with two-factor authentication gets the second-factor
+ * challenge instead (UL-495): GitHub proves the identity, not how the person signed in there.
  */
-export async function signInWithGithub(
-  ticket: GithubCompleteRequest,
-): Promise<{ accepted: true; next?: string } | { accepted: false }> {
-  const result = await startSession(() => authGithubComplete(ticket));
-  if (!result.accepted) return { accepted: false };
-  const parsed = GithubCompleteResponseSchema.safeParse(result.body);
-  return parsed.success && parsed.data.next
-    ? { accepted: true, next: parsed.data.next }
-    : { accepted: true };
+export async function signInWithGithub(ticket: GithubCompleteRequest): Promise<EmailLinkSignIn> {
+  try {
+    const result = await startSession(() => authGithubComplete(ticket));
+    if (!result.accepted) return { accepted: false };
+    const parsed = GithubCompleteResponseSchema.safeParse(result.body);
+    return parsed.success && parsed.data.next
+      ? { accepted: true, next: parsed.data.next }
+      : { accepted: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return {
+          accepted: true,
+          kind: 'two_factor_required',
+          ticket: challenge.data.twoFactorTicket,
+        };
+      }
+    }
+    throw error;
+  }
 }
 
 /**

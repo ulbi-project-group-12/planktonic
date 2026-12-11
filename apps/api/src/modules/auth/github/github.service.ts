@@ -3,6 +3,7 @@ import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   errorMessage,
+  type LoginTwoFactorRequiredResponse,
   type GithubNativeRefusedResponse,
   type GithubRateLimitResponse,
   type LinkedAccount,
@@ -15,6 +16,7 @@ import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
+import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import type { SessionClient } from '../session/session-client.js';
 import {
   GithubClient,
@@ -162,7 +164,35 @@ export class GithubOAuthService {
     private readonly limiter: RateLimiter,
     private readonly mail: MailService,
     private readonly settings: SettingsService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
+
+  /**
+   * GitHub proves who the person is, never how: its OAuth answer carries no amr/acr, and the
+   * `two_factor_authentication` flag of `/user` only says 2FA is enabled there, not that it was
+   * used (NIST SP 800-63C-4). So an account with this app's TOTP gets the same second-factor
+   * challenge as after a password, Google or Apple: a 401 with the ticket that the shared
+   * `/auth/login/two-factor` route completes, and no session before it. `nextPath` travels with
+   * the challenge, so the web still lands where the flow started.
+   */
+  private async requireNoSecondFactorDue(userId: string, nextPath: string | null): Promise<void> {
+    const state = await this.repository.findSignInState(userId);
+    if (!state) {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
+    if (!state.totpEnabled) return;
+    const twoFactorTicket = await this.twoFactor.createExternalLoginChallenge(userId, nextPath);
+    const body: LoginTwoFactorRequiredResponse = {
+      statusCode: 401,
+      code: 'auth.two_factor_required',
+      message: 'Two-factor authentication required',
+      error: 'Unauthorized',
+      twoFactorTicket,
+    };
+    throw new HttpException(body, 401);
+  }
 
   /** Throws the contract-shaped 429 when the client is over the given limit. */
   private async consumeLimit(
@@ -410,6 +440,7 @@ export class GithubOAuthService {
       }
       throw apiError(403, resolution.code);
     }
+    await this.requireNoSecondFactorDue(resolution.userId, null);
 
     const session = resolution.link
       ? await this.sessionIssuer.issueForExternalAccount(
@@ -468,6 +499,9 @@ export class GithubOAuthService {
         message: 'The account is deactivated or no longer exists',
       });
     }
+    // The ticket is spent and bound to this browser; an account with TOTP stops here at the
+    // second factor instead of a session (see requireNoSecondFactorDue).
+    await this.requireNoSecondFactorDue(data.userId, data.next);
     const session =
       data.providerAccountId && data.linkId
         ? await this.sessionIssuer.issueForExternalAccount(
