@@ -6,6 +6,8 @@
 export const QUEUES = {
   /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
   debugPing: 'debug.ping',
+  /** Push notification for a new message (UL-497): api enqueues, the worker sends to APNs/FCM. */
+  pushMessage: 'push.message',
   /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
   outboxRelay: 'outbox.relay',
   /** Image previews and dimensions after `complete` (UL-266, modules/files). */

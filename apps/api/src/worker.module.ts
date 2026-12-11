@@ -20,6 +20,7 @@ import { StorageModule } from './core/storage/storage.module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
+import { PushWorkerModule } from './modules/push/push.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesWorkerModule } from './modules/scheduled-messages/scheduled-messages.worker-module.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
@@ -55,6 +56,8 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     QueueModule.forFeature(...Object.values(QUEUES)),
     ScheduledMessagesWorkerModule,
     GithubWorkerModule,
+    // Push notifications (UL-497).
+    PushWorkerModule,
   ],
   providers: [
     WorkerMaintenance,

@@ -2610,13 +2610,17 @@ describe('ChannelView', () => {
 
         // The retried send's 201 returns the feed to the latest messages, which include message 51.
         await user.click(retry);
-        const latestFeed = await screen.findByRole('log', { name: 'Channel messages' });
-        // The remounted latest window can stay empty past the 1 s default on a loaded runner.
-        expect(
-          await within(latestFeed).findByText('history 51', undefined, {
-            timeout: HISTORY_WAIT_MS,
-          }),
-        ).toBeInTheDocument();
+        // The way back mounts a fresh list more than once: the Retry resets the feed to the
+        // latest page, and the 201 of message 52 leaves a gap at 51 whose catch-up resets it
+        // again. A feed element found in between is unmounted later and never shows message 51,
+        // so the live feed is looked up on every attempt instead of being held.
+        await waitFor(
+          () => {
+            const latestFeed = screen.getByRole('log', { name: 'Channel messages' });
+            expect(within(latestFeed).getByText('history 51')).toBeInTheDocument();
+          },
+          { timeout: HISTORY_WAIT_MS },
+        );
         await waitFor(() => {
           expect(getNewMessagesStore(queryClient, channel.id).getState().count).toBe(0);
         });
