@@ -319,12 +319,23 @@ describe('content type (UL-262)', () => {
       await fetch(issued.uploadUrl, { method: 'PUT', headers: issued.uploadHeaders, body: png })
     ).body?.cancel();
 
-    const results = await Promise.all([complete(issued.file.id), complete(issued.file.id)]);
-    for (const done of results) {
-      expect(done.status).toBe(200);
-      expect(await done.json()).toMatchObject({ status: 'PENDING' });
+    // Two overlapping calls: whichever claims the file settles it; the other either finds it
+    // completed (200) or still claimed and answers the documented 409 file.completing (UL-261).
+    const overlapping = await Promise.all([complete(issued.file.id), complete(issued.file.id)]);
+    const answers = await Promise.all(
+      overlapping.map(async (done) => ({ status: done.status, body: await done.json() })),
+    );
+    expect(answers.filter((a) => a.status === 200).length).toBeGreaterThanOrEqual(1);
+    for (const answer of answers) {
+      if (answer.status === 200) expect(answer.body).toMatchObject({ status: 'PENDING' });
+      else expect(answer).toMatchObject({ status: 409, body: { code: 'file.completing' } });
     }
-    expect((await complete(issued.file.id)).status).toBe(200);
+    // However often it is completed afterwards, one at a time: the same 200, nothing new queued.
+    for (let i = 0; i < 3; i += 1) {
+      const again = await complete(issued.file.id);
+      expect(again.status).toBe(200);
+      expect(await again.json()).toMatchObject({ id: issued.file.id, status: 'PENDING' });
+    }
 
     const row = await stand.prisma.file.findUniqueOrThrow({ where: { id: issued.file.id } });
     expect(row).toMatchObject({ status: 'PENDING', mime: 'image/png' });
