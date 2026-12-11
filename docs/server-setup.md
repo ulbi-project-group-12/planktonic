@@ -219,12 +219,12 @@ join the `edge` network, add its name to `EDGE_STACKS`, set `<NAME>_HOSTS` and
 `umask 077 && cp .env.prod.example .env` and generate every secret there, e.g.
 `sed -i "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env`, for
 `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`,
-`S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. `TWO_FACTOR_ENCRYPTION_KEY` (UL-161, the
-two-factor master key) is base64 instead, exactly 32 bytes:
-`sed -i "s|^TWO_FACTOR_ENCRYPTION_KEY=\$|TWO_FACTOR_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env`
-(`|` as the separator, since base64 may contain `/`). The api refuses to start without it, and
-it must never change once users have enrolled: every authenticator would stop working. Each
-stack gets its own. The rest:
+`S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. `TWO_FACTOR_ENCRYPTION_KEYS` (UL-161, UL-482: the
+two-factor key ring) is base64 instead, exactly 32 bytes per key, prefixed with its version:
+`sed -i "s|^TWO_FACTOR_ENCRYPTION_KEYS=\$|TWO_FACTOR_ENCRYPTION_KEYS=v1:$(openssl rand -base64 32)|" .env`
+(`|` as the separator, since base64 may contain `/`). The api refuses to start without it. Never
+drop or edit a key once users have enrolled: change keys only by rotation, as described in
+[Two-factor key rotation](two-factor-key-rotation.md). Each stack gets its own. The rest:
 
 | Variable                | staging                                                      | prod                            |
 | ----------------------- | ------------------------------------------------------------ | ------------------------------- |

@@ -41,7 +41,9 @@ model ExternalAccountTombstone {
 
 // Apple's refresh token of a Sign in with Apple authorization (UL-522), kept only to revoke the
 // authorization when the account is deleted (App Store guideline 5.1.1(v)); never used to call
-// Apple otherwise. AES-256-GCM under a key derived from TWO_FACTOR_ENCRYPTION_KEY. One row per
+// Apple otherwise. AES-256-GCM under a key derived from the 2FA key ring
+// (TWO_FACTOR_ENCRYPTION_KEYS), prefixed with the key version so two-factor:reencrypt rotates it
+// with the TOTP secrets (UL-482); tokens stored before the ring are v1. One row per
 // Apple account and client id (the iOS bundle id and the Services ID authorize separately); a
 // newer authorization replaces the token of its row.
 model AppleRefreshToken {

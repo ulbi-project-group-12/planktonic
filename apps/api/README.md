@@ -163,7 +163,7 @@ variable and the rule, never the value, and the process exits 1.
 | `REDIS_URL`                                                                   | Redis connection URL (`redis://` or `rediss://`)                                                                                                                                                                                    | required                                                  |
 | `JWT_ACCESS_SECRET`                                                           | at least 32 characters, signs access tokens                                                                                                                                                                                         | required                                                  |
 | `JWT_REFRESH_SECRET`                                                          | at least 32 characters, not the access secret                                                                                                                                                                                       | required                                                  |
-| `TWO_FACTOR_ENCRYPTION_KEY`                                                   | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
+| `TWO_FACTOR_ENCRYPTION_KEYS`                                                  | comma-separated `v<N>:<base64>` 32-byte keys, first current                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`), the key pair that signs join tokens (secret ≥ 32 chars) and the environment prefix of room names (`staging` → `staging:ch_<id>`; lowercase letters, digits, `-`, up to 32) | all four or none; unset: `POST …/voice/token` answers 503 |
 | `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
 | `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
@@ -180,8 +180,12 @@ variable and the rule, never the value, and the process exits 1.
 | `VAPID_PRIVATE_KEY`                                                           | the matching base64url private key; a secret                                                                                                                                                                                        | none                                                      |
 | `VAPID_SUBJECT`                                                               | `mailto:` address or `https://` URL the push services may contact                                                                                                                                                                   | none                                                      |
 
-An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
-the module's location rather than the current directory, so it works however the api is started.
+An empty value counts as unset. `TWO_FACTOR_ENCRYPTION_KEYS` writes new 2FA secrets with its first
+key and reads every listed version; the legacy singular `TWO_FACTOR_ENCRYPTION_KEY` is still
+accepted alone as `v1` for migration, but setting both is a startup error. Rotation is documented
+in [docs/two-factor-key-rotation.md](../../docs/two-factor-key-rotation.md). In development the api
+reads the repo-root `.env` only, found from the module's location rather than the current
+directory, so it works however the api is started.
 There is no per-package `.env`: the api and the Prisma CLI always read the same file. Under
 `NODE_ENV` `test` or `production` it reads no env file, only the process environment. The root
 README lists every variable.
@@ -835,6 +839,7 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
 | `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
 | `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
+| `two-factor:reencrypt`  | re-encrypt stored TOTP secrets under the current 2FA key        |
 | `typecheck`             | `tsc --noEmit`                                                  |
 | `lint`                  | ESLint with the `nest()` preset, `--max-warnings=0`             |
 | `test`                  | `vitest run`                                                    |

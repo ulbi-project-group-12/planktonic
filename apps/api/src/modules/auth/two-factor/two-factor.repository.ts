@@ -16,6 +16,8 @@ export interface TwoFactorUser {
   totpSecretEncrypted: string | null;
   totpEnabledAt: Date | null;
   totpLastStep: bigint | null;
+  /** Identity of the setting: equal generation means the very setting verified (UL-482). */
+  totpGeneration: number;
   deactivatedAt: Date | null;
   platformRole: PlatformRole | null;
 }
@@ -63,15 +65,16 @@ export async function insertLoginChallenge(tx: Tx, challenge: LoginChallengeInse
 }
 
 /**
- * Locks the user row and reports whether 2FA is enabled with exactly `ciphertext`. Every setup
- * seals a fresh secret with a random nonce, so equal ciphertext means the very setting verified.
+ * Locks the user row and reports whether 2FA is enabled at exactly `generation`. Setup, enable and
+ * disable each bump it, so an equal generation means the very setting verified. Re-encryption under
+ * a new key (UL-482) changes the ciphertext but not the generation, so it refuses nothing.
  */
-async function lockEnabledSetting(tx: Tx, userId: string, ciphertext: string): Promise<boolean> {
+async function lockEnabledSetting(tx: Tx, userId: string, generation: number): Promise<boolean> {
   const [user] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM users
     WHERE id = ${userId}::uuid
       AND totp_enabled_at IS NOT NULL
-      AND totp_secret_encrypted = ${ciphertext}
+      AND totp_generation = ${generation}
     FOR UPDATE`;
   return user !== undefined;
 }
@@ -101,6 +104,7 @@ export class TwoFactorRepository {
         totpSecretEncrypted: true,
         totpEnabledAt: true,
         totpLastStep: true,
+        totpGeneration: true,
         deactivatedAt: true,
         platformRole: true,
       },
@@ -135,15 +139,19 @@ export class TwoFactorRepository {
   async savePendingSecret(userId: string, ciphertext: string): Promise<boolean> {
     const result = await this.prisma.user.updateMany({
       where: { id: userId, totpEnabledAt: null },
-      data: { totpSecretEncrypted: ciphertext, totpLastStep: null },
+      data: {
+        totpSecretEncrypted: ciphertext,
+        totpLastStep: null,
+        totpGeneration: { increment: 1 },
+      },
     });
     return result.count === 1;
   }
 
-  /** Enables the exact pending ciphertext the caller verified and replaces all recovery codes. */
+  /** Enables the exact pending setting the caller verified and replaces all recovery codes. */
   async enable(
     userId: string,
-    ciphertext: string,
+    generation: number,
     step: number,
     backupHashes: string[],
     keepSessionId: string,
@@ -151,8 +159,12 @@ export class TwoFactorRepository {
   ): Promise<string[] | null> {
     return this.prisma.$transaction(async (tx) => {
       const enabled = await tx.user.updateMany({
-        where: { id: userId, totpSecretEncrypted: ciphertext, totpEnabledAt: null },
-        data: { totpEnabledAt: new Date(), totpLastStep: BigInt(step) },
+        where: { id: userId, totpGeneration: generation, totpEnabledAt: null },
+        data: {
+          totpEnabledAt: new Date(),
+          totpLastStep: BigInt(step),
+          totpGeneration: { increment: 1 },
+        },
       });
       if (enabled.count !== 1) return null;
       await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
@@ -189,9 +201,9 @@ export class TwoFactorRepository {
   }
 
   /** Marks a backup code used in one conditional write, so parallel requests cannot reuse it. */
-  async consumeBackupCode(userId: string, codeHash: string): Promise<boolean> {
+  async consumeBackupCode(userId: string, codeHashes: string[]): Promise<boolean> {
     const result = await this.prisma.twoFactorBackupCode.updateMany({
-      where: { userId, codeHash, usedAt: null },
+      where: { userId, codeHash: { in: codeHashes }, usedAt: null },
       data: { usedAt: new Date() },
     });
     return result.count === 1;
@@ -199,16 +211,16 @@ export class TwoFactorRepository {
 
   /**
    * Replaces the recovery codes only while the enabled setting is still the one whose factor the
-   * caller verified (`verifiedCiphertext`), read under the user-row lock. If 2FA was disabled and
+   * caller verified (`verifiedGeneration`), read under the user-row lock. If 2FA was disabled and
    * set up again meanwhile, the new setting's codes stay. False, and nothing written, otherwise.
    */
   async replaceBackupCodes(
     userId: string,
-    verifiedCiphertext: string,
+    verifiedGeneration: number,
     backupHashes: string[],
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      if (!(await lockEnabledSetting(tx, userId, verifiedCiphertext))) return false;
+      if (!(await lockEnabledSetting(tx, userId, verifiedGeneration))) return false;
       await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
       await tx.twoFactorBackupCode.createMany({
         data: backupHashes.map((codeHash) => ({ userId, codeHash })),
@@ -229,14 +241,19 @@ export class TwoFactorRepository {
    */
   async disable(
     userId: string,
-    verifiedCiphertext: string,
+    verifiedGeneration: number,
   ): Promise<'disabled' | 'changed' | 'platform_admin'> {
     return this.prisma.$transaction(async (tx) => {
       if (await refusePlatformAdmin(tx, userId)) return 'platform_admin';
-      if (!(await lockEnabledSetting(tx, userId, verifiedCiphertext))) return 'changed';
+      if (!(await lockEnabledSetting(tx, userId, verifiedGeneration))) return 'changed';
       await tx.user.update({
         where: { id: userId },
-        data: { totpSecretEncrypted: null, totpEnabledAt: null, totpLastStep: null },
+        data: {
+          totpSecretEncrypted: null,
+          totpEnabledAt: null,
+          totpLastStep: null,
+          totpGeneration: { increment: 1 },
+        },
       });
       await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
       await tx.twoFactorLoginChallenge.deleteMany({ where: { userId, consumedAt: null } });

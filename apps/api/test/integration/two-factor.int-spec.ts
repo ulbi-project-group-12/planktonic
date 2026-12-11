@@ -6,11 +6,23 @@ import {
   TwoFactorStatusResponseSchema,
 } from '@app/contracts';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseTwoFactorKeyRing } from '../../src/core/config/env.js';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { claimEmailOwnership } from '../../src/modules/auth/email-ownership.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
+import {
+  backupCodeHash,
+  decryptTotpSecret,
+  encryptTotpSecret,
+} from '../../src/modules/auth/two-factor/two-factor.secrets.js';
+import {
+  decryptAppleToken,
+  encryptAppleToken,
+} from '../../src/modules/auth/apple/apple.secrets.js';
+import { TwoFactorKeyRotationRepository } from '../../src/modules/auth/two-factor/two-factor-key-rotation.repository.js';
+import { reencryptTwoFactorSecrets } from '../../src/modules/auth/two-factor/two-factor-reencryption.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { createMailbox } from './support/mail.js';
@@ -107,8 +119,8 @@ describe('two-factor authentication API', () => {
     expect(setup.otpauthUrl).toContain(encodeURIComponent(email));
 
     const pending = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
-    // Versioned for the key it was sealed with (TWO_FACTOR_ENCRYPTION_KEY, scheme v1).
-    expect(pending.totpSecretEncrypted).toMatch(/^v1:/);
+    // Versioned for the key it was sealed with: v2 is the current key of the test ring.
+    expect(pending.totpSecretEncrypted).toMatch(/^v2:/);
     expect(pending.totpSecretEncrypted).not.toContain(setup.secret);
     expect(pending.totpEnabledAt).toBeNull();
 
@@ -389,6 +401,11 @@ describe('two-factor authentication API', () => {
     return { secret: setup.secret, recoveryCodes };
   }
 
+  async function generationOf(id: string): Promise<number> {
+    const { totpGeneration } = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    return totpGeneration;
+  }
+
   async function ciphertextOf(id: string): Promise<string> {
     const row = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(row.totpSecretEncrypted).not.toBeNull();
@@ -416,6 +433,7 @@ describe('two-factor authentication API', () => {
     const { id, accessToken } = await registerAndConfirm(email);
     const first = await enableTwoFactor(accessToken);
     const staleCiphertext = await ciphertextOf(id);
+    const staleGeneration = await generationOf(id);
     const user = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
 
     // Setting A is disabled and setting B enabled while requests that verified A are in flight.
@@ -428,12 +446,14 @@ describe('two-factor authentication API', () => {
     const second = await enableTwoFactor(accessToken);
     const currentCiphertext = await ciphertextOf(id);
     expect(currentCiphertext).not.toBe(staleCiphertext);
+    const currentGeneration = await generationOf(id);
+    expect(currentGeneration).toBeGreaterThan(staleGeneration);
 
     const repository = stand.apps[0]!.get(TwoFactorRepository);
-    await expect(repository.replaceBackupCodes(id, staleCiphertext, ['stale-hash'])).resolves.toBe(
+    await expect(repository.replaceBackupCodes(id, staleGeneration, ['stale-hash'])).resolves.toBe(
       false,
     );
-    await expect(repository.disable(id, staleCiphertext)).resolves.toBe('changed');
+    await expect(repository.disable(id, staleGeneration)).resolves.toBe('changed');
 
     const sessions = stand.apps[0]!.get(SessionRepository);
     const sessionData = {
@@ -449,7 +469,7 @@ describe('two-factor authentication API', () => {
         sessionData,
         user.passwordHash,
         undefined,
-        staleCiphertext,
+        staleGeneration,
       ),
     ).resolves.toBe(false);
     expect(await stand.prisma.session.count({ where: { id: sessionData.id } })).toBe(0);
@@ -476,10 +496,214 @@ describe('two-factor authentication API', () => {
         { ...sessionData, id: crypto.randomUUID(), refreshTokenHash: crypto.randomUUID() },
         user.passwordHash,
         undefined,
-        currentCiphertext,
+        currentGeneration,
       ),
     ).resolves.toBe(true);
-    await expect(repository.disable(id, currentCiphertext)).resolves.toBe('disabled');
+    await expect(repository.disable(id, currentGeneration)).resolves.toBe('disabled');
+  });
+
+  it('accepts recovery codes hashed under v1 while that key remains in the ring', async () => {
+    const email = `two-factor-rotated-backup-${crypto.randomUUID()}@example.com`;
+    const { id } = await registerAndConfirm(email);
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    expect(keyRing?.currentVersion).toBe('v2');
+    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+    await stand.prisma.user.update({
+      where: { id },
+      data: {
+        totpSecretEncrypted: encryptTotpSecret(secret, keyRing!),
+        totpEnabledAt: new Date(),
+        totpLastStep: null,
+      },
+    });
+
+    const versionedCode = 'ABCD-EFGH';
+    const legacyCode = 'JKLM-NPQR';
+    const versionedV1Hash = backupCodeHash(id, versionedCode, keyRing!, 'v1');
+    const legacyV1Hash = backupCodeHash(id, legacyCode, keyRing!, 'v1').slice(3);
+    await stand.prisma.twoFactorBackupCode.createMany({
+      data: [
+        { userId: id, codeHash: versionedV1Hash },
+        // Before UL-482 the same v1 HMAC was stored without its version prefix.
+        { userId: id, codeHash: legacyV1Hash },
+      ],
+    });
+
+    for (const code of [versionedCode, legacyCode]) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.parse(
+        await (await post('/api/auth/login', { email, password })).json(),
+      );
+      const completed = await post('/api/auth/login/two-factor', {
+        ticket: challenge.twoFactorTicket,
+        code,
+      });
+      expect(completed.status).toBe(200);
+    }
+    expect(
+      await stand.prisma.twoFactorBackupCode.count({ where: { userId: id, usedAt: null } }),
+    ).toBe(0);
+  });
+
+  it('reads a v1 ciphertext with the rotated ring and re-encrypts it to the current key', async () => {
+    const email = `two-factor-rotation-${crypto.randomUUID()}@example.com`;
+    const { id } = await registerAndConfirm(email);
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    expect(keyRing?.currentVersion).toBe('v2');
+    const v1Key = keyRing?.keys.get('v1');
+    expect(v1Key).toBeDefined();
+    const legacyRing = { currentVersion: 'v1', keys: new Map([['v1', v1Key!]]) };
+    const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+    const legacyCiphertext = encryptTotpSecret(secret, legacyRing);
+    expect(legacyCiphertext).toMatch(/^v1:/);
+    await stand.prisma.user.update({
+      where: { id },
+      data: {
+        totpSecretEncrypted: legacyCiphertext,
+        totpEnabledAt: new Date(),
+        totpLastStep: null,
+      },
+    });
+    // An Apple refresh token sealed under the same old key (UL-522) moves with the rotation too.
+    const appleToken = await stand.prisma.appleRefreshToken.create({
+      data: {
+        userId: id,
+        providerAccountId: `apple-${id}`,
+        clientId: 'app.example.ios',
+        tokenEncrypted: encryptAppleToken('apple-refresh-token', legacyRing),
+      },
+    });
+
+    // The API still signs the user in while their authenticator secret is sealed with the old key.
+    const firstChallenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await (await post('/api/auth/login', { email, password })).json(),
+    );
+    const oldKeyLogin = await post('/api/auth/login/two-factor', {
+      ticket: firstChallenge.twoFactorTicket,
+      code: currentTotp(secret),
+    });
+    expect(oldKeyLogin.status).toBe(200);
+
+    const migrated = await reencryptTwoFactorSecrets(
+      new TwoFactorKeyRotationRepository(stand.prisma as never),
+      keyRing!,
+    );
+    expect(migrated).toMatchObject({
+      total: 1,
+      alreadyCurrent: 0,
+      reencrypted: 1,
+      conflicts: 0,
+      failed: 0,
+    });
+    const rotated = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(rotated.totpSecretEncrypted).toMatch(/^v2:/);
+    expect(decryptTotpSecret(rotated.totpSecretEncrypted!, keyRing!)).toBe(secret);
+    expect(migrated.appleTokens.failed).toBe(0);
+    const rotatedApple = await stand.prisma.appleRefreshToken.findUniqueOrThrow({
+      where: { id: appleToken.id },
+    });
+    expect(rotatedApple.tokenEncrypted).toMatch(/^v2:/);
+    expect(decryptAppleToken(rotatedApple.tokenEncrypted, keyRing!)).toBe('apple-refresh-token');
+
+    // A second run changes nothing: the command is idempotent.
+    const rerun = await reencryptTwoFactorSecrets(
+      new TwoFactorKeyRotationRepository(stand.prisma as never),
+      keyRing!,
+    );
+    expect(rerun).toMatchObject({
+      total: 1,
+      alreadyCurrent: 1,
+      reencrypted: 0,
+      conflicts: 0,
+      failed: 0,
+      appleTokens: { reencrypted: 0, conflicts: 0, failed: 0 },
+    });
+
+    // The rotated ciphertext is the one the login path reads now. Reset only the replay marker:
+    // the first login legitimately consumed this time step.
+    await stand.prisma.user.update({ where: { id }, data: { totpLastStep: null } });
+    const secondChallenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await (await post('/api/auth/login', { email, password })).json(),
+    );
+    const rotatedLogin = await post('/api/auth/login/two-factor', {
+      ticket: secondChallenge.twoFactorTicket,
+      code: currentTotp(secret),
+    });
+    expect(rotatedLogin.status).toBe(200);
+  });
+
+  it('keeps in-flight sign-ins and settings changes valid across a re-encryption', async () => {
+    const email = `two-factor-reencrypt-inflight-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+    const { recoveryCodes } = await enableTwoFactor(accessToken);
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    // The same two keys with v1 first: re-encrypting under it changes every ciphertext.
+    const rekeyed = { currentVersion: 'v1', keys: keyRing!.keys };
+    const rotation = new TwoFactorKeyRotationRepository(stand.prisma as never);
+
+    // Login step 1, then the re-encryption, then step 2.
+    const challenge = LoginTwoFactorRequiredResponseSchema.parse(
+      await (await post('/api/auth/login', { email, password })).json(),
+    );
+    const before = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(await reencryptTwoFactorSecrets(rotation, rekeyed)).toMatchObject({
+      reencrypted: 1,
+      failed: 0,
+    });
+    const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(after.totpSecretEncrypted).toMatch(/^v1:/);
+    expect(after.totpSecretEncrypted).not.toBe(before.totpSecretEncrypted);
+    expect(after.totpGeneration).toBe(before.totpGeneration);
+    // A recovery code: setup's confirmation already spent this time step's TOTP code.
+    const completed = await post('/api/auth/login/two-factor', {
+      ticket: challenge.twoFactorTicket,
+      code: recoveryCodes[0],
+    });
+    expect(completed.status).toBe(200);
+
+    // A factor verified against the setting before the re-encryption still binds every write
+    // that lands after it: the session, the recovery-code replacement and the disable.
+    const sessionData = {
+      id: crypto.randomUUID(),
+      userId: id,
+      browser: null,
+      os: null,
+      refreshTokenHash: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    await expect(
+      stand.apps[0]!.get(SessionRepository).createIfPasswordUnchanged(
+        sessionData,
+        before.passwordHash,
+        undefined,
+        before.totpGeneration,
+      ),
+    ).resolves.toBe(true);
+    const repository = stand.apps[0]!.get(TwoFactorRepository);
+    await expect(
+      repository.replaceBackupCodes(id, before.totpGeneration, ['rotated-hash']),
+    ).resolves.toBe(true);
+    await expect(repository.disable(id, before.totpGeneration)).resolves.toBe('disabled');
+  });
+
+  it('confirms a setup started before a re-encryption', async () => {
+    const { id, accessToken } = await registerAndConfirm(
+      `two-factor-reencrypt-pending-${crypto.randomUUID()}@example.com`,
+    );
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    await reencryptTwoFactorSecrets(new TwoFactorKeyRotationRepository(stand.prisma as never), {
+      currentVersion: 'v1',
+      keys: keyRing!.keys,
+    });
+    expect(await ciphertextOf(id)).toMatch(/^v1:/);
+    const confirm = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(setup.secret) },
+      accessToken,
+    );
+    expect(confirm.status).toBe(200);
   });
 
   it('clears two-factor state at the first email-link proof of a never-confirmed account', async () => {
@@ -509,14 +733,14 @@ describe('two-factor authentication API', () => {
       `two-factor-claim-pending-${crypto.randomUUID()}@example.com`,
     );
     expect((await post('/api/auth/two-factor/setup', {}, accessToken)).status).toBe(200);
-    const pendingCiphertext = await ciphertextOf(id);
+    const pendingGeneration = await generationOf(id);
     await stand.prisma.user.update({ where: { id }, data: { emailVerifiedAt: null } });
     await stand.prisma.$transaction((tx) => claimEmailOwnership(tx as never, id));
 
     // A confirmation that verified the pending secret before the claim writes only now.
     const repository = stand.apps[0]!.get(TwoFactorRepository);
     await expect(
-      repository.enable(id, pendingCiphertext, 1, [], crypto.randomUUID()),
+      repository.enable(id, pendingGeneration, 1, [], crypto.randomUUID()),
     ).resolves.toBeNull();
     const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(after.totpEnabledAt).toBeNull();
