@@ -62,6 +62,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/me',
   'GET /api/auth/sessions',
   'GET /api/auth/two-factor',
+  // Re-authentication status (UL-484): which proof the account uses, and the session's window.
+  'GET /api/auth/reauth',
   'GET /api/auth/linked-accounts',
   'GET /api/auth/github',
   'GET /api/auth/github/*',

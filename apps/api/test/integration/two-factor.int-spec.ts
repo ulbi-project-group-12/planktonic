@@ -82,6 +82,8 @@ async function registerAndConfirm(email: string): Promise<{ id: string; accessTo
   const login = await post('/api/auth/login', { email, password });
   expect(login.status).toBe(200);
   const { accessToken } = LoginResponseSchema.parse(await login.json());
+  // UL-484: enabling 2FA needs a recent re-authentication of the session.
+  expect((await post('/api/auth/reauth', { password }, accessToken)).status).toBe(200);
   return { id, accessToken };
 }
 
@@ -541,7 +543,10 @@ describe('two-factor authentication API', () => {
       body: JSON.stringify({ email, password }),
     });
     expect(login.status).toBe(200);
-    return LoginResponseSchema.parse(await login.json()).accessToken;
+    const { accessToken } = LoginResponseSchema.parse(await login.json());
+    // UL-484: enabling 2FA needs a recent re-authentication of the session.
+    expect((await post('/api/auth/reauth', { password }, accessToken)).status).toBe(200);
+    return accessToken;
   }
 
   it('mails the owner after enabling, reissuing recovery codes and disabling (UL-485)', async () => {

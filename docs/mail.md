@@ -201,3 +201,24 @@ user and link ids, never the token, the code or the address.
 - Storage: `email_verifications` mirrors `sign_in_links` — the sha256 of the token, never the raw
   value; `request_ip` for support. The token needs no HMAC: it is high-entropy, unlike the
   6-digit code.
+
+## Re-authentication code (UL-484)
+
+Enabling 2FA (`POST /api/auth/two-factor/setup` and `/confirm`) needs a session that proved its
+owner within the last 10 minutes (`@RequireRecentAuth()`); otherwise `403 auth.reauth_required`.
+The window lives on the server-side session row (`sessions.reauthenticated_at`, `reauth_method`)
+and does not slide.
+
+- `GET /api/auth/reauth` → `{method, expiresAt}`: `password` for an account with a password,
+  `email_code` for a passwordless one (email link, GitHub, Google, Apple; `password_hash = '!'`).
+- `POST /api/auth/reauth/code` mails a 6-digit code (letter kind `reauth-code`) to the profile
+  address of a passwordless account; `409 auth.reauth_method_unavailable` for an account with a
+  password. The letter names what was asked and carries a "this was not me" link to the security
+  settings. One live code per session: `sessions.reauth_code_hash` is an HMAC of
+  `<session id>:<code>` under a key derived from `JWT_REFRESH_SECRET`, never the code. Single use,
+  10 minutes, dead after 5 wrong guesses. At most one letter a minute and 10 a day per account.
+- `POST /api/auth/reauth {password}` or `{code}` opens the window. A wrong proof is
+  `403 auth.reauth_invalid`; 5 failures per 15 minutes per account, then `429
+auth.too_many_reauth_attempts` with `Retry-After`. Successes do not count against the limit.
+- Every proof, right or wrong, is journaled as `auth.reauth` (`meta: {outcome, method}`, IP,
+  session); enabling 2FA as `two_factor.enable`. The UL-485 notice still follows the enable.

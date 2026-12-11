@@ -33,6 +33,17 @@ const CONSUME = `
   return 0
 `;
 
+// Gives back one hit to each bucket that still holds one (never below zero, never a key that has
+// expired). For limits that count failures only: the attempt is counted up front, atomically with
+// the check, and returned once it turns out to have succeeded.
+const RELEASE = `
+  for i, key in ipairs(KEYS) do
+    local count = tonumber(redis.call('GET', key) or '0')
+    if count > 0 then redis.call('DECR', key) end
+  end
+  return 0
+`;
+
 export function bucketKey(bucket: Pick<RateLimitBucket, 'scope' | 'subject'>): string {
   const digest = createHash('sha256').update(bucket.subject).digest('hex');
   return `ratelimit:${bucket.scope}:${digest}`;
@@ -48,5 +59,9 @@ export class RateLimitStore {
     });
     if (typeof retry !== 'number' || retry < 0) throw new Error('Invalid rate-limit result');
     return retry === 0 ? { allowed: true } : { allowed: false, retryAfterMs: retry };
+  }
+
+  async release(buckets: readonly RateLimitBucket[]): Promise<void> {
+    await this.redis.eval(RELEASE, { keys: buckets.map(bucketKey), arguments: [] });
   }
 }

@@ -145,6 +145,19 @@ import type {
   AuthLogoutBody,
   AuthMe200,
   AuthMe401,
+  AuthReauth200,
+  AuthReauth400,
+  AuthReauth401,
+  AuthReauth403,
+  AuthReauth409,
+  AuthReauth429,
+  AuthReauthBody,
+  AuthReauthSendCode200,
+  AuthReauthSendCode401,
+  AuthReauthSendCode409,
+  AuthReauthSendCode429,
+  AuthReauthStatus200,
+  AuthReauthStatus401,
   AuthRefresh200,
   AuthRefresh400,
   AuthRefresh401,
@@ -209,6 +222,7 @@ import type {
   AuthTwoFactorSetupConfirmBody,
   AuthTwoFactorSetupStart200,
   AuthTwoFactorSetupStart401,
+  AuthTwoFactorSetupStart403,
   AuthTwoFactorSetupStart409,
   AuthTwoFactorStatus200,
   AuthTwoFactorStatus401,
@@ -2120,7 +2134,9 @@ export const authTwoFactorSetupStart = async (
 export const getAuthTwoFactorSetupStartMutationKey = () => ['authTwoFactorSetupStart'] as const;
 
 export const getAuthTwoFactorSetupStartMutationOptions = <
-  TError = ErrorType<AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart409>,
+  TError = ErrorType<
+    AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart403 | AuthTwoFactorSetupStart409
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2158,12 +2174,14 @@ export type AuthTwoFactorSetupStartMutationResult = NonNullable<
 >;
 
 export type AuthTwoFactorSetupStartMutationError = ErrorType<
-  AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart409
+  AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart403 | AuthTwoFactorSetupStart409
 >;
 
 /** @summary Start TOTP setup */
 export const useAuthTwoFactorSetupStart = <
-  TError = ErrorType<AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart409>,
+  TError = ErrorType<
+    AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart403 | AuthTwoFactorSetupStart409
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -2668,6 +2686,297 @@ export const useAuthTwoFactorLogin = <
   TContext
 > => {
   return useMutation(getAuthTwoFactorLoginMutationOptions(options), queryClient);
+};
+
+export const getAuthReauthStatusUrl = () => {
+  return `/api/auth/reauth`;
+};
+
+/**
+ * @summary How the account re-authenticates, and the current session window
+ */
+export const authReauthStatus = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthReauthStatus200> => {
+  return apiFetch<AuthReauthStatus200>(getAuthReauthStatusUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthReauthStatusQueryKey = () => {
+  return [`/api/auth/reauth`] as const;
+};
+
+export const getAuthReauthStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthReauthStatusQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authReauthStatus>>> = ({ signal }) =>
+    authReauthStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authReauthStatus>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthReauthStatusQueryResult = NonNullable<Awaited<ReturnType<typeof authReauthStatus>>>;
+export type AuthReauthStatusQueryError = ErrorType<AuthReauthStatus401>;
+
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authReauthStatus>>,
+          TError,
+          Awaited<ReturnType<typeof authReauthStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authReauthStatus>>,
+          TError,
+          Awaited<ReturnType<typeof authReauthStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthReauthStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthReauthUrl = () => {
+  return `/api/auth/reauth`;
+};
+
+/**
+ * @summary Re-authenticate the current session with the password or an emailed code
+ */
+export const authReauth = async (
+  authReauthBody: AuthReauthBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthReauth200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthReauth200>(getAuthReauthUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authReauthBody),
+  });
+};
+
+export const getAuthReauthMutationKey = () => ['authReauth'] as const;
+
+export const getAuthReauthMutationOptions = <
+  TError = ErrorType<AuthReauth400 | AuthReauth401 | AuthReauth403 | AuthReauth409 | AuthReauth429>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authReauth>>,
+    TError,
+    AuthReauthMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authReauth>>,
+  TError,
+  AuthReauthMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthReauthMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authReauth>>,
+    AuthReauthMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authReauth(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthReauthMutationResult = NonNullable<Awaited<ReturnType<typeof authReauth>>>;
+export type AuthReauthMutationBody = AuthReauthBody;
+export type AuthReauthMutationError = ErrorType<
+  AuthReauth400 | AuthReauth401 | AuthReauth403 | AuthReauth409 | AuthReauth429
+>;
+export type AuthReauthMutationVariables = { data: AuthReauthBody };
+
+/** @summary Re-authenticate the current session with the password or an emailed code */
+export const useAuthReauth = <
+  TError = ErrorType<AuthReauth400 | AuthReauth401 | AuthReauth403 | AuthReauth409 | AuthReauth429>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authReauth>>,
+      TError,
+      AuthReauthMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authReauth>>,
+  TError,
+  AuthReauthMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthReauthMutationOptions(options), queryClient);
+};
+
+export const getAuthReauthSendCodeUrl = () => {
+  return `/api/auth/reauth/code`;
+};
+
+/**
+ * @summary Email a re-authentication code to a passwordless account
+ */
+export const authReauthSendCode = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthReauthSendCode200> => {
+  return apiFetch<AuthReauthSendCode200>(getAuthReauthSendCodeUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthReauthSendCodeMutationKey = () => ['authReauthSendCode'] as const;
+
+export const getAuthReauthSendCodeMutationOptions = <
+  TError = ErrorType<AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authReauthSendCode>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authReauthSendCode>>, TError, void, TContext> => {
+  const mutationKey = getAuthReauthSendCodeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authReauthSendCode>>, void> = () => {
+    return authReauthSendCode(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthReauthSendCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authReauthSendCode>>
+>;
+
+export type AuthReauthSendCodeMutationError = ErrorType<
+  AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429
+>;
+
+/** @summary Email a re-authentication code to a passwordless account */
+export const useAuthReauthSendCode = <
+  TError = ErrorType<AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authReauthSendCode>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authReauthSendCode>>, TError, void, TContext> => {
+  return useMutation(getAuthReauthSendCodeMutationOptions(options), queryClient);
 };
 
 export const getAuthStartGithubUrl = () => {

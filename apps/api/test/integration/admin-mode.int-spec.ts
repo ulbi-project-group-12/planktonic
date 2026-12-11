@@ -77,6 +77,8 @@ async function createAdmin(
   const login = await post('/api/auth/login', { email, password });
   expect(login.status).toBe(200);
   const { accessToken } = LoginResponseSchema.parse(await login.json());
+  // UL-484: enabling 2FA needs a recent re-authentication of the session.
+  expect((await post('/api/auth/reauth', { password }, accessToken)).status).toBe(200);
 
   const setup = TwoFactorSetupStartResponseSchema.parse(
     await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
@@ -292,8 +294,11 @@ describe('Admin Mode (ADR-0007 §4)', () => {
     const ordinary = await createAdmin(null);
     const hidden = await enter(ordinary, nextTotp(ordinary));
     expect(hidden.status).toBe(404);
-    // Nothing spent, nothing journaled for a caller who must not learn the route exists.
-    expect(await stand.prisma.auditLog.count()).toBe(0);
+    // Nothing spent, nothing journaled for a caller who must not learn the route exists (the
+    // rows of its own 2FA setup, `auth.reauth` and `two_factor.enable`, are older).
+    expect(
+      await stand.prisma.auditLog.count({ where: { action: { startsWith: 'admin_mode' } } }),
+    ).toBe(0);
   });
 });
 
@@ -415,7 +420,8 @@ describe('GET /api/admin/audit (UL-542)', () => {
       'platform_role.grant',
     ]);
 
-    // Six rows in all (five seeded and the admin's own entry), two per page.
+    // Eight rows in all (five seeded, the `auth.reauth` and `two_factor.enable` of the admin's
+    // 2FA setup, and the admin's own entry), two per page.
     const seen: string[] = [];
     let cursor: string | null = null;
     let pages = 0;
@@ -425,8 +431,8 @@ describe('GET /api/admin/audit (UL-542)', () => {
       cursor = page.nextCursor;
       pages += 1;
     } while (cursor !== null && pages < 10);
-    expect(pages).toBe(3);
-    expect(new Set(seen).size).toBe(6);
+    expect(pages).toBe(4);
+    expect(new Set(seen).size).toBe(8);
     expect([...seen].sort().reverse()).toEqual(seen);
   });
 

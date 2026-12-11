@@ -9,6 +9,14 @@ enum SessionClient {
   @@map("session_client")
 }
 
+/// How the session last proved its owner again (UL-484): `POST /auth/reauth`.
+enum ReauthMethod {
+  PASSWORD
+  EMAIL_CODE
+
+  @@map("reauth_method")
+}
+
 model Session {
   id                       String        @id @default(dbgenerated("uuidv7()")) @db.Uuid
   userId                   String        @map("user_id") @db.Uuid
@@ -29,6 +37,18 @@ model Session {
   /// Admin Mode (UL-544, ADR-0007 §4): until when this session may use platform routes. Set by a
   /// fresh TOTP or recovery code, cleared by an explicit exit; the session's own end ends it too.
   adminModeUntil           DateTime?     @map("admin_mode_until") @db.Timestamptz(3)
+  /// Re-authentication (UL-484): when this session last proved its owner again, and how. Sensitive
+  /// routes (`@RequireRecentAuth()`) accept it for 10 minutes from this moment; the window does not
+  /// slide. Both NULL or both set (CHECK sessions_reauth_pair_check).
+  reauthenticatedAt        DateTime?     @map("reauthenticated_at") @db.Timestamptz(3)
+  reauthMethod             ReauthMethod? @map("reauth_method")
+  /// The live emailed re-authentication code of a passwordless account: an HMAC bound to this
+  /// session, never the code. One per session: a new code replaces it, a right one clears it.
+  /// Hash and deadline are both NULL or both set (CHECK sessions_reauth_code_pair_check).
+  reauthCodeHash           String?       @map("reauth_code_hash")
+  reauthCodeExpiresAt      DateTime?     @map("reauth_code_expires_at") @db.Timestamptz(3)
+  /// Wrong guesses of the live code; the code stops working at 5 (CHECK 0..5).
+  reauthCodeAttempts       Int           @default(0) @map("reauth_code_attempts")
   /// The platform admin behind an impersonation session (UL-550, ADR-0007 §7); NULL for a session
   /// the user started.
   impersonatorId           String?       @map("impersonator_id") @db.Uuid

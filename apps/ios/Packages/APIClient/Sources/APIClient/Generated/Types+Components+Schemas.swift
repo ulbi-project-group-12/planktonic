@@ -219,6 +219,11 @@ extension Components {
             case auth_twoFactorNotEnabled = "auth.two_factor_not_enabled"
             case auth_twoFactorSetupNotStarted = "auth.two_factor_setup_not_started"
             case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
+            case auth_reauthRequired = "auth.reauth_required"
+            case auth_reauthInvalid = "auth.reauth_invalid"
+            case auth_reauthMethodUnavailable = "auth.reauth_method_unavailable"
+            case auth_tooManyReauthAttempts = "auth.too_many_reauth_attempts"
+            case auth_tooManyReauthCodes = "auth.too_many_reauth_codes"
             case user_timeZoneInvalid = "user.time_zone_invalid"
             case dnd_untilInPast = "dnd.until_in_past"
             case dnd_untilTooFar = "dnd.until_too_far"
@@ -667,6 +672,13 @@ extension Components {
                     "statusCode"
                 ])
             }
+        }
+        /// `password` for an account with a password; `email_code` for a passwordless account (email link, GitHub, Google, Apple), which gets a 6-digit code at its profile address.
+        ///
+        /// - Remark: Generated from `#/components/schemas/ReauthMethod`.
+        @frozen public enum ReauthMethod: String, Codable, Hashable, Sendable, CaseIterable {
+            case password = "password"
+            case emailCode = "email_code"
         }
         /// - Remark: Generated from `#/components/schemas/VoiceTokenResponse`.
         public struct VoiceTokenResponse: Codable, Hashable, Sendable {

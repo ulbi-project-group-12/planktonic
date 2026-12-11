@@ -466,6 +466,22 @@ export {
   TwoFactorStatusResponseSchema,
 } from './auth/two-factor.js';
 export {
+  REAUTH_CODE_TTL_MINUTES,
+  REAUTH_WINDOW_MINUTES,
+  type ReauthCodeResponse,
+  ReauthCodeResponseSchema,
+  type ReauthMethod,
+  ReauthMethodSchema,
+  type ReauthRateLimitResponse,
+  ReauthRateLimitResponseSchema,
+  type ReauthRequest,
+  ReauthRequestSchema,
+  type ReauthResponse,
+  ReauthResponseSchema,
+  type ReauthStatusResponse,
+  ReauthStatusResponseSchema,
+} from './auth/reauth.js';
+export {
   EMAIL_LINK_CODE_PATTERN,
   EMAIL_LINK_NEXT_PATTERN,
   EMAIL_LINK_TOKEN_PATTERN,

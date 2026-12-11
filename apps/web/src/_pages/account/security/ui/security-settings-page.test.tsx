@@ -71,6 +71,106 @@ describe('SecuritySettingsPage', () => {
     });
   });
 
+  it('asks for the password when setup needs a fresh re-authentication, then repeats the setup (UL-484)', async () => {
+    let reauthenticated = false;
+    let reauthBody: unknown;
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.get('*/api/auth/reauth', () =>
+        HttpResponse.json({ method: 'password', expiresAt: null }),
+      ),
+      http.post('*/api/auth/reauth', async ({ request }) => {
+        reauthBody = await request.json();
+        reauthenticated = true;
+        return HttpResponse.json({ method: 'password', expiresAt: '2026-12-11T12:10:00.000Z' });
+      }),
+      http.post('*/api/auth/two-factor/setup', () =>
+        reauthenticated
+          ? HttpResponse.json({ secret, otpauthUrl })
+          : HttpResponse.json(
+              {
+                statusCode: 403,
+                code: 'auth.reauth_required',
+                message: 'Confirm it is you to continue',
+                error: 'Forbidden',
+              },
+              { status: 403 },
+            ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Confirm it’s you' })).toBeVisible();
+    await user.type(await screen.findByLabelText('Password'), 'my-passphrase');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(reauthBody).toEqual({ password: 'my-passphrase' });
+    expect(
+      await screen.findByRole('img', { name: 'QR code for an authenticator app' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Confirm it’s you' })).not.toBeInTheDocument();
+  });
+
+  it('mails a code to a passwordless account and confirms with it (UL-484)', async () => {
+    let reauthenticated = false;
+    let reauthBody: unknown;
+    let codesSent = 0;
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.get('*/api/auth/reauth', () =>
+        HttpResponse.json({ method: 'email_code', expiresAt: null }),
+      ),
+      http.post('*/api/auth/reauth/code', () => {
+        codesSent += 1;
+        return HttpResponse.json({ expiresAt: '2026-12-11T12:10:00.000Z', resendAfterSeconds: 60 });
+      }),
+      http.post('*/api/auth/reauth', async ({ request }) => {
+        reauthBody = await request.json();
+        reauthenticated = true;
+        return HttpResponse.json({ method: 'email_code', expiresAt: '2026-12-11T12:10:00.000Z' });
+      }),
+      http.post('*/api/auth/two-factor/setup', () =>
+        reauthenticated
+          ? HttpResponse.json({ secret, otpauthUrl })
+          : HttpResponse.json(
+              {
+                statusCode: 403,
+                code: 'auth.reauth_required',
+                message: 'Confirm it is you to continue',
+                error: 'Forbidden',
+              },
+              { status: 403 },
+            ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+    await user.click(await screen.findByRole('button', { name: 'Email me a code' }));
+    expect(codesSent).toBe(1);
+    await user.type(await screen.findByLabelText('Code from the email'), '654321');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(reauthBody).toEqual({ code: '654321' });
+    expect(
+      await screen.findByRole('img', { name: 'QR code for an authenticator app' }),
+    ).toBeInTheDocument();
+  });
+
   it('keeps the wizard open while the confirmation is pending so the recovery codes are not lost', async () => {
     let answer: (() => void) | undefined;
     server.use(

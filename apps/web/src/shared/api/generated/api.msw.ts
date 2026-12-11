@@ -9,7 +9,7 @@ import { faker } from '@faker-js/faker';
 import { HttpResponse, http } from 'msw';
 import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'msw';
 
-import { ErrorCode } from './models';
+import { ErrorCode, ReauthMethod } from './models';
 import type {
   AdminAudit200,
   AdminAudit400,
@@ -134,6 +134,19 @@ import type {
   AuthLogoutBody,
   AuthMe200,
   AuthMe401,
+  AuthReauth200,
+  AuthReauth400,
+  AuthReauth401,
+  AuthReauth403,
+  AuthReauth409,
+  AuthReauth429,
+  AuthReauthBody,
+  AuthReauthSendCode200,
+  AuthReauthSendCode401,
+  AuthReauthSendCode409,
+  AuthReauthSendCode429,
+  AuthReauthStatus200,
+  AuthReauthStatus401,
   AuthRefresh200,
   AuthRefresh400,
   AuthRefresh401,
@@ -198,6 +211,7 @@ import type {
   AuthTwoFactorSetupConfirmBody,
   AuthTwoFactorSetupStart200,
   AuthTwoFactorSetupStart401,
+  AuthTwoFactorSetupStart403,
   AuthTwoFactorSetupStart409,
   AuthTwoFactorStatus200,
   AuthTwoFactorStatus401,
@@ -1399,6 +1413,27 @@ export const getAuthTwoFactorSetupStartResponseMock401 = (
   ...overrideResponse,
 });
 
+export const getAuthTwoFactorSetupStartResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorSetupStart403, object>> = {},
+): AuthTwoFactorSetupStart403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getAuthTwoFactorSetupStartResponseMock409 = (
   overrideResponse: Partial<Extract<AuthTwoFactorSetupStart409, object>> = {},
 ): AuthTwoFactorSetupStart409 => ({
@@ -1759,6 +1794,199 @@ export const getAuthTwoFactorLoginResponseMock429 = (
   statusCode: faker.helpers.arrayElement([429] as const),
   code: faker.helpers.arrayElement(['auth.too_many_login_attempts'] as const),
   message: faker.helpers.arrayElement(['Too many login attempts'] as const),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthStatusResponseMock = (
+  overrideResponse: Partial<Extract<AuthReauthStatus200, object>> = {},
+): AuthReauthStatus200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getAuthReauthStatusResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthReauthStatus200, object>> = {},
+): AuthReauthStatus200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getAuthReauthStatusResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthReauthStatus401, object>> = {},
+): AuthReauthStatus401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock = (
+  overrideResponse: Partial<Extract<AuthReauth200, object>> = {},
+): AuthReauth200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthReauth200, object>> = {},
+): AuthReauth200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthReauth400, object>> = {},
+): AuthReauth400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthReauth401, object>> = {},
+): AuthReauth401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthReauth403, object>> = {},
+): AuthReauth403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthReauth409, object>> = {},
+): AuthReauth409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthReauth429, object>> = {},
+): AuthReauth429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_reauth_attempts',
+    'auth.too_many_reauth_codes',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode200, object>> = {},
+): AuthReauthSendCode200 => ({
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  resendAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode200, object>> = {},
+): AuthReauthSendCode200 => ({
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  resendAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode401, object>> = {},
+): AuthReauthSendCode401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode409, object>> = {},
+): AuthReauthSendCode409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode429, object>> = {},
+): AuthReauthSendCode429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_reauth_attempts',
+    'auth.too_many_reauth_codes',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
@@ -14016,6 +14244,30 @@ export const getAuthTwoFactorSetupStartMockHandler401 = (
   );
 };
 
+export const getAuthTwoFactorSetupStartMockHandler403 = (
+  overrideResponse?:
+    | AuthTwoFactorSetupStart403
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthTwoFactorSetupStart403> | AuthTwoFactorSetupStart403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/two-factor/setup',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorSetupStartResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthTwoFactorSetupStartMockHandler409 = (
   overrideResponse?:
     | AuthTwoFactorSetupStart409
@@ -14685,6 +14937,366 @@ export const getAuthTwoFactorLoginMockHandler429 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getAuthTwoFactorLoginResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthStatusMockHandler = (
+  overrideResponse?:
+    | AuthReauthStatus200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthStatus200> | AuthReauthStatus200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthStatusResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthStatusMockHandler200 = (
+  overrideResponse?:
+    | AuthReauthStatus200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthStatus200> | AuthReauthStatus200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthStatusResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthStatusMockHandler401 = (
+  overrideResponse?:
+    | AuthReauthStatus401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthStatus401> | AuthReauthStatus401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthStatusResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler = (
+  overrideResponse?:
+    | AuthReauth200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth200> | AuthReauth200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler200 = (
+  overrideResponse?:
+    | AuthReauth200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth200> | AuthReauth200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler400 = (
+  overrideResponse?:
+    | AuthReauth400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth400> | AuthReauth400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler401 = (
+  overrideResponse?:
+    | AuthReauth401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth401> | AuthReauth401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler403 = (
+  overrideResponse?:
+    | AuthReauth403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth403> | AuthReauth403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler409 = (
+  overrideResponse?:
+    | AuthReauth409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth409> | AuthReauth409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler429 = (
+  overrideResponse?:
+    | AuthReauth429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth429> | AuthReauth429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler = (
+  overrideResponse?:
+    | AuthReauthSendCode200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode200> | AuthReauthSendCode200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler200 = (
+  overrideResponse?:
+    | AuthReauthSendCode200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode200> | AuthReauthSendCode200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler401 = (
+  overrideResponse?:
+    | AuthReauthSendCode401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode401> | AuthReauthSendCode401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler409 = (
+  overrideResponse?:
+    | AuthReauthSendCode409
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode409> | AuthReauthSendCode409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler429 = (
+  overrideResponse?:
+    | AuthReauthSendCode429
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode429> | AuthReauthSendCode429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock429(),
         { status: 429 },
       );
     },
@@ -28045,6 +28657,9 @@ export const getApiMock = () => [
   getAuthTwoFactorDisableMockHandler(),
   getAuthTwoFactorRecoveryCodesMockHandler(),
   getAuthTwoFactorLoginMockHandler(),
+  getAuthReauthStatusMockHandler(),
+  getAuthReauthMockHandler(),
+  getAuthReauthSendCodeMockHandler(),
   getAuthStartGithubMockHandler(),
   getAuthGithubCallbackMockHandler(),
   getAuthGithubCompleteMockHandler(),

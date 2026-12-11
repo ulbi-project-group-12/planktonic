@@ -49,6 +49,12 @@ async function enableTwoFactor(
   expect(login.status()).toBe(200);
   const { accessToken } = (await login.json()) as { accessToken: string };
   const headers = { authorization: `Bearer ${accessToken}` };
+  // UL-484: enabling 2FA needs a recent re-authentication of the session.
+  const reauth = await request.post('/api/auth/reauth', {
+    headers,
+    data: { password: user.password },
+  });
+  expect(reauth.status()).toBe(200);
   const setup = await request.post('/api/auth/two-factor/setup', { headers });
   expect(setup.status()).toBe(200);
   const { secret } = (await setup.json()) as { secret: string };

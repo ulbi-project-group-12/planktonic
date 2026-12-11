@@ -47,10 +47,32 @@ export class RateLimiter implements OnApplicationShutdown {
     }
   }
 
-  private async consumeOnClient(
-    client: RedisClientType,
-    buckets: readonly RateLimitBucket[],
-  ): Promise<RateLimitDecision> {
+  /**
+   * Gives one hit back to each bucket (RateLimitStore.release): a limit on failures counts every
+   * attempt in `consume` and releases the ones that succeeded. Best effort: a failure only leaves
+   * the attempt counted, it never fails the caller.
+   */
+  async release(buckets: readonly RateLimitBucket[]): Promise<void> {
+    let timeout: NodeJS.Timeout | undefined;
+    try {
+      const client = (this.client ??= this.createClient());
+      const deadline = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          reject(new Error('Rate-limit Redis operation timed out'));
+        }, REDIS_OPERATION_TIMEOUT_MS);
+      });
+      await Promise.race([
+        deadline,
+        this.ready(client).then(() => new RateLimitStore(client).release(buckets)),
+      ]);
+    } catch {
+      this.logger.warn('Rate-limit release failed; the attempt stays counted');
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async ready(client: RedisClientType): Promise<void> {
     if (!client.isReady) {
       this.connecting ??= client.connect().finally(() => {
         if (this.client === client) this.connecting = undefined;
@@ -58,6 +80,13 @@ export class RateLimiter implements OnApplicationShutdown {
       await this.connecting;
     }
     if (this.client !== client) throw new Error('Rate-limit Redis client was replaced');
+  }
+
+  private async consumeOnClient(
+    client: RedisClientType,
+    buckets: readonly RateLimitBucket[],
+  ): Promise<RateLimitDecision> {
+    await this.ready(client);
     return new RateLimitStore(client).consume(buckets);
   }
 
