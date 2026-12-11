@@ -25,7 +25,8 @@ function toPinResponse(row: PinRow): PinResponse {
  * Pinned messages of a channel (UL-248). Pins are shared by the channel: whoever can read it sees
  * the list, and in an active channel anyone who can read it may pin and unpin (ADR-0002 §7), any
  * message of the channel, a thread reply too. A channel the caller cannot read is `404` (ADR-0002
- * П-4); a readable archived channel refuses changes with `403 pin.forbidden` (П-3).
+ * §0, rule 4: 404 or 403); a readable archived channel refuses changes with `403 pin.forbidden`
+ * (§0, rule 3: archive after role).
  *
  * A change is announced to the channel's readers after its commit (UL-249, ADR-0006):
  * `pin:added` with the pin, `pin:removed` with the ids. A no-op (a repeated pin, an unpin of a
