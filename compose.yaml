@@ -185,6 +185,14 @@ services:
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-dev-access-key}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-dev-secret-key}
       S3_FORCE_PATH_STYLE: 'true'
+      # Voice rooms (UL-441): passed through from .env. The image does not read .env, and an empty
+      # value counts as unset, so voice stays off unless all four are set. LIVEKIT_URL serves
+      # the browser and the api's own calls (removals), so ws://127.0.0.1 only works for the
+      # browser: the container's loopback is not the host's.
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-}
     depends_on:
       postgres:
         condition: service_healthy
