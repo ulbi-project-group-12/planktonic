@@ -41,6 +41,7 @@ model User {
   tasks                     Task[]                     @relation("TaskAuthor")
   assignedTasks             Task[]                     @relation("TaskAssignee")
   taskEvents                TaskEvent[]
+  decisions                 Decision[]
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
   projectMemberships        ProjectMember[]

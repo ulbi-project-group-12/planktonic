@@ -3,6 +3,7 @@ src/main/kotlin/app/mobile/api/apis/AdminModeApi.kt
 src/main/kotlin/app/mobile/api/apis/AdminSettingsApi.kt
 src/main/kotlin/app/mobile/api/apis/AuditLogApi.kt
 src/main/kotlin/app/mobile/api/apis/ChannelsApi.kt
+src/main/kotlin/app/mobile/api/apis/DecisionsApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailLinkApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailVerificationApi.kt
 src/main/kotlin/app/mobile/api/apis/FilesApi.kt
@@ -138,6 +139,9 @@ src/main/kotlin/app/mobile/api/models/ChannelUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelUpdate409ResponseIssuesInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelUpdateMemberRoleRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/DecisionCreateRequest.kt
+src/main/kotlin/app/mobile/api/models/DecisionList200ResponseInner.kt
+src/main/kotlin/app/mobile/api/models/DecisionList200ResponseInnerSourceMessage.kt
 src/main/kotlin/app/mobile/api/models/ErrorCode.kt
 src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201Response.kt
 src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201ResponseFile.kt
