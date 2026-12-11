@@ -21,6 +21,7 @@ function channel(id: string, lastReadSeq: string, unreadCount: number) {
     archivedAt: null,
     lastReadSeq,
     unreadCount,
+    mentionCount: 0,
   };
 }
 

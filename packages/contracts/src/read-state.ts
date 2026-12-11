@@ -18,6 +18,11 @@ export type ReadSeq = z.infer<typeof ReadSeq>;
 export const ChannelUnreadSchema = z.object({
   lastReadSeq: ReadSeq,
   unreadCount: z.number().int().min(0),
+  /**
+   * The caller's unread mentions in the channel (UL-236): `mentions` rows of the caller with a
+   * `seq` above `lastReadSeq`. A part of `unreadCount`, never more than it.
+   */
+  mentionCount: z.number().int().min(0),
 });
 
 export type ChannelUnread = z.infer<typeof ChannelUnreadSchema>;

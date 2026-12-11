@@ -5,6 +5,7 @@ import type {
   InviteRole,
   UpdateProjectRequest,
 } from '@app/contracts';
+import { apiError } from '../../core/errors/api-error.js';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
@@ -28,6 +29,22 @@ const projectSelect = {
   key: true,
   description: true,
 } satisfies Prisma.ProjectSelect;
+
+/**
+ * ADR-0007 §1.2–1.3: a platform admin account holds no workspace roles. Locks the user's row
+ * first — the same `FOR UPDATE` the role grant (UL-543) takes before it checks for memberships —
+ * so a grant and a new membership cannot both pass their checks: whichever commits second sees
+ * the other's write. Throws 403 `platform.admin_has_no_workspace_roles` for a role holder.
+ */
+async function lockUserWithoutPlatformRole(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<void> {
+  const [user] = await tx.$queryRaw<{ platform_role: string | null }[]>`
+    SELECT platform_role::text AS platform_role FROM users WHERE id = ${userId}::uuid FOR UPDATE
+  `;
+  if (user?.platform_role != null) throw apiError(403, 'platform.admin_has_no_workspace_roles');
+}
 
 @Injectable()
 export class WorkspaceRepository {
@@ -347,6 +364,7 @@ export class WorkspaceRepository {
 
   acceptInvite(tokenHash: string, userId: string) {
     return this.prisma.$transaction(async (tx) => {
+      await lockUserWithoutPlatformRole(tx, userId);
       const invite = requireActiveInvite(
         await tx.invite.findUnique({ where: { tokenHash }, select: inviteSelect }),
       );
@@ -377,9 +395,12 @@ export class WorkspaceRepository {
 
   async createWithOwner({ name, slug }: CreateWorkspaceRequest, userId: string) {
     try {
-      return await this.prisma.workspace.create({
-        data: { name, slug, members: { create: { userId, role: WsRole.OWNER } } },
-        select: { id: true, name: true, slug: true },
+      return await this.prisma.$transaction(async (tx) => {
+        await lockUserWithoutPlatformRole(tx, userId);
+        return tx.workspace.create({
+          data: { name, slug, members: { create: { userId, role: WsRole.OWNER } } },
+          select: { id: true, name: true, slug: true },
+        });
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

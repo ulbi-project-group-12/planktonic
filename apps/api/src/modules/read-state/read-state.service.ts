@@ -28,10 +28,18 @@ export class ReadStateService {
     // Committed: the user's other tabs and devices, on any instance, clear the counter (UL-230).
     // Sent even when this mark moved nothing: the stored pointer is the truth, and a client
     // ignores one that is not ahead of its own.
+    const mentionCount = Number(state.mentionCount);
+    // Both counters follow the pointer: mentions are counted above it too (UL-236).
     this.realtime.publish(userRoom(userId), READ_UPDATED_EVENT, {
       channelId: channel.id,
       lastReadSeq,
+      mentionCount,
     });
-    return { channelId: channel.id, lastReadSeq, unreadCount: Number(state.unreadCount) };
+    return {
+      channelId: channel.id,
+      lastReadSeq,
+      unreadCount: Number(state.unreadCount),
+      mentionCount,
+    };
   }
 }

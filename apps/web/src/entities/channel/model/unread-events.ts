@@ -2,20 +2,30 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
 import {
+  MENTION_NEW_EVENT,
+  MentionNewEvent,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   READ_UPDATED_EVENT,
   ReadUpdatedEvent,
 } from '@app/contracts';
 import { type AppSocket, getAuthMeQueryKey, getSocket, sessionStore } from '@/shared/api';
-import { applyChannelMessage, applyChannelRead, refetchLoadingUnreadLists } from './unread-cache';
+import {
+  applyChannelMention,
+  applyChannelMessage,
+  applyChannelRead,
+  isUnreadListKey,
+  refetchLoadingUnreadLists,
+} from './unread-cache';
 
 /**
  * The live sidebar counters (UL-230), one subscription per app:
  * - `read:updated` (another tab or device of this user read a channel) moves the pointer forward;
  * - `message:new` from someone else raises the channel's counter, the open channel's too: a message
  *   is read only once it has been on screen in an active tab (UL-231), and then the mark's reply
- *   brings the counter down. The user's own message counts as read, as it does on the server.
+ *   brings the counter down. The user's own message counts as read, as it does on the server;
+ * - `mention:new` raises the channel's mention counter (UL-236), the open channel's too, for the
+ *   same reason; the mark's reply brings it down with the unread count.
  * Events are at most once: a reconnect refetches the lists (the channel access catch-up), and the
  * refetched counts win. A malformed payload is ignored.
  */
@@ -45,11 +55,21 @@ export function subscribeToUnread(
     }
     refetchLoadingUnreadLists(queryClient);
   };
+  const onMentionNew = (payload: unknown) => {
+    const parsed = MentionNewEvent.safeParse(payload);
+    if (!parsed.success) return;
+    applyChannelMention(queryClient, parsed.data);
+    // The event comes after the commit, so a list loaded in between already counts this mention:
+    // mentions are rare, so the lists are simply reloaded and the server count wins.
+    void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
+  };
   socket.on(READ_UPDATED_EVENT, onReadUpdated);
   socket.on(MESSAGE_NEW_EVENT, onMessageNew);
+  socket.on(MENTION_NEW_EVENT, onMentionNew);
   return () => {
     socket.off(READ_UPDATED_EVENT, onReadUpdated);
     socket.off(MESSAGE_NEW_EVENT, onMessageNew);
+    socket.off(MENTION_NEW_EVENT, onMentionNew);
   };
 }
 

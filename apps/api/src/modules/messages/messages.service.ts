@@ -2,16 +2,20 @@ import { Injectable } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
+  aroundSplit,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
+  MENTION_NEW_EVENT,
   type MessageResponse,
+  mentionedUserIds,
   type MessageTask,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 
@@ -70,6 +74,12 @@ export class MessagesService {
    * emit inside `$transaction`, STACK §4.3). A retry publishes nothing: the first request did.
    *
    * A fresh send is timed into `message_send_latency_seconds` (UL-174), up to the emit.
+   *
+   * Mentions (UL-234): the server reads the `<@userId>` tokens of the body; everyone named there
+   * except the author who may read the channel gets a `mentions` row in the insert transaction and,
+   * after the commit, `mention:new` in their `user:{id}` room if they still read it then. Naming
+   * someone who cannot see the channel is not an error: they are skipped, so the send neither
+   * fails nor tells the author whether that person can see the channel.
    */
   async create(
     channelId: string,
@@ -89,8 +99,17 @@ export class MessagesService {
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
-    const result = await this.repository.create(channelId, authorId, clientMsgId, body, (facts) =>
-      this.access.canSendMessageFacts(facts),
+    const author = authorId.toLowerCase();
+    const result = await this.repository.create(
+      channelId,
+      authorId,
+      clientMsgId,
+      body,
+      (facts) => this.access.canSendMessageFacts(facts),
+      {
+        userIds: mentionedUserIds(body).filter((id) => id !== author),
+        filterReaders: (tx, userIds) => this.access.filterChannelReaders(channelId, userIds, tx),
+      },
     );
     if (result === null) {
       throw apiError(404, 'channel.not_found');
@@ -104,10 +123,30 @@ export class MessagesService {
     }
     const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
+    await this.announceMentions(message, result.mentionedUserIds ?? []);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
     endTimer();
     return { message, created: true };
+  }
+
+  /**
+   * `mention:new` to each mentioned user who can still read the channel after the commit (one
+   * query; access may have ended since the insert). At most once, like every event: the
+   * `mentions` row is the truth, the event only a hint (UL-234).
+   */
+  private async announceMentions(message: MessageResponse, userIds: string[]): Promise<void> {
+    if (userIds.length === 0) return;
+    const readers = await this.access.filterChannelReaders(message.channelId, userIds);
+    for (const userId of readers) {
+      this.realtime.publish(userRoom(userId), MENTION_NEW_EVENT, {
+        channelId: message.channelId,
+        messageId: message.id,
+        seq: message.seq,
+        authorId: message.authorId,
+        kind: 'USER',
+      });
+    }
   }
 
   /**
@@ -135,7 +174,10 @@ export class MessagesService {
   ): Promise<GetMessagesResponse> {
     const user = { id: userId };
     await this.access.assertCanRead(user, channelId);
-    const { afterSeq, beforeSeq, limit } = query;
+    const { afterSeq, beforeSeq, aroundSeq, limit } = query;
+    if (aroundSeq !== undefined) {
+      return this.listAround(channelId, BigInt(aroundSeq), limit, user);
+    }
     const take = limit + 1;
     let rows: MessageRow[];
     let page: MessageRow[];
@@ -152,6 +194,34 @@ export class MessagesService {
       page = rows.length > limit ? rows.slice(0, limit) : rows;
     }
     return { messages: await this.withTasks(page, user), hasMore: rows.length > limit };
+  }
+
+  /**
+   * A window around `aroundSeq` (UL-233): the newest `before` messages older than it and the first
+   * `after` from it onwards, each read one row long to set its own `hasMore` flag. Both halves use
+   * the `(channel_id, seq)` index, so a window deep in a long channel costs the same as the tail.
+   */
+  private async listAround(
+    channelId: string,
+    aroundSeq: bigint,
+    limit: number,
+    user: { id: string },
+  ): Promise<GetMessagesResponse> {
+    const { before, after } = aroundSplit(limit);
+    const [older, newer] = await Promise.all([
+      this.repository.findBefore(channelId, aroundSeq, before + 1),
+      this.repository.findAfter(channelId, aroundSeq - 1n, after + 1),
+    ]);
+    // `older` is oldest first, so its extra row (the oldest) is the first one; `newer`'s is the last.
+    const page = [
+      ...(older.length > before ? older.slice(1) : older),
+      ...(newer.length > after ? newer.slice(0, after) : newer),
+    ];
+    return {
+      messages: await this.withTasks(page, user),
+      hasMore: older.length > before,
+      hasMoreAfter: newer.length > after,
+    };
   }
 
   /**

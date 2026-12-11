@@ -14,6 +14,33 @@ export function isUnreadListKey(queryKey: readonly unknown[]): boolean {
 }
 
 /**
+ * The caller's cached unread state of one channel, from whichever sidebar list has it (UL-232,
+ * UL-233), only the lists of `workspaceSlug` when given. `undefined` while no list with the channel
+ * is loaded: the feed then opens at the newest messages, as it would without unread ones.
+ */
+export function findChannelUnread(
+  queryClient: QueryClient,
+  channelId: string,
+  workspaceSlug?: string,
+): ChannelUnread | undefined {
+  const id = channelId.toLowerCase();
+  const prefix =
+    workspaceSlug === undefined ? '/api/workspaces/' : `/api/workspaces/${workspaceSlug}/`;
+  const lists = queryClient.getQueriesData<ListEntry[]>({
+    predicate: (query) =>
+      isUnreadListKey(query.queryKey) && String(query.queryKey[0]).startsWith(prefix),
+  });
+  for (const [, entries] of lists) {
+    const entry = entries?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
+    if (entry) {
+      const { lastReadSeq, unreadCount, mentionCount } = entry;
+      return { lastReadSeq, unreadCount, mentionCount };
+    }
+  }
+  return undefined;
+}
+
+/**
  * Rewrites the entry of `channelId` in every cached unread list (channel ids are unique across
  * workspaces, so no slug is needed). The server is the truth for the counts; these edits only
  * keep the sidebar current between list loads (UL-229, UL-230).
@@ -43,7 +70,7 @@ function updateEntries(
  */
 export function applyChannelRead(
   queryClient: QueryClient,
-  state: { channelId: string; lastReadSeq: string; unreadCount?: number },
+  state: { channelId: string; lastReadSeq: string; unreadCount?: number; mentionCount?: number },
 ): void {
   const next = BigInt(state.lastReadSeq);
   updateEntries(queryClient, state.channelId, (entry) => {
@@ -53,7 +80,40 @@ export function applyChannelRead(
     // a message that arrived after the server computed it (a late mark reply) still counts.
     const moved = Math.max(0, entry.unreadCount - Number(next - previous));
     const unreadCount = Math.max(state.unreadCount ?? 0, moved);
-    return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount };
+    // Mentions are counted above the pointer too (UL-236), so a read moves both counters. The
+    // server's count is the answer unless messages arrived after the server computed it (the
+    // unread floor kept more than the server counted): a mention among them must not be lost, so
+    // the cached count stays then. Mentions are unread messages, so never more than the unread
+    // count: reading everything clears them as well.
+    const newerThanServer = state.unreadCount !== undefined && unreadCount > state.unreadCount;
+    const counted =
+      state.mentionCount === undefined
+        ? entry.mentionCount
+        : newerThanServer
+          ? Math.max(state.mentionCount, entry.mentionCount)
+          : state.mentionCount;
+    const mentionCount = Math.min(counted, unreadCount);
+    return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount, mentionCount };
+  });
+}
+
+/**
+ * `mention:new` (UL-236): a message with `seq` names the user; in the open channel too, since it is
+ * read only once on screen (UL-231).
+ * A mention at or below the read pointer is already read and adds nothing. The message itself
+ * arrives as `message:new` too and raises the unread count; the mention count stays within it.
+ * Not idempotent on its own (a list load may already have counted the mention): the caller
+ * reloads the lists after it, so the server count settles the badge.
+ */
+export function applyChannelMention(
+  queryClient: QueryClient,
+  mention: { channelId: string; seq: string },
+): void {
+  const seq = BigInt(mention.seq);
+  updateEntries(queryClient, mention.channelId, (entry) => {
+    if (seq <= BigInt(entry.lastReadSeq)) return entry;
+    const unreadCount = Math.max(entry.unreadCount, Number(seq - BigInt(entry.lastReadSeq)));
+    return { ...entry, unreadCount, mentionCount: Math.min(entry.mentionCount + 1, unreadCount) };
   });
 }
 
@@ -71,24 +131,6 @@ export function applyChannelMessage(
     const unread = Number(seq - BigInt(entry.lastReadSeq));
     return unread > entry.unreadCount ? { ...entry, unreadCount: unread } : entry;
   });
-}
-
-/**
- * The caller's unread state of a channel as the cached sidebar lists know it (UL-232), or
- * `undefined` while no loaded list has the channel.
- */
-export function findChannelUnread(
-  queryClient: QueryClient,
-  channelId: string,
-): ChannelUnread | undefined {
-  const id = channelId.toLowerCase();
-  for (const [, data] of queryClient.getQueriesData<ListEntry[]>({
-    predicate: (query) => isUnreadListKey(query.queryKey),
-  })) {
-    const entry = data?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
-    if (entry) return { lastReadSeq: entry.lastReadSeq, unreadCount: entry.unreadCount };
-  }
-  return undefined;
 }
 
 /**

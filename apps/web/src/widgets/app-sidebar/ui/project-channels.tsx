@@ -55,7 +55,11 @@ export function ProjectChannels({ workspaceSlug, projectKey }: ProjectChannelsPr
             key={channel.id}
             href={href}
             active={pathname === href}
-            badge={pathname === href ? null : <UnreadBadge count={channel.unreadCount} />}
+            badge={
+              pathname === href ? null : (
+                <UnreadBadge count={channel.unreadCount} mentionCount={channel.mentionCount} />
+              )
+            }
           >
             <Icon className="size-4 shrink-0" aria-hidden />
             {/* A name can be 80 characters without a space: one line, the rest in the title. */}

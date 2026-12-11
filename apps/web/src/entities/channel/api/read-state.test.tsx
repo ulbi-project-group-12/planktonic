@@ -2,14 +2,21 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ListChannelsResponse } from '@app/contracts';
+import type { ListChannelsResponse, ListDirectMessagesResponse } from '@app/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { server } from '@/shared/api-mocks-node';
-import { createQueryClient, getChannelListQueryKey } from '@/shared/api';
+import {
+  createQueryClient,
+  getChannelListDirectMessagesQueryKey,
+  getChannelListQueryKey,
+} from '@/shared/api';
 import { useSendChannelRead } from './read-state';
+import { findChannelUnread } from '../model/unread-cache';
 
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 const OTHER_ID = '019a8f00-0000-7000-8000-0000000000c2';
+const SLUG = 'read-state-test';
+const PEER = '019a8f00-0000-7000-8000-000000000004';
 
 function channel(id: string, lastReadSeq: string, unreadCount: number) {
   return {
@@ -20,6 +27,7 @@ function channel(id: string, lastReadSeq: string, unreadCount: number) {
     archivedAt: null,
     lastReadSeq,
     unreadCount,
+    mentionCount: 0,
   };
 }
 
@@ -35,7 +43,7 @@ describe('useSendChannelRead (UL-229)', () => {
         const { seq } = (await request.json()) as { seq: string };
         const channelId = String(params.channelId);
         marks.push({ channelId, seq });
-        return HttpResponse.json({ channelId, lastReadSeq: seq, unreadCount: 0 });
+        return HttpResponse.json({ channelId, lastReadSeq: seq, unreadCount: 0, mentionCount: 0 });
       }),
     );
     const queryClient = createQueryClient({ retry: false });
@@ -60,5 +68,37 @@ describe('useSendChannelRead (UL-229)', () => {
       ]);
     });
     expect(marks).toEqual([{ channelId: CHANNEL_ID, seq: '5' }]);
+  });
+});
+
+describe('findChannelUnread (UL-233)', () => {
+  function withDirectMessage(channelId: string) {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData<ListDirectMessagesResponse>(
+      getChannelListDirectMessagesQueryKey(SLUG),
+      [
+        {
+          channelId,
+          peer: { userId: PEER, name: 'Boris', active: true },
+          lastReadSeq: '7',
+          unreadCount: 3,
+          mentionCount: 1,
+        },
+      ],
+    );
+    return queryClient;
+  }
+
+  it('reads the channel from whichever list has it, case-insensitively', () => {
+    const queryClient = withDirectMessage(CHANNEL_ID.toUpperCase());
+    const expected = { lastReadSeq: '7', unreadCount: 3, mentionCount: 1 };
+    expect(findChannelUnread(queryClient, CHANNEL_ID, SLUG)).toEqual(expected);
+    expect(findChannelUnread(queryClient, CHANNEL_ID)).toEqual(expected);
+  });
+
+  it('is undefined for a channel no loaded list has, and for another workspace', () => {
+    const queryClient = withDirectMessage(CHANNEL_ID);
+    expect(findChannelUnread(queryClient, OTHER_ID, SLUG)).toBeUndefined();
+    expect(findChannelUnread(queryClient, CHANNEL_ID, 'other-workspace')).toBeUndefined();
   });
 });

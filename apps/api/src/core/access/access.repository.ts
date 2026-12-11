@@ -22,6 +22,17 @@ export class AccessRepository {
     return user !== null;
   }
 
+  /**
+   * The platform facts of an active account (ADR-0007 §2), read fresh on every check so a revoked
+   * role stops working with the next request. `null` for an unknown or deactivated account.
+   */
+  findPlatformAccount(userId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: userId, deactivatedAt: null },
+      select: { platformRole: true, totpEnabledAt: true },
+    });
+  }
+
   async findProjectRole(userId: string, workspaceId: string, projectId: string) {
     const membership = await this.prisma.projectMember.findUnique({
       where: {
@@ -134,6 +145,25 @@ export class AccessRepository {
       JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
       JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
       WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
+    `;
+  }
+
+  /**
+   * Which of `userIds` may read the channel: active workspace members, by the same SQL rule as
+   * the channel lists and event recipients. `client` is a transaction's, to decide inside it.
+   */
+  async filterChannelReaders(
+    channelId: string,
+    userIds: readonly string[],
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    return client.$queryRaw<{ id: string }[]>`
+      SELECT wm.user_id AS id FROM channels c
+      JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE c.id = ${channelId}::uuid
+        AND wm.user_id = ANY(${userIds}::uuid[])
+        AND ${this.readableBy(Prisma.raw('wm.user_id'))}
     `;
   }
 }
