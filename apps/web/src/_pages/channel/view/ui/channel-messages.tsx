@@ -9,13 +9,19 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, CornerUpRight, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, CornerUpRight, ListTodo, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { ForwardMessageDialog } from '@/features/forward-message';
+import {
+  forgetPinnedMessage,
+  useLiveChannelPins,
+  usePinActions,
+  usePinnedMessageIds,
+} from '@/features/pin-message';
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
@@ -27,6 +33,7 @@ import {
   Typography,
   type MentionDirectory,
 } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
 import { getNewMessagesStore } from '../model/new-messages';
 import { dividerRowKey, useNewMessagesDivider } from '../model/new-divider';
 import { useMessageEditing } from '../model/message-editing';
@@ -65,7 +72,8 @@ interface ChannelMessagesProps {
   channelType?: ChannelType;
   /**
    * The key of the project the channel belongs to, `null` for a DM or a group: the
-   * create-task dialog prefills its project selector with it (UL-283).
+   * create-task dialog prefills its project selector with it (UL-283), and the feed links
+   * this project's task keys in message text (UL-290).
    */
   channelProjectKey?: string | null;
   /**
@@ -88,6 +96,15 @@ interface ChannelMessagesProps {
   canManageChannel?: boolean;
   /** A `DM` or `GROUP`: no channel admins, so a workspace OWNER/ADMIN taking part moderates it. */
   isConversation?: boolean;
+  /** A pin chosen in the "Pinned" panel (UL-248): scroll to that message and focus it. */
+  jumpRequest?: JumpRequest | null;
+}
+
+/** Go to a message of the loaded feed; a new `nonce` repeats the request for the same message. */
+export interface JumpRequest {
+  channelId: string;
+  messageId: string;
+  nonce: number;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -162,10 +179,12 @@ export function ChannelMessages({
   isArchived = false,
   canManageChannel = false,
   isConversation = false,
+  jumpRequest = null,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const tTask = useTranslations('task');
+  const tPins = useTranslations('chat.pins');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const me = useAuthMe();
@@ -202,6 +221,14 @@ export function ChannelMessages({
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
+  // Pins are shared by the channel (UL-248): anyone who can read an active channel pins and unpins.
+  const pinnedIds = usePinnedMessageIds(channelId);
+  // Other readers' pins and unpins arrive over the socket (UL-249).
+  useLiveChannelPins(channelId);
+  const pinActions = usePinActions(channelId);
+  // TanStack's `mutate` keeps its identity, so the memoized menu below stays stable.
+  const pinMessage = pinActions.pin.mutate;
+  const unpinMessage = pinActions.unpin.mutate;
   // Who may delete other people's messages (UL-478, ADR-0002 §7): the channel's managers, or in a
   // DM or group a workspace OWNER/ADMIN. The server decides; this only offers the action.
   const workspaceRole = useWorkspace(workspaceSlug).data?.role;
@@ -320,6 +347,48 @@ export function ChannelMessages({
         },
       },
       {
+        id: 'pin',
+        label: tPins('pinAction'),
+        icon: <Pin className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) =>
+          !pinnedIds.has(message.id) && message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          pinMessage(
+            { channelId, messageId: message.id },
+            {
+              onError: (error) => {
+                toast({
+                  palette: 'danger',
+                  title: tPins('pinFailed'),
+                  description: errorText(error),
+                });
+              },
+            },
+          );
+        },
+      },
+      {
+        id: 'unpin',
+        label: tPins('unpinAction'),
+        icon: <PinOff className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) =>
+          pinnedIds.has(message.id) && message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          unpinMessage(
+            { channelId, messageId: message.id },
+            {
+              onError: (error) => {
+                toast({
+                  palette: 'danger',
+                  title: tPins('unpinFailed'),
+                  description: errorText(error),
+                });
+              },
+            },
+          );
+        },
+      },
+      {
         id: 'delete',
         label: t('deleteAction'),
         icon: <Trash2 className="size-3.5" />,
@@ -332,7 +401,19 @@ export function ChannelMessages({
         },
       },
     ],
-    [t, tTask, editingId, isArchived, canModerate],
+    [
+      t,
+      tTask,
+      tPins,
+      editingId,
+      isArchived,
+      canModerate,
+      pinnedIds,
+      channelId,
+      pinMessage,
+      unpinMessage,
+      errorText,
+    ],
   );
   const editedBadge = useMemo(
     () => (
@@ -341,6 +422,30 @@ export function ChannelMessages({
       </Typography>
     ),
     [t],
+  );
+  // The pinned mark (UL-248), alone or next to "edited". Stable elements keep the rows memoized.
+  const pinnedBadge = useMemo(
+    () => (
+      <Typography
+        as="span"
+        size="caption"
+        color="text-muted"
+        className="inline-flex items-center gap-1"
+      >
+        <Pin className="size-3" aria-hidden />
+        {tPins('pinned')}
+      </Typography>
+    ),
+    [tPins],
+  );
+  const editedPinnedBadge = useMemo(
+    () => (
+      <>
+        {editedBadge}
+        {pinnedBadge}
+      </>
+    ),
+    [editedBadge, pinnedBadge],
   );
 
   // Screen-reader announcements derived from outgoing changes, so a late failure after delivery
@@ -608,6 +713,49 @@ export function ChannelMessages({
     viewingHistory,
   ]);
 
+  const timeAccessoriesOf = (message: MessageResponse) => {
+    if (message.deletedAt !== null) return null;
+    const pinned = pinnedIds.has(message.id);
+    if (message.editedAt !== null) return pinned ? editedPinnedBadge : editedBadge;
+    return pinned ? pinnedBadge : null;
+  };
+
+  // A pin chosen in the panel: scroll to it in the loaded pages and focus the row (UL-248). A
+  // message older than the loaded history is not fetched here: that needs a window around its
+  // `seq` (UL-233), so the user is told to scroll up instead.
+  const handledJumpRef = useRef<JumpRequest | null>(null);
+  useEffect(() => {
+    if (jumpRequest === null || handledJumpRef.current === jumpRequest) return;
+    if (jumpRequest.channelId !== channelId || !messages.data) return;
+    handledJumpRef.current = jumpRequest;
+    const index = rows.findIndex(
+      (row) => row.status === 'confirmed' && row.message.id === jumpRequest.messageId,
+    );
+    if (index < 0) {
+      toast({ title: tPins('notLoaded') });
+      return;
+    }
+    listRef.current?.scrollToIndex({ index, align: 'center' });
+    // The row is mounted once Virtuoso has scrolled to it: focus it then, which also shows the ring.
+    let attempts = 0;
+    let frame = 0;
+    const focusRow = () => {
+      const row = scrollerRef.current?.querySelector<HTMLElement>(
+        `[data-message-id="${jumpRequest.messageId}"]`,
+      );
+      if (row) {
+        row.focus({ preventScroll: true });
+      } else if (attempts < 10) {
+        attempts += 1;
+        frame = requestAnimationFrame(focusRow);
+      }
+    };
+    frame = requestAnimationFrame(focusRow);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [jumpRequest, channelId, messages.data, rows, tPins]);
+
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
       const message = row.message;
@@ -621,12 +769,11 @@ export function ChannelMessages({
           tabIndex={-1}
           className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
           workspaceSlug={workspaceSlug}
+          projectKey={channelProjectKey}
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
-          timeAccessories={
-            message.deletedAt === null && message.editedAt !== null ? editedBadge : null
-          }
+          timeAccessories={timeAccessoriesOf(message)}
         />
       );
     }
@@ -641,6 +788,8 @@ export function ChannelMessages({
       return (
         <MessageRow
           message={message}
+          workspaceSlug={workspaceSlug}
+          projectKey={channelProjectKey}
           authorName={ownName}
           isOwnMessage
           timeAccessories={
@@ -659,6 +808,8 @@ export function ChannelMessages({
     return (
       <MessageRow
         message={message}
+        workspaceSlug={workspaceSlug}
+        projectKey={channelProjectKey}
         authorName={ownName}
         isOwnMessage
         timeAccessories={
@@ -758,6 +909,7 @@ export function ChannelMessages({
           setDeletingMessage(null);
         }}
         onDeleted={(deleted) => {
+          forgetPinnedMessage(queryClient, channelId, deleted.id);
           if (editingId === deleted.id) {
             editing.close();
           }
