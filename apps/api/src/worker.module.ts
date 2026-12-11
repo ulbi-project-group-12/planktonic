@@ -1,11 +1,16 @@
 import { Module } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
 import { SentryModule } from '@sentry/nestjs/setup';
+import { AuditModule } from './core/audit/audit.module.js';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
+import { PrismaModule } from './core/prisma/prisma.module.js';
 import { WorkerRealtimeModule } from './core/realtime/worker-realtime.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
+import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
+import { SettingsModule } from './core/settings/settings.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 
 /**
@@ -24,10 +29,15 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     appConfigModule(),
     InstanceModule,
     LoggingModule,
+    PrismaModule,
+    AuditModule,
+    // System settings (UL-545): jobs read the snapshot; maintenance mode pauses every worker.
+    SettingsModule,
+    DiscoveryModule,
     WorkerRealtimeModule,
     QueueModule.forRoot('worker'),
     QueueModule.forFeature(QUEUES.debugPing),
   ],
-  providers: [QueueDebugProcessor],
+  providers: [WorkerMaintenance, QueueDebugProcessor],
 })
 export class WorkerModule {}
