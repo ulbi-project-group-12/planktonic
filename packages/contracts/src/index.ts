@@ -305,6 +305,8 @@ export {
   PIN_REMOVED_EVENT,
   PinAddedEvent,
   PinRemovedEvent,
+  PRESENCE_CHANGED_EVENT,
+  PresenceChangedEvent,
   type ServerToClientEvents,
   SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
@@ -318,6 +320,13 @@ export {
   ThreadReplyChangedEvent,
   ThreadReplyNewEvent,
 } from './realtime.js';
+export {
+  PRESENCE_OFFLINE_GRACE_MS,
+  PRESENCE_STATUSES,
+  PresenceStatus,
+  type WorkspacePresenceResponse,
+  WorkspacePresenceResponseSchema,
+} from './presence.js';
 export {
   ERROR_CODES,
   ERROR_MESSAGES,

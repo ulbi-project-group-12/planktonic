@@ -6,8 +6,10 @@
 # (app-staging, app-prod). On top of compose.prod.yml:
 # - the stack's Traefik publishes nothing. It joins the external network `edge` under the
 #   alias <project>-traefik, and the edge (compose.edge.yml) sends this stack's hosts to it;
-# - it trusts X-Forwarded-* from whoever reaches it, which is only the edge: no port is
+# - it keeps X-Forwarded-* only from the Docker networks, where the edge is: no port is
 #   published, and the edge itself keeps X-Forwarded-For only from Cloudflare;
+# - the api names the visitor from that chain (UL-476): it trusts three hops, this Traefik, the
+#   edge (both on Docker networks) and a Cloudflare node (CLOUDFLARE_IPS, the edge's list);
 # - two hosts: LANDING_HOST (web) and APP_HOST (web, /api and /socket.io). LANDING_HOST
 #   defaults to APP_HOST. The edge decides which stack gets which host (STAGING_HOSTS,
 #   PROD_HOSTS), so list a host in exactly one stack's .env and in the edge .env.
@@ -36,7 +38,9 @@ services:
       - --accesslog=true
       - --accesslog.format=json
       # --- behind the edge (this file) ---
-      - --entrypoints.web.forwardedheaders.insecure=true
+      # The edge reaches this Traefik over the `edge` network; Docker gives networks private
+      # addresses, and nothing outside the server can reach this entrypoint (no published port).
+      - --entrypoints.web.forwardedheaders.trustedips=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
     ports: !reset []
     networks:
       edge:
@@ -49,6 +53,12 @@ services:
       - traefik.http.routers.web.rule=Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)
 
   api:
+    environment:
+      # Visitor = the address Cloudflare appended to X-Forwarded-For (UL-476). The hops, nearest
+      # first: this stack's Traefik, the edge, a Cloudflare node. CLOUDFLARE_IPS is the same
+      # line as in the edge .env; while it is missing the api counts per Cloudflare node.
+      API_TRUSTED_PROXIES: loopback,uniquelocal,${CLOUDFLARE_IPS:-}
+      API_TRUSTED_PROXY_HOPS: '3'
     labels:
       # Until web serves only the landing on LANDING_HOST (and sends the CTA to APP_HOST), the
       # landing host is a full copy of the app, so /api and /socket.io answer there too.

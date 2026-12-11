@@ -1,4 +1,4 @@
-import { CHANNEL_CHANGED_EVENT, ChannelChangedEvent } from '@app/contracts';
+import { CHANNEL_CHANGED_EVENT, ChannelChangedEvent, PRESENCE_CHANGED_EVENT } from '@app/contracts';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RedisRelayPublisher, type RelayClientFactory } from './redis-relay.publisher.js';
@@ -49,6 +49,16 @@ describe('RedisRelayPublisher', () => {
       event: CHANNEL_CHANGED_EVENT,
       payload,
     });
+  });
+
+  it('publishes a user-audience event once per user room (UL-237)', () => {
+    const { client, publisher } = setup();
+    const other = '01936b2e-0000-7000-8000-0000000000bb';
+    const presence = { userId: USER, status: 'online' as const };
+    publisher.publishToUsers([USER, other, USER], PRESENCE_CHANGED_EVENT, presence);
+    expect(
+      client.publish.mock.calls.map(([, raw]) => (JSON.parse(raw) as { target: unknown }).target),
+    ).toEqual([{ room: `user:${USER}` }, { room: `user:${other}` }]);
   });
 
   it('publishes a channel event for the api replicas to resolve', async () => {
