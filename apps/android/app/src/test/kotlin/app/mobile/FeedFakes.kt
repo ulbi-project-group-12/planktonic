@@ -2,6 +2,7 @@ package app.mobile
 
 import app.mobile.api.apis.MessagesApi
 import app.mobile.api.models.MessagesCreateRequest
+import app.mobile.api.models.MessagesForwardRequest
 import app.mobile.api.models.MessagesList200Response
 import app.mobile.api.models.MessagesList200ResponseMessagesInner
 import app.mobile.api.models.MessagesUpdateRequest
@@ -54,7 +55,13 @@ class FakeMessagesApi(private val pageSize: Int = 3) : MessagesApi {
         server += (1L..count).map { serverMessage(it) }
     }
 
-    override suspend fun messagesList(channelId: UUID, afterSeq: String?, beforeSeq: String?, limit: String?): MessagesList200Response {
+    override suspend fun messagesList(
+        channelId: UUID,
+        afterSeq: String?,
+        beforeSeq: String?,
+        aroundSeq: String?,
+        limit: String?,
+    ): MessagesList200Response {
         listFailure?.let { throw it() }
         val all = server.filter { it.channelId == channelId }.sortedBy { it.seq.toLong() }
         val (page, hasMore) = when {
@@ -93,6 +100,12 @@ class FakeMessagesApi(private val pageSize: Int = 3) : MessagesApi {
         if (server[index].authorId != ME) throw httpError(403)
         return apply(server[index]).also { server[index] = it }
     }
+
+    override suspend fun messagesForward(
+        channelId: UUID,
+        messageId: UUID,
+        messagesForwardRequest: MessagesForwardRequest,
+    ): MessagesList200ResponseMessagesInner = unused()
 
     override suspend fun messagesDelete(channelId: UUID, messageId: UUID): MessagesList200ResponseMessagesInner =
         change(messageId) { it.copy(body = "", deletedAt = EPOCH.plusDays(1), version = it.version + 1) }

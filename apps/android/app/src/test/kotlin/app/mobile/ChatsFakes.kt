@@ -13,6 +13,7 @@ import app.mobile.api.models.ChannelListInvites200ResponseInner
 import app.mobile.api.models.ChannelListMembers200Response
 import app.mobile.api.models.ChannelOpenDirectMessage200Response
 import app.mobile.api.models.ChannelOpenDirectMessageRequest
+import app.mobile.api.models.ChannelList200ResponseInner
 import app.mobile.api.models.ChannelUpdate200Response
 import app.mobile.api.models.ChannelUpdateMemberRoleRequest
 import app.mobile.api.models.ChannelUpdateRequest
@@ -34,17 +35,23 @@ fun project(key: String, name: String = key.lowercase().replaceFirstChar(Char::u
 
 fun channel(
     name: String,
-    type: ChannelUpdate200Response.Type = ChannelUpdate200Response.Type.PUBLIC,
+    type: ChannelList200ResponseInner.Type = ChannelList200ResponseInner.Type.PUBLIC,
     archivedAt: OffsetDateTime? = null,
-) = ChannelUpdate200Response(archivedAt = archivedAt, description = "", id = idOf(name), name = name, type = type)
+) = ChannelList200ResponseInner(
+    archivedAt = archivedAt, description = "", id = idOf(name), lastReadSeq = "0", mentionCount = 0, name = name, type = type, unreadCount = 0,
+)
 
 fun peer(name: String, active: Boolean = true) = ChannelGetById200ResponseDirectMessagePeer(active = active, name = name, userId = idOf("user:$name"))
 
 fun directMessage(name: String, active: Boolean = true) =
-    ChannelListDirectMessages200ResponseInner(channelId = idOf("dm:$name"), peer = peer(name, active))
+    ChannelListDirectMessages200ResponseInner(
+        channelId = idOf("dm:$name"), lastReadSeq = "0", mentionCount = 0, peer = peer(name, active), unreadCount = 0,
+    )
 
 fun groupConversation(vararg names: String) =
-    ChannelListGroupConversations200ResponseInner(channelId = idOf("group:${names.joinToString()}"), participants = names.map { peer(it) })
+    ChannelListGroupConversations200ResponseInner(
+        channelId = idOf("group:${names.joinToString()}"), lastReadSeq = "0", mentionCount = 0, participants = names.map { peer(it) }, unreadCount = 0,
+    )
 
 fun member(name: String) =
     WorkspaceListMembers200ResponseInner(name = name, role = WorkspaceListMembers200ResponseInner.Role.MEMBER, userId = idOf("user:$name"))
@@ -84,7 +91,7 @@ class FakeConversationDao : ConversationDao() {
 
 class FakeChannelsApi : ChannelsApi {
     /** Channels per project key. */
-    var channels: (String) -> List<ChannelUpdate200Response> = { emptyList() }
+    var channels: (String) -> List<ChannelList200ResponseInner> = { emptyList() }
     var directMessages: (String) -> List<ChannelListDirectMessages200ResponseInner> = { emptyList() }
     var groups: (String) -> List<ChannelListGroupConversations200ResponseInner> = { emptyList() }
     var open: (UUID) -> ChannelOpenDirectMessage200Response = { ChannelOpenDirectMessage200Response(idOf("dm:$it")) }

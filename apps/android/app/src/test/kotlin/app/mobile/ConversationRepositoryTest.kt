@@ -1,6 +1,6 @@
 package app.mobile
 
-import app.mobile.api.models.ChannelUpdate200Response.Type
+import app.mobile.api.models.ChannelList200ResponseInner.Type
 import app.mobile.chats.Conversation
 import app.mobile.chats.ConversationRepository
 import app.mobile.chats.Member

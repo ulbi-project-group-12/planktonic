@@ -3,7 +3,7 @@ package app.mobile.chats
 import app.mobile.api.apis.ChannelsApi
 import app.mobile.api.apis.WorkspaceApi
 import app.mobile.api.models.ChannelOpenDirectMessageRequest
-import app.mobile.api.models.ChannelUpdate200Response
+import app.mobile.api.models.ChannelList200ResponseInner
 import app.mobile.auth.SignOutHook
 import app.mobile.data.local.ConversationDao
 import app.mobile.data.local.ConversationEntity
@@ -77,7 +77,7 @@ class ConversationRepository @Inject constructor(
                             id = channel.id.toString(),
                             kind = ConversationKind.CHANNEL,
                             name = channel.name,
-                            isPrivate = channel.type == ChannelUpdate200Response.Type.PRIVATE,
+                            isPrivate = channel.type == ChannelList200ResponseInner.Type.PRIVATE,
                             projectKey = project.key,
                             projectName = project.name,
                         )
@@ -135,7 +135,7 @@ class ConversationRepository @Inject constructor(
 
     private companion object {
         /** DMs and groups come from their own lists, never from a project's. */
-        val CHANNEL_TYPES = setOf(ChannelUpdate200Response.Type.PUBLIC, ChannelUpdate200Response.Type.PRIVATE)
+        val CHANNEL_TYPES = setOf(ChannelList200ResponseInner.Type.PUBLIC, ChannelList200ResponseInner.Type.PRIVATE)
 
         fun toConversation(row: ConversationEntity) = Conversation(
             id = row.id,
