@@ -39,24 +39,38 @@ describe('pnpm openapi:export', () => {
       ),
     );
     expect(operations.sort()).toEqual([
+      'delete /api/admin/impersonations/{impersonationId} Admin_stopImpersonation',
+      'delete /api/admin/mode Admin_exitMode',
       'delete /api/auth/linked-accounts/github Auth_unlinkGithub',
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
+      'delete /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_delete',
+      'delete /api/channels/{channelId}/pins/{messageId} Pins_unpin',
+      'delete /api/users/me/dnd Dnd_clear',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
+      'get /api/admin/audit Admin_audit',
+      'get /api/admin/mode Admin_mode',
+      'get /api/admin/settings Admin_settings',
       'get /api/auth/github Auth_startGithub',
       'get /api/auth/github/callback Auth_githubCallback',
+      'get /api/auth/impersonation Auth_impersonation',
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
       'get /api/auth/me Auth_me',
       'get /api/auth/sessions Auth_listSessions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
+      'get /api/channels/{channelId}/messages/{messageId}/replies Threads_list',
+      'get /api/channels/{channelId}/pins Pins_list',
       'get /api/config/mobile Config_mobile',
+      'get /api/files/{fileId}/download Files_download',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
-      'get /api/invites/{token} Invite_get',
+      'get /api/push/config Push_config',
+      'get /api/users/me/dnd Dnd_get',
+      'get /api/users/me/work-hours WorkHours_get',
       'get /api/workspaces Workspace_list',
       'get /api/workspaces/{slug} Workspace_getBySlug',
       'get /api/workspaces/{slug}/channels/{channelId} Channel_getById',
@@ -66,23 +80,45 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/group-conversations Channel_listGroupConversations',
       'get /api/workspaces/{slug}/invites Invite_list',
       'get /api/workspaces/{slug}/members Workspace_listMembers',
+      'get /api/workspaces/{slug}/presence Workspace_getPresence',
       'get /api/workspaces/{slug}/projects Project_list',
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
+      'get /api/workspaces/{slug}/projects/{key}/assignees Task_listAssignees',
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
+      'get /api/workspaces/{slug}/projects/{key}/columns BoardColumn_list',
+      'get /api/workspaces/{slug}/projects/{key}/decisions Decision_list',
+      'get /api/workspaces/{slug}/projects/{key}/decisions/{decisionId} Decision_getById',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
+      'get /api/workspaces/{slug}/search/messages Search_messages',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
+      'patch /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_update',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
       'patch /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_updateMemberRole',
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
+      'post /api/admin/impersonations Admin_startImpersonation',
+      'post /api/admin/mode Admin_enterMode',
+      'post /api/admin/settings/restore Admin_restoreSetting',
+      'post /api/auth/apple Auth_appleSignIn',
+      'post /api/auth/apple/android/complete Auth_appleAndroidComplete',
+      'post /api/auth/apple/android/start Auth_appleAndroidStart',
+      'post /api/auth/apple/nonce Auth_appleNonce',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/github/complete Auth_githubComplete',
       'post /api/auth/github/link Auth_startGithubLink',
       'post /api/auth/github/link/complete Auth_completeGithubLink',
+      'post /api/auth/github/native/complete Auth_completeGithubNative',
+      'post /api/auth/github/native/start Auth_startGithubNative',
+      'post /api/auth/google Auth_googleSignIn',
+      'post /api/auth/google/nonce Auth_googleNonce',
+      'post /api/auth/impersonation/exchange Auth_exchangeImpersonation',
+      'post /api/auth/impersonation/stop Auth_stopImpersonation',
       'post /api/auth/login Auth_login',
       'post /api/auth/login/two-factor Auth_twoFactorLogin',
       'post /api/auth/logout Auth_logout',
@@ -95,18 +131,34 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/verify-email Auth_confirmEmailVerification',
       'post /api/auth/verify-email/resend Auth_resendEmailVerification',
       'post /api/channels/{channelId}/messages Messages_create',
+      'post /api/channels/{channelId}/messages/{messageId}/forward Messages_forward',
+      'post /api/channels/{channelId}/messages/{messageId}/replies Threads_create',
+      'post /api/channels/{channelId}/read Channel_markRead',
+      'post /api/files/sign Files_sign',
+      'post /api/files/upload-url Files_createUploadUrl',
+      'post /api/files/{fileId}/complete Files_complete',
+      'post /api/invites/accept Invite_accept',
+      'post /api/invites/preview Invite_preview',
       'post /api/invites/{inviteId}/revoke Invite_revoke',
-      'post /api/invites/{token}/accept Invite_accept',
+      'post /api/push/test Push_test',
+      'post /api/push/unsubscribe Push_unsubscribe',
       'post /api/workspaces Workspace_create',
       'post /api/workspaces/{slug}/channels/{channelId}/invites Channel_createInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId}/accept Channel_acceptInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/leave Channel_leave',
+      'post /api/workspaces/{slug}/channels/{channelId}/voice/token Voice_createToken',
       'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
       'post /api/workspaces/{slug}/group-conversations Channel_createGroupConversation',
       'post /api/workspaces/{slug}/invites Invite_create',
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
+      'post /api/workspaces/{slug}/projects/{key}/decisions Decision_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
+      'put /api/admin/settings/{key} Admin_updateSetting',
+      'put /api/channels/{channelId}/pins/{messageId} Pins_pin',
+      'put /api/push/subscriptions Push_subscribe',
+      'put /api/users/me/dnd Dnd_set',
+      'put /api/users/me/work-hours WorkHours_set',
     ]);
   });
 
@@ -150,7 +202,7 @@ describe('pnpm openapi:export', () => {
       maximum: 2147483647,
     });
     expect(Object.keys(requestSchema?.properties ?? {})).toEqual(
-      expect.arrayContaining(['title', 'description']),
+      expect.arrayContaining(['title', 'description', 'columnId']),
     );
 
     expect(Object.keys(operation?.responses ?? {})).toEqual(
@@ -171,8 +223,13 @@ describe('pnpm openapi:export', () => {
         content: {
           'application/json': {
             schema: {
-              required: ['clientMsgId', 'body'],
-              properties: { body: { type: 'string', minLength: 1, maxLength: 4000 } },
+              // UL-263: the body may be empty when files are attached (a refine checks one of the
+              // two), so it is optional on the wire and has no minLength.
+              required: ['clientMsgId'],
+              properties: {
+                body: { type: 'string', maxLength: 4000 },
+                attachmentIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+              },
             },
           },
         },
@@ -184,7 +241,6 @@ describe('pnpm openapi:export', () => {
               schema: {
                 required: [
                   'id',
-                  'seq',
                   'channelId',
                   'authorId',
                   'clientMsgId',
@@ -194,6 +250,7 @@ describe('pnpm openapi:export', () => {
                   'editedAt',
                   'deletedAt',
                   'deletedByModerator',
+                  'seq',
                 ],
                 properties: { createdAt: { type: 'string', format: 'date-time' } },
               },
@@ -207,6 +264,7 @@ describe('pnpm openapi:export', () => {
         { name: 'channelId', in: 'path', required: true, schema: { format: 'uuid' } },
         { name: 'afterSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'beforeSeq', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'aroundSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'limit', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {
@@ -267,7 +325,6 @@ describe('pnpm openapi:export', () => {
               schema: {
                 required: [
                   'id',
-                  'seq',
                   'channelId',
                   'authorId',
                   'clientMsgId',
@@ -277,6 +334,7 @@ describe('pnpm openapi:export', () => {
                   'editedAt',
                   'deletedAt',
                   'deletedByModerator',
+                  'seq',
                 ],
               },
             },
@@ -318,6 +376,31 @@ describe('pnpm openapi:export', () => {
 
     expect(responsesOf('/api/auth/github/complete')).toEqual(['200', '400', '401', '429', '503']);
     expect(responsesOf('/api/auth/github/link')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/google/nonce')).toEqual(['200', '429', '503']);
+    expect(responsesOf('/api/auth/google')).toEqual(['200', '400', '401', '403', '429', '503']);
+    expect(responsesOf('/api/auth/apple/nonce')).toEqual(['200', '429', '503']);
+    expect(responsesOf('/api/auth/apple')).toEqual(['200', '400', '401', '403', '429', '503']);
+    expect(responsesOf('/api/auth/apple/android/start')).toEqual(['200', '400', '429', '503']);
+    // Apple's return URL, not a client route.
+    expect(document.paths['/api/auth/apple/android-callback']).toBeUndefined();
+    expect(responsesOf('/api/auth/apple/android/complete')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '503',
+    ]);
+    expect(responsesOf('/api/auth/github/native/start')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/github/native/complete')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '502',
+      '503',
+    ]);
     expect(responsesOf('/api/auth/github/link/complete')).toEqual([
       '200',
       '400',

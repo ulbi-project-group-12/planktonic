@@ -83,7 +83,7 @@ jobs:
         run: pnpm check:api
       - run: pnpm turbo run build
 
-  # api integration suite (UL-132) on real Postgres and Redis service containers. A required
+  # api integration suite (UL-132) on real Postgres, Redis and S3 (SeaweedFS, UL-260). A required
   # check: its name is a required status context in .github/rulesets/main.json (see the header
   # comment). `pnpm test` (the test job) stays service-free. The images and digests are the ones
   # in compose.yaml; keep them in step.
@@ -115,15 +115,34 @@ jobs:
       # The stand wipes both stores before every test: a *_test database and Redis DB 1 only.
       DATABASE_URL: postgresql://app:app_ci_password@127.0.0.1:5432/app_test
       REDIS_URL: redis://127.0.0.1:6379/1
+      # The storage spec creates its bucket (app-test) and signs links for localhost while the api
+      # calls 127.0.0.1 (vitest.integration.config.ts). Keys: the dev defaults, throwaway here too.
+      S3_ENDPOINT: http://127.0.0.1:8333
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # SeaweedFS needs `server -s3` as its command, which a service container cannot set, so it
+      # runs as a plain container. Same image and digest as compose.yaml.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 \
+            -e AWS_ACCESS_KEY_ID=dev-access-key -e AWS_SECRET_ACCESS_KEY=dev-secret-key \
+            chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8 \
+            server -s3 -dir=/data -ip.bind=0.0.0.0
       - uses: ./.github/actions/setup
       # The specs import the generated Prisma client and @app/contracts from its dist.
       - run: pnpm --filter @app/contracts build
       - run: pnpm --filter @app/api generate
       - run: pnpm db:migrate
+      - name: Wait for SeaweedFS
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8333/healthz; then exit 0; fi
+            sleep 2
+          done
+          docker logs seaweedfs
+          exit 1
       - run: pnpm --filter @app/api test:integration
 
   # Whether the e2e job has anything to test. A job-level gate, not a workflow path filter (see
@@ -223,6 +242,38 @@ jobs:
       - name: Install the browser's system libraries
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter @app/e2e exec playwright install-deps chromium
+      # Object storage for the file tests (UL-273): scripts/e2e.mjs pins the api to
+      # 127.0.0.1:58333 and the bucket app-dev, as the dev stand's compose.yaml has them. Same
+      # image and digest as compose.yaml and the integration job; a plain container because a
+      # service container cannot set `server -s3`.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 58333:8333 \
+            -e AWS_ACCESS_KEY_ID=dev-access-key -e AWS_SECRET_ACCESS_KEY=dev-secret-key \
+            chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8 \
+            server -s3 -dir=/data -ip.bind=0.0.0.0
+      # `weed shell` exits 0 even when a command fails, so the bucket is listed again afterwards,
+      # compared literally as compose.yaml's s3-init does.
+      - name: Wait for SeaweedFS and create the bucket
+        run: |
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:58333/healthz; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then docker logs seaweedfs; exit 1; fi
+          has_bucket() {
+            docker exec seaweedfs sh -c 'echo s3.bucket.list | weed shell -master=localhost:9333' \
+              2>/dev/null | awk '{ print $1 }' | grep -Fxq -- app-dev
+          }
+          for _ in $(seq 1 10); do
+            has_bucket && exit 0
+            docker exec seaweedfs sh -c \
+              'echo "s3.bucket.create -name app-dev" | weed shell -master=localhost:9333' || true
+            sleep 2
+          done
+          docker logs seaweedfs
+          exit 1
       - name: Run browser tests
         run: pnpm e2e
       - name: Upload Playwright failure artifacts
@@ -233,6 +284,55 @@ jobs:
           path: |
             e2e/playwright-report/
             e2e/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Two users on two api instances (UL-197, UL-198): the realtime compose stand (two api
+  # replicas and the web app behind Traefik with the sticky cookie io_srv) built from this
+  # commit, and the `*.multi.spec.ts` tests against it, demo 1 among them. Not a required check,
+  # like `e2e`; the same `e2e-changes` gate. The runner is thrown away, so the stand is not taken
+  # down. Images are built without a registry cache: the first build is the slow part.
+  e2e-multi:
+    name: e2e-multi
+    needs: e2e-changes
+    if: needs.e2e-changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: playwright
+        name: Read the Playwright version
+        run: |
+          version=$(pnpm --filter @app/e2e exec playwright --version | awk '/^Version / {print $2}')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - name: Install the Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @app/e2e exec playwright install --with-deps chromium
+      - name: Install the browser's system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @app/e2e exec playwright install-deps chromium
+      - name: Run multi-instance browser tests
+        run: pnpm e2e:multi
+      - name: Show the stand's container logs
+        if: failure()
+        run: docker compose -p app-e2e-multi --profile realtime logs --no-color --tail 300 api web traefik
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-e2e-multi-artifacts
+          path: |
+            e2e/playwright-report/multi/
+            e2e/test-results/multi/
           if-no-files-found: warn
           retention-days: 7
 

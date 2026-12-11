@@ -1,0 +1,100 @@
+# Voice media server (UL-439): LiveKit and its own Redis. Runbook: docs/prod-compose.md,
+# "Voice (LiveKit)".
+#
+#   docker compose -f compose.livekit.yml up -d                                   # server
+#   docker compose -f compose.livekit.yml -f compose.livekit.local.yml up -d      # laptop
+#
+# A project of its own (`livekit`), next to the app stacks and the edge: one media server for
+# the host, on the host network, so it cannot belong to a stack's bridge networks anyway. Its
+# variables come from .env next to this file (names in .env.livekit.example); secrets have
+# no defaults, so a missing one stops `up` with its name.
+#
+# Why the host network: media uses UDP 50000-60000, two ports per participant. Behind a compose
+# bridge every one of those ports is a NAT rule and a docker-proxy, and ICE sees the bridge
+# address instead of the host's. LiveKit recommends the host network for production; its own
+# config generator (livekit/generate) does the same.
+#
+# Why its own Redis: the app's Redis sits on the internal `data` network, which a host-network
+# container cannot reach, and publishing it would expose the Socket.IO adapter's unsigned
+# packets. LiveKit's Redis holds room and participant state only (no persistence), listens on
+# loopback with a password, and is the same image as the app's.
+#
+# Images: the newest tag of their line that is at least 14 days old, pinned by the multi-arch
+# index digest (same rule as compose.prod.yml).
+
+name: livekit
+
+x-defaults: &defaults
+  restart: unless-stopped
+  network_mode: host
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '5'
+
+services:
+  livekit:
+    <<: *defaults
+    image: livekit/livekit-server:v1.14.0@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2 # released 2026-12-10
+    command: ['--config', '/etc/livekit/livekit.yaml']
+    environment:
+      LIVEKIT_KEYS: '${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}'
+      REDIS_HOST: 127.0.0.1:${LIVEKIT_REDIS_PORT:-56380}
+      REDIS_PASSWORD: ${LIVEKIT_REDIS_PASSWORD:?set LIVEKIT_REDIS_PASSWORD}
+    volumes:
+      - ./infra/livekit/livekit.yaml:/etc/livekit/livekit.yaml:ro
+    cap_drop:
+      - ALL
+    read_only: true
+    depends_on:
+      livekit-redis:
+        condition: service_healthy
+    # In-flight calls get time to close before SIGKILL.
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          # A guess until the cAdvisor measurement during a call (docs/prod-compose.md).
+          memory: 1G
+
+  livekit-redis:
+    <<: *defaults
+    image: redis:8.10.3@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53 # built 2026-11-05
+    # Loopback only, on a port of its own (the host network shares the port space with
+    # everything else on the host). No persistence: rooms are rebuilt by the clients
+    # reconnecting. The password goes through a file readable by the redis user only, as in
+    # compose.prod.yml, so it never shows in the host's process list.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'bind 127.0.0.1\nport %s\nsave ""\nappendonly no\nrequirepass "%s"\n' "$$LIVEKIT_REDIS_PORT" "$$LIVEKIT_REDIS_PASSWORD" > /tmp/redis.conf
+        exec redis-server /tmp/redis.conf
+    user: redis
+    environment:
+      LIVEKIT_REDIS_PORT: ${LIVEKIT_REDIS_PORT:-56380}
+      LIVEKIT_REDIS_PASSWORD: ${LIVEKIT_REDIS_PASSWORD:?set LIVEKIT_REDIS_PASSWORD}
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'REDISCLI_AUTH="$$LIVEKIT_REDIS_PASSWORD" redis-cli -p "$$LIVEKIT_REDIS_PORT" ping | grep -q PONG',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 64M

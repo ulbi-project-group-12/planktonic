@@ -4,9 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskUpdate200Assignee } from './taskUpdate200Assignee';
 import type { TaskUpdate200Author } from './taskUpdate200Author';
+import type { TaskUpdate200Column } from './taskUpdate200Column';
+import type { TaskUpdate200Priority } from './taskUpdate200Priority';
 import type { TaskUpdate200SourceMessage } from './taskUpdate200SourceMessage';
 import type { TaskUpdate200Status } from './taskUpdate200Status';
+import type { TaskUpdate200Thread } from './taskUpdate200Thread';
 
 export type TaskUpdate200 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -21,7 +25,10 @@ export type TaskUpdate200 = {
   title: string;
   description: string;
   status: TaskUpdate200Status;
+  column: TaskUpdate200Column;
   author: TaskUpdate200Author;
+  /** @nullable */
+  assignee: TaskUpdate200Assignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
@@ -29,6 +36,13 @@ export type TaskUpdate200 = {
   version: number;
   /** @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$ */
   createdAt: string;
+  priority: TaskUpdate200Priority;
+  /**
+   * @nullable
+   * @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+   */
+  dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskUpdate200SourceMessage;
+  thread?: TaskUpdate200Thread;
 };

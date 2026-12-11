@@ -1,17 +1,23 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { TwoFactorLoginChallengeKind } from '../../../generated/prisma/client.js';
+import type {
+  PlatformRole,
+  TwoFactorLoginChallengeKind,
+} from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type { LoginChallengeInsert } from './login-challenge.js';
 
 export interface TwoFactorUser {
   id: string;
   email: string;
+  /** 'en' | 'ru' as a string (users_locale_check); null before the first sign-in after UL-451. */
+  locale: string | null;
   passwordHash: string;
   totpSecretEncrypted: string | null;
   totpEnabledAt: Date | null;
   totpLastStep: bigint | null;
   deactivatedAt: Date | null;
+  platformRole: PlatformRole | null;
 }
 
 export interface TwoFactorChallenge {
@@ -70,6 +76,16 @@ async function lockEnabledSetting(tx: Tx, userId: string, ciphertext: string): P
   return user !== undefined;
 }
 
+/**
+ * Locks the user row (`FOR UPDATE`, the lock a platform-role grant takes) and reports whether the
+ * account holds a platform role: then its 2FA must not be turned off (ADR-0007 §4).
+ */
+export async function refusePlatformAdmin(tx: Tx, userId: string): Promise<boolean> {
+  const [user] = await tx.$queryRaw<{ platform_role: string | null }[]>`
+    SELECT platform_role FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+  return user !== undefined && user.platform_role !== null;
+}
+
 @Injectable()
 export class TwoFactorRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -80,11 +96,13 @@ export class TwoFactorRepository {
       select: {
         id: true,
         email: true,
+        locale: true,
         passwordHash: true,
         totpSecretEncrypted: true,
         totpEnabledAt: true,
         totpLastStep: true,
         deactivatedAt: true,
+        platformRole: true,
       },
     });
   }
@@ -98,6 +116,16 @@ export class TwoFactorRepository {
       enabled: user?.totpEnabledAt !== null && user?.totpEnabledAt !== undefined,
       recoveryCodesRemaining,
     };
+  }
+
+  /** Browser and OS of one session, for the "which device" line of a notice letter. */
+  findSessionDevice(
+    sessionId: string,
+  ): Promise<{ browser: string | null; os: string | null } | null> {
+    return this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { browser: true, os: true },
+    });
   }
 
   /**
@@ -188,18 +216,28 @@ export class TwoFactorRepository {
 
   /**
    * Disables 2FA only while the enabled setting is still the one whose factor the caller verified,
-   * read under the user-row lock. False, and nothing written, when the setting changed meanwhile.
+   * read under the user-row lock: `changed`, and nothing written, when it changed meanwhile.
+   *
+   * `platform_admin` while the account holds a platform role (ADR-0007 §4): the role is read under
+   * the same `FOR UPDATE` lock that a role grant takes (UL-543), so a concurrent grant and disable
+   * cannot leave an admin without 2FA. Every path that turns 2FA off (this one, and the email
+   * recovery of UL-486 when it lands) must go through {@link refusePlatformAdmin} in its own
+   * transaction; resetting an admin's 2FA is CLI-only.
    */
-  async disable(userId: string, verifiedCiphertext: string): Promise<boolean> {
+  async disable(
+    userId: string,
+    verifiedCiphertext: string,
+  ): Promise<'disabled' | 'changed' | 'platform_admin'> {
     return this.prisma.$transaction(async (tx) => {
-      if (!(await lockEnabledSetting(tx, userId, verifiedCiphertext))) return false;
+      if (await refusePlatformAdmin(tx, userId)) return 'platform_admin';
+      if (!(await lockEnabledSetting(tx, userId, verifiedCiphertext))) return 'changed';
       await tx.user.update({
         where: { id: userId },
         data: { totpSecretEncrypted: null, totpEnabledAt: null, totpLastStep: null },
       });
       await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
       await tx.twoFactorLoginChallenge.deleteMany({ where: { userId, consumedAt: null } });
-      return true;
+      return 'disabled';
     });
   }
 

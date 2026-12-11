@@ -25,10 +25,13 @@ struct AppHeadersMiddlewareTests {
         private(set) var requests: [HTTPRequest] = []
         private let status: Int
         private let body: Data
+        /// false: the body streams in 1 KB chunks with no length, as a chunked response does.
+        private let knownLength: Bool
 
-        init(status: Int, body: Data) {
+        init(status: Int, body: Data, knownLength: Bool = true) {
             self.status = status
             self.body = body
+            self.knownLength = knownLength
         }
 
         func send(
@@ -37,7 +40,16 @@ struct AppHeadersMiddlewareTests {
             requests.append(request)
             var response = HTTPResponse(status: .init(code: status))
             response.headerFields[.contentType] = "application/json"
-            return (response, HTTPBody(self.body))
+            guard !knownLength else { return (response, HTTPBody(self.body)) }
+            let bytes = [UInt8](self.body)
+            let chunks: [HTTPBody.ByteChunk] = stride(from: 0, to: bytes.count, by: 1024).map {
+                bytes[$0..<min($0 + 1024, bytes.count)]
+            }
+            let stream = AsyncStream<HTTPBody.ByteChunk> { continuation in
+                for chunk in chunks { continuation.yield(chunk) }
+                continuation.finish()
+            }
+            return (response, HTTPBody(stream, length: .unknown))
         }
     }
 
@@ -93,6 +105,24 @@ struct AppHeadersMiddlewareTests {
                     minVersion: AppVersion(major: 1, minor: 10, patch: 0),
                     storeURL: URL(string: "https://apps.apple.com/app/id0000000000"))
             ])
+    }
+
+    @Test(arguments: [true, false])
+    func anOversizedBodyIsStillA426(knownLength: Bool) async throws {
+        let body = Data(repeating: UInt8(ascii: " "), count: AppHeadersMiddleware.maxUpdateBodyBytes + 1)
+        let transport = FakeTransport(status: 426, body: body, knownLength: knownLength)
+        let recorder = Recorder()
+        let client = APIFactory.client(configuration: Self.configuration, transport: transport) {
+            await recorder.record($0)
+        }
+
+        let output = try await client.healthLive()
+        guard case .undocumented(let status, _) = output else {
+            Issue.record("expected the 426 to reach the caller, got \(output)")
+            return
+        }
+        #expect(status == 426)
+        #expect(await recorder.requirements.isEmpty)
     }
 
     @Test func anotherErrorIsNotARefusal() async throws {

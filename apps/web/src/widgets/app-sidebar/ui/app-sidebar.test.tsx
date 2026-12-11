@@ -52,7 +52,15 @@ describe('AppSidebar', () => {
     pathname = `/workspaces/nav-team/channels/${channelId}`;
     server.use(
       http.get('*/api/workspaces/nav-team/direct-messages', () =>
-        HttpResponse.json([{ channelId, peer: { name: 'Maria', active: true } }]),
+        HttpResponse.json([
+          {
+            channelId,
+            peer: { name: 'Maria', active: true },
+            lastReadSeq: '0',
+            unreadCount: 0,
+            mentionCount: 0,
+          },
+        ]),
       ),
     );
     renderRu(<AppSidebar />);
@@ -61,6 +69,45 @@ describe('AppSidebar', () => {
     const link = await within(section).findByRole('link', { name: 'Maria' });
     expect(link).toHaveAttribute('href', pathname);
     expect(link).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('shows whether the direct-message peer is online (UL-239)', async () => {
+    const online = '019a8f00-0000-7000-8000-000000000006';
+    const offline = '019a8f00-0000-7000-8000-000000000007';
+    params = { workspaceSlug: 'nav-team' };
+    pathname = '/workspaces/nav-team';
+    server.use(
+      http.get('*/api/workspaces/nav-team/direct-messages', () =>
+        HttpResponse.json([
+          {
+            channelId: '019a8f00-0000-7000-8000-000000000008',
+            peer: { userId: online, name: 'Maria', active: true },
+            lastReadSeq: '0',
+            unreadCount: 0,
+            mentionCount: 0,
+          },
+          {
+            channelId: '019a8f00-0000-7000-8000-000000000009',
+            peer: { userId: offline, name: 'Boris', active: true },
+            lastReadSeq: '0',
+            unreadCount: 0,
+            mentionCount: 0,
+          },
+        ]),
+      ),
+      http.get('*/api/workspaces/nav-team/presence', () =>
+        HttpResponse.json({ onlineUserIds: [online] }),
+      ),
+    );
+    renderRu(<AppSidebar />);
+
+    const section = screen.getByRole('region', { name: 'Личные сообщения' });
+    const dot = (name: string) =>
+      within(section).getByRole('link', { name }).querySelector('[data-slot="avatar-presence"]');
+    await waitFor(() => {
+      expect(dot('Maria')).toHaveAttribute('title', 'В сети');
+    });
+    expect(dot('Boris')).toHaveAttribute('title', 'Не в сети');
   });
 
   it('links to a group by the other participants’ names in the direct messages section', async () => {
@@ -76,6 +123,9 @@ describe('AppSidebar', () => {
               { userId: '019a8f00-0000-7000-8000-000000000005', name: 'Maria', active: true },
               { userId: '019a8f00-0000-7000-8000-000000000006', name: 'Boris', active: true },
             ],
+            lastReadSeq: '0',
+            unreadCount: 0,
+            mentionCount: 0,
           },
         ]),
       ),
@@ -508,6 +558,99 @@ describe('channel section', () => {
     const link = within(channels).getByRole('link', { name: /старое/ });
     expect(link).toBeInTheDocument();
     expect(within(link).getByText('Архив')).toBeInTheDocument();
+  });
+
+  it('shows the unread count of each channel and conversation, and nothing at zero (UL-229)', async () => {
+    await postWorkspace({ name: 'Unread Team', slug: 'unread-team' });
+    await postProject('unread-team', { name: 'Web App', key: 'WEB' });
+    const busy = await postChannel('unread-team', 'WEB', { name: 'busy' });
+    const quiet = await postChannel('unread-team', 'WEB', { name: 'quiet' });
+    const channel = (id: string, name: string, unreadCount: number) => ({
+      id,
+      name,
+      description: '',
+      type: 'PUBLIC',
+      archivedAt: null,
+      lastReadSeq: '0',
+      unreadCount,
+      mentionCount: 0,
+    });
+    server.use(
+      http.get('/api/workspaces/unread-team/projects/WEB/channels', () =>
+        HttpResponse.json([channel(busy.id, 'busy', 120), channel(quiet.id, 'quiet', 0)]),
+      ),
+      http.get('*/api/workspaces/unread-team/direct-messages', () =>
+        HttpResponse.json([
+          {
+            channelId: '019a8f00-0000-7000-8000-0000000000d1',
+            peer: { userId: '019a8f00-0000-7000-8000-000000000004', name: 'Maria', active: true },
+            lastReadSeq: '2',
+            unreadCount: 3,
+            mentionCount: 0,
+          },
+        ]),
+      ),
+    );
+    params = { workspaceSlug: 'unread-team' };
+    renderWithApi(<AppSidebar />);
+
+    const channels = await screen.findByRole('navigation', { name: 'Project channels' });
+    // Past 99 the badge says 99+, the exact count is read out.
+    const busyLink = within(channels).getByRole('link', { name: 'busy 120 unread messages' });
+    expect(within(busyLink).getByText('99+')).toBeInTheDocument();
+    const quietLink = within(channels).getByRole('link', { name: 'quiet' });
+    expect(quietLink.querySelector('[data-slot="badge"]')).toBeNull();
+    const dms = screen.getByRole('region', { name: 'Direct messages' });
+    expect(
+      await within(dms).findByRole('link', { name: 'Maria 3 unread messages' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows unread mentions apart from the unread count, and nothing at zero (UL-236)', async () => {
+    await postWorkspace({ name: 'Mention Team', slug: 'mention-team' });
+    await postProject('mention-team', { name: 'Web App', key: 'WEB' });
+    const named = await postChannel('mention-team', 'WEB', { name: 'named' });
+    const plain = await postChannel('mention-team', 'WEB', { name: 'plain' });
+    const channel = (id: string, name: string, unreadCount: number, mentionCount: number) => ({
+      id,
+      name,
+      description: '',
+      type: 'PUBLIC',
+      archivedAt: null,
+      lastReadSeq: '0',
+      unreadCount,
+      mentionCount,
+    });
+    server.use(
+      http.get('/api/workspaces/mention-team/projects/WEB/channels', () =>
+        HttpResponse.json([channel(named.id, 'named', 7, 2), channel(plain.id, 'plain', 4, 0)]),
+      ),
+      http.get('*/api/workspaces/mention-team/direct-messages', () =>
+        HttpResponse.json([
+          {
+            channelId: '019a8f00-0000-7000-8000-0000000000d2',
+            peer: { userId: '019a8f00-0000-7000-8000-000000000004', name: 'Maria', active: true },
+            lastReadSeq: '2',
+            unreadCount: 1,
+            mentionCount: 1,
+          },
+        ]),
+      ),
+    );
+    params = { workspaceSlug: 'mention-team' };
+    renderWithApi(<AppSidebar />);
+
+    const channels = await screen.findByRole('navigation', { name: 'Project channels' });
+    const namedLink = within(channels).getByRole('link', {
+      name: 'named 2 unread mentions 7 unread messages',
+    });
+    expect(within(namedLink).getByText('@2')).toBeInTheDocument();
+    const plainLink = within(channels).getByRole('link', { name: 'plain 4 unread messages' });
+    expect(within(plainLink).queryByText(/^@/)).toBeNull();
+    const dms = screen.getByRole('region', { name: 'Direct messages' });
+    expect(
+      await within(dms).findByRole('link', { name: 'Maria 1 unread mention 1 unread message' }),
+    ).toBeInTheDocument();
   });
 
   it('tells quietly when the channel list fails to load', async () => {

@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { rateLimitedException, UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
@@ -25,15 +26,26 @@ const row: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  parentId: null,
+  threadSeq: null,
+  replyCount: 0,
+  lastReplyAt: null,
+  forwardedFromId: null,
+  forwardedChannelId: null,
+  forwardedBody: null,
+  forwardedCreatedAt: null,
 };
 
 const publish = vi.fn();
+/** Personal events (`user:{id}` rooms): `mention:new`. */
+const publishToUser = vi.fn();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
 const canReadChannelFacts = vi.fn<AccessService['canReadChannelFacts']>();
 const canModerateMessageFacts = vi.fn<AccessService['canModerateMessageFacts']>();
 const canDeleteMessageFacts = vi.fn<AccessService['canDeleteMessageFacts']>();
+const enforce = vi.fn<UserRateLimits['enforce']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -47,20 +59,29 @@ const readableChannel = {
 
 async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
+  publishToUser.mockReset();
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
   can.mockReset().mockResolvedValue(true);
   canSendMessageFacts.mockReset().mockReturnValue(true);
   canReadChannelFacts.mockReset().mockReturnValue(true);
   canModerateMessageFacts.mockReset().mockReturnValue(false);
   canDeleteMessageFacts.mockReset().mockReturnValue(true);
+  enforce.mockReset().mockResolvedValue(undefined);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
       {
         provide: MessagesRepository,
-        useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
+        useValue: {
+          findByKey: vi.fn().mockResolvedValue(null),
+          findAttachments: vi.fn().mockResolvedValue([]),
+          ...repository,
+        },
       },
-      { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
+      {
+        provide: RealtimePublisher,
+        useValue: { publishToChannel: publish, publish: publishToUser },
+      },
       // The plaques are a history-read concern (UL-284): the unit tests of create/update/delete
       // never list, so a never-called repository double is enough.
       {
@@ -80,6 +101,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         },
       },
       MetricsService,
+      { provide: UserRateLimits, useValue: { enforce } },
     ],
   }).compile();
   metrics = moduleRef.get(MetricsService);
@@ -116,7 +138,16 @@ describe('MessagesService', () => {
       },
       created: true,
     });
-    expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello', expect.any(Function));
+    expect(create).toHaveBeenCalledWith(
+      CHANNEL,
+      AUTHOR,
+      KEY,
+      'hello',
+      expect.any(Function),
+      expect.objectContaining({ userIds: [] }),
+      undefined,
+      [],
+    );
   });
 
   it('throws 403 and publishes nothing when posting to an archived channel', async () => {
@@ -189,6 +220,37 @@ describe('MessagesService', () => {
       message: { id: row.id },
     });
     expect(can).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('counts a new send against the per-user limit (UL-417)', async () => {
+    const create = vi.fn().mockResolvedValue({ row, created: true });
+    const service = await setup({ create });
+
+    await service.create(CHANNEL, AUTHOR, KEY, 'hi');
+
+    expect(enforce).toHaveBeenCalledWith('message.send', AUTHOR);
+  });
+
+  it('answers a stored retry without counting it, so the limit never refuses it', async () => {
+    const service = await setup({ findByKey: vi.fn().mockResolvedValue(row) });
+    enforce.mockRejectedValue(rateLimitedException(1_000));
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).resolves.toMatchObject({
+      created: false,
+    });
+    expect(enforce).not.toHaveBeenCalled();
+  });
+
+  it('stores and publishes nothing over the limit', async () => {
+    const create = vi.fn();
+    const service = await setup({ create });
+    enforce.mockRejectedValue(rateLimitedException(1_000));
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toMatchObject({
+      status: 429,
+    });
     expect(create).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
   });
@@ -358,6 +420,65 @@ describe('MessagesService', () => {
 
     expect(result).toMatchObject({ hasMore: false });
     expect(result.messages).toHaveLength(1);
+  });
+
+  describe('aroundSeq (UL-233)', () => {
+    const rowsOf = (...seqs: bigint[]) =>
+      seqs.map((seq) => ({ ...row, id: `${row.id.slice(0, -1)}${String(seq)}`, seq }));
+
+    it('reads half the limit before the seq and the rest from it, both one row long', async () => {
+      const findBefore = vi.fn().mockResolvedValue(rowsOf(17n, 18n, 19n));
+      const findAfter = vi.fn().mockResolvedValue(rowsOf(20n, 21n, 22n));
+      const service = await setup({ findBefore, findAfter });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '20', limit: 4 });
+
+      expect(assertCanRead).toHaveBeenCalledWith({ id: AUTHOR }, CHANNEL);
+      expect(findBefore).toHaveBeenCalledWith(CHANNEL, 20n, 3);
+      expect(findAfter).toHaveBeenCalledWith(CHANNEL, 19n, 3);
+      expect(result.messages.map((m) => m.seq)).toEqual(['18', '19', '20', '21']);
+      expect(result).toMatchObject({ hasMore: true, hasMoreAfter: true });
+    });
+
+    it('near both ends reports no more on either side', async () => {
+      const service = await setup({
+        findBefore: vi.fn().mockResolvedValue(rowsOf(1n)),
+        findAfter: vi.fn().mockResolvedValue(rowsOf(2n, 3n)),
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '2', limit: 4 });
+
+      expect(result.messages.map((m) => m.seq)).toEqual(['1', '2', '3']);
+      expect(result).toMatchObject({ hasMore: false, hasMoreAfter: false });
+    });
+
+    it('limit 1 still tells whether older messages exist', async () => {
+      const findBefore = vi.fn().mockResolvedValue(rowsOf(4n));
+      const service = await setup({
+        findBefore,
+        findAfter: vi.fn().mockResolvedValue(rowsOf(5n)),
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '5', limit: 1 });
+
+      expect(findBefore).toHaveBeenCalledWith(CHANNEL, 5n, 1);
+      expect(result.messages.map((m) => m.seq)).toEqual(['5']);
+      expect(result).toMatchObject({ hasMore: true, hasMoreAfter: false });
+    });
+
+    it('a channel the reader cannot see reads nothing', async () => {
+      const findBefore = vi.fn();
+      const findAfter = vi.fn();
+      const service = await setup({ findBefore, findAfter });
+      // After setup, which resets the access double.
+      assertCanRead.mockRejectedValueOnce(new NotFoundException());
+
+      await expect(
+        service.list(CHANNEL, AUTHOR, { aroundSeq: '5', limit: 10 }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(findBefore).not.toHaveBeenCalled();
+      expect(findAfter).not.toHaveBeenCalled();
+    });
   });
 
   it('afterSeq reads after it as a BigInt and trims the extra row into hasMore', async () => {
@@ -791,5 +912,367 @@ describe('MessagesService', () => {
 
       expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:deleted', { message });
     });
+  });
+
+  describe('threads (UL-242)', () => {
+    const REPLIER = '00000000-0000-7000-8000-000000000020';
+
+    it('a retry whose key belongs to a thread reply is 409, not the reply', async () => {
+      const reply = { ...row, seq: null, parentId: OTHER, threadSeq: 1 };
+      const service = await setup({ findByKey: vi.fn().mockResolvedValue(reply) });
+
+      await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('list adds the thread summary to roots with replies, one replier query per page', async () => {
+      const lastReplyAt = new Date('2026-12-10T10:05:00.000Z');
+      const root = { ...row, replyCount: 2, lastReplyAt };
+      const plain = { ...row, id: `${row.id.slice(0, -1)}8`, seq: 8n };
+      const findRecentRepliers = vi
+        .fn()
+        .mockResolvedValue([{ parent_id: root.id, author_id: REPLIER }]);
+      const service = await setup({
+        findLatest: vi.fn().mockResolvedValue([root, plain]),
+        findRecentRepliers,
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+      expect(findRecentRepliers).toHaveBeenCalledExactlyOnceWith([root.id], 3);
+      expect(result.messages[0]?.thread).toEqual({
+        replyCount: 2,
+        lastReplyAt: lastReplyAt.toISOString(),
+        recentReplierIds: [REPLIER],
+      });
+      expect(result.messages[1]).not.toHaveProperty('thread');
+    });
+
+    it('list skips the replier query when no message has replies', async () => {
+      const findRecentRepliers = vi.fn();
+      const service = await setup({
+        findLatest: vi.fn().mockResolvedValue([row]),
+        findRecentRepliers,
+      });
+
+      await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+      expect(findRecentRepliers).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('forward (UL-200)', () => {
+  const TARGET = '00000000-0000-7000-8000-0000000000f1';
+  const ORIGIN = '00000000-0000-7000-8000-0000000000f2';
+  const NOTE_KEY = '019a8f00-0000-7000-8000-0000000000f3';
+  const channelOf = (id: string, type: 'PUBLIC' | 'PRIVATE' | 'DM' | 'GROUP') => ({
+    ...readableChannel,
+    id,
+    type,
+    projectId: type === 'DM' || type === 'GROUP' ? null : readableChannel.projectId,
+  });
+  const request = { targetChannelId: TARGET, clientMsgId: NOTE_KEY, note: 'look' };
+
+  function accessFor(source: ReturnType<typeof channelOf>, target: ReturnType<typeof channelOf>) {
+    return {
+      assertCanRead: vi.fn((_user: { id: string }, id: string) =>
+        Promise.resolve(id === target.id ? target : source),
+      ),
+    };
+  }
+
+  it('creates a copy in the target with a snapshot of the original and the note as body', async () => {
+    const copy: MessageRow = {
+      ...row,
+      id: '00000000-0000-7000-8000-0000000000f4',
+      channelId: TARGET,
+      clientMsgId: NOTE_KEY,
+      body: 'look',
+      forwardedFromId: row.id,
+      forwardedChannelId: CHANNEL,
+      forwardedBody: 'hello',
+      forwardedCreatedAt: row.createdAt,
+    };
+    const create = vi.fn().mockResolvedValue({ row: copy, created: true });
+    const service = await setup(
+      { create, findInChannel: vi.fn().mockResolvedValue(row) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+
+    const { message } = await service.forward(CHANNEL, row.id, OTHER, request);
+
+    expect(create).toHaveBeenCalledWith(
+      TARGET,
+      OTHER,
+      NOTE_KEY,
+      'look',
+      expect.any(Function),
+      expect.objectContaining({ userIds: [] }),
+      {
+        fromId: row.id,
+        channelId: CHANNEL,
+        body: 'hello',
+        createdAt: row.createdAt,
+      },
+      [],
+    );
+    expect(message.body).toBe('look');
+    expect(message.forwarded).toEqual({
+      messageId: row.id,
+      channelId: CHANNEL,
+      body: 'hello',
+      createdAt: row.createdAt.toISOString(),
+    });
+    // The original's author is not part of the snapshot.
+    expect(JSON.stringify(message.forwarded)).not.toContain(AUTHOR);
+    expect(publish).toHaveBeenCalledExactlyOnceWith(TARGET, 'message:new', { message });
+  });
+
+  it('forwards a forwarded copy as its first original', async () => {
+    const forwardedCopy: MessageRow = {
+      ...row,
+      body: 'fyi',
+      forwardedFromId: '00000000-0000-7000-8000-0000000000aa',
+      forwardedChannelId: ORIGIN,
+      forwardedBody: 'the original',
+      forwardedCreatedAt: new Date('2026-11-01T00:00:00.000Z'),
+    };
+    const create = vi.fn().mockResolvedValue({ row, created: true });
+    const service = await setup(
+      {
+        create,
+        findInChannel: vi.fn().mockResolvedValue(forwardedCopy),
+        findChannelScope: vi
+          .fn()
+          .mockResolvedValue({ type: 'PUBLIC', projectId: readableChannel.projectId }),
+      },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+
+    await service.forward(CHANNEL, row.id, OTHER, request);
+
+    expect(create).toHaveBeenCalledWith(
+      TARGET,
+      OTHER,
+      NOTE_KEY,
+      'look',
+      expect.any(Function),
+      expect.objectContaining({ userIds: [] }),
+      {
+        fromId: '00000000-0000-7000-8000-0000000000aa',
+        channelId: ORIGIN,
+        body: 'the original',
+        createdAt: new Date('2026-11-01T00:00:00.000Z'),
+      },
+      [],
+    );
+  });
+
+  it.each([
+    ['a private channel', 'PRIVATE'],
+    ['a DM', 'DM'],
+    ['a group', 'GROUP'],
+  ] as const)('refuses to forward from %s into a public channel', async (_name, type) => {
+    const create = vi.fn();
+    const service = await setup(
+      { create, findInChannel: vi.fn().mockResolvedValue(row) },
+      accessFor(channelOf(CHANNEL, type), channelOf(TARGET, 'PUBLIC')),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toMatchObject({
+      response: { code: 'message.forward_forbidden' },
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a copy whose original lives in a closed channel, even from a public one', async () => {
+    const service = await setup(
+      {
+        create: vi.fn(),
+        findInChannel: vi.fn().mockResolvedValue({
+          ...row,
+          forwardedFromId: '00000000-0000-7000-8000-0000000000aa',
+          forwardedChannelId: ORIGIN,
+          forwardedBody: 'secret',
+          forwardedCreatedAt: row.createdAt,
+        }),
+        findChannelScope: vi
+          .fn()
+          .mockResolvedValue({ type: 'PRIVATE', projectId: readableChannel.projectId }),
+      },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toMatchObject({
+      response: { code: 'message.forward_forbidden' },
+    });
+  });
+
+  it('allows a private channel into another private channel or a DM', async () => {
+    const create = vi.fn().mockResolvedValue({ row, created: true });
+    const service = await setup(
+      { create, findInChannel: vi.fn().mockResolvedValue(row) },
+      accessFor(channelOf(CHANNEL, 'PRIVATE'), channelOf(TARGET, 'DM')),
+    );
+    await service.forward(CHANNEL, row.id, OTHER, request);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a public channel of another project: its members could not read the text', async () => {
+    const create = vi.fn();
+    const service = await setup(
+      { create, findInChannel: vi.fn().mockResolvedValue(row) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), {
+        ...channelOf(TARGET, 'PUBLIC'),
+        projectId: '00000000-0000-7000-8000-0000000000dd',
+      }),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toMatchObject({
+      response: { code: 'message.forward_forbidden' },
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('a retry gets the stored copy back even after the original was deleted', async () => {
+    const copy: MessageRow = {
+      ...row,
+      id: '00000000-0000-7000-8000-0000000000f5',
+      channelId: TARGET,
+      clientMsgId: NOTE_KEY,
+      forwardedFromId: row.id,
+      forwardedChannelId: CHANNEL,
+      forwardedBody: 'hello',
+      forwardedCreatedAt: row.createdAt,
+    };
+    const findInChannel = vi.fn().mockResolvedValue({ ...row, deletedAt: new Date(), body: '' });
+    const service = await setup(
+      { create: vi.fn(), findInChannel, findByKey: vi.fn().mockResolvedValue(copy) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+
+    const result = await service.forward(CHANNEL, row.id, OTHER, request);
+
+    expect(result).toMatchObject({ created: false, message: { id: copy.id } });
+    expect(findInChannel).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 to a key already used for an ordinary message', async () => {
+    const service = await setup(
+      { create: vi.fn(), findByKey: vi.fn().mockResolvedValue({ ...row, channelId: TARGET }) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toMatchObject({
+      response: { code: 'message.client_msg_id_reused' },
+    });
+  });
+
+  it('refuses another workspace as the target', async () => {
+    const service = await setup(
+      { create: vi.fn(), findInChannel: vi.fn().mockResolvedValue(row) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), {
+        ...channelOf(TARGET, 'PUBLIC'),
+        workspaceId: '00000000-0000-7000-8000-0000000000ee',
+      }),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toMatchObject({
+      response: { code: 'message.forward_forbidden' },
+    });
+  });
+
+  it.each([
+    ['a missing message', null],
+    ['a deleted message', { ...row, deletedAt: new Date(), body: '' }],
+  ])('answers 404 for %s', async (_name, found) => {
+    const create = vi.fn();
+    const service = await setup(
+      { create, findInChannel: vi.fn().mockResolvedValue(found) },
+      accessFor(channelOf(CHANNEL, 'PUBLIC'), channelOf(TARGET, 'PUBLIC')),
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when the source channel is not readable, before reading the message', async () => {
+    const findInChannel = vi.fn();
+    const service = await setup(
+      { findInChannel },
+      { assertCanRead: vi.fn().mockRejectedValue(new NotFoundException()) },
+    );
+    await expect(service.forward(CHANNEL, row.id, OTHER, request)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(findInChannel).not.toHaveBeenCalled();
+  });
+});
+
+describe('MessagesService mentions (UL-234)', () => {
+  const ANN = '00000000-0000-7000-8000-0000000000a1';
+  const BOB = '00000000-0000-7000-8000-0000000000b2';
+  const tx = { tx: true } as never;
+
+  async function mentionSetup(mentioned: string[], stillReaders: string[]) {
+    const create = vi.fn().mockResolvedValue({ row, created: true, mentionedUserIds: mentioned });
+    const filterChannelReaders = vi
+      .fn<AccessService['filterChannelReaders']>()
+      .mockResolvedValue(stillReaders);
+    const service = await setup({ create }, { filterChannelReaders });
+    return { service, create, filterChannelReaders };
+  }
+
+  it('passes the body mentions, without the author, to the insert transaction', async () => {
+    const { service, create, filterChannelReaders } = await mentionSetup([], []);
+    const body = `<@${ANN}> <@${AUTHOR.toUpperCase()}> <@${BOB}> <@${ANN}>`;
+
+    await service.create(CHANNEL, AUTHOR, KEY, body);
+
+    const mentions = create.mock.calls[0]![5] as {
+      userIds: string[];
+      filterReaders: (tx: never, ids: string[]) => Promise<string[]>;
+    };
+    expect(mentions.userIds).toEqual([ANN, BOB]);
+    // The access rule runs with the transaction's client.
+    await mentions.filterReaders(tx, [ANN]);
+    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN], tx);
+  });
+
+  it('sends mention:new after the commit to the user room of each mentioned reader', async () => {
+    const { service, filterChannelReaders } = await mentionSetup([ANN, BOB], [BOB]);
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${ANN}> <@${BOB}>`);
+
+    // Re-read after the commit: ANN lost access since the insert and gets nothing.
+    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN, BOB]);
+    expect(publishToUser).toHaveBeenCalledTimes(1);
+    expect(publishToUser).toHaveBeenCalledWith(`user:${BOB}`, 'mention:new', {
+      channelId: CHANNEL,
+      messageId: row.id,
+      seq: '7',
+      authorId: AUTHOR,
+      kind: 'USER',
+    });
+  });
+
+  it('sends nothing and reads nothing more when nobody readable was mentioned', async () => {
+    const { service, filterChannelReaders } = await mentionSetup([], []);
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${ANN}>`);
+
+    expect(filterChannelReaders).not.toHaveBeenCalled();
+    expect(publishToUser).not.toHaveBeenCalled();
+  });
+
+  it('announces no mention for a retry', async () => {
+    const create = vi.fn().mockResolvedValue({ row, created: false });
+    const filterChannelReaders = vi.fn<AccessService['filterChannelReaders']>();
+    const service = await setup({ create }, { filterChannelReaders });
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${ANN}>`);
+
+    expect(filterChannelReaders).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(publishToUser).not.toHaveBeenCalled();
   });
 });

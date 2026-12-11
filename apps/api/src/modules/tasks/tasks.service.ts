@@ -1,16 +1,28 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
   type CreateTaskRequest,
+  type MessageTask,
+  TASK_CREATED_EVENT,
+  TASK_UPDATED_EVENT,
+  type ListBoardColumnsResponse,
+  ListBoardColumnsResponseSchema,
+  type ListTaskAssigneesResponse,
+  ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   type TaskResponse,
   TaskResponseSchema,
+  type TaskMentionsResponse,
+  TaskMentionsResponseSchema,
   type TaskSourceMessage,
+  type TaskThread,
+  type WorkspaceSlug,
   TaskVersionConflictResponseSchema,
   type UpdateTaskRequest,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -26,9 +38,23 @@ function toResponse(task: TaskRow): TaskResponse {
     title: task.title,
     description: task.description,
     status: task.column.category,
+    column: { id: task.column.id, name: task.column.name, category: task.column.category },
     author: task.author,
+    assignee: task.assignee,
     version: task.version,
     createdAt: task.createdAt.toISOString(),
+    priority: task.priority,
+    dueAt: task.dueAt?.toISOString() ?? null,
+  };
+}
+
+/** What a message plaque shows of a task (UL-284): the payload of the task events (UL-285). */
+function toPlaque(task: TaskRow): MessageTask {
+  return {
+    key: `${task.project.key}-${String(task.number)}`,
+    projectKey: task.project.key,
+    title: task.title,
+    status: task.column.category,
   };
 }
 
@@ -37,6 +63,7 @@ export class TasksService {
   constructor(
     private readonly repository: TasksRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -80,7 +107,31 @@ export class TasksService {
       task.sourceMessageId === null
         ? null
         : await this.resolveSourceMessage(task.sourceMessageId, user);
-    return { ...toResponse(task), sourceMessage };
+    return { ...toResponse(task), sourceMessage, thread: await this.resolveThread(task, user) };
+  }
+
+  /**
+   * The task's discussion thread (UL-288) for the requesting user. The thread lives in a channel
+   * and keeps that channel's read rule: a reader of the task without the channel gets only
+   * `readable: false`, and the thread api refuses them on its own as well.
+   *
+   * A task created from a message by an API instance that still ran the previous release during a
+   * rolling deploy has no stored root: the root is then derived from the source message the same
+   * way the create path picks it, so the card never loses the thread.
+   */
+  private async resolveThread(task: TaskRow, user: { id: string }): Promise<TaskThread | null> {
+    let root: { id: string; channelId: string } | null = null;
+    if (task.threadRootId !== null && task.threadRoot !== null) {
+      root = { id: task.threadRootId, channelId: task.threadRoot.channelId };
+    } else if (task.sourceMessage !== null) {
+      const { id, parentId, channelId } = task.sourceMessage;
+      root = { id: parentId ?? id, channelId };
+    }
+    if (root === null) return null;
+    const readable = await this.access.can(user, 'channel.read', { channelId: root.channelId });
+    return readable
+      ? { readable, rootId: root.id, channelId: root.channelId }
+      : { readable: false };
   }
 
   async listTasks(slug: string, key: string, userId: string): Promise<ListTasksResponse> {
@@ -98,12 +149,100 @@ export class TasksService {
     );
   }
 
+  /** The people a task of the project may be assigned to (UL-278), for the card's picker. */
+  async listAssignees(
+    slug: string,
+    key: string,
+    userId: string,
+  ): Promise<ListTaskAssigneesResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    return ListTaskAssigneesResponseSchema.parse(
+      await this.repository.listAssignableMembers(workspace.id, project.id),
+    );
+  }
+
+  /**
+   * The board columns a task of the project can be in (UL-280): the options of the status
+   * picker. Same gate as the task list — whoever reads the tasks reads their statuses.
+   */
+  async listColumns(slug: string, key: string, userId: string): Promise<ListBoardColumnsResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    return ListBoardColumnsResponseSchema.parse(await this.repository.listColumns(project.id));
+  }
+
+  /**
+   * The key, title and status of the tasks among `taskKeys` (UL-291), for the mentions of one
+   * screen in one request. A key of another project, a number nobody took and a project the
+   * caller may not read all end the same way — the key is just absent — so the answer cannot
+   * tell a hidden task from a missing one. The project is checked once: task read rights are
+   * per project, so every task of the answer passes the same `project.task.read`.
+   */
+  async listMentions(
+    slug: string,
+    key: string,
+    taskKeys: string[],
+    userId: string,
+  ): Promise<TaskMentionsResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    if (!workspace || !project) return [];
+    // The same two gates as the single-task read, but both end in an empty answer.
+    const scope = { workspaceId: workspace.id, projectId: project.id };
+    const user = { id: userId };
+    if (
+      !(await this.access.can(user, 'project.read', scope)) ||
+      !(await this.access.can(user, 'project.task.read', scope))
+    ) {
+      return [];
+    }
+    const numbers = taskKeys.flatMap((taskKey) => {
+      if (!taskKey.startsWith(`${project.key}-`)) return [];
+      const number = Number.parseInt(taskKey.slice(project.key.length + 1), 10);
+      return number <= POSTGRES_INT4_MAX ? [number] : [];
+    });
+    if (numbers.length === 0) return [];
+    const rows = await this.repository.findMentionsByNumbers(project.id, numbers);
+    return TaskMentionsResponseSchema.parse(
+      rows.map((row) => ({
+        key: `${project.key}-${String(row.number)}`,
+        title: row.title,
+        status: row.column.category,
+      })),
+    );
+  }
+
   /**
    * One task by its composite key (UL-276). The key's project part must match the project of
    * the route: `/projects/WEB/tasks/PL-12` does not exist here even when WEB-12 does, so it is
    * the same 404 as a number nobody took yet.
    */
   async getTask(slug: string, key: string, taskKey: string, userId: string): Promise<TaskResponse> {
+    const { user, task } = await this.requireReadableTask(slug, key, taskKey, userId);
+    return TaskResponseSchema.parse(await this.toDetailedResponse(task, user));
+  }
+
+  /**
+   * The task of the route as the user may read it, or the route's error: 404 for an invisible
+   * project or a missing task, 403 without the task read right. Shared by the card and its
+   * history (UL-282), so both answer an outsider exactly the same way.
+   */
+  async requireReadableTask(slug: string, key: string, taskKey: string, userId: string) {
     const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
     if (
       !(await this.access.can(user, 'project.task.read', {
@@ -116,7 +255,7 @@ export class TasksService {
     const number = this.taskNumberForProject(project.key, taskKey);
     const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
-    return TaskResponseSchema.parse(await this.toDetailedResponse(task, user));
+    return { user, task };
   }
 
   /**
@@ -154,7 +293,7 @@ export class TasksService {
    * the response at detail quality so it can replace the client's canonical card state.
    */
   async updateTask(
-    slug: string,
+    slug: WorkspaceSlug,
     key: string,
     taskKey: string,
     input: UpdateTaskRequest,
@@ -187,6 +326,12 @@ export class TasksService {
     if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');
     if (result.status === 'task_not_found') throw apiError(404, 'task.not_found');
     if (result.status === 'forbidden') throw apiError(403, 'task.write_forbidden');
+    if (result.status === 'column_not_in_project') {
+      throw apiError(400, 'task.column_not_in_project');
+    }
+    if (result.status === 'assignee_not_member') {
+      throw apiError(400, 'task.assignee_not_member');
+    }
     if (result.status === 'conflict') {
       throw new ConflictException(
         TaskVersionConflictResponseSchema.parse({
@@ -195,11 +340,25 @@ export class TasksService {
         }),
       );
     }
+    if (
+      result.status === 'updated' &&
+      (input.title !== undefined || input.columnId !== undefined)
+    ) {
+      // After the commit (the repository transaction has returned): the plaques of this task in
+      // open feeds show the new title or status without a reload (UL-285). An unchanged PATCH
+      // committed nothing, so it sends nothing, and neither does a description edit: a plaque
+      // does not show the description.
+      await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
+        workspaceSlug: slug,
+        task: toPlaque(result.task),
+        version: result.task.version,
+      });
+    }
     return TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
   }
 
   async createTask(
-    slug: string,
+    slug: WorkspaceSlug,
     key: string,
     input: CreateTaskRequest,
     userId: string,
@@ -219,6 +378,7 @@ export class TasksService {
     // already makes: a read after the commit could fail and turn a created task into a 500
     // without its key, and the retried submit would then create a duplicate.
     let sourceMessage: TaskSourceMessage | undefined;
+    let thread: (TaskThread & { readable: true }) | undefined;
     if (input.sourceMessageId !== undefined) {
       // The ticket pins 403 for both halves: no right in the project (above) and no right to
       // read the source message. An unknown id and a message in a channel the creator cannot
@@ -243,6 +403,13 @@ export class TasksService {
         deleted: false,
         channelReadable: true,
       };
+      // The task discusses in the message's thread (UL-288): a reply belongs to its root's thread,
+      // since threads are one level deep. The creator just passed the channel read gate.
+      thread = {
+        readable: true,
+        rootId: message.parentId ?? message.id,
+        channelId: message.channelId,
+      };
     }
     const task = await this.repository.createTask(
       workspace.id,
@@ -250,6 +417,7 @@ export class TasksService {
       input,
       userId,
       (workspaceRole, projectRole) => this.access.canWriteTaskFacts(workspaceRole, projectRole),
+      thread?.rootId,
     );
     if (task === undefined) throw apiError(404, 'project.not_found');
     if (task === 'forbidden') throw apiError(403, 'task.write_forbidden');
@@ -257,6 +425,20 @@ export class TasksService {
     if (sourceMessage === undefined) {
       return TaskResponseSchema.parse(toResponse(task));
     }
-    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
+    // The task is committed: everyone who reads both the source message and the project's tasks
+    // sees the plaque appear under the message (UL-285). The creator's own feed already has it
+    // from the create answer; the event changes nothing there.
+    await this.realtime.publishToTaskReaders(
+      { projectId: project.id, channelId: sourceMessage.channelId },
+      TASK_CREATED_EVENT,
+      {
+        workspaceSlug: slug,
+        channelId: sourceMessage.channelId,
+        messageId: sourceMessage.messageId,
+        task: toPlaque(task),
+        version: task.version,
+      },
+    );
+    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage, thread });
   }
 }

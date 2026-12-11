@@ -22,10 +22,11 @@ const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
   renderWithApi(ui, { locale: 'ru', ...options });
 
 const replace = vi.fn();
+let mockPathname = '/workspaces/my-team';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace }),
-  usePathname: () => '/workspaces/my-team',
+  usePathname: () => mockPathname,
 }));
 
 const profile = {
@@ -249,6 +250,21 @@ describe('SessionGate', () => {
         '/login?next=%2Fworkspaces%2Fmy-team%3Fthread%3Dt1%23m2',
       );
     });
+  });
+
+  it('never copies the invite page fragment, its token, into the return address (UL-477)', async () => {
+    server.use(refreshRejected());
+    mockPathname = '/invite';
+    window.history.replaceState(null, '', '/invite#invite-token-0123456789abcdef');
+    try {
+      renderGate();
+
+      await waitFor(() => {
+        expect(replace).toHaveBeenCalledExactlyOnceWith('/login?next=%2Finvite');
+      });
+    } finally {
+      mockPathname = '/workspaces/my-team';
+    }
   });
 
   it('shows the page to a signed-in user', async () => {

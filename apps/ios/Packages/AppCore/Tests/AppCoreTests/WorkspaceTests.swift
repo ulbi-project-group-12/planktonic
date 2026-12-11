@@ -87,9 +87,9 @@ struct WorkspaceStoreTests {
     @Test func acceptingAnInvitationJoinsAndOpensTheWorkspace() async {
         let transport = ScriptedTransport { path, _, _ in
             switch path {
-            case "/api/invites/\(inviteToken)":
+            case "/api/invites/preview":
                 return (200, #"{"workspaceName":"Side","workspaceSlug":"side","role":"MEMBER"}"#)
-            case "/api/invites/\(inviteToken)/accept":
+            case "/api/invites/accept":
                 return (200, #"{"workspaceSlug":"side","outcome":"joined"}"#)
             default:
                 return (200, listBody)

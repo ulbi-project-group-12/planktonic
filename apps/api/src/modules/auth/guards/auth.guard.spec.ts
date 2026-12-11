@@ -1,14 +1,24 @@
-import { type ExecutionContext, HttpException, UnauthorizedException } from '@nestjs/common';
+import {
+  type ExecutionContext,
+  HttpException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { RequireAccess } from '../../../core/access/access.decorator.js';
 import { AccessTokenVerifier } from '../access-token.verifier.js';
 import type { AuthRequest } from '../auth.request.js';
 import { AllowUnverifiedEmail } from '../decorators/allow-unverified-email.decorator.js';
 import { Public } from '../decorators/public.decorator.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { AuthGuard } from './auth.guard.js';
+import { ImpersonationAuditor } from '../impersonation-audit.repository.js';
+import { ActorContext } from '../../../core/access/actor-context.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const secret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000004';
@@ -51,16 +61,22 @@ const session = {
 async function setup() {
   const jwt = new JwtService({ secret });
   const findActiveSessionById = vi.fn<SessionRepository['findActiveByIdWithUser']>();
+  const recordImpersonation = vi.fn<ImpersonationAuditor['record']>().mockResolvedValue();
   const moduleRef = await Test.createTestingModule({
     providers: [
       AuthGuard,
       AccessTokenVerifier,
       { provide: JwtService, useValue: jwt },
       { provide: ConfigService, useValue: { get: () => secret } },
+      {
+        provide: SettingsService,
+        useValue: settingsStub({ 'impersonation.enabled': true }),
+      },
+      { provide: ImpersonationAuditor, useValue: { record: recordImpersonation } },
       { provide: SessionRepository, useValue: { findActiveByIdWithUser: findActiveSessionById } },
     ],
   }).compile();
-  return { guard: moduleRef.get(AuthGuard), jwt, findActiveSessionById };
+  return { guard: moduleRef.get(AuthGuard), jwt, findActiveSessionById, recordImpersonation };
 }
 
 class TestController {
@@ -71,11 +87,16 @@ class TestController {
 
   @AllowUnverifiedEmail()
   unverifiedAllowedRoute() {}
+
+  @RequireAccess({ kind: 'platform', permission: 'platform.settings.read' })
+  platformRoute() {}
 }
 
 function requestWithToken(token?: string, route: keyof TestController = 'protectedRoute') {
   const request: AuthRequest = {
     headers: token ? { authorization: `Bearer ${token}` } : {},
+    method: 'GET',
+    originalUrl: '/api/admin/settings',
   };
   return {
     getHandler: () => TestController.prototype[route],
@@ -211,6 +232,134 @@ describe('AuthGuard.canActivate', () => {
     expect(context.switchToHttp().getRequest<AuthRequest>().user).toEqual({
       ...profile,
       emailVerified: false,
+    });
+  });
+
+  it('answers an unconfirmed account on a platform route like a missing path (ADR-0007 §2)', async () => {
+    const { guard, jwt, findActiveSessionById } = await setup();
+    findActiveSessionById.mockResolvedValue({
+      ...session,
+      user: { ...row, emailVerifiedAt: null },
+    });
+    const token = jwt.sign({ sub: userId, sid: sessionId }, { expiresIn: '15m' });
+
+    const context = requestWithToken(token, 'platformRoute');
+    const refusal = await guard.canActivate(context).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(NotFoundException);
+    expect((refusal as NotFoundException).getResponse()).toEqual(
+      new NotFoundException('Cannot GET /api/admin/settings').getResponse(),
+    );
+    expect(context.switchToHttp().getRequest<AuthRequest>().user).toBeUndefined();
+  });
+
+  it('still answers 401 on a platform route without a session', async () => {
+    const { guard } = await setup();
+
+    await expect(
+      guard.canActivate(requestWithToken(undefined, 'platformRoute')),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  describe('an impersonation session (UL-550, ADR-0007 §7.3)', () => {
+    const impersonation = {
+      id: '019a8f00-0000-7000-8000-0000000000a1',
+      adminUserId: '019a8f00-0000-7000-8000-0000000000a2',
+      parentSessionId: '019a8f00-0000-7000-8000-0000000000a3',
+    };
+
+    function impersonatedRequest(token: string, method: string, path: string) {
+      const request: AuthRequest = {
+        headers: { authorization: `Bearer ${token}` },
+        method,
+        originalUrl: path,
+        route: { path },
+        params: {},
+      };
+      const context = {
+        getHandler: () => TestController.prototype.protectedRoute,
+        getClass: () => TestController,
+        switchToHttp: () => ({ getRequest: () => request }),
+      } as unknown as ExecutionContext;
+      return { request, context };
+    }
+
+    async function impersonating() {
+      const fixture = await setup();
+      fixture.findActiveSessionById.mockResolvedValue({
+        ...session,
+        refreshTokenHash: null,
+        impersonation: { ...impersonation, live: true },
+        user: row,
+      });
+      const token = fixture.jwt.sign({ sub: userId, sid: sessionId }, { expiresIn: '15m' });
+      return { ...fixture, token };
+    }
+
+    it('serves an allowed read and marks the request scope', async () => {
+      const { guard, token, recordImpersonation } = await impersonating();
+      const { context } = impersonatedRequest(token, 'GET', '/api/workspaces/:slug/projects');
+
+      await ActorContext.run(async () => {
+        await expect(guard.canActivate(context)).resolves.toBe(true);
+        expect(ActorContext.impersonation()).toEqual(impersonation);
+      });
+      expect(recordImpersonation).not.toHaveBeenCalled();
+    });
+
+    it.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
+      'refuses %s with impersonation.read_only and journals the refusal',
+      async (method) => {
+        const { guard, token, recordImpersonation } = await impersonating();
+        const { context } = impersonatedRequest(token, method, '/api/channels/:channelId/messages');
+
+        await ActorContext.run(async () => {
+          const error = await guard.canActivate(context).catch((e: unknown) => e);
+          expect(error).toBeInstanceOf(HttpException);
+          expect((error as HttpException).getStatus()).toBe(403);
+          expect((error as HttpException).getResponse()).toMatchObject({
+            code: 'impersonation.read_only',
+          });
+        });
+        expect(recordImpersonation).toHaveBeenCalledWith(
+          impersonation,
+          userId,
+          'refused',
+          expect.objectContaining({ method, route: '/api/channels/:channelId/messages' }),
+          'impersonation.read_only',
+        );
+      },
+    );
+
+    it.each(['/api/auth/me', '/api/auth/sessions', '/api/admin/audit', '/api/unknown/route'])(
+      'refuses GET %s with impersonation.forbidden',
+      async (path) => {
+        const { guard, token, recordImpersonation } = await impersonating();
+        const { context } = impersonatedRequest(token, 'GET', path);
+
+        await ActorContext.run(async () => {
+          const error = await guard.canActivate(context).catch((e: unknown) => e);
+          expect((error as HttpException).getResponse()).toMatchObject({
+            code: 'impersonation.forbidden',
+          });
+        });
+        expect(recordImpersonation).toHaveBeenCalledOnce();
+      },
+    );
+
+    it('lets the session stop itself', async () => {
+      const { guard, token } = await impersonating();
+      const { context } = impersonatedRequest(token, 'POST', '/api/auth/impersonation/stop');
+
+      await ActorContext.run(async () => {
+        await expect(guard.canActivate(context)).resolves.toBe(true);
+      });
+    });
+
+    it('fails closed outside a request scope', async () => {
+      const { guard, token } = await impersonating();
+      const { context } = impersonatedRequest(token, 'GET', '/api/workspaces');
+
+      await expect(guard.canActivate(context)).rejects.toThrow(/no request scope/);
     });
   });
 });

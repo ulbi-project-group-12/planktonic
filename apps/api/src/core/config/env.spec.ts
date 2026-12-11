@@ -1,5 +1,29 @@
+import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { appPublicUrl, resolveMailTransport, validateEnv } from './env.js';
+import webPush from 'web-push';
+import {
+  appPublicUrl,
+  isNativeRedirectUri,
+  resolveMailTransport,
+  validateEnv as validateRawEnv,
+} from './env.js';
+
+// Object storage is required (UL-260): every case below starts from a complete S3 set, and the
+// S3 cases at the end remove or break one variable at a time.
+const S3_ENV = {
+  S3_ENDPOINT: 'http://127.0.0.1:58333',
+  S3_PUBLIC_ENDPOINT: 'https://files.example.test',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'app-dev',
+  S3_ACCESS_KEY_ID: 'test-access-key',
+  S3_SECRET_ACCESS_KEY: 'test-secret-key',
+} as const;
+const S3_PARSED = { ...S3_ENV, S3_FORCE_PATH_STYLE: false };
+
+/** validateEnv with the S3 set added under `raw`. */
+function validateEnv(raw: Record<string, unknown>) {
+  return validateRawEnv({ ...S3_ENV, ...raw });
+}
 
 /** The message validateEnv throws for `raw`; fails the test if it does not throw. */
 function errorOf(raw: Record<string, unknown>): string {
@@ -28,12 +52,20 @@ describe('validateEnv', () => {
       API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
+      WORKER_METRICS_PORT: 9465,
       DATABASE_URL,
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 120,
+      ADMIN_MODE_TTL_MINUTES: 60,
+      IMPERSONATION_ENABLED: false,
+      FILE_MAX_SIZE_MB_CEILING: 100,
+      SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      ...S3_PARSED,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -56,12 +88,20 @@ describe('validateEnv', () => {
       API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
+      WORKER_METRICS_PORT: 9465,
       DATABASE_URL,
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 120,
+      ADMIN_MODE_TTL_MINUTES: 60,
+      IMPERSONATION_ENABLED: false,
+      FILE_MAX_SIZE_MB_CEILING: 100,
+      SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      ...S3_PARSED,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -505,6 +545,52 @@ describe('validateEnv GitHub OAuth pairing', () => {
   });
 });
 
+describe('native GitHub sign-in settings (UL-495)', () => {
+  it.each([
+    ['app.example:/oauth/github', true],
+    ['com.example.app://oauth/github', true],
+    ['https://app.example.com/api/auth/github/callback/native', true],
+    ['http://app.example.com/callback', false],
+    ['javascript:alert(1)', false],
+    ['https://app.example.com/callback#x', false],
+    ['not a url', false],
+  ])('%s is a native redirect: %s', (value, expected) => {
+    expect(isNativeRedirectUri(value)).toBe(expected);
+  });
+
+  it('takes the redirect alone or with its own OAuth App pair', () => {
+    const redirect = { GITHUB_OAUTH_NATIVE_REDIRECT_URI: 'app.example:/oauth/github' };
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...redirect }).GITHUB_OAUTH_NATIVE_REDIRECT_URI,
+    ).toBe('app.example:/oauth/github');
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      ...redirect,
+      GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native',
+      GITHUB_OAUTH_NATIVE_CLIENT_SECRET: 'secret',
+    });
+    expect(env.GITHUB_OAUTH_NATIVE_CLIENT_ID).toBe('Ov23.native');
+  });
+
+  it('rejects a half pair, a pair without a redirect and a bad redirect', () => {
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native' }),
+    ).toContain('GITHUB_OAUTH_NATIVE_CLIENT_SECRET');
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native',
+        GITHUB_OAUTH_NATIVE_CLIENT_SECRET: 'secret',
+      }),
+    ).toContain('GITHUB_OAUTH_NATIVE_REDIRECT_URI');
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, GITHUB_OAUTH_NATIVE_REDIRECT_URI: 'http://x.example/cb' }),
+    ).toContain('GITHUB_OAUTH_NATIVE_REDIRECT_URI');
+  });
+});
+
 describe('native app settings (UL-493)', () => {
   it('takes a minimum version and a store page per platform', () => {
     expect(
@@ -558,5 +644,462 @@ describe('native app settings (UL-493)', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
+});
+
+describe('Sign in with Apple settings (UL-522)', () => {
+  const key = {
+    APPLE_SIGNIN_TEAM_ID: 'TEAM123456',
+    APPLE_SIGNIN_KEY_ID: 'KEY1234567',
+    APPLE_SIGNIN_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nMIGT\\n-----END PRIVATE KEY-----',
+  };
+
+  it('takes the iOS id alone with the key, and the Services ID with its return URL', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_BUNDLE_ID: 'app.ios', ...key })
+        .APPLE_SIGNIN_BUNDLE_ID,
+    ).toBe('app.ios');
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      APPLE_SIGNIN_SERVICES_ID: 'app.web',
+      APPLE_SIGNIN_WEB_REDIRECT_URI: 'https://app.example.com/login',
+      ...key,
+    });
+    expect(env.APPLE_SIGNIN_SERVICES_ID).toBe('app.web');
+  });
+
+  it('needs the whole key with either id', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_BUNDLE_ID: 'app.ios' });
+    expect(message).toContain('APPLE_SIGNIN_TEAM_ID');
+    expect(message).toContain('APPLE_SIGNIN_KEY_ID');
+    expect(message).toContain('APPLE_SIGNIN_PRIVATE_KEY');
+  });
+
+  it('rejects a Services ID without its return URL, and malformed key parts', () => {
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, APPLE_SIGNIN_SERVICES_ID: 'app.web', ...key }),
+    ).toContain('APPLE_SIGNIN_WEB_REDIRECT_URI');
+    expect(errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_TEAM_ID: 'team' })).toContain(
+      'APPLE_SIGNIN_TEAM_ID',
+    );
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_PRIVATE_KEY: 'not a pem' }),
+    ).toContain('APPLE_SIGNIN_PRIVATE_KEY');
+  });
+
+  it('never echoes the private key in an error', () => {
+    const secret = '-----BEGIN RSA KEY----- super-secret-material';
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...key, APPLE_SIGNIN_PRIVATE_KEY: secret }),
+    ).not.toContain('super-secret-material');
+  });
+});
+
+describe('APPLE_SIGNIN_ANDROID_REDIRECT_URI (UL-525)', () => {
+  const apple = {
+    DATABASE_URL,
+    REDIS_URL,
+    APPLE_SIGNIN_SERVICES_ID: 'com.example.web',
+    APPLE_SIGNIN_WEB_REDIRECT_URI: 'https://example.com/login',
+    APPLE_SIGNIN_TEAM_ID: 'ABCDE12345',
+    APPLE_SIGNIN_KEY_ID: 'KEY1234567',
+    APPLE_SIGNIN_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\\nx\\n-----END PRIVATE KEY-----',
+  };
+
+  it.each(['app.example:/oauth/apple', 'https://example.com/oauth/apple'])(
+    'accepts the deep link %s',
+    (value) => {
+      expect(
+        validateEnv({ ...apple, APPLE_SIGNIN_ANDROID_REDIRECT_URI: value })
+          .APPLE_SIGNIN_ANDROID_REDIRECT_URI,
+      ).toBe(value);
+    },
+  );
+
+  it.each([
+    'http://example.com/oauth/apple',
+    'javascript:alert(1)',
+    'app.example:/oauth/apple?x=1',
+    'app.example:/oauth/apple#x',
+    'not a url',
+  ])('refuses the deep link %s', (value) => {
+    expect(errorOf({ ...apple, APPLE_SIGNIN_ANDROID_REDIRECT_URI: value })).toContain(
+      'APPLE_SIGNIN_ANDROID_REDIRECT_URI',
+    );
+  });
+
+  it('needs the Services ID', () => {
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        APPLE_SIGNIN_ANDROID_REDIRECT_URI: 'app.example:/oauth/apple',
+      }),
+    ).toContain('APPLE_SIGNIN_ANDROID_REDIRECT_URI');
+  });
+});
+
+describe('web push settings (UL-361)', () => {
+  // A throwaway pair made per run, never a real deployment's key.
+  const { publicKey, privateKey } = webPush.generateVAPIDKeys();
+  const VAPID_SUBJECT = 'mailto:ops@example.com';
+
+  it('reads a full VAPID set', () => {
+    expect(
+      validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        VAPID_PUBLIC_KEY: publicKey,
+        VAPID_PRIVATE_KEY: privateKey,
+        VAPID_SUBJECT,
+      }),
+    ).toMatchObject({
+      VAPID_PUBLIC_KEY: publicKey,
+      VAPID_PRIVATE_KEY: privateKey,
+      VAPID_SUBJECT,
+    });
+  });
+
+  it('leaves web push off when all three are empty', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      VAPID_PUBLIC_KEY: '',
+      VAPID_PRIVATE_KEY: '',
+      VAPID_SUBJECT: '',
+    });
+    expect(env.VAPID_PUBLIC_KEY).toBeUndefined();
+  });
+
+  it('refuses half a set', () => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, VAPID_PUBLIC_KEY: publicKey })).toContain(
+      'VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together',
+    );
+  });
+
+  it("refuses a public key that is not the private key's pair", () => {
+    const other = webPush.generateVAPIDKeys();
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        VAPID_PUBLIC_KEY: other.publicKey,
+        VAPID_PRIVATE_KEY: privateKey,
+        VAPID_SUBJECT,
+      }),
+    ).toContain('VAPID_PUBLIC_KEY: does not match VAPID_PRIVATE_KEY');
+  });
+
+  it('refuses swapped keys and a subject that is neither mailto: nor https, without echoing them', () => {
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      VAPID_PUBLIC_KEY: privateKey,
+      VAPID_PRIVATE_KEY: publicKey,
+      VAPID_SUBJECT: 'ops@example.com',
+    });
+    expect(message).toContain('VAPID_PUBLIC_KEY: must be a 65-byte base64url key');
+    expect(message).toContain('VAPID_PRIVATE_KEY: must be a 32-byte base64url key');
+    expect(message).toContain('VAPID_SUBJECT: must be a mailto: address or an https URL');
+    expect(message).not.toContain(privateKey);
+  });
+});
+
+describe('voice room settings (UL-441)', () => {
+  // Dummy values: a LiveKit secret must be at least 32 characters.
+  const livekit = {
+    LIVEKIT_URL: 'wss://voice.example.com',
+    LIVEKIT_API_KEY: 'test-key',
+    LIVEKIT_API_SECRET: 'test-only-livekit-secret-of-32-chars',
+    LIVEKIT_ROOM_PREFIX: 'staging',
+  };
+
+  it('accepts all four unset (voice off) and all four set', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).LIVEKIT_URL).toBeUndefined();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...livekit })).toMatchObject(livekit);
+  });
+
+  it('treats empty values as unset', () => {
+    const empty = {
+      LIVEKIT_URL: '',
+      LIVEKIT_API_KEY: '',
+      LIVEKIT_API_SECRET: '',
+      LIVEKIT_ROOM_PREFIX: '',
+    };
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...empty }).LIVEKIT_API_KEY).toBeUndefined();
+  });
+
+  it.each(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'LIVEKIT_ROOM_PREFIX'] as const)(
+    'refuses a partial set without %s, naming it and never a value',
+    (missing) => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, [missing]: undefined });
+      expect(message).toContain(`${missing}: is required together with`);
+      expect(message).not.toContain(livekit.LIVEKIT_API_SECRET);
+    },
+  );
+
+  it('accepts ws:// for a local server and refuses an http address', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'ws://localhost:7880' })
+        .LIVEKIT_URL,
+    ).toBe('ws://localhost:7880');
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'https://voice.example.com' }),
+    ).toContain('LIVEKIT_URL');
+  });
+
+  it.each(['Prod', 'prod:', 'pr od', '1prod', 'prod_eu', 'a'.repeat(33)])(
+    'refuses the room prefix %j at startup',
+    (prefix) => {
+      expect(
+        errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix }),
+      ).toContain('LIVEKIT_ROOM_PREFIX: must be lowercase letters');
+    },
+  );
+
+  it('accepts a room prefix like prod or eu-staging', () => {
+    for (const prefix of ['prod', 'eu-staging', 'dev2']) {
+      expect(
+        validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix })
+          .LIVEKIT_ROOM_PREFIX,
+      ).toBe(prefix);
+    }
+  });
+
+  it('refuses a secret shorter than LiveKit accepts', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_API_SECRET: 'short' });
+    expect(message).toContain('LIVEKIT_API_SECRET');
+    expect(message).not.toContain('short');
+  });
+});
+
+describe('validateEnv: object storage (UL-260)', () => {
+  const base = { DATABASE_URL, REDIS_URL, ...S3_ENV };
+
+  function storageError(raw: Record<string, unknown>): string {
+    try {
+      validateRawEnv(raw);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    throw new Error('expected validateEnv to throw');
+  }
+
+  it.each(Object.keys(S3_ENV))('refuses to start without %s', (name) => {
+    const rest = Object.fromEntries(Object.entries(S3_ENV).filter(([key]) => key !== name));
+    expect(storageError({ DATABASE_URL, REDIS_URL, ...rest })).toContain(name);
+    expect(storageError({ DATABASE_URL, REDIS_URL, ...S3_ENV, [name]: '' })).toContain(name);
+  });
+
+  it('names every missing S3 variable at once', () => {
+    const message = storageError({ DATABASE_URL, REDIS_URL });
+    for (const name of Object.keys(S3_ENV)) expect(message).toContain(name);
+  });
+
+  it.each([
+    ['S3_ENDPOINT', 'ftp://127.0.0.1:58333'],
+    ['S3_ENDPOINT', 'http://127.0.0.1:58333/?x=1'],
+    ['S3_PUBLIC_ENDPOINT', 'not a url'],
+    ['S3_PUBLIC_ENDPOINT', 'https://files.example.test/#frag'],
+    ['S3_BUCKET', 'Has_Upper'],
+    ['S3_BUCKET', 'ab'],
+    ['S3_BUCKET', '-starts-with-dash'],
+    ['S3_FORCE_PATH_STYLE', 'yes'],
+  ])('rejects %s=%s, naming the variable', (name, value) => {
+    expect(storageError({ ...base, [name]: value })).toContain(name);
+  });
+
+  it('keeps a path prefix on the public endpoint', () => {
+    expect(
+      validateRawEnv({ ...base, S3_PUBLIC_ENDPOINT: 'https://app.example.test/s3' })
+        .S3_PUBLIC_ENDPOINT,
+    ).toBe('https://app.example.test/s3');
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['', false],
+  ])('parses S3_FORCE_PATH_STYLE %j', (value, expected) => {
+    expect(validateRawEnv({ ...base, S3_FORCE_PATH_STYLE: value }).S3_FORCE_PATH_STYLE).toBe(
+      expected,
+    );
+  });
+
+  it('never prints the secret key', () => {
+    const secret = 'a-secret-that-must-not-leak';
+    const message = storageError({ ...base, S3_SECRET_ACCESS_KEY: secret, S3_BUCKET: 'X' });
+    expect(message).not.toContain(secret);
+  });
+});
+
+describe('FILE_DOWNLOAD_URL_TTL_SECONDS (UL-273)', () => {
+  const base = { DATABASE_URL, REDIS_URL };
+
+  it('takes a short lifetime for the e2e stand', () => {
+    expect(validateEnv({ ...base, FILE_DOWNLOAD_URL_TTL_SECONDS: '5' })).toMatchObject({
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 5,
+    });
+  });
+
+  it.each(['0', '301', '1.5', 'soon'])('refuses %j', (value) => {
+    expect(() => validateEnv({ ...base, FILE_DOWNLOAD_URL_TTL_SECONDS: value })).toThrow(
+      /FILE_DOWNLOAD_URL_TTL_SECONDS/,
+    );
+  });
+});
+
+describe('trusted proxy settings (UL-476)', () => {
+  it('leaves both unset by default and treats empty values as unset', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: '',
+      API_TRUSTED_PROXY_HOPS: '',
+    });
+    expect(env.API_TRUSTED_PROXIES).toBeUndefined();
+    expect(env.API_TRUSTED_PROXY_HOPS).toBeUndefined();
+  });
+
+  it('accepts addresses, ranges and names, and coerces the hop count', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: 'loopback, uniquelocal,173.245.48.0/20,2400:cb00::/32,10.1.2.3',
+      API_TRUSTED_PROXY_HOPS: '3',
+    });
+    expect(env.API_TRUSTED_PROXY_HOPS).toBe(3);
+  });
+
+  it.each([['true'], ['10.0.0.0/33'], ['10.0.0.0/8/1'], ['example.test'], [' , ']])(
+    'stops at startup on the list %s',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXIES: value })).toContain(
+        'API_TRUSTED_PROXIES',
+      );
+    },
+  );
+
+  it.each([['0'], ['11'], ['1.5'], ['all']])('stops at startup on %s hops', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXY_HOPS: value })).toContain(
+      'API_TRUSTED_PROXY_HOPS',
+    );
+  });
+});
+
+describe('GitHub App (UL-312)', () => {
+  // Generated per run: never a real App key.
+  const pair = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  });
+  const app = {
+    GITHUB_APP_ID: '424242',
+    GITHUB_APP_PRIVATE_KEY: pair.privateKey,
+    GITHUB_APP_WEBHOOK_SECRET: 'unit-webhook-secret-5e18-0123456789abcdef',
+  };
+  const keyBody = pair.privateKey.split('\n')[1] ?? '';
+
+  it('accepts the three variables and keeps the key as a PEM with real line breaks', () => {
+    const env = validateEnv({ DATABASE_URL, REDIS_URL, ...app });
+    expect(env.GITHUB_APP_ID).toBe('424242');
+    expect(env.GITHUB_APP_PRIVATE_KEY).toBe(pair.privateKey.trim());
+    expect(env.GITHUB_APP_WEBHOOK_SECRET).toBe(app.GITHUB_APP_WEBHOOK_SECRET);
+  });
+
+  it.each([
+    ['\\n escapes on one line', pair.privateKey.trim().replace(/\n/g, '\\n')],
+    ['CRLF line breaks', pair.privateKey.replace(/\n/g, '\r\n')],
+    ['surrounding space', `\n  ${pair.privateKey}  \n`],
+  ])('normalizes a key with %s', (_label, value) => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: value })
+        .GITHUB_APP_PRIVATE_KEY,
+    ).toBe(pair.privateKey.trim());
+  });
+
+  it('accepts a PKCS#8 key too, as its PKCS#1 form', () => {
+    const pkcs8 = createPrivateKey(pair.privateKey).export({ type: 'pkcs8', format: 'pem' });
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: pkcs8 })
+        .GITHUB_APP_PRIVATE_KEY,
+    ).toBe(pair.privateKey.trim());
+  });
+
+  it.each([
+    ['double quotes', `"${pair.privateKey.trim().replace(/\n/g, '\\n')}"`],
+    ['single quotes', `'${pair.privateKey.trim()}'`],
+    [
+      'an openssl Bag Attributes header',
+      `Bag Attributes\n    friendlyName: dev\n${createPrivateKey(pair.privateKey).export({
+        type: 'pkcs8',
+        format: 'pem',
+      })}`,
+    ],
+  ])('hands the App the bare PKCS#1 PEM of a key in %s', (_label, value) => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: value })
+        .GITHUB_APP_PRIVATE_KEY,
+    ).toBe(pair.privateKey.trim());
+  });
+
+  it.each(['', undefined])('leaves the integration off when none is set (%j)', (value) => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      GITHUB_APP_ID: value,
+      GITHUB_APP_PRIVATE_KEY: value,
+      GITHUB_APP_WEBHOOK_SECRET: value,
+    });
+    expect(env.GITHUB_APP_ID).toBeUndefined();
+    expect(env.GITHUB_APP_PRIVATE_KEY).toBeUndefined();
+    expect(env.GITHUB_APP_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it.each(Object.keys(app))('refuses to start without %s when the others are set', (name) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, [name]: '' });
+    expect(message).toContain(`${name}: is required together with the other GITHUB_APP_*`);
+    expect(message).not.toContain(keyBody);
+    expect(message).not.toContain(app.GITHUB_APP_WEBHOOK_SECRET);
+  });
+
+  it.each([
+    ['not a key', 'unit-not-a-pem-5e18'],
+    ['the public key', pair.publicKey],
+    ['a truncated key', pair.privateKey.slice(0, 400)],
+    [
+      'an EC key',
+      generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+      }),
+    ],
+  ])('rejects %s, naming the variable and never echoing the value', (_label, value) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: value });
+    expect(message).toContain(
+      'GITHUB_APP_PRIVATE_KEY: must be the PEM RSA private key GitHub generated for the App',
+    );
+    expect(message).not.toContain('PRIVATE KEY-----');
+    expect(message).not.toContain('PUBLIC KEY-----');
+    expect(message).not.toContain(keyBody);
+    expect(message).not.toContain(value);
+  });
+
+  it.each(['Iv23unitClientId', '12.5', '-424242'])(
+    'rejects GITHUB_APP_ID %s, naming the variable but not the value',
+    (value) => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_ID: value });
+      expect(message).toContain('GITHUB_APP_ID: must be the numeric App ID');
+      expect(message).not.toContain(value);
+    },
+  );
+
+  it('rejects a short webhook secret without printing it', () => {
+    const value = 'unit-short-secret-5e18';
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_WEBHOOK_SECRET: value });
+    expect(message).toContain('GITHUB_APP_WEBHOOK_SECRET: must be at least 32 characters');
+    expect(message).not.toContain(value);
   });
 });

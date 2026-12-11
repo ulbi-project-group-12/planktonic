@@ -39,14 +39,23 @@ targets:
     type: application
     platform: iOS
     sources:
-      - App
+      - path: App
+        # The Info.plist files are build settings, never resources (INFOPLIST_FILE below).
+        excludes:
+          - 'Info*.plist'
     dependencies:
       - package: AppCore
     settings:
+      # Set here, not in Config/*.xcconfig: XcodeGen finds App/Info.plist and writes it into the
+      # target's settings, which beat the xcconfig. Merged into the generated Info.plist: the
+      # environment keys and the localizations. Debug adds the ATS exception for the local api
+      # (App/Info-Dev.plist); Staging and Release have none (scripts/check-ats.sh).
+      configs:
+        Debug:
+          INFOPLIST_FILE: App/Info-Dev.plist
       base:
-        GENERATE_INFOPLIST_FILE: YES
-        # Merged into the generated one: the environment keys and the localizations.
         INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: $(APP_DISPLAY_NAME)

@@ -17,9 +17,12 @@ import { SessionRepository } from '../../src/modules/auth/session/session.reposi
 import { EmailLinkRepository } from '../../src/modules/auth/email-link/email-link.repository.js';
 import { EmailVerificationRepository } from '../../src/modules/auth/email-verification/email-verification.repository.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { GoogleAccountRepository } from '../../src/modules/auth/google/google.repository.js';
+import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import type { RateLimitDecision } from '../../src/core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../src/core/rate-limit/rate-limiter.js';
+import { SettingsTestingModule } from '../../src/core/settings/settings.testing.js';
 
 const request: RegisterRequest = {
   name: 'Ada',
@@ -41,7 +44,7 @@ let app: INestApplication | undefined;
 let baseUrl: string;
 
 beforeAll(async () => {
-  const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+  const moduleRef = await Test.createTestingModule({ imports: [AuthModule, SettingsTestingModule] })
     .overrideProvider(PasswordBreachService)
     .useValue({ isBlocked })
     .overrideProvider(RegisterRepository)
@@ -59,6 +62,10 @@ beforeAll(async () => {
     .overrideProvider(RateLimiter)
     .useValue({ consume })
     .overrideProvider(GithubOAuthRepository)
+    .useValue({})
+    .overrideProvider(GoogleAccountRepository)
+    .useValue({})
+    .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
     .useValue({})

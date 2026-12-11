@@ -1,5 +1,6 @@
 import { SessionClient } from '../session/session-client.js';
-import { HttpException, Injectable, Optional } from '@nestjs/common';
+import { randomUUIDv7 } from 'node:crypto';
+import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DEFAULT_LOCALE,
@@ -12,10 +13,15 @@ import {
   type TwoFactorStatusResponse,
 } from '@app/contracts';
 import { verify } from 'argon2';
-import { decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
+import { appPublicUrl, decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
-import { productName } from '../../../core/mail/product-name.js';
+import { letterLocale } from '../../../core/mail/mail-locale.js';
+import { MailService } from '../../../core/mail/mail.service.js';
+import { twoFactorNoticeLetter } from '../../../core/mail/templates/two-factor-notice.js';
+import type { TwoFactorNoticeEvent } from '../../../core/mail/messages/two-factor-notice.copy.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { settingsProductName } from '../../../core/settings/settings.product-name.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
 import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import type { AuthenticatedUser } from '../auth.request.js';
@@ -23,7 +29,11 @@ import { safeNextPath } from '../email-link/next-path.js';
 import { LoginAttemptsConnection } from '../login/login-attempts.connection.js';
 import type { AttemptOutcome } from '../login/login-attempts.store.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
-import { LoginChallengeKind, preparePasswordLoginChallenge } from './login-challenge.js';
+import {
+  LoginChallengeKind,
+  prepareExternalLoginChallenge,
+  preparePasswordLoginChallenge,
+} from './login-challenge.js';
 import { generateTotpSecret, matchTotpStep } from './totp.js';
 import {
   backupCodeHash,
@@ -85,12 +95,16 @@ function tooManyTwoFactorAttempts(retryAfterMs: number): HttpException {
 
 @Injectable()
 export class TwoFactorService {
+  private readonly logger = new Logger(TwoFactorService.name);
+
   constructor(
     private readonly repository: TwoFactorRepository,
     private readonly sessions: SessionIssuer,
     private readonly attempts: LoginAttemptsConnection,
     private readonly limiter: RateLimiter,
     private readonly config: ConfigService<Env, true>,
+    private readonly mail: MailService,
+    private readonly settings: SettingsService,
     // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
   ) {}
@@ -135,7 +149,7 @@ export class TwoFactorService {
       encryptTotpSecret(secret, encryptionKey),
     );
     if (!saved) throw apiError(409, 'auth.two_factor_already_enabled');
-    const issuer = await productName(this.config.get('PRODUCT_NAME', { infer: true }));
+    const issuer = await settingsProductName(this.settings);
     const label = encodeURIComponent(`${issuer}:${row.email}`);
     const otpauthUrl =
       `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}` +
@@ -147,6 +161,7 @@ export class TwoFactorService {
     user: AuthenticatedUser,
     code: string,
     currentSessionId: string,
+    acceptLanguage?: string,
   ): Promise<TwoFactorSetupConfirmResponse> {
     const encryptionKey = this.encryptionKey();
     const row = await this.requireUser(user.id);
@@ -181,23 +196,48 @@ export class TwoFactorService {
       );
     }
     for (const sessionId of revokedSessionIds) this.sockets?.disconnectSession(sessionId);
+    this.notify('enabled', user.id, currentSessionId, acceptLanguage);
     return { recoveryCodes };
   }
 
-  async disable(user: AuthenticatedUser, password: string, code: string): Promise<void> {
+  async disable(
+    user: AuthenticatedUser,
+    password: string,
+    code: string,
+    currentSessionId: string,
+    acceptLanguage?: string,
+  ): Promise<void> {
     const row = await this.requireEnabledUser(user.id);
+    // Refused before any factor is spent; the repository checks again under the row lock.
+    if (row.platformRole !== null) throw apiError(409, 'platform.two_factor_locked');
     await this.consumeAttemptBudget('two-factor:manage:user', user.id, MANAGE_ATTEMPT_LIMITS);
     await this.requirePassword(row, password);
     await this.requireSecondFactor(row, code);
     // Bound to the verified setting: if it was replaced meanwhile, the new one stays enabled.
-    const disabled = await this.repository.disable(user.id, row.totpSecretEncrypted);
-    if (!disabled) throw apiError(409, 'auth.two_factor_not_enabled');
+    const result = await this.repository.disable(user.id, row.totpSecretEncrypted);
+    if (result === 'platform_admin') throw apiError(409, 'platform.two_factor_locked');
+    if (result === 'changed') throw apiError(409, 'auth.two_factor_not_enabled');
+    this.notify('disabled', user.id, currentSessionId, acceptLanguage);
+  }
+
+  /**
+   * Step-up (UL-544, the mechanism UL-484 can reuse): a fresh authenticator code or one recovery
+   * code from a signed-in user, with its own attempt budget. True when the code is right; a used
+   * TOTP step and a used recovery code are spent exactly as at sign-in, so neither replays. 409 when
+   * 2FA is off, 429 once the budget is spent. The caller decides what a wrong code means.
+   */
+  async verifyStepUp(userId: string, code: string): Promise<boolean> {
+    const row = await this.requireEnabledUser(userId);
+    await this.consumeAttemptBudget('two-factor:step-up:user', userId, MANAGE_ATTEMPT_LIMITS);
+    return this.verifySecondFactor(row, code);
   }
 
   async regenerateRecoveryCodes(
     user: AuthenticatedUser,
     password: string,
     code: string,
+    currentSessionId: string,
+    acceptLanguage?: string,
   ): Promise<TwoFactorSetupConfirmResponse> {
     const encryptionKey = this.encryptionKey();
     const row = await this.requireEnabledUser(user.id);
@@ -211,13 +251,88 @@ export class TwoFactorService {
       recoveryCodes.map((recoveryCode) => backupCodeHash(user.id, recoveryCode, encryptionKey)),
     );
     if (!replaced) throw apiError(409, 'auth.two_factor_not_enabled');
+    this.notify('recovery-codes-reissued', user.id, currentSessionId, acceptLanguage);
     return { recoveryCodes };
+  }
+
+  /**
+   * The "your second factor changed" letter (UL-485), after the answer and never in it: mail
+   * latency must not hold the operation, and a lost letter is only noise — the change itself
+   * has already committed. OWASP wants factor changes reported out-of-band, so the owner learns
+   * of a hijack before losing access.
+   */
+  private notify(
+    event: TwoFactorNoticeEvent,
+    userId: string,
+    sessionId: string,
+    acceptLanguage: string | undefined,
+  ): void {
+    // The time of the change, taken before the reads below so the letter does not show their delay.
+    const when = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    void this.sendNotice(event, userId, sessionId, acceptLanguage, when).catch(() => {
+      this.logger.warn(`Two-factor notice (${event}) of user=${userId} could not be sent`);
+    });
+  }
+
+  private async sendNotice(
+    event: TwoFactorNoticeEvent,
+    userId: string,
+    sessionId: string,
+    acceptLanguage: string | undefined,
+    when: string,
+  ): Promise<void> {
+    // Without a real transport there is nowhere to notify through; the change stands regardless.
+    if (!this.mail.enabled) return;
+    const [row, session] = await Promise.all([
+      this.repository.findUser(userId),
+      this.repository.findSessionDevice(sessionId),
+    ]);
+    if (!row) return;
+    const deviceParts = [session?.browser, session?.os].filter((part) => part);
+    const origin = appPublicUrl({
+      APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
+    });
+    // users_locale_check constrains the column, so the string the verifier read is a Locale.
+    const rendered = twoFactorNoticeLetter(
+      letterLocale(row.locale as Locale | null, acceptLanguage),
+      {
+        event,
+        when,
+        device: deviceParts.length > 0 ? deviceParts.join(', ') : null,
+        securityUrl: `${origin}/settings/security`,
+        logoUrl: `${origin}/brand/logo-light-640.png`,
+        productName: await settingsProductName(this.settings),
+      },
+    );
+    const kind = `two-factor-${event}`;
+    await this.mail.send(kind, {
+      to: row.email,
+      ...rendered,
+      // No natural entity id exists for these one-off operations; a fresh key per letter only
+      // deduplicates the transport's own retries of this very send.
+      idempotencyKey: `${kind}/${randomUUIDv7()}`,
+    });
   }
 
   /** Creates the half-authenticated ticket after a password login has verified the password. */
   async createLoginChallenge(userId: string, passwordHash: string): Promise<string> {
     const { ticket, challenge } = preparePasswordLoginChallenge(userId, passwordHash);
     await this.repository.createLoginChallenge(challenge);
+    return ticket;
+  }
+
+  /**
+   * The half-authenticated ticket after an external provider (Google, Apple, GitHub) proved the
+   * identity. Its completion issues the session only while the verified second factor is still
+   * the enabled one, like the email-link challenge: there is no password to re-check. `nextPath`
+   * is the return address the flow kept (GitHub's web redirect); the completion sanitizes it.
+   */
+  async createExternalLoginChallenge(
+    userId: string,
+    nextPath: string | null = null,
+  ): Promise<string> {
+    const { ticket, challenge } = prepareExternalLoginChallenge(userId);
+    await this.repository.createLoginChallenge({ ...challenge, nextPath });
     return ticket;
   }
 
@@ -279,6 +394,7 @@ export class TwoFactorService {
           client,
         );
       } else {
+        // EMAIL_LINK and EXTERNAL (UL-526): no password to re-check, only the second factor.
         session = await this.sessions.issueForEmailLink(
           challenge.userId,
           userAgent,

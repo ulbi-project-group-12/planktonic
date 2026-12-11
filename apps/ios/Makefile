@@ -68,9 +68,10 @@ project: product-config
 	cd "$(IOS_PROJECT_DIR)" && xcodegen generate --quiet
 
 # Build for the simulator (Debug unless CONFIGURATION says otherwise). No simulator has to exist
-# or boot.
+# or boot. Then check that only Debug carries the ATS exception (scripts/check-ats.sh).
 build: project
 	$(IOS_XCODEBUILD) build -configuration "$(CONFIGURATION)" -destination "generic/platform=iOS Simulator"
+	@sh scripts/check-ats.sh "$(IOS_APP)" "$(CONFIGURATION)"
 
 # One command from a clean checkout to the app on screen: build, boot a simulator, install, launch.
 run: build

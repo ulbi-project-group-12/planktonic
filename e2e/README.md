@@ -81,12 +81,78 @@ workspace list and the profile with names from `apps/web/messages/ru`, then swit
 in the header and checks that the choice is saved in the profile, survives a reload and follows
 the account into a fresh browser (UL-467). Files named `*.ru.spec.ts` run only in that project.
 
+`tests/file-access.spec.ts` covers who may download a file of a private channel (UL-273), over the
+api with both seed users: someone outside the channel gets 403, a member removed from it gets 403
+on a new download request, and a link past its lifetime serves nothing. `scripts/e2e.mjs` sets
+`FILE_DOWNLOAD_URL_TTL_SECONDS=5` for the stand, so the last case waits seconds, not two minutes.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to
 the state file. That is necessary because refresh tokens rotate on every refresh; without it only
 the first test could reuse the file. The explicit auth-flow test uses `@playwright/test` directly
 and overrides the state with an empty one because its subject is the login form itself.
+
+## Two users on two api instances (UL-197)
+
+The technical spec asks to check users who are connected to different backend instances. Tests
+named `*.multi.spec.ts` do that on a stand of their own, the realtime compose stack: two api
+replicas and the built web app behind Traefik with the sticky cookie `io_srv`, the topology of
+production (architecture §4.1). The ordinary `pnpm e2e` run never picks them up.
+
+```bash
+pnpm --filter @app/e2e exec playwright install chromium   # once per machine
+pnpm e2e:multi                                            # build, start, migrate, seed, test
+pnpm e2e:multi -- --headed                                # Playwright arguments pass through
+pnpm e2e:multi down                                       # stop it, delete its volumes and images
+```
+
+`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api web traefik`
+under the compose project `app-e2e-multi`, so the stand has its own containers, volumes and
+database and never touches your `app` stack or the `pnpm e2e` database. It publishes Traefik on
+`127.0.0.1:58491` (Postgres `55291`, Redis `56291`, Mailpit `51291`/`58591`); override with
+`E2E_MULTI_TRAEFIK_PORT` and the other `E2E_MULTI_*_PORT` variables, or the project name with
+`E2E_MULTI_PROJECT`. Every variable compose interpolates is set by the script, so your `.env` does
+not change the stand. The first run builds the api and web images (several minutes); the stand
+stays up after a run, so the next one only rebuilds what changed and migrates and seeds again.
+It runs `playwright.multi.config.ts`: no dev servers, `baseURL` is the stand's Traefik
+(`E2E_MULTI_BASE_URL`), and the report goes to `playwright-report/multi/`.
+
+`tests/two-instances.multi.spec.ts` holds two users in one test, each in an isolated
+`BrowserContext` (own cookies, localStorage and sessionStorage; no shared `storageState` file):
+
+1. `openOnDistinctInstances` in `support/instances.ts` opens the contexts and binds each to a
+   replica before its first page loads. A context calls `GET /api/health` through its own cookie
+   jar; Traefik answers from the next replica in round robin, sets `io_srv`, and the body names
+   the replica (`instanceId`). If the replica is already taken by the other context, the helper
+   drops that context's `io_srv` and asks again, up to 8 times.
+2. The owner and the member from the seed sign in through the real form.
+3. The test checks that the two `io_srv` values and the two `instanceId` values differ, and that
+   after signing in each context still has the same cookie and both the page's own `fetch` and the
+   context's request client reach the same replica.
+
+`tests/demo-1.multi.spec.ts` is demo 1, the phase 5 exit scenario (UL-198), on the same stand:
+the owner creates a workspace and its invitation link, the member joins through it, the owner
+creates a project; then the owner creates a private channel, invites the member, both exchange
+messages live across the two replicas, and after the owner removes the member, the member's open
+page loses the channel (and a reload does not bring it back). Each part is a `test.step`, so a
+failure names the step. Known gap: nothing can add a second person to a new project yet (no
+project members UI or API), so the channel part runs in the seed project `DEV` of workspace `dev`.
+Before calling it stable, run it ten times in a row:
+
+```bash
+pnpm e2e:multi -- --repeat-each=10 demo-1
+```
+
+In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
+uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs
+when it fails. Like `e2e`, it is not a required check.
+
+Tests that build on it (UL-198 and later) call `openOnDistinctInstances(browser, 2, { baseURL,
+locale })`, sign each page in, act in one browser and expect the result in the other: an event
+that reaches a browser bound to the other replica has crossed instances through the Redis
+adapter. Close the contexts after the test. Data created by one test stays in the stand's
+database, so generate unique names as everywhere else.
 
 ## Rules for new tests
 
@@ -135,7 +201,8 @@ lead has seen it run stably for about a week.
 
 To keep CI cheap the `e2e` job runs on a pull request only when the `e2e-changes` job finds a
 change it covers (`scripts/e2e-changed.mjs`, tested in `pnpm test:root`): `apps/`, `packages/`,
-`e2e/`, `scripts/e2e.mjs`, the CI workflow and setup action, or what installs the workspace
+`e2e/`, `scripts/e2e.mjs` and its helper `scripts/e2e-run.mjs`, the multi-instance stand
+(`scripts/e2e-multi.mjs`, `compose.yaml`, `.dockerignore`), the CI workflow and setup action, or what installs the workspace
 (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `turbo.json`, `.nvmrc`). Markdown never
 counts, and a file renamed out of a covered path counts by its old path. A docs-only pull request
 shows `e2e` as skipped. Every push to `main` runs it. The Chromium download is cached per Playwright version; a cache hit still installs the system libraries it needs.

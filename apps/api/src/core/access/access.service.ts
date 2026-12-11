@@ -5,8 +5,33 @@ import type {
   ProjectRole,
   WsRole,
 } from '../../generated/prisma/enums.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { AccessRepository } from './access.repository.js';
+import {
+  type PlatformAccess,
+  type PlatformPermission,
+  platformRoles,
+} from './platform-permissions.js';
 import { apiError } from '../errors/api-error.js';
+import { ActorContext } from './actor-context.js';
+
+/** The permissions an impersonation session keeps (ADR-0007 §7.3, §7.7): reading only. */
+const IMPERSONATION_READS: ReadonlySet<string> = new Set([
+  'workspace.read',
+  'workspace.member.list',
+  'project.read',
+  'project.task.read',
+  'channel.read',
+]);
+
+/**
+ * `sessionId`: the session of the request, whose Admin Mode counts. `adminMode: 'optional'` skips
+ * that check, only for the routes that open, show and close the mode itself.
+ */
+export interface PlatformAccessOptions {
+  sessionId?: string;
+  adminMode?: 'required' | 'optional';
+}
 
 const OWNER = 'OWNER' satisfies WsRole;
 const ADMIN = 'ADMIN' satisfies WsRole;
@@ -36,8 +61,11 @@ export type Permission =
   | 'project.update'
   | 'project.task.read'
   | 'project.task.write'
+  | 'project.decision.read'
+  | 'project.decision.write'
   | 'channel.read'
   | 'channel.message.send'
+  | 'channel.message.pin'
   | 'channel.create'
   | 'channel.manage';
 
@@ -94,6 +122,27 @@ export class AccessService {
     return this.repository.findWorkspaceRole(user.id, workspaceId);
   }
 
+  /**
+   * The platform level of ADR-0007 §2. Deny by default (P-1): an unknown permission, a missing or
+   * deactivated account and an account without a platform role are all `hidden`. The role is read
+   * from the database, not from the token, so revoking it takes effect on the next request.
+   */
+  async platformAccess(
+    user: { id: string },
+    permission: string,
+    { sessionId, adminMode = 'required' }: PlatformAccessOptions = {},
+  ): Promise<PlatformAccess> {
+    if (!Object.hasOwn(platformRoles, permission)) return 'hidden';
+    const allowed: readonly string[] = platformRoles[permission as PlatformPermission];
+    const account = await this.repository.findPlatformAccount(user.id, sessionId);
+    if (!account?.platformRole || !allowed.includes(account.platformRole)) return 'hidden';
+    if (account.totpEnabledAt === null) return 'two_factor_required';
+    if (adminMode === 'optional') return 'granted';
+    // Admin Mode (ADR-0007 §4): only the session that re-entered its code, and only until then.
+    const until = account.adminModeUntil;
+    return until !== null && until.getTime() > Date.now() ? 'granted' : 'admin_mode_required';
+  }
+
   async projectReadScope(
     user: { id: string },
     workspaceId: string,
@@ -104,6 +153,9 @@ export class AccessService {
   }
 
   async can(user: { id: string }, permission: string, scope: AccessScope = {}): Promise<boolean> {
+    // ADR-0007 §7.7: an impersonation session inherits no right beyond reading, whatever the
+    // user's role (a WS OWNER's admin actions included), so no GET can expose one either.
+    if (ActorContext.isImpersonating() && !IMPERSONATION_READS.has(permission)) return false;
     if (permission === 'project.read' || permission === 'project.update') {
       const { workspaceId, projectId } = scope;
       if (!workspaceId || !projectId) return false;
@@ -143,6 +195,19 @@ export class AccessService {
         : this.canReadTaskFacts(workspaceRole, projectRole);
     }
 
+    if (permission === 'project.decision.read' || permission === 'project.decision.write') {
+      const { workspaceId, projectId } = scope;
+      if (!workspaceId || !projectId) return false;
+      const workspaceRole = await this.getWorkspaceRole(user, workspaceId);
+      const projectRole =
+        workspaceRole === null
+          ? null
+          : await this.repository.findProjectRole(user.id, workspaceId, projectId);
+      return permission === 'project.decision.write'
+        ? this.canWriteDecisionFacts(workspaceRole, projectRole)
+        : this.canReadDecisionFacts(workspaceRole, projectRole);
+    }
+
     if (permission === 'channel.read') {
       const channel =
         scope.channel ??
@@ -164,6 +229,19 @@ export class AccessService {
             channel.id,
             channel.workspaceId,
           )))
+      );
+    }
+
+    if (permission === 'channel.message.pin') {
+      // Pinning and unpinning (ADR-0002 §7, UL-248): anyone who can read an active channel. Unlike
+      // sending, a `DM` whose peer left still allows it.
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      return (
+        channel !== null &&
+        channel.archivedAt === null &&
+        (await this.canReadChannel(user, channel))
       );
     }
 
@@ -270,6 +348,20 @@ export class AccessService {
     return this.canReadTaskFacts(workspaceRole, projectRole);
   }
 
+  /**
+   * Decisions are project content, like tasks (UL-377): project membership plus active workspace
+   * membership. Workspace administrators without a project membership manage the project but do
+   * not read what its team decided.
+   */
+  canReadDecisionFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return workspaceRole !== null && projectRole !== null;
+  }
+
+  /** Any project member may save a decision; the source message adds its own read check. */
+  canWriteDecisionFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return this.canReadDecisionFacts(workspaceRole, projectRole);
+  }
+
   /** The `project.create` row of the matrix for a role already read under a row lock. */
   canCreateProject(role: WsRole | null): boolean {
     return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
@@ -300,6 +392,8 @@ export class AccessService {
     channelRole,
   }: ChannelAccessFacts): boolean {
     if (workspaceRole === null) return false;
+    // ADR-0007 §7.4: an impersonation session never reads PRIVATE, DM or GROUP.
+    if (channel.type !== 'PUBLIC' && ActorContext.isImpersonating()) return false;
     if (channel.type === 'PUBLIC') {
       return channel.projectId !== null && projectRole !== null;
     }
@@ -424,7 +518,12 @@ export class AccessService {
     projectId?: string,
   ): Promise<string[]> {
     if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
-    const rows = await this.repository.listReadableChannelIds(user.id, workspaceId, projectId);
+    const rows = await this.repository.listReadableChannelIds(
+      user.id,
+      workspaceId,
+      projectId,
+      ActorContext.isImpersonating(),
+    );
     return rows.map(({ id }) => id);
   }
 
@@ -433,7 +532,10 @@ export class AccessService {
    * deactivated account. Used to tell which channels a removal took away (`channel:removed`).
    */
   async listAllReadableChannelIds(user: { id: string }): Promise<string[]> {
-    const rows = await this.repository.listAllReadableChannelIds(user.id);
+    const rows = await this.repository.listAllReadableChannelIds(
+      user.id,
+      ActorContext.isImpersonating(),
+    );
     return rows.map(({ id }) => id);
   }
 
@@ -445,6 +547,32 @@ export class AccessService {
    */
   async listReaderSessionIds(channelId: string): Promise<string[]> {
     const rows = await this.repository.listReaderSessionIds(channelId);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * The ids among `userIds` that may read the channel right now, by the ADR-0002 §4 rule every
+   * list and event recipient uses: who a mention may notify (UL-234). Pass the transaction's
+   * client to decide inside it. No query for an empty list.
+   */
+  async filterChannelReaders(
+    channelId: string,
+    userIds: readonly string[],
+    client?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const rows = await this.repository.filterChannelReaders(channelId, userIds, client);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Ids of the live sessions of the active users who may read the tasks of the project right now
+   * (`project.task.read`): the recipients of task events (UL-285), read per event after the commit
+   * like `listReaderSessionIds` (ADR-0006), so a former project member gets nothing. With
+   * `channelId`, only those who may also read that channel (one query, one snapshot).
+   */
+  async listProjectTaskReaderSessionIds(projectId: string, channelId?: string): Promise<string[]> {
+    const rows = await this.repository.listProjectTaskReaderSessionIds(projectId, channelId);
     return rows.map(({ id }) => id);
   }
 }

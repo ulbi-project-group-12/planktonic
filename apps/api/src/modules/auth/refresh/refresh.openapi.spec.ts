@@ -10,10 +10,13 @@ import { SessionRepository } from '../session/session.repository.js';
 import { EmailLinkRepository } from '../email-link/email-link.repository.js';
 import { EmailVerificationRepository } from '../email-verification/email-verification.repository.js';
 import { GithubOAuthRepository } from '../github/github.repository.js';
+import { GoogleAccountRepository } from '../google/google.repository.js';
+import { AppleAccountRepository } from '../apple/apple.repository.js';
 import { TwoFactorRepository } from '../two-factor/two-factor.repository.js';
+import { SettingsTestingModule } from '../../../core/settings/settings.testing.js';
 
 it('documents the refresh request and responses', async () => {
-  const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+  const moduleRef = await Test.createTestingModule({ imports: [AuthModule, SettingsTestingModule] })
     .overrideProvider(RegisterRepository)
     .useValue({})
     .overrideProvider(LoginRepository)
@@ -27,6 +30,10 @@ it('documents the refresh request and responses', async () => {
     .overrideProvider(EmailVerificationRepository)
     .useValue({})
     .overrideProvider(GithubOAuthRepository)
+    .useValue({})
+    .overrideProvider(GoogleAccountRepository)
+    .useValue({})
+    .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
     .useValue({})

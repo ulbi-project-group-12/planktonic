@@ -105,7 +105,7 @@ export class SendMessageError extends Error {
  */
 export async function sendMessage(
   channelId: string,
-  payload: CreateMessageBody,
+  payload: Pick<CreateMessageBody, 'clientMsgId' | 'body'>,
 ): Promise<MessageResponse> {
   let res: Response;
   try {

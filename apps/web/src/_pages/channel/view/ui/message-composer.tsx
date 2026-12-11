@@ -1,25 +1,61 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
-import { LoaderCircle, Lock, Send } from 'lucide-react';
+import {
+  type RefObject,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from 'react';
+import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
+import { useChannelMembers } from '@/entities/channel';
+import { useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
-import { Button } from '@/shared/ui';
+import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
+import { Button, Tooltip } from '@/shared/ui';
 import {
   addPendingChannelSend,
   setChannelDraft,
+  setChannelMentions,
   useComposerDraft,
+  useComposerMentions,
   usePendingChannelSends,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
+import {
+  encodeMentions,
+  filterMentionCandidates,
+  findMentionTrigger,
+  HERE_PICK_ID,
+  insertMention,
+  keepPresentPicks,
+  type MentionCandidate,
+  withMentionLabels,
+} from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
+import { isTypingChange, useTypingSender } from '../model/typing';
 import { ComposerToolbar } from './composer-toolbar';
+import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
 
 // The counter appears at 80% of the limit (3200 of 4000).
 const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
 const MIN_HEIGHT_PX = 60;
 const MAX_HEIGHT_PX = 160;
+// The `@` suggestions reuse a roster read this recent instead of fetching it for every `@`.
+const ROSTER_STALE_MS = 60_000;
+
+/**
+ * Who the `@` suggestions offer (UL-253). A project channel loads its roster (the whole project
+ * for a PUBLIC channel) when the first `@` is typed; a DM or group passes its participants.
+ */
+export type MentionSource =
+  | { kind: 'channel'; workspaceSlug: string }
+  | { kind: 'people'; people: readonly MentionCandidate[]; offerHere: boolean };
 
 interface MessageComposerProps {
   channelId: string;
@@ -29,6 +65,19 @@ interface MessageComposerProps {
   onSend?: () => void;
   /** Receives the message textarea, so the feed can return focus to it. */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Receives the composer's file queue, so files dropped on the channel area join it (UL-271). */
+  addFilesRef?: RefObject<((files: Iterable<File>) => void) | null>;
+  /**
+   * Where the draft and the unconfirmed sends live; the channel id by default. The thread panel
+   * (UL-243) passes the thread's own key, so a reply draft and the channel draft never mix.
+   */
+  draftKey?: string;
+  /** Sends the message instead of the channel send, for example as a thread reply (UL-243). */
+  onSubmitMessage?: (clientMsgId: string, body: string) => void;
+  /** Placeholder instead of "Message #channel". */
+  placeholder?: string;
+  /** Where the `@` suggestions come from; without it only `@here` is offered. */
+  mentionSource?: MentionSource;
 }
 
 /**
@@ -41,23 +90,86 @@ export function MessageComposer({
   isArchived,
   onSend,
   inputRef,
+  addFilesRef,
+  draftKey = channelId,
+  onSubmitMessage,
+  placeholder,
+  mentionSource,
 }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
-  const draft = useComposerDraft(channelId);
+  const draft = useComposerDraft(draftKey);
   const send = useSendMessage();
-  const pendingSends = usePendingChannelSends(channelId);
+  const typing = useTypingSender(channelId);
+  const pendingSends = usePendingChannelSends(draftKey);
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const {
+    uploads,
+    add: addFiles,
+    remove: removeUpload,
+    retry: retryUpload,
+    clear: clearUploads,
+  } = useFileUploads(channelId);
+  // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
+  const readyFileIds = uploads.flatMap((upload) =>
+    upload.status === 'ready' ? [upload.file.id] : [],
+  );
+  const uploading = uploads.some((upload) => upload.status === 'uploading');
+  useImperativeHandle(addFilesRef, () => addFiles, [addFiles]);
+  // A thread reply carries no files (UL-242), so a composer with its own send shows no file UI.
+  const filesAllowed = onSubmitMessage === undefined;
+  const mentionPicks = useComposerMentions(draftKey);
+  // The caret as of the last change or selection, per draft: the composer is not remounted
+  // when the channel changes.
+  const [caret, setCaret] = useState<{ key: string; position: number } | null>(null);
+  // The `@` whose list was closed with Escape: it stays closed until another `@` is typed.
+  const [dismissed, setDismissed] = useState<{ key: string; start: number } | null>(null);
+  const dismissedAt = dismissed?.key === draftKey ? dismissed.start : null;
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listId = `${textareaId}-mentions`;
 
-  const length = draft.length;
+  const trigger =
+    focused && !isArchived && caret?.key === draftKey
+      ? findMentionTrigger(draft, caret.position)
+      : null;
+  const fromChannel = mentionSource?.kind === 'channel';
+  const roster = useChannelMembers(
+    fromChannel ? mentionSource.workspaceSlug : '',
+    channelId,
+    fromChannel && trigger !== null,
+    ROSTER_STALE_MS,
+  );
+  const currentUserId = useAuthMe().data?.id;
+  const candidates = useMemo<MentionCandidate[]>(() => {
+    const people =
+      mentionSource?.kind === 'people'
+        ? mentionSource.people
+        : (roster.data?.members ?? []).map(({ userId, name }) => ({ userId, name }));
+    // Mentioning yourself notifies nobody (the server drops it), so you are not offered.
+    return withMentionLabels(people.filter((person) => person.userId !== currentUserId));
+  }, [mentionSource, roster.data, currentUserId]);
+  const offerHere = mentionSource?.kind === 'people' ? mentionSource.offerHere : true;
+  const options =
+    trigger === null || trigger.start === dismissedAt
+      ? []
+      : filterMentionCandidates(candidates, trigger.query, offerHere);
+  const listOpen = options.length > 0;
+  const active = Math.min(activeIndex, options.length - 1);
+
+  // What the server gets: the picked `@Name` as `<@userId>`; the limit applies to this text.
+  const body = useMemo(() => encodeMentions(draft, mentionPicks), [draft, mentionPicks]);
+
+  const length = body.length;
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
-  const sendDisabled = isArchived || trimmed === '' || overLimit;
+  const sendDisabled =
+    isArchived || (trimmed === '' && readyFileIds.length === 0) || overLimit || uploading;
   const inputDisabled = isArchived;
 
   const lengthErrorId = `${textareaId}-length`;
@@ -74,7 +186,7 @@ export function MessageComposer({
 
   useLayoutEffect(() => {
     adjustHeight();
-  }, [draft, channelId]);
+  }, [draft, draftKey]);
 
   useLayoutEffect(() => {
     const pending = pendingSelectionRef.current;
@@ -87,8 +199,32 @@ export function MessageComposer({
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = event.target.value;
-    setChannelDraft(channelId, next);
+    // Only adding text counts as typing (UL-241), a selection replaced by shorter text included;
+    // deleting or clearing the field does not.
+    const { inputType } = event.nativeEvent as Partial<InputEvent>;
+    if (isTypingChange(inputType, draft, next)) typing.typed();
+    setChannelDraft(draftKey, next);
     setActiveFormat(null);
+    setCaret({ key: draftKey, position: event.target.selectionStart });
+    setActiveIndex(0);
+    const nextTrigger = findMentionTrigger(next, event.target.selectionStart);
+    if (nextTrigger?.start !== dismissedAt) setDismissed(null);
+    const kept = keepPresentPicks(next, mentionPicks);
+    if (kept.length !== mentionPicks.length) setChannelMentions(draftKey, kept);
+  };
+
+  const pickMention = (option: MentionCandidate) => {
+    if (!trigger || caret === null) return;
+    const label = option.userId === HERE_PICK_ID ? HERE_PICK_ID : (option.label ?? option.name);
+    const result = insertMention(draft, trigger, caret.position, label);
+    setChannelDraft(draftKey, result.value);
+    setChannelMentions(draftKey, [
+      ...mentionPicks.filter((pick) => pick.label !== label),
+      { label, userId: option.userId },
+    ]);
+    setCaret({ key: draftKey, position: result.caret });
+    setActiveIndex(0);
+    pendingSelectionRef.current = { start: result.caret, end: result.caret };
   };
 
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
@@ -96,17 +232,35 @@ export function MessageComposer({
     if (sendDisabled) return;
     // One key per logical message; Retry on the failed row reuses it.
     const clientMsgId = uuidv7();
-    const body = draft;
+    // A message of files alone has no text; text with only spaces is still sent as typed, with
+    // its mentions encoded (UL-253).
+    const sentBody = trimmed === '' ? '' : body;
+    const attachmentIds = readyFileIds;
     // Not redundant with the mutation's `onMutate`: that one runs a microtask later, and the
     // optimistic row must appear in the same commit that clears the draft.
-    addPendingChannelSend(channelId, {
+    addPendingChannelSend(draftKey, {
       clientMsgId,
-      body,
+      body: sentBody,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       createdAt: Date.now(),
       status: 'pending',
     });
-    send.mutate({ channelId, data: { clientMsgId, body } });
-    setChannelDraft(channelId, '');
+    if (onSubmitMessage) onSubmitMessage(clientMsgId, sentBody);
+    else {
+      send.mutate({
+        channelId,
+        data: {
+          clientMsgId,
+          body: sentBody,
+          ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+        },
+      });
+      clearUploads();
+    }
+    // Receivers drop the indicator on this message's `message:new`; the next keystroke starts anew.
+    typing.sent();
+    setChannelDraft(draftKey, '');
+    setChannelMentions(draftKey, []);
     onSend?.();
   };
 
@@ -115,6 +269,27 @@ export function MessageComposer({
     // compositionend, with isComposing already false.
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- the only signal Safari gives here
     const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    // The open suggestion list takes the arrows, Enter, Tab and Escape before anything else:
+    // Enter picks the person and does not send.
+    if (listOpen && !composing) {
+      const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+      if (step !== 0) {
+        event.preventDefault();
+        setActiveIndex((active + step + options.length) % options.length);
+        return;
+      }
+      const option = options[active];
+      if (((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') && option) {
+        event.preventDefault();
+        pickMention(option);
+        return;
+      }
+      if (event.key === 'Escape' && trigger) {
+        event.preventDefault();
+        setDismissed({ key: draftKey, start: trigger.start });
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !composing) {
       event.preventDefault();
       handleSubmit();
@@ -151,8 +326,10 @@ export function MessageComposer({
       format,
     );
     if (result.value !== draft) {
-      setChannelDraft(channelId, result.value);
+      setChannelDraft(draftKey, result.value);
       setActiveFormat(result.unwrapped ? null : format);
+      const kept = keepPresentPicks(result.value, mentionPicks);
+      if (kept.length !== mentionPicks.length) setChannelMentions(draftKey, kept);
     }
     pendingSelectionRef.current = { start: result.selectionStart, end: result.selectionEnd };
   };
@@ -160,7 +337,15 @@ export function MessageComposer({
   const containerInvalid = overLimit;
 
   return (
-    <form aria-label={t('form')} className="flex flex-col gap-1.5" onSubmit={handleSubmit}>
+    <form aria-label={t('form')} className="relative flex flex-col gap-1.5" onSubmit={handleSubmit}>
+      {listOpen ? (
+        <MentionSuggestions
+          id={listId}
+          options={options}
+          activeIndex={active}
+          onPick={pickMention}
+        />
+      ) : null}
       <div
         className={cn(
           'relative overflow-hidden rounded-lg border bg-surface transition-colors',
@@ -186,11 +371,20 @@ export function MessageComposer({
             }}
             id={textareaId}
             aria-label={t('label')}
+            // The `@` suggestions (UL-253): the WAI-ARIA combobox pattern, focus stays here.
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={listOpen}
+            aria-controls={listOpen ? listId : undefined}
+            aria-activedescendant={listOpen ? mentionOptionId(listId, active) : undefined}
             aria-invalid={containerInvalid || undefined}
             aria-describedby={describedBy}
             value={draft}
             onChange={handleChange}
             onKeyDown={handleKeyDown}
+            onSelect={(event) => {
+              setCaret({ key: draftKey, position: event.currentTarget.selectionStart });
+            }}
             onFocus={() => {
               setFocused(true);
             }}
@@ -198,7 +392,9 @@ export function MessageComposer({
               setFocused(false);
             }}
             disabled={inputDisabled}
-            placeholder={isArchived ? '' : t('placeholderInChannel', { channel: channelName })}
+            placeholder={
+              isArchived ? '' : (placeholder ?? t('placeholderInChannel', { channel: channelName }))
+            }
             autoComplete="off"
             className="w-full min-h-[60px] max-h-[160px] resize-none bg-transparent px-3 py-2.5 text-body-s leading-5 text-fg-primary outline-none placeholder:text-fg-muted disabled:cursor-not-allowed"
           />
@@ -209,7 +405,41 @@ export function MessageComposer({
             </div>
           ) : null}
         </div>
+        {filesAllowed ? (
+          <ComposerAttachments uploads={uploads} onRemove={removeUpload} onRetry={retryUpload} />
+        ) : null}
         <div className="flex items-center justify-between gap-2 px-3 py-2">
+          {filesAllowed ? (
+            <>
+              <Tooltip content={t('attachTooltip')}>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  disabled={inputDisabled}
+                  aria-label={t('attach')}
+                  onClick={() => {
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <Paperclip />
+                </Button>
+              </Tooltip>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                data-testid="composer-file-input"
+                onChange={(event) => {
+                  const { files } = event.target;
+                  if (files) addFiles(Array.from(files));
+                  // The same file can be picked again after a failure.
+                  event.target.value = '';
+                }}
+              />
+            </>
+          ) : null}
           <span className="hidden text-caption text-fg-muted desktop-s:inline">
             {t('keyboardHint')}
           </span>

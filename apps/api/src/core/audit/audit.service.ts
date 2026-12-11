@@ -32,6 +32,8 @@ export interface AuditEntry {
   secret?: boolean;
   /** Field names to mask on top of the built-in secret names. */
   secretFields?: readonly string[];
+  /** false: before/after field names are not secret words (audit-mask.ts `fieldNames`). */
+  maskFieldNames?: boolean;
   reason?: string | null;
   request?: { requestId?: string | null; ip?: string | null; userAgent?: string | null };
   /** Extra identifiers; masked like before and after. */
@@ -102,7 +104,11 @@ export class AuditService {
     // through the root client would commit the record on its own, whatever happens to the change.
     if ('$connect' in tx) throw new AuditOutsideTransactionError();
     const valid = EntrySchema.parse(entry);
-    const mask = { secret: entry.secret, secretFields: entry.secretFields };
+    const mask = {
+      secret: entry.secret,
+      secretFields: entry.secretFields,
+      fieldNames: entry.maskFieldNames,
+    };
     const actor = valid.actor;
     const meta: Record<string, unknown> = { ...entry.meta };
     if (actor.kind === 'cli') Object.assign(meta, { host: actor.host, osUser: actor.osUser });

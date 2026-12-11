@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreateTaskRequestSchema,
+  ListBoardColumnsResponseSchema,
   ListTasksResponseSchema,
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_KEY_PATTERN,
   TASK_TITLE_MAX_LENGTH,
+  TASK_MENTIONS_MAX_KEYS,
   TaskKeyParamsSchema,
+  TaskMentionsQuerySchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
   UpdateTaskRequestSchema,
@@ -19,9 +22,13 @@ const task = {
   title: 'Implement tasks',
   description: '',
   status: 'TODO',
+  column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'To do', category: 'TODO' },
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
+  assignee: null,
   version: 1,
   createdAt: '2026-12-03T09:00:00.000Z',
+  priority: 'MEDIUM',
+  dueAt: null,
 } as const;
 
 describe('task contracts', () => {
@@ -152,6 +159,46 @@ describe('task contracts', () => {
     }
   });
 
+  it('accepts a status change by column id and rejects a malformed one (UL-280)', () => {
+    const columnId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
+    expect(UpdateTaskRequestSchema.parse({ version: 3, columnId })).toEqual({
+      version: 3,
+      columnId,
+    });
+    expect(UpdateTaskRequestSchema.safeParse({ version: 3, columnId: 'todo' }).success).toBe(false);
+  });
+
+  it('requires the column of a task response and lists project columns (UL-280)', () => {
+    const { column, ...withoutColumn } = task;
+    expect(TaskResponseSchema.safeParse(withoutColumn).success).toBe(false);
+    expect(ListBoardColumnsResponseSchema.parse([column])).toEqual([column]);
+    expect(
+      ListBoardColumnsResponseSchema.safeParse([{ ...column, category: 'BACKLOG' }]).success,
+    ).toBe(false);
+  });
+
+  it('accepts an assignee id or null and rejects a malformed id (UL-278)', () => {
+    const assigneeId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
+    expect(UpdateTaskRequestSchema.parse({ version: 1, assigneeId })).toEqual({
+      version: 1,
+      assigneeId,
+    });
+    // null is a change (unassign), not an absent field: it satisfies the «at least one field» rule.
+    expect(UpdateTaskRequestSchema.parse({ version: 1, assigneeId: null })).toEqual({
+      version: 1,
+      assigneeId: null,
+    });
+    expect(UpdateTaskRequestSchema.safeParse({ version: 1, assigneeId: 'ann' }).success).toBe(
+      false,
+    );
+  });
+
+  it('carries the assignee in the task and requires the key', () => {
+    const assignee = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Bob' };
+    expect(TaskResponseSchema.parse({ ...task, assignee }).assignee).toEqual(assignee);
+    expect(TaskResponseSchema.safeParse({ ...task, assignee: undefined }).success).toBe(false);
+  });
+
   it('describes a 409 carrying the current task', () => {
     const conflict = {
       statusCode: 409,
@@ -164,5 +211,58 @@ describe('task contracts', () => {
     expect(
       TaskVersionConflictResponseSchema.safeParse({ ...conflict, task: undefined }).success,
     ).toBe(false);
+  });
+
+  it('parses the mention key list, folding duplicates', () => {
+    expect(TaskMentionsQuerySchema.parse({ keys: 'WEB-1,WEB-12,WEB-1' })).toEqual({
+      keys: ['WEB-1', 'WEB-12'],
+    });
+  });
+
+  it('rejects an empty, malformed or oversized mention key list', () => {
+    for (const keys of ['', 'web-1', 'WEB-1,', 'WEB-0', 'WEB-1 ,WEB-2']) {
+      expect(TaskMentionsQuerySchema.safeParse({ keys }).success, keys).toBe(false);
+    }
+    const keys = (count: number) =>
+      Array.from({ length: count }, (_, i) => `WEB-${String(i + 1)}`).join(',');
+    expect(TaskMentionsQuerySchema.safeParse({ keys: keys(TASK_MENTIONS_MAX_KEYS) }).success).toBe(
+      true,
+    );
+    expect(
+      TaskMentionsQuerySchema.safeParse({ keys: keys(TASK_MENTIONS_MAX_KEYS + 1) }).success,
+    ).toBe(false);
+  });
+
+  it('accepts priority and a deadline with any offset, and null to clear it (UL-279)', () => {
+    expect(
+      UpdateTaskRequestSchema.parse({
+        version: 3,
+        priority: 'URGENT',
+        dueAt: '2026-12-20T18:00:00+03:00',
+      }),
+    ).toEqual({ version: 3, priority: 'URGENT', dueAt: '2026-12-20T18:00:00+03:00' });
+    expect(UpdateTaskRequestSchema.parse({ version: 3, dueAt: null })).toEqual({
+      version: 3,
+      dueAt: null,
+    });
+    for (const dueAt of [
+      '2026-12-20',
+      'tomorrow',
+      '2026-12-20T18:00:00',
+      '9999-12-31T23:59:59-23:59',
+      '0000-01-01T00:00:00Z',
+    ]) {
+      expect(UpdateTaskRequestSchema.safeParse({ version: 3, dueAt }).success).toBe(false);
+    }
+    expect(UpdateTaskRequestSchema.safeParse({ version: 3, priority: 'CRITICAL' }).success).toBe(
+      false,
+    );
+  });
+
+  it('requires priority and a nullable UTC deadline in the response (UL-279)', () => {
+    expect(
+      TaskResponseSchema.parse({ ...task, priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' }),
+    ).toMatchObject({ priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' });
+    expect(TaskResponseSchema.safeParse({ ...task, priority: undefined }).success).toBe(false);
   });
 });

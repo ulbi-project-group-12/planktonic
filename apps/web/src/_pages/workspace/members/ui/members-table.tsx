@@ -4,6 +4,7 @@ import type { WorkspaceRole } from '@app/contracts';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useOpenDirectMessage } from '@/entities/channel';
+import { useWorkspacePresence } from '@/entities/workspace';
 import {
   hasApiStatus,
   isApiError,
@@ -59,6 +60,7 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
   const me = useAuthMe();
   const router = useRouter();
   const openDirectMessage = useOpenDirectMessage(workspaceSlug);
+  const { presenceOf } = useWorkspacePresence(workspaceSlug);
   const errorText = useApiErrorText();
   const tCommon = useTranslations('common');
 
@@ -79,7 +81,12 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
       accessor: (member) => member.name,
       cell: (member) => (
         <div className="flex items-center gap-3">
-          <Avatar name={member.name} size="ml" shape="squircle" />
+          <Avatar
+            name={member.name}
+            size="ml"
+            shape="squircle"
+            presence={presenceOf(member.userId)}
+          />
           <span className="min-w-0 truncate font-medium">{member.name}</span>
         </div>
       ),

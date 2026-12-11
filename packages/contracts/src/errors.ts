@@ -14,6 +14,8 @@ export const ERROR_MESSAGES = {
   'request.invalid': 'Bad request',
   'request.conflict': 'Conflict',
   'request.too_many': 'Too many requests',
+  // A per-user rate limit (UL-417): the body carries `retryAfterMs`, see `RateLimitedResponse`.
+  'request.rate_limited': 'Too many requests, retry later',
   'request.too_large': 'Payload too large',
   'request.failed': 'Request failed',
   'resource.not_found': 'Not found',
@@ -21,6 +23,7 @@ export const ERROR_MESSAGES = {
   'access.forbidden': 'Forbidden',
   'server.internal': 'Internal server error',
   'service.unavailable': 'Service unavailable',
+  'service.maintenance': 'The service is in maintenance; changes are paused',
 
   // A request that failed its contract: the top-level code of every validation 400.
   'validation.failed': 'Validation failed',
@@ -45,6 +48,9 @@ export const ERROR_MESSAGES = {
   'app.update_required': 'Update the app to version {minVersion} or later to continue',
   'app.client_invalid': 'X-Client must be ios or android',
   'app.version_invalid': 'X-App-Version must be a version like 1.4.0',
+
+  // Web push (UL-361).
+  'push.not_configured': 'Push notifications are not set up on this server',
 
   'auth.unauthorized': 'Unauthorized',
   'auth.invalid_credentials': 'Invalid email or password',
@@ -82,6 +88,16 @@ export const ERROR_MESSAGES = {
     'Unlinking GitHub would lock you out: set a password first, email sign-in is unavailable',
   'auth.account_not_linked': 'No such linked account',
   'auth.too_many_github_requests': 'Too many GitHub sign-in attempts',
+  'auth.external_unavailable': 'This sign-in method is unavailable',
+  'auth.external_token_invalid': 'The sign-in token is invalid or has expired',
+  'auth.external_no_verified_email': 'The account has no verified email address',
+  'auth.external_email_unverified': 'Confirm your email address before signing in this way',
+  'auth.external_email_ambiguous':
+    'The email address matches more than one account here; sign in another way',
+  'auth.external_unlinked':
+    'This account was unlinked; sign in another way and link it again in the settings',
+  'auth.external_account_taken': 'This account is already linked to another user',
+  'auth.too_many_external_requests': 'Too many sign-in attempts',
   'auth.two_factor_required': 'Two-factor authentication required',
   'auth.two_factor_invalid': 'Invalid authentication code',
   'auth.two_factor_challenge_invalid': 'This sign-in attempt is invalid or has expired',
@@ -92,6 +108,35 @@ export const ERROR_MESSAGES = {
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
+
+  // "Do not disturb" for a period (UL-351).
+  'dnd.until_in_past': 'Must be in the future',
+  'dnd.until_too_far': 'Must be at most 7 days ahead',
+  'dnd.until_not_allowed': 'Only allowed with preset "until"',
+  // Working hours (UL-352).
+  'work_hours.days_repeated': 'Days must not repeat',
+  'work_hours.end_before_start': 'The end must be after the start',
+  // Platform admin (ADR-0007).
+  'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
+  'platform.admin_has_no_workspace_roles':
+    'A platform admin account cannot create or join workspaces',
+  'platform.admin_mode_required':
+    'Confirm with your authentication code to open the platform admin',
+  'settings.unknown_key': 'Unknown setting',
+  'settings.env_only': 'This setting is set only in the environment',
+  'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',
+  'settings.reason_required': 'Give a reason for this change',
+  'settings.invalid_value': 'Invalid setting value',
+  'settings.not_restorable': 'This journal record cannot be restored',
+  'impersonation.read_only': 'Signed in as the user for support: nothing can be changed',
+  'impersonation.forbidden': 'Not available while signed in as the user for support',
+  'impersonation.target_forbidden':
+    'Support cannot sign in as this account (a platform admin, yourself or a deactivated user)',
+  'impersonation.already_active': 'You are already signed in as a user; stop that first',
+  'impersonation.handoff_invalid': 'This sign-in ticket is unknown, used or expired',
+  'impersonation.not_found': 'No such active sign-in as a user',
+  'platform.two_factor_locked':
+    'Two-factor authentication cannot be turned off while the account is a platform admin',
 
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
@@ -113,6 +158,13 @@ export const ERROR_MESSAGES = {
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
+  'task.column_not_in_project': 'The column does not belong to the project of the task',
+  'task.assignee_not_member': 'The assignee must be a member of the project',
+
+  'decision.not_found': 'Decision not found',
+  'decision.read_forbidden': 'Decision read forbidden',
+  'decision.write_forbidden': 'Decision write forbidden',
+  'decision.source_message_forbidden': 'A decision cannot be saved from this message',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
@@ -135,6 +187,23 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'message.attachment_invalid':
+    'A file cannot be attached: it is not yours, not uploaded, from another channel or already sent',
+  'message.forward_forbidden': 'Forwarding this message there is forbidden',
+  'pin.forbidden': 'Pinning messages in this channel is forbidden',
+
+  'file.not_found': 'File not found',
+  'file.too_large': 'Files may be at most {maximum} bytes',
+  'file.upload_forbidden': 'File upload to this channel is forbidden',
+  'file.not_uploaded': 'The file has not been uploaded yet',
+  'file.size_mismatch': 'The uploaded file does not match its declared size',
+  'file.rejected': 'The file was rejected',
+  'file.download_forbidden': 'You may not download this file',
+  'file.type_not_allowed': 'Files of this type cannot be uploaded',
+  'file.type_mismatch': 'The file content does not match its type',
+  'file.completing': 'The file is being checked by another request; try again shortly',
+
+  'thread.nested_reply': 'A thread reply cannot have replies of its own',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',
@@ -144,6 +213,9 @@ export const ERROR_MESSAGES = {
   'invite.list_forbidden': 'Invitation list forbidden',
   'invite.revoke_forbidden': 'Invitation revocation forbidden',
   'invite.accept_forbidden': 'Invitation acceptance forbidden',
+
+  'voice.unavailable': 'Voice rooms are unavailable',
+  'voice.channel_archived': 'The channel is archived: its voice room is closed',
 } as const satisfies Record<string, string>;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

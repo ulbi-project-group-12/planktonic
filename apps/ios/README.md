@@ -7,13 +7,13 @@ behind sign-in arrive with the later phase A tickets.
 
 ## Layout
 
-| Path                 | What                                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------- |
-| `App/`               | the app target: SwiftUI screens, `Assets.xcassets`, `Localizable.xcstrings`, `Info.plist` |
-| `Packages/AppCore`   | logic without a screen: environments, app version, the update gate, request headers       |
-| `Packages/APIClient` | the generated API client (below)                                                          |
-| `Config/*.xcconfig`  | build settings per environment                                                            |
-| `project.yml`        | the XcodeGen definition                                                                   |
+| Path                 | What                                                                                                                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `App/`               | the app target: SwiftUI screens, `Assets.xcassets`, `Localizable.xcstrings`, `Info.plist` (Staging, Release) and `Info-Dev.plist` (Debug: plus the ATS exception for the local api, `scripts/check-ats.sh`) |
+| `Packages/AppCore`   | logic without a screen: environments, app version, the update gate, request headers                                                                                                                         |
+| `Packages/APIClient` | the generated API client (below)                                                                                                                                                                            |
+| `Config/*.xcconfig`  | build settings per environment                                                                                                                                                                              |
+| `project.yml`        | the XcodeGen definition                                                                                                                                                                                     |
 
 Logic goes into `AppCore`, where `make test` runs it on the Mac without a simulator.
 
@@ -124,6 +124,16 @@ Live updates (UL-506) come over Socket.IO. The client is our own, in AppCore, ra
 - A live message that does not join the feed triggers the same catch-up.
 
 The banner above a feed shows the state: connecting, updating, reconnecting or waiting for network.
+
+## Sign-in with GitHub
+
+The api's native PKCE flow (UL-495) runs in `ASWebAuthenticationSession` (UL-502). The steps:
+
+1. `SessionStore.startGitHubSignIn` makes the verifier and its S256 challenge and calls `native/start`.
+2. The sheet opens GitHub and waits for the `redirectUri` the api returned. That must be the app's own scheme (`GITHUB_OAUTH_NATIVE_REDIRECT_URI=<scheme>:/oauth/github`, with the second OAuth app). An `https` redirect would need a `webcredentials:` associated domain, which the app and the AASA do not have yet, so the screen reports GitHub sign-in as unavailable.
+3. `completeGitHubSignIn` checks the `state`, then sends the code and the verifier to `native/complete`.
+
+The app never sees the OAuth app's secret. Closing the sheet shows "GitHub sign-in was cancelled." and the api's refusals reuse the web's wording.
 
 ## Channel feed
 

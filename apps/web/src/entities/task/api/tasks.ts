@@ -1,16 +1,22 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getTaskGetByKeyQueryKey,
+  getTaskListEventsQueryKey,
   getTaskListQueryKey,
+  useBoardColumnList,
   useTaskCreate,
   useTaskGetByKey,
   useTaskList,
 } from '@/shared/api';
+import { taskMentionKeys } from './task-mentions';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
 export const taskKeys = {
   list: getTaskListQueryKey,
   detail: getTaskGetByKeyQueryKey,
+  /** Every loaded page of a task's history (UL-282): invalidate it after an edit. */
+  events: (slug: string, key: string, taskKey: string) =>
+    getTaskListEventsQueryKey(slug, key, taskKey),
 };
 
 export function useTasks(slug: string, key: string) {
@@ -34,8 +40,13 @@ export function useCreateTaskInProject(slug: string) {
   const queryClient = useQueryClient();
   return useTaskCreate({
     mutation: {
-      onSuccess: (_task, variables) =>
-        queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, variables.key) }),
+      onSuccess: async (_task, variables) => {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, variables.key) }),
+          // A key mentioned before the task existed is cached as "no task" (UL-291).
+          queryClient.invalidateQueries({ queryKey: taskMentionKeys.all }),
+        ]);
+      },
     },
   });
 }
@@ -44,7 +55,18 @@ export function useCreateTask(slug: string, key: string) {
   const queryClient = useQueryClient();
   return useTaskCreate({
     mutation: {
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, key) }),
+      onSuccess: async () => {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, key) }),
+          // A key mentioned before the task existed is cached as "no task" (UL-291).
+          queryClient.invalidateQueries({ queryKey: taskMentionKeys.all }),
+        ]);
+      },
     },
   });
+}
+
+/** The board columns of a project (UL-280): the statuses a task of it can take. */
+export function useBoardColumns(slug: string, key: string) {
+  return useBoardColumnList(slug, key);
 }

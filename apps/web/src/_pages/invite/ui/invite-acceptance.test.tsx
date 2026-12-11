@@ -4,6 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getWorkspaceListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { readPendingInvite, savePendingInvite } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
 import { InviteAcceptance } from './invite-acceptance';
 
@@ -19,7 +20,7 @@ describe('InviteAcceptance', () => {
   });
 
   it('shows a skeleton while the invite loads', () => {
-    server.use(http.get('/api/invites/:token', () => new Promise(() => {})));
+    server.use(http.post('/api/invites/preview', () => new Promise(() => {})));
     renderWithApi(<InviteAcceptance token="tok" />, { locale: 'ru' });
     expect(screen.getByRole('status')).toBeInTheDocument();
   });
@@ -27,14 +28,14 @@ describe('InviteAcceptance', () => {
   it('shows the workspace name and role, then joins on «Присоединиться»', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/invites/tok42', () =>
+      http.post('/api/invites/preview', () =>
         HttpResponse.json({
           workspaceName: 'Demo HQ',
           workspaceSlug: 'demo-hq',
           role: 'MEMBER',
         }),
       ),
-      http.post('/api/invites/tok42/accept', () =>
+      http.post('/api/invites/accept', () =>
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'joined' }),
       ),
     );
@@ -53,7 +54,7 @@ describe('InviteAcceptance', () => {
     const user = userEvent.setup();
     let gets = 0;
     server.use(
-      http.get('/api/invites/tok9', () => {
+      http.post('/api/invites/preview', () => {
         gets += 1;
         // First load: valid invite. The refetch after accept: consumed → 410.
         return gets === 1
@@ -64,7 +65,7 @@ describe('InviteAcceptance', () => {
             })
           : HttpResponse.json({ statusCode: 410 }, { status: 410 });
       }),
-      http.post('/api/invites/tok9/accept', () =>
+      http.post('/api/invites/accept', () =>
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'joined' }),
       ),
     );
@@ -86,10 +87,10 @@ describe('InviteAcceptance', () => {
   it('marks the cached workspace list stale after the join', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/invites/tok7', () =>
+      http.post('/api/invites/preview', () =>
         HttpResponse.json({ workspaceName: 'Demo HQ', workspaceSlug: 'demo-hq', role: 'MEMBER' }),
       ),
-      http.post('/api/invites/tok7/accept', () =>
+      http.post('/api/invites/accept', () =>
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'joined' }),
       ),
     );
@@ -109,10 +110,10 @@ describe('InviteAcceptance', () => {
   it('shows the dead-link notice when the link was used between the load and the click', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/invites/tok410', () =>
+      http.post('/api/invites/preview', () =>
         HttpResponse.json({ workspaceName: 'Demo HQ', workspaceSlug: 'demo-hq', role: 'MEMBER' }),
       ),
-      http.post('/api/invites/tok410/accept', () =>
+      http.post('/api/invites/accept', () =>
         HttpResponse.json(
           { statusCode: 410, code: 'invite.consumed', message: 'Gone', error: 'Gone' },
           { status: 410 },
@@ -132,10 +133,10 @@ describe('InviteAcceptance', () => {
   it('keeps the join button on a transient accept error', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/invites/tok503', () =>
+      http.post('/api/invites/preview', () =>
         HttpResponse.json({ workspaceName: 'Demo HQ', workspaceSlug: 'demo-hq', role: 'MEMBER' }),
       ),
-      http.post('/api/invites/tok503/accept', () =>
+      http.post('/api/invites/accept', () =>
         HttpResponse.json({ statusCode: 503 }, { status: 503 }),
       ),
     );
@@ -152,7 +153,7 @@ describe('InviteAcceptance', () => {
     const user = userEvent.setup();
     let gets = 0;
     server.use(
-      http.get('/api/invites/tok500', () => {
+      http.post('/api/invites/preview', () => {
         gets += 1;
         return gets === 1
           ? HttpResponse.json({ statusCode: 503 }, { status: 503 })
@@ -180,7 +181,7 @@ describe('InviteAcceptance', () => {
     { status: 410, code: 'invite.revoked', title: 'The invitation has been revoked' },
   ])('shows $title for a preview with $code', async ({ status, code, title }) => {
     server.use(
-      http.get('/api/invites/dead', () =>
+      http.post('/api/invites/preview', () =>
         HttpResponse.json(
           { statusCode: status, code, message: 'Unavailable', error: 'Unavailable' },
           { status },
@@ -196,10 +197,10 @@ describe('InviteAcceptance', () => {
   it('shows a link to the workspace for an existing member without navigating automatically', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get('/api/invites/member', () =>
+      http.post('/api/invites/preview', () =>
         HttpResponse.json({ workspaceName: 'Demo HQ', workspaceSlug: 'demo-hq', role: 'MEMBER' }),
       ),
-      http.post('/api/invites/member/accept', () =>
+      http.post('/api/invites/accept', () =>
         HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'already_member' }),
       ),
     );
@@ -221,7 +222,7 @@ describe('InviteAcceptance in English', () => {
     { role: 'MEMBER', en: 'Member', ru: 'Участник' },
   ] as const)('names the $role role in both languages', async ({ role, en, ru }) => {
     server.use(
-      http.get('/api/invites/role', () =>
+      http.post('/api/invites/preview', () =>
         HttpResponse.json({ workspaceName: 'Demo HQ', workspaceSlug: 'demo-hq', role }),
       ),
     );
@@ -237,11 +238,85 @@ describe('InviteAcceptance in English', () => {
 
   it('offers a retry in English when the invite fails to load', async () => {
     server.use(
-      http.get('/api/invites/flaky', () => HttpResponse.json({ statusCode: 503 }, { status: 503 })),
+      http.post('/api/invites/preview', () =>
+        HttpResponse.json({ statusCode: 503 }, { status: 503 }),
+      ),
     );
     renderWithApi(<InviteAcceptance token="flaky" />, { locale: 'en' });
     expect(await screen.findByText('Couldn’t load the invitation')).toBeVisible();
     expect(screen.getByText('Check your connection and try again.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+});
+
+describe('InviteAcceptance keeps the token out of URLs (UL-477)', () => {
+  const token = 'invite-token-0123456789abcdefghij';
+
+  beforeEach(() => {
+    push.mockClear();
+    localStorage.clear();
+    savePendingInvite(token);
+  });
+
+  it('sends the token only in request bodies and forgets it after the join', async () => {
+    const user = userEvent.setup();
+    const seen: { url: string; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      seen.push({ url: request.url, body: await request.clone().json() });
+    };
+    server.use(
+      http.post('/api/invites/preview', async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({
+          workspaceName: 'Demo HQ',
+          workspaceSlug: 'demo-hq',
+          role: 'MEMBER',
+        });
+      }),
+      http.post('/api/invites/accept', async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ workspaceSlug: 'demo-hq', outcome: 'joined' });
+      }),
+    );
+    renderWithApi(<InviteAcceptance token={token} />, { locale: 'en' });
+
+    await user.click(await screen.findByRole('button', { name: 'Join' }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/workspaces/demo-hq');
+    });
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    for (const request of seen) {
+      expect(request.url).not.toContain(token);
+      expect(request.body).toEqual({ token });
+    }
+    await waitFor(() => {
+      expect(readPendingInvite()).toBeUndefined();
+    });
+  });
+
+  it('forgets a dead link but keeps the token through a transient failure', async () => {
+    server.use(
+      http.post('/api/invites/preview', () =>
+        HttpResponse.json({ statusCode: 503 }, { status: 503 }),
+      ),
+    );
+    const { unmount } = renderWithApi(<InviteAcceptance token={token} />, { locale: 'en' });
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(readPendingInvite()).toBe(token);
+    unmount();
+
+    server.use(
+      http.post('/api/invites/preview', () =>
+        HttpResponse.json(
+          { statusCode: 410, code: 'invite.expired', message: 'Gone' },
+          { status: 410 },
+        ),
+      ),
+    );
+    renderWithApi(<InviteAcceptance token={token} />, { locale: 'en' });
+    await screen.findByText('Ask for a new invitation.');
+    await waitFor(() => {
+      expect(readPendingInvite()).toBeUndefined();
+    });
   });
 });

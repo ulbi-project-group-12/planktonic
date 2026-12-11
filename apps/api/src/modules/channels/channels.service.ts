@@ -12,6 +12,7 @@ import {
   type ChannelResponse,
   ChannelResponseSchema,
   type ChannelType,
+  type ChannelUnread,
   type CreateChannelRequest,
   type CreateGroupConversationRequest,
   type CreateGroupConversationResponse,
@@ -30,12 +31,15 @@ import {
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
-import { ChannelsRepository } from './channels.repository.js';
+import { ChannelsRepository, type UnreadRow } from './channels.repository.js';
+import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 
-const CHANNEL_INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
+const HOUR_MS = 60 * 60 * 1_000;
 
 interface ChannelRow {
   id: string;
@@ -55,12 +59,23 @@ function toResponse(channel: ChannelRow): ChannelResponse {
   };
 }
 
+/** The unread state on the wire (UL-229/236): the seq as a decimal string, the counts as numbers. */
+function toUnreadResponse(row: UnreadRow): ChannelUnread {
+  return {
+    lastReadSeq: row.lastReadSeq.toString(),
+    unreadCount: Number(row.unreadCount),
+    mentionCount: Number(row.mentionCount),
+  };
+}
+
 @Injectable()
 export class ChannelsService {
   constructor(
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
+    private readonly voiceRooms: VoiceRoomsService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -84,8 +99,10 @@ export class ChannelsService {
   async listChannels(slug: string, key: string, userId: string): Promise<ListChannelsResponse> {
     const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
     const ids = await this.access.listReadableChannelIds(user, workspace.id, project.id);
-    const channels = await this.repository.listByIds(ids);
-    return ListChannelsResponseSchema.parse(channels.map(toResponse));
+    const channels = await this.repository.listByIds(ids, userId);
+    return ListChannelsResponseSchema.parse(
+      channels.map((channel) => ({ ...toResponse(channel), ...toUnreadResponse(channel) })),
+    );
   }
 
   /** The caller's DMs in the workspace; 404 for anyone outside it (ADR-0002 §0). */
@@ -94,8 +111,11 @@ export class ChannelsService {
     if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
       throw apiError(404, 'workspace.not_found');
     }
+    // ADR-0007 §7.4: an impersonation session sees no DM, not even that one exists.
+    if (ActorContext.isImpersonating()) return [];
+    const conversations = await this.repository.listDirectMessages(workspace.id, userId);
     return ListDirectMessagesResponseSchema.parse(
-      await this.repository.listDirectMessages(workspace.id, userId),
+      conversations.map((conversation) => ({ ...conversation, ...toUnreadResponse(conversation) })),
     );
   }
 
@@ -135,8 +155,10 @@ export class ChannelsService {
     if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
       throw apiError(404, 'workspace.not_found');
     }
+    if (ActorContext.isImpersonating()) return [];
+    const groups = await this.repository.listGroupConversations(workspace.id, userId);
     return ListGroupConversationsResponseSchema.parse(
-      await this.repository.listGroupConversations(workspace.id, userId),
+      groups.map((group) => ({ ...group, ...toUnreadResponse(group) })),
     );
   }
 
@@ -222,7 +244,7 @@ export class ChannelsService {
       channelId,
       userId,
       recipientId.toLowerCase(),
-      CHANNEL_INVITE_TTL_MS,
+      this.settings.get('access.invite_ttl_hours') * HOUR_MS,
     );
     switch (invite) {
       case 'channel_not_found':
@@ -271,6 +293,9 @@ export class ChannelsService {
     channelId: string,
     userId: string,
   ): Promise<ChannelMembersResponse> {
+    // The members query reads membership itself; an impersonation session first passes the
+    // shared channel check, which hides PRIVATE, DM and GROUP (ADR-0007 §7.4).
+    if (ActorContext.isImpersonating()) await this.access.assertCanRead({ id: userId }, channelId);
     const result = await this.repository.listMembers(slug, channelId, userId);
     if (!result) throw apiError(404, 'channel.not_found');
     return result;
@@ -296,6 +321,10 @@ export class ChannelsService {
     this.realtime.publish(userRoom(targetId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
+    // Also committed: a call the user is in ends now, not when they hang up (UL-442). A new join
+    // token is refused by the read check; one issued before is revoked only where LiveKit supports
+    // it (see VoiceRoomsService).
+    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], targetId);
   }
 
   async updateMemberRole(
@@ -330,6 +359,8 @@ export class ChannelsService {
     this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
+    // Leaving the channel leaves its call too (UL-442), from every tab and device.
+    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], userId);
     // A group's remaining participants refetch their group list and the open group, so its
     // participants and title drop the leaver (UL-475). Read after the commit, the readers no
     // longer include the leaver, who got `channel:removed` above.

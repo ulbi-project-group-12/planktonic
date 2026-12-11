@@ -28,6 +28,27 @@ export const TaskDescriptionSchema = z
     params: { code: 'validation.null_character' },
   });
 
+/** Task urgency (UL-279), from least to most urgent. New tasks start at `MEDIUM`. */
+export const TaskPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']);
+
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
+/**
+ * A task deadline (UL-279): an instant, date and time, not a calendar day. The client sends it
+ * with any UTC offset; the server stores and answers it in UTC with millisecond precision. A
+ * task is overdue when `dueAt` is in the past — an instant comparison that needs no time zone;
+ * the client only formats the instant in the reader's zone.
+ */
+export const TaskDueAtSchema = z.iso.datetime({ offset: true }).refine(
+  (value) => {
+    // Bounded in UTC: an edge offset can push year 9999 into 10000, which ISO strings and the
+    // card cannot render, and Postgres rejects year 0.
+    const year = new Date(value).getUTCFullYear();
+    return year >= 1970 && year <= 9999;
+  },
+  { error: 'Due date is out of range', params: { code: 'validation.invalid_value' } },
+);
+
 /**
  * Body of `POST /workspaces/:slug/projects/:key/tasks`. `sourceMessageId` links the task to the
  * message it was created from (UL-283): the creator must be able to read that message's channel,
@@ -42,7 +63,14 @@ export const CreateTaskRequestSchema = z.object({
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
 
 /** The fields `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` may change. */
-export const UPDATE_TASK_FIELDS = ['title', 'description'] as const;
+export const UPDATE_TASK_FIELDS = [
+  'title',
+  'description',
+  'columnId',
+  'priority',
+  'dueAt',
+  'assigneeId',
+] as const;
 
 /**
  * Body of `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-461). `version` is the
@@ -55,6 +83,20 @@ export const UpdateTaskRequestSchema = z
     version: z.number().int().min(1).max(2_147_483_647),
     title: TaskTitleSchema.optional(),
     description: TaskDescriptionSchema.optional(),
+    /**
+     * The status of the task (UL-280): one of the board columns of the task's own project, as
+     * `GET …/projects/:key/columns` lists them. A column of another project is a 400
+     * `task.column_not_in_project`, never a silent move across projects.
+     */
+    columnId: z.uuid().optional(),
+    /**
+     * UL-278: the new assignee, `null` to unassign. The server accepts only an active member of
+     * the task's project (`task.assignee_not_member` otherwise).
+     */
+    assigneeId: z.uuid().nullable().optional(),
+    priority: TaskPrioritySchema.optional(),
+    /** `null` removes the deadline. */
+    dueAt: TaskDueAtSchema.nullable().optional(),
   })
   .refine((body) => UPDATE_TASK_FIELDS.some((field) => body[field] !== undefined), {
     error: 'At least one field must be provided',
@@ -67,6 +109,27 @@ export type UpdateTaskRequest = z.infer<typeof UpdateTaskRequestSchema>;
 export const TaskStatusSchema = z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE']);
 
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+
+/**
+ * A board column of a project as the task card shows it (UL-280): the status a task is in. The
+ * `category` drives the colour and the semantics (UL-306 lets several columns share one); the
+ * `name` is what the reader sees.
+ */
+export const BoardColumnSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  category: TaskStatusSchema,
+});
+
+export type BoardColumn = z.infer<typeof BoardColumnSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/columns` (UL-280): the columns a task of the project may
+ * be moved to, in board order (by category until UL-293 adds column positions).
+ */
+export const ListBoardColumnsResponseSchema = z.array(BoardColumnSchema);
+
+export type ListBoardColumnsResponse = z.infer<typeof ListBoardColumnsResponseSchema>;
 
 /**
  * The public key (`WEB-12`) is rendered from the immutable project key and the project-local
@@ -96,21 +159,69 @@ export const TaskSourceMessageSchema = z.object({
 
 export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
 
+/**
+ * The discussion thread of a task (UL-288), as the requesting user may see it. A thread lives in
+ * a channel, so it follows the channel's read rule: without it the card gets only `readable: false`
+ * and offers neither reading nor replying. The ids are not secrets (the source block names the
+ * message and channel since UL-283); the thread api's own channel check is what keeps it closed.
+ */
+export const TaskThreadSchema = z.discriminatedUnion('readable', [
+  z.object({ readable: z.literal(true), rootId: z.uuidv7(), channelId: z.uuidv7() }),
+  z.object({ readable: z.literal(false) }),
+]);
+
+export type TaskThread = z.infer<typeof TaskThreadSchema>;
+
+/** A person shown on the card: the assignee (UL-278) — id plus the display name. */
+export const TaskPersonSchema = z.object({ id: z.uuid(), name: z.string() });
+
+export type TaskPerson = z.infer<typeof TaskPersonSchema>;
+
+/**
+ * `before` / `after` of a `TaskEvent` of kind `ASSIGNEE` (UL-278), like Jira's `from`/`fromString`:
+ * the id and the name as it was at the time of the change, so the history still reads after the
+ * person is renamed or leaves the project. `null` means «nobody».
+ */
+export const TaskAssigneeEventValueSchema = TaskPersonSchema.nullable();
+
+export type TaskAssigneeEventValue = z.infer<typeof TaskAssigneeEventValueSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/assignees` (UL-278): the people a task of the project may
+ * be assigned to — its active members, ordered by name. The PATCH applies the same rule.
+ */
+export const ListTaskAssigneesResponseSchema = z.array(TaskPersonSchema);
+
+export type ListTaskAssigneesResponse = z.infer<typeof ListTaskAssigneesResponseSchema>;
+
 export const TaskResponseSchema = z.object({
   id: z.uuidv7(),
   key: z.string().regex(TASK_KEY_PATTERN),
   number: z.number().int().positive(),
   title: z.string(),
   description: z.string(),
+  /** The category of `column`, kept for clients that only colour the status (UL-284). */
   status: TaskStatusSchema,
+  /** The board column the task is in: its status with the column's own name (UL-280). */
+  column: BoardColumnSchema,
   author: z.object({ id: z.uuid(), name: z.string() }),
+  /** UL-278: who does the task, `null` for nobody. */
+  assignee: TaskPersonSchema.nullable(),
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),
+  priority: TaskPrioritySchema,
+  /** The deadline in UTC, or `null` when the task has none (UL-279). */
+  dueAt: z.iso.datetime().nullable(),
   /**
    * Resolved per requesting user, so only the single-task route fills it (`Task_getByKey`);
    * the list leaves it out rather than pay one channel access check per row.
    */
   sourceMessage: TaskSourceMessageSchema.nullable().optional(),
+  /**
+   * The task's discussion thread (UL-288), `null` when it has none. Like `sourceMessage`, only the
+   * single-task route resolves it for the requesting user.
+   */
+  thread: TaskThreadSchema.nullable().optional(),
 });
 
 export type TaskResponse = z.infer<typeof TaskResponseSchema>;
@@ -144,3 +255,39 @@ export const TaskKeySchema = z.string().regex(TASK_KEY_PATTERN, {
 export const TaskKeyParamsSchema = ProjectKeyParamsSchema.extend({ taskKey: TaskKeySchema });
 
 export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;
+
+/** The most task keys one mention lookup may ask for (UL-291): a screenful of messages. */
+export const TASK_MENTIONS_MAX_KEYS = 100;
+
+/**
+ * Query of `GET /workspaces/:slug/projects/:key/tasks/mentions` (UL-291): the task keys of one
+ * project, comma-separated (`keys=WEB-1,WEB-12`). Every key must be a well-formed task key;
+ * duplicates are folded, so the limit counts distinct keys.
+ */
+export const TaskMentionsQuerySchema = z.object({
+  keys: z
+    .string()
+    .transform((keys) => [...new Set(keys.split(','))])
+    .pipe(z.array(TaskKeySchema).min(1).max(TASK_MENTIONS_MAX_KEYS)),
+});
+
+/** The query as the client writes it (one string), before parsing. */
+export type TaskMentionsQueryInput = z.input<typeof TaskMentionsQuerySchema>;
+export type TaskMentionsQuery = z.output<typeof TaskMentionsQuerySchema>;
+
+/** What a mention shows of a task: its key, title and status, nothing else. */
+export const TaskMentionSchema = z.object({
+  key: z.string().regex(TASK_KEY_PATTERN),
+  title: z.string(),
+  status: TaskStatusSchema,
+});
+
+export type TaskMention = z.infer<typeof TaskMentionSchema>;
+
+/**
+ * The tasks found among the asked keys, in number order. A key with no task and a key the
+ * caller may not read are both simply absent: the answer never tells them apart.
+ */
+export const TaskMentionsResponseSchema = z.array(TaskMentionSchema);
+
+export type TaskMentionsResponse = z.infer<typeof TaskMentionsResponseSchema>;

@@ -1,8 +1,29 @@
 import { z } from 'zod';
+import { FileStatus } from './file.js';
 import { TaskStatusSchema } from './task.js';
 
 /** Upper bound for a message body, in characters. */
 export const MESSAGE_BODY_MAX_LENGTH = 4000;
+
+/** Upper bound of files sent with one message. */
+export const MESSAGE_ATTACHMENTS_MAX = 10;
+
+/**
+ * A file sent with a message (UL-263): enough for the feed to draw the attachment block, and,
+ * for an image, its pixel size so the feed reserves the space before the preview loads (UL-267;
+ * null until the preview worker has read it, UL-266).
+ */
+export const MessageAttachment = z.object({
+  fileId: z.uuid(),
+  name: z.string(),
+  mime: z.string(),
+  size: z.number().int().nonnegative(),
+  status: FileStatus,
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+});
+
+export type MessageAttachment = z.infer<typeof MessageAttachment>;
 
 /**
  * Idempotency key of a message: a UUIDv7 the client makes once per message (not per retry) and
@@ -30,12 +51,42 @@ export type ChannelMessagesParams = z.infer<typeof ChannelMessagesParams>;
  * stored message (same `id`, same `seq`, `201` again) and creates nothing. The stored message is the
  * canonical answer, so a retry with a different `body` still gets the original back.
  */
-export const CreateMessageBody = z.object({
-  clientMsgId: ClientMsgId,
-  body: z.string().min(1).max(MESSAGE_BODY_MAX_LENGTH),
-});
+export const CreateMessageBody = z
+  .object({
+    clientMsgId: ClientMsgId,
+    /** May be empty when the message carries files (UL-263). */
+    body: z.string().max(MESSAGE_BODY_MAX_LENGTH).default(''),
+    /**
+     * Files to send with the message (UL-263): each uploaded by the author into this channel,
+     * READY, and not attached anywhere yet; otherwise 400 `message.attachment_invalid`. Ignored
+     * on a retry: the stored message keeps the files it was sent with.
+     */
+    attachmentIds: z.array(z.uuid()).max(MESSAGE_ATTACHMENTS_MAX).default([]),
+  })
+  .refine((value) => value.body !== '' || value.attachmentIds.length > 0, {
+    path: ['body'],
+    params: { code: 'validation.required' },
+    message: 'A message needs text or a file',
+  });
 
 export type CreateMessageBody = z.infer<typeof CreateMessageBody>;
+
+/**
+ * `POST /channels/:channelId/messages/:messageId/forward` (UL-200): forwards one message of the
+ * path's channel into `targetChannelId` as a new message, with an optional note as its body.
+ * Idempotent on `clientMsgId` like an ordinary send. The sender must read the source and be
+ * allowed to post in the target; a message from a non-public channel (private, DM, group) cannot
+ * go to a public channel (`403 message.forward_forbidden`). Only text is forwarded.
+ */
+export const ForwardMessageBody = z.object({
+  targetChannelId: z.uuid(),
+  clientMsgId: ClientMsgId,
+  // Whitespace alone is no note: the copy then shows only the forwarded card.
+  note: z.string().trim().max(MESSAGE_BODY_MAX_LENGTH).default(''),
+});
+
+export type ForwardMessageBodyInput = z.input<typeof ForwardMessageBody>;
+export type ForwardMessageBody = z.output<typeof ForwardMessageBody>;
 
 /**
  * A channel sequence number on the wire: a decimal string, because it is `BigInt` in the database
@@ -62,11 +113,49 @@ export const MessageTaskSchema = z.object({
 
 export type MessageTask = z.infer<typeof MessageTaskSchema>;
 
-/** A message as the API returns it (also the `POST` and `PATCH` response). */
-export const MessageResponse = z.object({
+/**
+ * What a forwarded copy carries of its original (UL-200): an immutable snapshot taken at forwarding
+ * time, never updated by later edits or the deletion of the original, and a link to it. The
+ * original's author is deliberately not included. The link names the original's channel; opening
+ * it is an ordinary channel page, which answers "not found" to anyone who cannot read that
+ * channel, so the link opens only for readers of the source.
+ */
+export const ForwardedMessage = z.object({
+  messageId: z.uuid(),
+  channelId: z.uuid(),
+  body: z.string(),
+  /** ISO 8601: when the original was posted. */
+  createdAt: z.iso.datetime(),
+});
+
+export type ForwardedMessage = z.infer<typeof ForwardedMessage>;
+
+/** How many of the newest distinct repliers a thread root lists (UL-242, for the avatars in UL-244). */
+export const THREAD_RECENT_REPLIERS_LIMIT = 3;
+
+/**
+ * The thread under a channel message (UL-242): present only on a root that has replies. Tombstoned
+ * replies still count: `replyCount` is how many replies were ever posted, so it never goes down.
+ */
+export const ThreadSummarySchema = z.object({
+  replyCount: z.number().int().min(1),
+  /** ISO 8601 timestamp of the newest reply. */
+  lastReplyAt: z.iso.datetime(),
+  /**
+   * Authors of the newest replies, newest first, each once, at most
+   * `THREAD_RECENT_REPLIERS_LIMIT`. Deleted replies do not make their authors "recent".
+   */
+  recentReplierIds: z.array(z.uuid()).max(THREAD_RECENT_REPLIERS_LIMIT),
+});
+
+export type ThreadSummary = z.infer<typeof ThreadSummarySchema>;
+
+/**
+ * Fields every message carries, channel message and thread reply alike. A reply (UL-242) has no
+ * channel `seq`: see `ThreadReplyResponse` in `thread.ts`.
+ */
+const messageFields = {
   id: z.uuid(),
-  /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
-  seq: MessageSeq,
   channelId: z.uuid(),
   authorId: z.uuid(),
   /** The key the author sent with `POST`; lets the client match its pending message (UL-126). */
@@ -93,6 +182,36 @@ export const MessageResponse = z.object({
    * its key and title are as hidden as the project itself.
    */
   tasks: z.array(MessageTaskSchema).optional(),
+};
+
+/** Shared fields of a message as a schema, for `ThreadReplyResponse` to extend. */
+export const MessageFieldsSchema = z.object(messageFields);
+
+/**
+ * A channel message as the API returns it (also the `POST` and `PATCH` response). Thread replies
+ * never appear here: the feed, `PATCH` and `DELETE` of the channel routes see roots only (UL-242).
+ */
+export const MessageResponse = z.object({
+  ...messageFields,
+  /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
+  seq: MessageSeq,
+  /**
+   * The thread under this message (UL-242), when it has replies; absent otherwise. Only the
+   * history `GET` and the thread `GET` fill it.
+   */
+  thread: ThreadSummarySchema.optional(),
+  /**
+   * Files sent with the message (UL-263), in history, `POST` answers and `message:new`. Absent
+   * means none; a deleted message lists none.
+   */
+  attachments: z.array(MessageAttachment).optional(),
+
+  /**
+   * For a forwarded copy, the original's snapshot (UL-200): then `body` is the forwarder's note and
+   * may be empty. Absent for an ordinary message and for a deleted copy (its tombstone keeps no
+   * text).
+   */
+  forwarded: ForwardedMessage.optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;
@@ -153,7 +272,10 @@ const seqQueryParam = (name: string, zero: boolean) =>
  *   `"0"` is allowed ("after nothing").
  * - `beforeSeq`: only messages with a smaller `seq`, newest first in the database and then reversed
  *   into the response's oldest-first order (history scrolling, UL-183).
- * - `afterSeq` and `beforeSeq` are mutually exclusive. Both absent: the newest page.
+ * - `aroundSeq`: a window around one message (the first unread, UL-233): up to `floor(limit / 2)`
+ *   messages with a smaller `seq`, then the rest of `limit` from `aroundSeq` itself onwards. The
+ *   message need not exist (a deleted row is a tombstone, a seq past the end gives the tail).
+ * - The three cursors are mutually exclusive. All absent: the newest page.
  * - `limit`: page size, `1..MESSAGES_PAGE_LIMIT`, default `MESSAGES_PAGE_LIMIT`.
  *
  * Unknown keys are dropped, not rejected: caches and proxies add their own.
@@ -162,6 +284,7 @@ export const GetMessagesQuery = z
   .object({
     afterSeq: seqQueryParam('afterSeq', true),
     beforeSeq: seqQueryParam('beforeSeq', false),
+    aroundSeq: seqQueryParam('aroundSeq', false),
     limit: z
       .string()
       .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
@@ -170,9 +293,18 @@ export const GetMessagesQuery = z
       .pipe(z.number().max(MESSAGES_PAGE_LIMIT))
       .default(MESSAGES_PAGE_LIMIT),
   })
-  .refine((query) => query.afterSeq === undefined || query.beforeSeq === undefined, {
-    message: 'afterSeq and beforeSeq cannot be used together',
-  });
+  .refine(
+    (query) =>
+      [query.afterSeq, query.beforeSeq, query.aroundSeq].filter((cursor) => cursor !== undefined)
+        .length <= 1,
+    { message: 'afterSeq, beforeSeq and aroundSeq cannot be used together' },
+  );
+
+/** How a `GET` with `aroundSeq` splits `limit`: this many older messages, the rest from the seq on. */
+export const aroundSplit = (limit: number): { before: number; after: number } => {
+  const before = Math.floor(limit / 2);
+  return { before, after: limit - before };
+};
 
 /** The query as the client writes it (strings), before parsing. */
 export type GetMessagesQueryInput = z.input<typeof GetMessagesQuery>;
@@ -186,11 +318,16 @@ export type GetMessagesQuery = z.output<typeof GetMessagesQuery>;
  * - with `afterSeq`: more messages newer than the page exist (the client fell too far behind, so
  *   it drops its feed and loads the newest page instead of paging forward, UL-130);
  * - with `beforeSeq`: older messages exist before the page;
- * - without either cursor (the newest page): older messages exist.
+ * - with `aroundSeq`: older messages exist before the window (and `hasMoreAfter` says whether newer
+ *   ones exist after it);
+ * - without a cursor (the newest page): older messages exist.
+ *
+ * `hasMoreAfter` is sent only with `aroundSeq` (UL-233).
  */
 export const GetMessagesResponse = z.object({
   messages: z.array(MessageResponse),
   hasMore: z.boolean(),
+  hasMoreAfter: z.boolean().optional(),
 });
 
 export type GetMessagesResponse = z.infer<typeof GetMessagesResponse>;

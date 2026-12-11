@@ -7,9 +7,9 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+import app.mobile.api.models.AdminAudit400Response
+import app.mobile.api.models.AdminAudit403Response
 import app.mobile.api.models.AuthListSessions401Response
-import app.mobile.api.models.AuthRequestEmailLink400Response
-import app.mobile.api.models.AuthRequestEmailLink503Response
 import app.mobile.api.models.InviteCreate201Response
 import app.mobile.api.models.InviteCreateRequest
 import app.mobile.api.models.InviteList200ResponseInner
@@ -21,6 +21,7 @@ import app.mobile.api.models.ProjectUpdateRequest
 import app.mobile.api.models.WorkspaceCreate409Response
 import app.mobile.api.models.WorkspaceCreateRequest
 import app.mobile.api.models.WorkspaceGetBySlug200Response
+import app.mobile.api.models.WorkspaceGetPresence200Response
 import app.mobile.api.models.WorkspaceList200ResponseInner
 import app.mobile.api.models.WorkspaceListMembers200ResponseInner
 
@@ -183,6 +184,23 @@ interface WorkspaceApi {
      */
     @GET("api/workspaces/{slug}")
     suspend fun workspaceGetBySlug(@Path("slug") slug: kotlin.String): WorkspaceGetBySlug200Response
+
+    /**
+     * GET api/workspaces/{slug}/presence
+     * List the workspace members who are online now
+     * 
+     * Responses:
+     *  - 200: Online members
+     *  - 400: Invalid workspace slug
+     *  - 401: Authentication required
+     *  - 404: Workspace not found
+     *  - 503: Presence is unavailable
+     *
+     * @param slug 
+     * @return [WorkspaceGetPresence200Response]
+     */
+    @GET("api/workspaces/{slug}/presence")
+    suspend fun workspaceGetPresence(@Path("slug") slug: kotlin.String): WorkspaceGetPresence200Response
 
     /**
      * GET api/workspaces

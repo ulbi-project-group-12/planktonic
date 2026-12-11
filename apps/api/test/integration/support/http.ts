@@ -133,3 +133,92 @@ export async function deleteMessage(
     },
   });
 }
+
+/** `POST /api/channels/:id/messages/:rootId/replies` (UL-242), a fresh key unless one is given. */
+export async function postReply(
+  app: INestApplication,
+  channelId: string,
+  rootId: string,
+  body: string,
+  clientMsgId: string = randomUUIDv7(),
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(`${await app.getUrl()}/api/channels/${channelId}/messages/${rootId}/replies`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: await authorization(app, userId),
+    },
+    body: JSON.stringify({ clientMsgId, body }),
+  });
+}
+
+/** `GET /api/channels/:id/messages/:rootId/replies` (UL-242) with an optional query, as `userId`. */
+export async function getThread(
+  app: INestApplication,
+  channelId: string,
+  rootId: string,
+  query: Readonly<Record<string, string>> = {},
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  const search = new URLSearchParams(query).toString();
+  const suffix = search === '' ? '' : `?${search}`;
+  return fetch(
+    `${await app.getUrl()}/api/channels/${channelId}/messages/${rootId}/replies${suffix}`,
+    {
+      headers: { authorization: await authorization(app, userId) },
+    },
+  );
+}
+
+/** `PATCH /api/channels/:id/messages/:rootId/replies/:replyId` (UL-242) as `userId`. */
+export async function patchReply(
+  app: INestApplication,
+  channelId: string,
+  rootId: string,
+  replyId: string,
+  body: string,
+  version: number,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(
+    `${await app.getUrl()}/api/channels/${channelId}/messages/${rootId}/replies/${replyId}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        authorization: await authorization(app, userId),
+      },
+      body: JSON.stringify({ body, version }),
+    },
+  );
+}
+
+/** `DELETE /api/channels/:id/messages/:rootId/replies/:replyId` (UL-242) as `userId`. */
+export async function deleteReply(
+  app: INestApplication,
+  channelId: string,
+  rootId: string,
+  replyId: string,
+  userId = DEFAULT_AUTHOR_ID,
+): Promise<Response> {
+  return fetch(
+    `${await app.getUrl()}/api/channels/${channelId}/messages/${rootId}/replies/${replyId}`,
+    { method: 'DELETE', headers: { authorization: await authorization(app, userId) } },
+  );
+}
+
+/**
+ * Opens Admin Mode (UL-544) for the session behind an `Authorization` header, as a correct
+ * `POST /api/admin/mode` would: for specs about platform routes, not about entering the mode.
+ */
+export async function openAdminMode(
+  prisma: PrismaClient,
+  authorizationHeader: string,
+  until = new Date(Date.now() + 60 * 60 * 1000),
+): Promise<string> {
+  const payload = authorizationHeader.split('.')[1] ?? '';
+  const { sid } = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { sid: string };
+  await prisma.session.update({ where: { id: sid }, data: { adminModeUntil: until } });
+  return sid;
+}

@@ -8,16 +8,31 @@ import {
   CONNECTION_STATES,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  SERVER_TO_CLIENT_EVENT_SCHEMAS,
+  READ_UPDATED_EVENT,
+  ReadUpdatedEvent,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  ThreadReplyChangedEvent,
+  ThreadReplyNewEvent,
+  TYPING_EVENT,
+  TYPING_EXPIRES_AFTER_MS,
+  TYPING_SEND_INTERVAL_MS,
+  TypingEvent,
+  TypingRequest,
 } from './realtime.js';
 
 const message = {
@@ -49,6 +64,45 @@ describe('MessageNewEvent', () => {
         false,
       );
     }
+  });
+});
+
+const reply = {
+  ...message,
+  seq: undefined,
+  id: '00000000-0000-7000-8000-000000000005',
+  parentId: message.id,
+  threadSeq: 1,
+};
+const thread = {
+  replyCount: 1,
+  lastReplyAt: '2026-11-16T10:01:00.000Z',
+  recentReplierIds: [message.authorId],
+};
+
+describe('thread reply events (UL-245)', () => {
+  it('are named under thread:reply', () => {
+    expect([
+      THREAD_REPLY_NEW_EVENT,
+      THREAD_REPLY_UPDATED_EVENT,
+      THREAD_REPLY_DELETED_EVENT,
+    ]).toEqual(['thread:reply:new', 'thread:reply:updated', 'thread:reply:deleted']);
+  });
+
+  it('carries the reply and the root summary on a new reply', () => {
+    expect(ThreadReplyNewEvent.parse({ reply, thread })).toEqual({ reply, thread });
+  });
+
+  it('rejects a new reply without its summary or its threadSeq', () => {
+    expect(ThreadReplyNewEvent.safeParse({ reply }).success).toBe(false);
+    expect(
+      ThreadReplyNewEvent.safeParse({ reply: { ...reply, threadSeq: undefined }, thread }).success,
+    ).toBe(false);
+  });
+
+  it('carries the full reply on an edit or a delete', () => {
+    expect(ThreadReplyChangedEvent.parse({ reply })).toEqual({ reply });
+    expect(ThreadReplyChangedEvent.safeParse({ reply: message }).success).toBe(false);
   });
 });
 
@@ -195,6 +249,131 @@ describe('ChannelUpdatedEvent', () => {
     );
     expect(
       ChannelUpdatedEvent.safeParse({ workspaceSlug: 'team', channelId: 'nope' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('typing (UL-240)', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+  const userId = '0193b3a0-7c1e-7000-8000-000000000002';
+
+  it('is one event name in both directions', () => {
+    expect(TYPING_EVENT).toBe('typing');
+  });
+
+  it('a request names only a channel', () => {
+    expect(TypingRequest.parse({ channelId })).toEqual({ channelId });
+    expect(TypingRequest.safeParse({ channelId: 'nope' }).success).toBe(false);
+    expect(TypingRequest.safeParse({}).success).toBe(false);
+    expect(TypingRequest.safeParse(null).success).toBe(false);
+  });
+
+  it('the relayed event names the channel and the typing user', () => {
+    expect(TypingEvent.parse({ channelId, userId })).toEqual({ channelId, userId });
+    expect(TypingEvent.safeParse({ channelId }).success).toBe(false);
+    expect(TypingEvent.safeParse({ channelId, userId: 'nope' }).success).toBe(false);
+  });
+
+  it('a steady typist stays visible: the indicator outlives the send interval', () => {
+    expect(TYPING_EXPIRES_AFTER_MS).toBeGreaterThan(TYPING_SEND_INTERVAL_MS);
+  });
+});
+
+describe('FileReadyEvent', () => {
+  const event = {
+    channelId: '00000000-0000-7000-8000-000000000001',
+    messageId: '00000000-0000-7000-8000-000000000003',
+    fileId: '00000000-0000-7000-8000-00000000000f',
+    status: 'READY',
+    width: 900,
+    height: 1600,
+  };
+
+  it('is file:ready with the attachment and its upright size', () => {
+    expect(FILE_READY_EVENT).toBe('file:ready');
+    expect(FileReadyEvent.parse(event)).toEqual(event);
+  });
+
+  it('carries a rejection without a size', () => {
+    const rejected = {
+      channelId: event.channelId,
+      messageId: event.messageId,
+      fileId: event.fileId,
+      status: 'REJECTED',
+    };
+    expect(FileReadyEvent.parse(rejected)).toEqual(rejected);
+    expect(FileReadyEvent.safeParse({ ...rejected, status: 'PENDING' }).success).toBe(false);
+  });
+
+  it.each([
+    ['no message', { messageId: undefined }],
+    ['a zero width', { width: 0 }],
+    ['a fractional height', { height: 1.5 }],
+    ['READY without a size', { width: undefined }],
+    ['a malformed file id', { fileId: 'nope' }],
+  ])('refuses %s', (_label, change) => {
+    expect(FileReadyEvent.safeParse({ ...event, ...change }).success).toBe(false);
+  });
+});
+
+describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
+  it('has a schema for every server → client event and nothing else', () => {
+    expect(Object.keys(SERVER_TO_CLIENT_EVENT_SCHEMAS).sort()).toEqual(
+      [
+        MESSAGE_NEW_EVENT,
+        MESSAGE_UPDATED_EVENT,
+        MESSAGE_DELETED_EVENT,
+        'channel:removed',
+        DIRECT_MESSAGES_CHANGED_EVENT,
+        CHANNEL_CHANGED_EVENT,
+        CHANNEL_UPDATED_EVENT,
+        FILE_READY_EVENT,
+        'thread:reply:new',
+        'thread:reply:updated',
+        'thread:reply:deleted',
+        'pin:added',
+        'pin:removed',
+        READ_UPDATED_EVENT,
+        'mention:new',
+        'task:created',
+        'task:updated',
+        'account:impersonation',
+        TYPING_EVENT,
+        'presence:changed',
+      ].sort(),
+    );
+  });
+
+  it('parses an event with its own schema', () => {
+    const event = {
+      workspaceSlug: 'acme',
+      channelId: '00000000-0000-7000-8000-000000000001',
+    };
+    expect(SERVER_TO_CLIENT_EVENT_SCHEMAS[CHANNEL_UPDATED_EVENT].parse(event)).toEqual(event);
+    expect(SERVER_TO_CLIENT_EVENT_SCHEMAS[CHANNEL_UPDATED_EVENT].safeParse({}).success).toBe(false);
+  });
+});
+
+describe('ReadUpdatedEvent', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+
+  it('is named read:updated and carries the stored pointer (UL-230)', () => {
+    expect(READ_UPDATED_EVENT).toBe('read:updated');
+    expect(ReadUpdatedEvent.parse({ channelId, lastReadSeq: '50', mentionCount: 1 })).toEqual({
+      channelId,
+      lastReadSeq: '50',
+      mentionCount: 1,
+    });
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: 50, mentionCount: 0 }).success,
+    ).toBe(false);
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId: 'nope', lastReadSeq: '1', mentionCount: 0 }).success,
+    ).toBe(false);
+    // UL-236: the mentions left above the pointer ride along; an older api may still omit them.
+    expect(ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50' }).success).toBe(true);
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50', mentionCount: -1 }).success,
     ).toBe(false);
   });
 });

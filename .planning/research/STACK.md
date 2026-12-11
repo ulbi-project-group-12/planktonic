@@ -601,7 +601,7 @@ v6 changes that matter, verified against the migration guide:
 
 ## 12. Voice rooms (optional ★)
 
-- **LiveKit OSS server v1.13.11 + `livekit-server-sdk` 2.19.2** [NPM], [SAFI §8].
+- **LiveKit OSS server v1.14.0 (token revocation, see PROJECT.md key decisions) + `livekit-server-sdk` 2.19.2** [NPM], [SAFI §8].
 - **Join token:** `POST /channels/:id/voice/token` checks channel ACL and returns a ~10 min JWT with `roomJoin` for `ch_<channelId>` only. Set explicit `canPublish`/`canSubscribe`, and `canPublishSources: [MICROPHONE, SCREEN_SHARE, SCREEN_SHARE_AUDIO]`.
 - **Removal:** removing a member calls `RoomService.removeParticipant`.
 - **Deploy needs:**
@@ -730,7 +730,7 @@ v6 changes that matter, verified against the migration guide:
 | | Docker Compose | **v5.7.0** ✓ | |
 | | Grafana Alloy / Loki / Prometheus / Grafana | **v1.21.3 / v3.7.9 / v3.16.0 / v13.3.0** ✓ | Use the `grafana/grafana-oss` image |
 | | node_exporter / cAdvisor | **v1.12.1 / v0.60.6** ✓ | |
-| | LiveKit server | **v1.13.11** ✓ | ★ |
+| | LiveKit server | **v1.14.0** (exception to the 14-day rule, 2026-12-11) | ★ |
 
 **Compatibility traps found today:**
 - `nestjs-zod` 5.5.0 supports Nest ≤ 11.

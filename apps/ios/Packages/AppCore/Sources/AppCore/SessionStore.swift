@@ -45,6 +45,20 @@ public enum AuthFailure: Error, Equatable, Sendable {
     case emailLinkInvalid
     case offline
     case unavailable
+    /// GitHub (UL-502): the flow's state is unknown, spent or expired, or the redirect did not
+    /// carry it; the sign-in starts again.
+    case githubStateInvalid
+    /// GitHub proved the account, but it cannot sign in here: [code] is one of the contract's
+    /// `GITHUB_NATIVE_REFUSAL_CODES`, e.g. `auth.github_account_taken`.
+    case githubRefused(code: String)
+    /// GitHub refused the code or did not answer (502).
+    case githubUpstream
+    /// Sign-in with GitHub is switched off on this server (503).
+    case githubUnavailable
+    /// The user declined on GitHub's page.
+    case githubDeclined
+    /// The account behind the GitHub identity is deactivated (401 of `native/complete`).
+    case accountDeactivated
 
     /// Maps an error of the client to a failure, by status and `code` (packages/contracts/src/auth).
     public init(_ error: any Error) {
@@ -63,6 +77,9 @@ public enum AuthFailure: Error, Equatable, Sendable {
         case (409, _): self = .linkUsed
         case (410, _): self = .linkExpired
         case (400, "auth.email_link_invalid"?): self = .emailLinkInvalid
+        case (400, "auth.github_state_invalid"?): self = .githubStateInvalid
+        case (403, let code?) where code.hasPrefix("auth.github_"): self = .githubRefused(code: code)
+        case (502, "auth.github_upstream"?): self = .githubUpstream
         case (400, _): self = .invalid(code: api.issueCode ?? api.code)
         default: self = .unavailable
         }
@@ -121,6 +138,60 @@ public final class SessionStore {
         // can never succeed, so the sign-in starts again from the password.
         case .invalidCredentials?, .linkUsed?: return .twoFactorExpired
         default: return failure
+        }
+    }
+
+    /// Starts a GitHub sign-in (UL-502): a fresh PKCE pair, then `native/start`. The result says
+    /// what to open in the authentication session.
+    public func startGitHubSignIn() async -> Result<GitHubAuthorization, AuthFailure> {
+        let verifier = PKCE.verifier()
+        do {
+            let answer = try await client.authStartGithubNative(
+                body: .json(.init(codeChallenge: PKCE.challenge(for: verifier), codeChallengeMethod: .s256))
+            ).ok.body.json
+            // Only GitHub's own authorization page is opened in the sign-in sheet (and a non-web
+            // address would make the sheet throw an Objective-C exception).
+            guard let url = URL(string: answer.authorizeUrl), url.scheme == "https", url.host() == "github.com",
+                url.path() == "/login/oauth/authorize"
+            else { return .failure(.githubUnavailable) }
+            return .success(
+                GitHubAuthorization(
+                    authorizeURL: url, redirectURI: answer.redirectUri, state: answer.state, verifier: verifier))
+        } catch {
+            return .failure(Self.githubFailure(error))
+        }
+    }
+
+    /// Finishes a GitHub sign-in with the address the authentication session came back to.
+    public func completeGitHubSignIn(_ authorization: GitHubAuthorization, callback: URL) async -> AuthFailure? {
+        switch GitHubRedirect(callback, redirectURI: authorization.redirectURI) {
+        case .error(let error, _)?:
+            return error == "access_denied" ? .githubDeclined : .githubUpstream
+        case .code(let code, let state)? where state == authorization.state:
+            do {
+                let answer = try await client.authCompleteGithubNative(
+                    body: .json(.init(code: code, codeVerifier: authorization.verifier, state: state))
+                ).ok.body.json
+                try await startSession(accessToken: answer.accessToken, refreshToken: answer.refreshToken)
+                return nil
+            } catch {
+                return Self.githubFailure(error)
+            }
+        default:
+            // Not this flow's redirect, or another flow's state: never sent to the api.
+            return .githubStateInvalid
+        }
+    }
+
+    private static func githubFailure(_ error: any Error) -> AuthFailure {
+        // An account with two-factor authentication gets the password sign-in's challenge
+        // (UL-495): `AuthFailure(error)` turns it into `.twoFactorRequired`; any other 401 here
+        // is the deactivated account.
+        if error.apiError?.code == "auth.two_factor_required" { return AuthFailure(error) }
+        switch error.apiError?.status {
+        case 401?: return .accountDeactivated
+        case 503?: return .githubUnavailable
+        default: return AuthFailure(error)
         }
     }
 

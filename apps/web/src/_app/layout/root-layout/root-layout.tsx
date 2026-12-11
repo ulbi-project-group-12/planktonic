@@ -18,6 +18,7 @@ import { TooltipProvider } from '@/shared/ui/tooltip';
 import '../../styles/globals.css';
 import { BRAND_THEME_COLOR } from '../../manifest';
 import { ApiProviders } from '../api-providers';
+import { ServiceWorkerRegistration } from './service-worker-registration';
 import { getThemeInitScript } from './theme-init-script';
 
 /**
@@ -32,6 +33,9 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: PRODUCT_DISPLAY_NAME, template: `%s · ${PRODUCT_DISPLAY_NAME}` },
     description: t('description'),
     metadataBase: new URL(getRequestOrigin(await headers())),
+    // Added to an iPhone home screen, the app opens in its own window under the product name
+    // (UL-360); the icon is app/apple-icon.png.
+    appleWebApp: { capable: true, title: PRODUCT_DISPLAY_NAME, statusBarStyle: 'default' },
   };
 }
 
@@ -71,6 +75,7 @@ export async function RootLayout({ children }: Readonly<{ children: ReactNode }>
           </ApiProviders>
           <Toaster />
         </NextIntlClientProvider>
+        <ServiceWorkerRegistration />
       </body>
     </html>
   );
