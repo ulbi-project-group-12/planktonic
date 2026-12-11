@@ -19,9 +19,9 @@ import {
 } from '@app/contracts';
 import { recordEvents } from './support/events.js';
 import { createChannel, getMessages, postMessage } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 
 /** `count` messages posted one after another, so their seq is 1..count in body order. */

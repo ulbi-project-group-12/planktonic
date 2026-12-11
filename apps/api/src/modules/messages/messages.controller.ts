@@ -7,6 +7,7 @@ import {
   GetMessagesResponse,
   HttpErrorResponse,
   MessageResponse,
+  RateLimitedResponse,
   UpdateMessageBody,
   ValidationErrorResponse,
 } from '@app/contracts';
@@ -30,6 +31,11 @@ export class MessagesController {
   @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
   @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
+  @ApiZodResponse(
+    429,
+    'Over the per-user send limit; `Retry-After` and `retryAfterMs` say when to retry',
+    RateLimitedResponse,
+  )
   async create(
     @Param({ schema: ChannelMessagesParams }) { channelId }: ChannelMessagesParams,
     @Body({ schema: CreateMessageBody }) body: CreateMessageBody,
@@ -44,7 +50,7 @@ export class MessagesController {
     return message;
   }
 
-  /** `?afterSeq=` / `?beforeSeq=` / `?limit=` (optional strings on the wire; see `GetMessagesQuery`). */
+  /** `?afterSeq=` / `?beforeSeq=` / `?aroundSeq=` / `?limit=` (optional strings on the wire; see `GetMessagesQuery`). */
   @Get()
   @ApiZodResponse(200, 'One page of the channel, oldest first', GetMessagesResponse)
   @ApiZodResponse(400, 'The channel id or the query failed its contract', ValidationErrorResponse)

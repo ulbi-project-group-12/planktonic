@@ -236,6 +236,55 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # Two users on two api instances (UL-197, UL-198): the realtime compose stand (two api
+  # replicas and the web app behind Traefik with the sticky cookie io_srv) built from this
+  # commit, and the `*.multi.spec.ts` tests against it, demo 1 among them. Not a required check,
+  # like `e2e`; the same `e2e-changes` gate. The runner is thrown away, so the stand is not taken
+  # down. Images are built without a registry cache: the first build is the slow part.
+  e2e-multi:
+    name: e2e-multi
+    needs: e2e-changes
+    if: needs.e2e-changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: playwright
+        name: Read the Playwright version
+        run: |
+          version=$(pnpm --filter @app/e2e exec playwright --version | awk '/^Version / {print $2}')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - name: Install the Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @app/e2e exec playwright install --with-deps chromium
+      - name: Install the browser's system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @app/e2e exec playwright install-deps chromium
+      - name: Run multi-instance browser tests
+        run: pnpm e2e:multi
+      - name: Show the stand's container logs
+        if: failure()
+        run: docker compose -p app-e2e-multi --profile realtime logs --no-color --tail 300 api web traefik
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-e2e-multi-artifacts
+          path: |
+            e2e/playwright-report/multi/
+            e2e/test-results/multi/
+          if-no-files-found: warn
+          retention-days: 7
+
   # Whether the native app jobs have anything to build (UL-490). A job-level gate like
   # e2e-changes, never a workflow path filter (see the header); the rule and its tests live in
   # scripts/mobile-changed.mjs. A push to main always builds both apps (one run per merge).
