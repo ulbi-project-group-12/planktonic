@@ -134,5 +134,65 @@
   "inviteExpired": "This invitation has expired",
   "inviteUnavailable": "This invitation is unavailable",
   "acceptFailed": "Couldn’t accept the invitation",
-  "acceptInvite": "Accept invitation"
+  "acceptInvite": "Accept invitation",
+  "voice": {
+    "label": "Voice room",
+    "join": "Join voice",
+    "switchHere": "Move call here",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "leave": "Leave",
+    "leaveOther": "Leave call in another channel",
+    "enableAudio": "Turn on sound",
+    "status": {
+      "connecting": "Connecting to the voice room…",
+      "connected": "In the voice room",
+      "reconnecting": "Connection lost. Reconnecting, the call will continue by itself…"
+    },
+    "error": {
+      "noAccess": "You cannot join this channel's voice room.",
+      "notConfigured": "Voice rooms are not set up on this server.",
+      "tokenFailed": "Could not join the voice room. Try again.",
+      "connectFailed": "Could not connect to the voice server.",
+      "micDenied": "Microphone access is blocked. Allow it for this site (the icon left of the address bar, then Microphone), then press Try again. Until then you can listen.",
+      "micNotFound": "No microphone found. Connect one and press Try again. Until then you can listen.",
+      "micInUse": "The microphone is busy in another app. Close it there and press Try again. Until then you can listen.",
+      "micUnavailable": "The microphone could not be turned on. Press Try again. Until then you can listen.",
+      "removed": "Disconnected: you were removed from this voice room, for example because you left the channel.",
+      "roomClosed": "Disconnected: the voice room was closed.",
+      "duplicate": "Disconnected: you joined this call from another tab or device.",
+      "dropped": "Disconnected: the connection was lost and could not be restored.",
+      "screenFailed": "Could not share the screen. Check that the browser may record the screen and try again."
+    },
+    "participants": {
+      "label": "In the voice room",
+      "count": "{count, plural, one {# person in the room} other {# people in the room}}",
+      "you": "(you)",
+      "muted": "Microphone off",
+      "speaking": "speaking"
+    },
+    "retryMic": "Try again",
+    "joinAgain": "Join again",
+    "shareScreen": "Share screen",
+    "stopSharing": "Stop sharing",
+    "screen": {
+      "label": "Screen sharing",
+      "youArePresenting": "You are sharing your screen",
+      "of": "{name}’s screen",
+      "switchLabel": "Choose a screen",
+      "show": "Show {name}"
+    },
+    "summary": {
+      "open": "Write up agreements",
+      "title": "Call summary",
+      "label": "What did you agree on?",
+      "placeholder": "Decisions, owners, next steps…",
+      "hint": "Posted to this channel as a regular message marked “Call summary”. Tasks can be created from it as from any message.",
+      "submit": "Post to channel",
+      "marker": "Call summary",
+      "required": "Write what you agreed on.",
+      "tooLong": "Too long: at most {max} characters.",
+      "archived": "The channel is archived: the summary can no longer be posted here."
+    }
+  }
 }
