@@ -6,6 +6,8 @@ import {
   TASK_UPDATED_EVENT,
   type ListBoardColumnsResponse,
   ListBoardColumnsResponseSchema,
+  type ListTaskAssigneesResponse,
+  ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   type TaskResponse,
@@ -35,6 +37,7 @@ function toResponse(task: TaskRow): TaskResponse {
     status: task.column.category,
     column: { id: task.column.id, name: task.column.name, category: task.column.category },
     author: task.author,
+    assignee: task.assignee,
     version: task.version,
     createdAt: task.createdAt.toISOString(),
     priority: task.priority,
@@ -116,6 +119,26 @@ export class TasksService {
     }
     return ListTasksResponseSchema.parse(
       (await this.repository.listByProject(project.id)).map(toResponse),
+    );
+  }
+
+  /** The people a task of the project may be assigned to (UL-278), for the card's picker. */
+  async listAssignees(
+    slug: string,
+    key: string,
+    userId: string,
+  ): Promise<ListTaskAssigneesResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    return ListTaskAssigneesResponseSchema.parse(
+      await this.repository.listAssignableMembers(workspace.id, project.id),
     );
   }
 
@@ -227,6 +250,9 @@ export class TasksService {
     if (result.status === 'forbidden') throw apiError(403, 'task.write_forbidden');
     if (result.status === 'column_not_in_project') {
       throw apiError(400, 'task.column_not_in_project');
+    }
+    if (result.status === 'assignee_not_member') {
+      throw apiError(400, 'task.assignee_not_member');
     }
     if (result.status === 'conflict') {
       throw new ConflictException(

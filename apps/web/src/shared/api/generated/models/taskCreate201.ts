@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskCreate201Assignee } from './taskCreate201Assignee';
 import type { TaskCreate201Author } from './taskCreate201Author';
 import type { TaskCreate201Column } from './taskCreate201Column';
 import type { TaskCreate201Priority } from './taskCreate201Priority';
@@ -25,6 +26,8 @@ export type TaskCreate201 = {
   status: TaskCreate201Status;
   column: TaskCreate201Column;
   author: TaskCreate201Author;
+  /** @nullable */
+  assignee: TaskCreate201Assignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

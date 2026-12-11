@@ -4,8 +4,9 @@ import type { BoardColumn, TaskResponse, UpdateTaskRequest } from '@app/contract
 export type TaskPatchKey = Exclude<keyof UpdateTaskRequest, 'version'>;
 
 /**
- * The value one field of the `PATCH` body takes. `null` stays: it is a real value for clearable
- * fields (`dueAt: null` removes the deadline, UL-279).
+ * The value one field of the `PATCH` body takes. `null` stays where the body allows it: it clears
+ * a nullable field (the assignee, UL-278; `dueAt: null` removes the deadline, UL-279); only
+ * «absent» is not a value.
  */
 export type TaskPatchValue<K extends TaskPatchKey> = Exclude<UpdateTaskRequest[K], undefined>;
 

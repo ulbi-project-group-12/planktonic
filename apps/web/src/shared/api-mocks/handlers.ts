@@ -691,6 +691,10 @@ function createTaskHandlers(
     status: columnOf(task).category,
     column: columnOf(task),
     author: task.author.id === user.id ? { id: user.id, name: user.name } : task.author,
+    // UL-278: the mock project has one member — the current user — so that is the only person a
+    // task can be assigned to; the name resolves live like the author's. Tasks stored before the
+    // field existed have none.
+    assignee: task.assignee ? { id: user.id, name: user.name } : null,
     version: task.version,
     createdAt: task.createdAt,
     // Tasks persisted before UL-279 have neither field: they read as the api's defaults.
@@ -747,6 +751,7 @@ function createTaskHandlers(
           // Only the author's id matters for later reads: `toTaskResponse` resolves the name from
           // the mutable per-set user each time, exactly like the api reading the live user row.
           author: { id: user.id, name: user.name },
+          assignee: null,
           version: 1,
           createdAt: new Date().toISOString(),
           priority: 'MEDIUM',
@@ -770,6 +775,18 @@ function createTaskHandlers(
         const { slug, key } = parsedParams.data;
         if (!findProject(slug, key)) return projectNotFound();
         return HttpResponse.json(mockColumns(storeId(slug, key)));
+      },
+    ),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/assignees',
+      ({ params }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        return HttpResponse.json([{ id: user.id, name: user.name }]);
       },
     ),
     http.get<{ slug: string; key: string }>(
@@ -853,6 +870,22 @@ function createTaskHandlers(
           }
           column = target;
         }
+        const currentAssigneeId = task.assignee?.id ?? null;
+        const assigneeId =
+          parsed.data.assigneeId === undefined ? currentAssigneeId : parsed.data.assigneeId;
+        // Like the api: only a project member may be assigned, and the mock project's only
+        // member is the current user.
+        if (assigneeId !== currentAssigneeId && assigneeId !== null && assigneeId !== user.id) {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              code: 'task.assignee_not_member',
+              message: 'The assignee must be a member of the project',
+              error: 'Bad Request',
+            },
+            { status: 400 },
+          );
+        }
         const current = toTaskResponse(task);
         const priority = parsed.data.priority ?? current.priority;
         // Like the api: any offset in, canonical UTC milliseconds out; `null` clears.
@@ -868,6 +901,7 @@ function createTaskHandlers(
           title === task.title &&
           description === task.description &&
           column.id === columnOf(task).id &&
+          assigneeId === currentAssigneeId &&
           priority === current.priority &&
           dueAt === current.dueAt
         ) {
@@ -879,6 +913,7 @@ function createTaskHandlers(
           description,
           status: column.category,
           column,
+          assignee: assigneeId === null ? null : { id: user.id, name: user.name },
           priority,
           dueAt,
           version: task.version + 1,

@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskList200ItemAssignee } from './taskList200ItemAssignee';
 import type { TaskList200ItemAuthor } from './taskList200ItemAuthor';
 import type { TaskList200ItemColumn } from './taskList200ItemColumn';
 import type { TaskList200ItemPriority } from './taskList200ItemPriority';
@@ -25,6 +26,8 @@ export type TaskList200Item = {
   status: TaskList200ItemStatus;
   column: TaskList200ItemColumn;
   author: TaskList200ItemAuthor;
+  /** @nullable */
+  assignee: TaskList200ItemAssignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

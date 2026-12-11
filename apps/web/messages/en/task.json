@@ -45,6 +45,7 @@
     "description": "Description",
     "noDescription": "No description",
     "statusesFailed": "Couldn’t load the statuses of this project.",
+    "assignee": "Assignee",
     "priority": "Priority",
     "due": "Due"
   },
@@ -53,6 +54,7 @@
     "title": "Title",
     "status": "Status",
     "author": "Author",
+    "assignee": "Assignee",
     "priority": "Priority",
     "due": "Due"
   },
@@ -99,9 +101,15 @@
       "title": "title",
       "description": "description",
       "status": "status",
+      "assigneeId": "assignee",
       "priority": "priority",
       "dueAt": "due date"
     }
+  },
+  "assignee": {
+    "none": "Unassigned",
+    "choose": "Choose an assignee",
+    "membersFailed": "Couldn’t load the project members"
   },
   "priority": {
     "low": "Low",

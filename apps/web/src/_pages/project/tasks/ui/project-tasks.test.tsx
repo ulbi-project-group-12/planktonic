@@ -36,6 +36,7 @@ function useTasksApi(tasks: unknown[]) {
         status: 'TODO',
         column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
         author: { id: AUTHOR_ID, name: 'Ann' },
+        assignee: null,
         version: 1,
         priority: 'MEDIUM',
         dueAt: null,
@@ -72,6 +73,7 @@ describe('ProjectTasks', () => {
         description: '',
         status: 'TODO',
         author: { id: AUTHOR_ID, name: 'Ann' },
+        assignee: null,
         version: 1,
         priority: 'URGENT',
         dueAt: '2020-01-01T09:00:00.000Z',
@@ -95,6 +97,20 @@ describe('ProjectTasks', () => {
         status: 'TODO',
         column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
         author: { id: AUTHOR_ID, name: 'Анна' },
+        assignee: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Борис Петров' },
+        version: 1,
+        priority: 'MEDIUM',
+        dueAt: null,
+      },
+      {
+        id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec4',
+        key: 'WEB-13',
+        number: 13,
+        title: 'Без исполнителя',
+        description: '',
+        status: 'TODO',
+        author: { id: AUTHOR_ID, name: 'Анна' },
+        assignee: null,
         version: 1,
         priority: 'MEDIUM',
         dueAt: null,
@@ -109,8 +125,12 @@ describe('ProjectTasks', () => {
       `/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`,
     );
     expect(screen.getByText('Сделать список задач')).toBeInTheDocument();
-    expect(screen.getByText('Сделать')).toBeInTheDocument();
-    expect(screen.getByText('Анна')).toBeInTheDocument();
+    expect(screen.getAllByText('Сделать')).toHaveLength(2);
+    expect(screen.getAllByText('Анна')).toHaveLength(2);
+    // UL-278: the assignee column — avatar initials and name, or «Не назначен».
+    expect(screen.getByText('Борис Петров')).toBeInTheDocument();
+    expect(screen.getByText('БП')).toBeInTheDocument();
+    expect(screen.getByText('Не назначен')).toBeInTheDocument();
   });
 
   it('validates the title, creates a task in the modal and refreshes the list', async () => {

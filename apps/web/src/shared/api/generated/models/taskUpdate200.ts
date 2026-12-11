@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskUpdate200Assignee } from './taskUpdate200Assignee';
 import type { TaskUpdate200Author } from './taskUpdate200Author';
 import type { TaskUpdate200Column } from './taskUpdate200Column';
 import type { TaskUpdate200Priority } from './taskUpdate200Priority';
@@ -25,6 +26,8 @@ export type TaskUpdate200 = {
   status: TaskUpdate200Status;
   column: TaskUpdate200Column;
   author: TaskUpdate200Author;
+  /** @nullable */
+  assignee: TaskUpdate200Assignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0

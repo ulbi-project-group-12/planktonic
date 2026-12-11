@@ -22,6 +22,7 @@ const task = {
   status: 'TODO',
   column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'To do', category: 'TODO' },
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
+  assignee: null,
   version: 1,
   createdAt: '2026-12-03T09:00:00.000Z',
   priority: 'MEDIUM',
@@ -172,6 +173,28 @@ describe('task contracts', () => {
     expect(
       ListBoardColumnsResponseSchema.safeParse([{ ...column, category: 'BACKLOG' }]).success,
     ).toBe(false);
+  });
+
+  it('accepts an assignee id or null and rejects a malformed id (UL-278)', () => {
+    const assigneeId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
+    expect(UpdateTaskRequestSchema.parse({ version: 1, assigneeId })).toEqual({
+      version: 1,
+      assigneeId,
+    });
+    // null is a change (unassign), not an absent field: it satisfies the «at least one field» rule.
+    expect(UpdateTaskRequestSchema.parse({ version: 1, assigneeId: null })).toEqual({
+      version: 1,
+      assigneeId: null,
+    });
+    expect(UpdateTaskRequestSchema.safeParse({ version: 1, assigneeId: 'ann' }).success).toBe(
+      false,
+    );
+  });
+
+  it('carries the assignee in the task and requires the key', () => {
+    const assignee = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Bob' };
+    expect(TaskResponseSchema.parse({ ...task, assignee }).assignee).toEqual(assignee);
+    expect(TaskResponseSchema.safeParse({ ...task, assignee: undefined }).success).toBe(false);
   });
 
   it('describes a 409 carrying the current task', () => {

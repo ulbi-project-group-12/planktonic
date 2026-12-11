@@ -26,8 +26,10 @@ export {
   type TaskPatchValue,
 } from './model/task-fields';
 export { TaskFieldSaveStatus } from './ui/task-field-save-status';
+export { taskAssigneeField } from './model/assignee-field';
 export type { TaskSummary } from './model/types';
 export { taskFormSchema, type TaskFormValues, type TaskValidationKey } from './model/form-schema';
+export { TaskAssignee } from './ui/task-assignee';
 export { dueAtTimeZone, isTaskOverdue } from './model/due';
 export { TaskStatusChip } from './ui/task-status-chip';
 export { priorityTranslationKey, TaskPriorityChip } from './ui/task-priority-chip';
