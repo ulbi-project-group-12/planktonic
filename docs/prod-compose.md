@@ -12,6 +12,7 @@ tried on a laptop first. The server (UL-163) and the release deploy (UL-164) bui
 | `web`       | `${IMAGE_PREFIX}-web:${APP_VERSION}` | `edge`         | Next.js standalone server, port 3000.                    |
 | `api` ×2    | `${IMAGE_PREFIX}-api:${APP_VERSION}` | `edge`, `data` | REST and Socket.IO, port 3001. `API_REPLICAS` sets ×N.   |
 | `migrate`   | same image as `api`                  | `data`         | One-shot `prisma migrate deploy`, then exits.            |
+| `worker`    | same image as `api`                  | `edge`, `data` | BullMQ jobs, `node dist/worker.js`. No port, no route.   |
 | `postgres`  | `pgvector/pgvector:0.8.6-pg18`       | `data`         | Volume `pgdata`.                                         |
 | `redis`     | `redis:8.10.3`                       | `data`         | Password required. Volume `redisdata`.                   |
 | `seaweedfs` | `chrislusf/seaweedfs:4.51`           | `data`         | S3 gateway on 8333. Volume `s3data`. Unused until files. |
@@ -24,6 +25,18 @@ GlitchTip (error tracking, UL-175) is a production-only overlay, `compose.prod.e
 Routing on one origin (`APP_HOST`): `/api`, `/api/*` and `/socket.io/*` go to the api replicas,
 everything else goes to web. A request for any other host name gets 404.
 
+## Worker
+
+`worker` (UL-254, UL-257) runs the BullMQ jobs: the api image with `node dist/worker.js`, the
+api's environment, no published port and no Traefik route. On a first `up` it starts after
+`migrate`, as the api does. Its healthcheck reads a heartbeat file the worker rewrites every 10 s
+once its processors run (`WORKER_HEARTBEAT_FILE`), since it has no HTTP endpoint. A deploy
+replaces it right after the api replicas, new container first: the old one then gets SIGTERM,
+takes no new job, finishes its active ones within `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s) and exits
+before the 30 s `stop_grace_period` (UL-255). A job cut off there runs again on the new worker.
+To check it after a deploy: `docker compose … ps worker` (healthy) and, with `QUEUE_DEBUG=true`
+on the api, `POST /api/debug/queue/ping` followed by `docker compose … logs worker`.
+
 ## Ports and networks
 
 - **Published:** Traefik's HTTP entrypoint only, on `HTTP_BIND:HTTP_PORT` (`127.0.0.1:58180` by
@@ -33,7 +46,7 @@ everything else goes to web. A request for any other host name gets 404.
   metrics listener 9464, the web 3000, and Traefik's internal entrypoint 8082 (`/ping` and its
   Prometheus `/metrics`).
 - **`data` network** is `internal`: containers on it have no route to or from the outside. The
-  api joins both networks; Postgres, Redis and S3 join only `data`.
+  api and the worker join both networks; Postgres, Redis and S3 join only `data`.
 - The api serves `/metrics` on port 9464 by default through a listener separate from its public
   port 3001. Traefik still routes only to port 3001; Prometheus scrapes 9464 and Traefik's 8082
   from inside the networks (see "Metrics"). The listener exists because `compose.prod.yml` sets
@@ -212,13 +225,14 @@ default of `compose.prod.yml`): with `false` the api replicas have no metrics li
 down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
 listener.
 
-| Target (`job`) | Service         | What it measures                                            |
-| -------------- | --------------- | ----------------------------------------------------------- |
-| `prometheus`   | `prometheus`    | Prometheus itself: scrapes, storage size.                   |
-| `node`         | `node-exporter` | The host: CPU, memory, disks, filesystems, load.            |
-| `cadvisor`     | `cadvisor`      | Every container: CPU, memory, network, disk I/O, OOM kills. |
-| `traefik`      | `traefik`       | Requests per router and service (entrypoint 8082).          |
-| `api`          | `api`           | Node.js runtime, HTTP durations, sockets and send latency.  |
+| Target (`job`) | Service         | What it measures                                             |
+| -------------- | --------------- | ------------------------------------------------------------ |
+| `prometheus`   | `prometheus`    | Prometheus itself: scrapes, storage size.                    |
+| `node`         | `node-exporter` | The host: CPU, memory, disks, filesystems, load.             |
+| `cadvisor`     | `cadvisor`      | Every container: CPU, memory, network, disk I/O, OOM kills.  |
+| `traefik`      | `traefik`       | Requests per router and service (entrypoint 8082).           |
+| `api`          | `api`           | Node.js runtime, HTTP durations, sockets and send latency.   |
+| `worker`       | `worker`        | Node.js runtime and `bullmq_queue_jobs` (UL-258), port 9465. |
 
 - **Discovery.** Prometheus lists this project's containers through the Docker API and scrapes
   those labelled `prometheus.job` and `prometheus.port` (optionally `prometheus.path`). A new
@@ -484,12 +498,129 @@ docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_passwor
 Expect `"status":"OK"` twice. A fresh Loki may answer 503 for a minute or two (see "The logs
 check"); ask again.
 
+## Voice (LiveKit)
+
+`compose.livekit.yml` (UL-439) is the media server of the voice rooms (phase 15): LiveKit
+`v1.13.11` and a Redis of its own, project `livekit`. It is a separate file and project, not an
+overlay of `compose.prod.yml`: one media server per host, started once, next to the edge and the
+app stacks. The config is `infra/livekit/livekit.yaml`; the variables are in
+`.env.livekit.example`.
+
+| Service         | Image                     | Network | Listens on                                                     |
+| --------------- | ------------------------- | ------- | -------------------------------------------------------------- |
+| `livekit`       | `livekit-server:v1.13.11` | host    | 7880/tcp API + signalling, 7881/tcp ICE, 50000-60000/udp media |
+| `livekit-redis` | `redis:8.10.3`            | host    | `127.0.0.1:56380` only, password, no persistence               |
+
+**Why the host network.** Media takes two UDP ports per participant out of 50000-60000. Behind
+a compose bridge each of them is a NAT rule and ICE sees the bridge address; on the host network
+LiveKit binds the host's ports and advertises its public address. LiveKit recommends this for
+production, and its config generator does the same. The price: ports of the host, so `ufw`
+(not Docker's `DOCKER-USER` chain) decides who reaches them, and nothing else on the host may use
+7880, 7881, 56380 or the UDP range.
+
+**Why its own Redis.** The app's Redis sits on the internal `data` network, which a host-network
+container cannot reach, and publishing it would expose the Socket.IO adapter. LiveKit keeps
+only room and participant state there, so `livekit-redis` runs without persistence, on loopback,
+with its own password.
+
+**How clients reach it.** Three paths, each with its own rule:
+
+| Path                        | Port            | Through                                          |
+| --------------------------- | --------------- | ------------------------------------------------ |
+| Signalling (WebSocket, API) | 443 → 7880/tcp  | Cloudflare (proxied) → edge Traefik (TLS) → host |
+| Media                       | 50000-60000/udp | directly to the server IP, `ufw allow`           |
+| ICE over TCP (fallback)     | 7881/tcp        | directly to the server IP, `ufw allow`, no TLS   |
+
+Port 7880 is never opened in the firewall: the edge terminates TLS for `livekit.<domain>` and
+forwards to `http://host.docker.internal:7880` (the `livekit` stack of `infra/edge/routes.yml`;
+`compose.edge.yml` maps `host.docker.internal` to the host). The media paths cannot go through
+Cloudflare or a proxy, so participants learn the server IP from the ICE candidates. TURN over
+TLS on 443 (networks that block UDP and 7881) and LiveKit's metrics come with UL-440.
+
+### Run it locally
+
+Prerequisites: Docker Desktop with "Enable host networking" on (Settings > Resources > Network)
+or Docker on Linux, and free ports 7880, 7881, 7882/udp and 56380.
+
+```bash
+umask 077 && cp .env.livekit.example .env.livekit
+# generate the three secrets (commands in the file), then:
+docker compose --env-file .env.livekit -f compose.livekit.yml -f compose.livekit.local.yml up -d
+set -a && . ./.env.livekit && set +a && scripts/check-livekit.sh
+docker compose --env-file .env.livekit -f compose.livekit.yml -f compose.livekit.local.yml down
+```
+
+`compose.livekit.local.yml` advertises `127.0.0.1` instead of the public address and moves media
+to one UDP port, 7882, which Docker Desktop forwards to the Mac.
+
+`scripts/check-livekit.sh` is the two-participant check without a browser: it signs two tokens
+with the CLI (`lk`, run from its pinned image), joins `alice` and `bob` to one room, each
+publishing a different tone, and passes only when each of them has subscribed to the other's
+audio track and the server reports both tracks as published. Exit 0 means the server relays
+audio both ways. It has not been run yet: the first run (on a laptop or on the server) checks
+how it reads the CLI's output, which may need adjusting for `lk` v2.20.1.
+
+### Check it by ear (the test client)
+
+The same check with people, locally or on the server:
+
+```bash
+# A token per participant, valid for one hour. LIVEKIT_URL: ws://localhost:7880 locally,
+# wss://livekit.<domain> on the server.
+for who in alice bob; do
+  docker run --rm --network host -e LIVEKIT_URL -e LIVEKIT_API_KEY -e LIVEKIT_API_SECRET \
+    livekit/livekit-cli:v2.20.1 token create --join --room check --identity "$who" --valid-for 1h
+done
+```
+
+Open <https://meet.livekit.io/?tab=custom> twice (two browsers, or two people on different
+networks for the server check), enter the LiveKit URL and one token in each, join, allow the
+microphone. Each side hears the other; the speaking indicator moves on both. On the server,
+`docker stats livekit-livekit-1 --no-stream` before and during the call (or the Containers
+dashboard in Grafana, cAdvisor) gives the memory reading for the ticket.
+
+### Lead: deploy on the server
+
+Not done in the repository: these steps need the server, DNS and the firewall.
+
+1. **DNS.** A record `livekit.<domain>` → the server IP, **proxied** (orange cloud): it carries
+   only the signalling WebSocket. The media paths go to the IP directly and need no record.
+2. **Clone.** `git clone https://github.com/<owner>/<repo>.git /opt/app/livekit`, checked out
+   at the release that has `compose.livekit.yml`.
+3. **Secrets.** In `/opt/app/livekit`: `umask 077 && cp .env.livekit.example .env`, then fill
+   `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `LIVEKIT_REDIS_PASSWORD` with the commands in the
+   file. Production and staging api stacks get the key pair later (UL-441).
+4. **Firewall** (`ufw` sees host-network ports, unlike published ones):
+   ```bash
+   sudo ufw allow 7881/tcp comment 'livekit ICE/TCP'
+   sudo ufw allow 50000:60000/udp comment 'livekit media'
+   # The edge container reaches 7880 on the host over the `edge` bridge; nothing else may.
+   EDGE_SUBNET=$(docker network inspect edge -f '{{(index .IPAM.Config 0).Subnet}}')
+   sudo ufw allow from "$EDGE_SUBNET" to any port 7880 proto tcp comment 'edge -> livekit'
+   ```
+   If the VPS provider has its own firewall in front of the server, open 7881/tcp and
+   50000-60000/udp there too.
+5. **Start.** `cd /opt/app/livekit && docker compose -f compose.livekit.yml up -d`, then
+   `docker compose -f compose.livekit.yml logs livekit | grep -i 'starting livekit\|nodeIP'`:
+   the advertised IP must be the server's public one.
+6. **Edge.** Pull the edge clone to the same commit (`compose.edge.yml` gains `extra_hosts`),
+   then in `/opt/app/edge/.env` add `livekit` to `EDGE_STACKS` and set
+   `LIVEKIT_HOSTS=livekit.<domain>` and `LIVEKIT_UPSTREAM=http://host.docker.internal:7880`.
+   Recreate the edge: `docker compose -f compose.edge.yml up -d`. Let's Encrypt issues the
+   certificate over HTTP-01 like the other hosts.
+7. **Check the signalling path.** `curl -s https://livekit.<domain>/` answers `OK`;
+   `curl -s http://<server-ip>:7880/` from outside times out (closed).
+8. **Call.** Tokens and two test clients as in "Check it by ear", with
+   `LIVEKIT_URL=wss://livekit.<domain>`, two people on different networks (one on mobile data).
+   Note the memory of `livekit-livekit-1` before and during the call in the ticket.
+
 ## Limits and health
 
 - Memory limits: api 512 MB per replica, web 512 MB, Postgres 1 GB, SeaweedFS 512 MB, Redis
   384 MB, Traefik 256 MB. Raise them in the compose file when cAdvisor shows a need. The
   overlay adds Prometheus 384 MB, cAdvisor 128 MB, node_exporter 64 MB, Loki 512 MB, Alloy
-  256 MB and Grafana 512 MB. Loki and Alloy also get `GOMEMLIMIT` (400 MiB, 200 MiB), so the Go
+  256 MB and Grafana 512 MB. `compose.livekit.yml`: LiveKit 1 GB (a guess until the
+  measurement during a call), its Redis 64 MB. Loki and Alloy also get `GOMEMLIMIT` (400 MiB, 200 MiB), so the Go
   runtime collects garbage harder before the container limit is reached.
 - Container logs are capped at 5 × 10 MB per container.
 - Every long-running service has a healthcheck and `restart: unless-stopped`. An `unhealthy`
@@ -532,3 +663,11 @@ check"); ask again.
   dropped). Never put a token in a query string.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.
 - The phase 7 worker is a commented placeholder in `compose.prod.yml`.
+- LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through
+  Cloudflare: every participant of a call learns the address Cloudflare otherwise hides, and
+  those ports have no Cloudflare protection.
+- One LiveKit per host: staging and production would share it. Rooms are named after channel
+  ids, so two key pairs (one per stack, `LIVEKIT_KEYS` takes several) keep tokens apart but
+  not room names. Which stacks get voice is the lead's call before UL-441 ships.
+- LiveKit's port 7880 listens on every interface of the host; only `ufw` keeps it closed from
+  outside.

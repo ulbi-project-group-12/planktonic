@@ -1,0 +1,159 @@
+import { useTranslations } from 'next-intl';
+import { type ReactNode, useMemo } from 'react';
+import { ArrowDown } from 'lucide-react';
+import { Virtuoso } from 'react-virtuoso';
+import type { MessageResponse } from '@app/contracts';
+import { Button, Spinner, Typography } from '@/shared/ui';
+import { buildFeedRows, type FeedRow } from '../model/messages';
+import type { UnreadWindowQuery } from '../model/unread-window';
+
+// Virtuoso requires positive indices; the feed can grow upwards by the whole channel history.
+const WINDOW_BASE_INDEX = 1_000_000_000;
+const EMPTY: readonly MessageResponse[] = [];
+
+/** Where the feed opens: the first message at or after the unread seq, or the newest one. */
+export function firstUnreadIndex(messages: readonly MessageResponse[], aroundSeq: string): number {
+  const target = BigInt(aroundSeq);
+  const index = messages.findIndex((message) => BigInt(message.seq) >= target);
+  return index === -1 ? Math.max(0, messages.length - 1) : index;
+}
+
+/**
+ * Virtuoso's index of the feed's first row. `seq` is gapless within a channel (it is allocated
+ * in the insert's transaction), so counting from it moves the index back by exactly the number of
+ * rows a page prepends, and forward by the rows `maxPages` drops: the reading position stays put.
+ */
+export function windowFirstItemIndex(
+  messages: readonly MessageResponse[],
+  aroundSeq: string,
+): number {
+  const first = messages[0];
+  if (!first) return WINDOW_BASE_INDEX;
+  return WINDOW_BASE_INDEX + Number(BigInt(first.seq) - BigInt(aroundSeq));
+}
+
+interface UnreadWindowFeedProps {
+  channelId: string;
+  aroundSeq: string;
+  feed: UnreadWindowQuery;
+  currentUserId: string | undefined;
+  renderRow: (row: FeedRow) => ReactNode;
+  /** Receives the list's scroller: the read marks watch its rows (UL-231). */
+  scrollerRef: (element: HTMLElement | Window | null) => void;
+  /**
+   * Back to the live feed: at the newest messages (the button), or at `newestSeq` when the window
+   * reached its end (newer messages that arrived meanwhile then wait below it).
+   */
+  onLeave: (newestSeq?: string) => void;
+}
+
+/**
+ * The channel opened on its first unread message (UL-233): a separate list over the unread feed,
+ * paged older at the top and newer at the bottom. Reaching the newest messages hands over to the
+ * live feed, which then opens at its end, where the reader already is.
+ */
+export function UnreadWindowFeed({
+  channelId,
+  aroundSeq,
+  feed,
+  currentUserId,
+  renderRow,
+  scrollerRef,
+  onLeave,
+}: UnreadWindowFeedProps) {
+  const t = useTranslations('chat.feed');
+  const tCommon = useTranslations('common.actions');
+  const messages = feed.data?.messages ?? EMPTY;
+  // Confirmed rows only: own sends go to the live feed, which a send switches back to.
+  const rows = useMemo(() => buildFeedRows(messages, [], currentUserId), [messages, currentUserId]);
+  const firstIndex = windowFirstItemIndex(messages, aroundSeq);
+  const {
+    fetchNextPage,
+    fetchPreviousPage,
+    hasNextPage,
+    hasPreviousPage,
+    isFetchingNextPage,
+    isFetchingPreviousPage,
+  } = feed;
+
+  if (!feed.data) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
+        {feed.isError ? (
+          <>
+            <Typography color="text-secondary">{t('loadFailed')}</Typography>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={() => void feed.refetch()}>
+                {tCommon('retry')}
+              </Button>
+              <Button
+                type="button"
+                variant="subtle"
+                onClick={() => {
+                  onLeave();
+                }}
+              >
+                {t('backToLatest')}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <Spinner size="l" aria-hidden />
+            <Typography color="text-secondary">{t('loading')}</Typography>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <Virtuoso
+        key={`${channelId}:${aroundSeq}`}
+        role="log"
+        aria-label={t('label')}
+        className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+        data={rows}
+        firstItemIndex={firstIndex}
+        initialTopMostItemIndex={{ index: firstUnreadIndex(messages, aroundSeq), align: 'start' }}
+        computeItemKey={(_, row) => row.key}
+        increaseViewportBy={{ top: 200, bottom: 200 }}
+        // One fetch at a time per infinite query: a request in the other direction would be a no-op.
+        startReached={() => {
+          if (hasPreviousPage && !feed.isFetching) void fetchPreviousPage({ cancelRefetch: false });
+        }}
+        endReached={() => {
+          if (hasNextPage && !feed.isFetching) void fetchNextPage({ cancelRefetch: false });
+        }}
+        scrollerRef={scrollerRef}
+        atBottomStateChange={(atBottom) => {
+          // The newest message is on screen: the live feed shows the same end, and keeps it live.
+          if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
+        }}
+        itemContent={(_, row) => <div className="py-0.5">{renderRow(row)}</div>}
+      />
+      {isFetchingPreviousPage ? (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2">
+          <Spinner size="s" role="status" aria-label={t('loadingOlder')} />
+        </div>
+      ) : null}
+      <div className="absolute right-4 bottom-3 flex items-center gap-2">
+        {isFetchingNextPage ? (
+          <Spinner size="s" role="status" aria-label={t('loadingNewer')} />
+        ) : null}
+        <Button
+          type="button"
+          size="s"
+          variant="secondary"
+          onClick={() => {
+            onLeave();
+          }}
+        >
+          <ArrowDown className="size-3.5" aria-hidden />
+          {t('backToLatest')}
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -1,7 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getTaskGetByKeyQueryKey,
+  getTaskListEventsQueryKey,
   getTaskListQueryKey,
+  useBoardColumnList,
   useTaskCreate,
   useTaskGetByKey,
   useTaskList,
@@ -11,6 +13,9 @@ import {
 export const taskKeys = {
   list: getTaskListQueryKey,
   detail: getTaskGetByKeyQueryKey,
+  /** Every loaded page of a task's history (UL-282): invalidate it after an edit. */
+  events: (slug: string, key: string, taskKey: string) =>
+    getTaskListEventsQueryKey(slug, key, taskKey),
 };
 
 export function useTasks(slug: string, key: string) {
@@ -47,4 +52,9 @@ export function useCreateTask(slug: string, key: string) {
       onSuccess: () => queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, key) }),
     },
   });
+}
+
+/** The board columns of a project (UL-280): the statuses a task of it can take. */
+export function useBoardColumns(slug: string, key: string) {
+  return useBoardColumnList(slug, key);
 }

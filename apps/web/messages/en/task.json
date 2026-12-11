@@ -43,13 +43,20 @@
     "author": "Author",
     "created": "Created",
     "description": "Description",
-    "noDescription": "No description"
+    "noDescription": "No description",
+    "statusesFailed": "Couldn’t load the statuses of this project.",
+    "assignee": "Assignee",
+    "priority": "Priority",
+    "due": "Due"
   },
   "columns": {
     "key": "Key",
     "title": "Title",
     "status": "Status",
-    "author": "Author"
+    "author": "Author",
+    "assignee": "Assignee",
+    "priority": "Priority",
+    "due": "Due"
   },
   "status": {
     "todo": "To do",
@@ -75,5 +82,73 @@
     "open": "Open in channel",
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
+  },
+  "edit": {
+    "action": "Edit",
+    "editTitle": "Edit title",
+    "editDescription": "Edit description",
+    "titleLabel": "Task title",
+    "descriptionLabel": "Task description",
+    "saveHint": "Enter to save, Esc to cancel",
+    "saveDescriptionHint": "Ctrl+Enter to save, Esc to cancel",
+    "saving": "Saving…",
+    "failed": "Couldn't save the {field}",
+    "failedHint": "Showing the saved value. Your version: “{value}”.",
+    "conflict": "Someone else changed the task",
+    "conflictHint": "Showing the current value. Your version: “{value}”. Retry saves it over.",
+    "empty": "empty",
+    "fieldNames": {
+      "title": "title",
+      "description": "description",
+      "status": "status",
+      "assigneeId": "assignee",
+      "priority": "priority",
+      "dueAt": "due date"
+    }
+  },
+  "assignee": {
+    "none": "Unassigned",
+    "choose": "Choose an assignee",
+    "membersFailed": "Couldn’t load the project members"
+  },
+  "priority": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "urgent": "Urgent"
+  },
+  "due": {
+    "none": "No due date",
+    "overdue": "Overdue",
+    "clear": "Remove",
+    "invalid": "This date and time can’t be saved. Check it and try again."
+  },
+  "activity": {
+    "title": "Activity"
+  },
+  "history": {
+    "title": "History",
+    "loading": "Loading the history",
+    "empty": "No changes yet",
+    "loadFailed": "Couldn’t load the history",
+    "loadMore": "Show earlier changes",
+    "loadMoreFailed": "Couldn’t load earlier changes. Try again.",
+    "noValue": "none",
+    "before": "Was",
+    "after": "Now",
+    "changedTo": "changed to",
+    "actor": {
+      "github": "GitHub",
+      "system": "System",
+      "unknown": "Unknown user"
+    },
+    "fields": {
+      "title": "Title",
+      "description": "Description",
+      "status": "Status",
+      "assignee": "Assignee",
+      "due": "Due date",
+      "unknown": "Field {kind}"
+    }
   }
 }

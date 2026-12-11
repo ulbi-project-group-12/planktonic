@@ -3,6 +3,7 @@
     "label": "Channel messages",
     "loading": "Loading messages",
     "loadingOlder": "Loading older messages",
+    "loadingNewer": "Loading newer messages",
     "loadOlder": "Load earlier messages",
     "retryOlder": "Retry loading older messages",
     "loadFailed": "Couldn't load messages.",
@@ -13,6 +14,7 @@
     "unknownAuthor": "Member",
     "backToLatest": "Back to latest messages",
     "newMessages": "{count, plural, one {# new message} other {# new messages}}",
+    "newDivider": "New",
     "messageActions": "Message actions",
     "editAction": "Edit",
     "edited": "edited",
@@ -43,6 +45,7 @@
     },
     "failure": {
       "unknown": "something went wrong",
+      "interrupted": "the page was closed before the server answered",
       "offline": "you are offline",
       "network": "no connection to the server",
       "timeout": "the server didn't answer in time",
@@ -52,7 +55,10 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
-    }
+    },
+    "forwardAction": "Forward",
+    "forwarded": "Forwarded",
+    "forwardedOpen": "Open original"
   },
   "composer": {
     "form": "Send a message",
@@ -73,7 +79,11 @@
     "code": "Code",
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
-    "tooLong": "Shorten the message to {max} characters"
+    "tooLong": "Shorten the message to {max} characters",
+    "mentions": {
+      "list": "People to mention",
+      "here": "Everyone in this channel"
+    }
   },
   "editor": {
     "label": "Edit message",
@@ -157,5 +167,20 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "forward": {
+    "title": "Forward message",
+    "target": "Send to",
+    "targetPlaceholder": "Choose a channel or conversation",
+    "loadingTargets": "Loading channels…",
+    "closedToPublicHint": "Public channels are not offered: a message from a private channel or a conversation stays out of them.",
+    "note": "Note",
+    "notePlaceholder": "Add a note (optional)",
+    "noteTooLong": "Shorten the note to {max} characters",
+    "submit": "Forward",
+    "failed": "Couldn’t forward the message",
+    "done": "Message forwarded",
+    "openCopy": "Open",
+    "groupFallback": "Group conversation"
   }
 }
