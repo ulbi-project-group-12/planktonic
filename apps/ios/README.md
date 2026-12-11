@@ -78,6 +78,65 @@ each return to the foreground the app reads `GET /api/config/mobile`; below `ios
 only the update screen, with a button to the App Store page when the api has one. A `426` from any
 request does the same. Offline, the app stays usable: the api still refuses an old version.
 
+## Navigation
+
+The app runs on iPhone and iPad (UL-535). `MainShell` picks the layout by `horizontalSizeClass`,
+not by device. A compact width (iPhone, or a narrow Split View window on iPad) gets a `TabView`
+with Chats, Tasks, Search and Profile. Search is `Tab(role: .search)`, and on iOS 26 the tab bar
+shrinks while a list scrolls down. A regular width gets a three-column `NavigationSplitView`: the
+sidebar, the section's list, then the channel.
+
+Both layouts draw one `AppNavigation` (in AppCore), so rotating or resizing keeps the open section
+and channel. A large iPhone in landscape keeps its tabs: three columns need a regular height too.
+⌘N starts a new message and ⌘K jumps to a channel. Both are scene menu commands, so they show in
+the iPad menu bar and when ⌘ is held. ⌘N replaces File › New Window. Bars and
+sheets keep their system backgrounds, so Liquid Glass applies with no extra code.
+
+## Sign-in with GitHub
+
+The api's native PKCE flow (UL-495) runs in `ASWebAuthenticationSession` (UL-502). The steps:
+
+1. `SessionStore.startGitHubSignIn` makes the verifier and its S256 challenge and calls `native/start`.
+2. The sheet opens GitHub and waits for the `redirectUri` the api returned. That must be the app's own scheme (`GITHUB_OAUTH_NATIVE_REDIRECT_URI=<scheme>:/oauth/github`, with the second OAuth app). An `https` redirect would need a `webcredentials:` associated domain, which the app and the AASA do not have yet, so the screen reports GitHub sign-in as unavailable.
+3. `completeGitHubSignIn` checks the `state`, then sends the code and the verifier to `native/complete`.
+
+The app never sees the OAuth app's secret. Closing the sheet shows "GitHub sign-in was cancelled." and the api's refusals reuse the web's wording.
+
+## Channel feed
+
+`MessageFeed` (AppCore) owns one channel's messages.
+
+- **History.** It opens on the newest page and loads older pages with `beforeSeq` as you scroll up.
+- **Sending.** It sends optimistically. A message shows at once as "sending" and becomes "sent" only once the server's `201` arrives with its `seq`.
+  - A failed message stays in the outbox with Retry and Delete.
+  - Retry sends the same `clientMsgId` (a UUIDv7 made once per message), so the server never stores the message twice.
+- **Lifetime.** The outbox and the draft live in memory per channel, for as long as the workspace stays open. There is no local database yet.
+- **Live updates.** UL-506 will add live updates. Until then the feed reloads when the app returns to the foreground.
+- **Markdown.** `MessageMarkdown` renders a message with the web's chat rules (`apps/web/src/shared/ui/markdown`):
+  - GitHub-flavoured Markdown.
+  - A newline is a line break.
+  - Links are kept only for `http`, `https` and `mailto`.
+  - Images are shown as links and never loaded.
+
+## Universal Links
+
+The sign-in letter links to `https://<host>/login/link#<token>` (UL-501). The token travels in the
+fragment, so it never reaches a server log. The Staging and Release configurations sign the app
+with `App/App.entitlements`, which sets `applinks:$(APP_LINK_HOST)`: `staging.<APP_DOMAIN>` for
+Staging and `app.<APP_DOMAIN>` for Release. Debug has no entitlement, because the local api serves
+no association file.
+
+- The host serves `/.well-known/apple-app-site-association` (UL-494). That file lists
+  `<TEAM_ID>.<bundle id>`, so the store app needs the lead's Apple Team ID on the server. Staging
+  also needs `MOBILE_LINKS_DEV_APPS=true` so the file lists `.staging` and `.dev`.
+- Signing for a device needs a provisioning profile with the Associated Domains capability.
+- The app takes only `https`, the configured host, the default port, the exact path
+  `/login/link` and a 43-character token (`EmailLink.token`). It ignores anything else. It also
+  ignores the link while someone is signed in, so a letter never replaces the current session.
+- To try it on the Simulator: `xcrun simctl openurl booted "https://staging.<domain>/login/link#<token>"`.
+  Apple's CDN caches the association file, so a fresh change can take a while to reach devices.
+  Developer mode (`applinks:<host>?mode=developer`) skips the CDN, but it is not set here.
+
 ## Theme and language
 
 The theme follows the system unless the user picks Light or Dark in Settings. The brand colour is the
