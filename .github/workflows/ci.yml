@@ -36,6 +36,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The migration check compares HEAD with its first parent.
+          fetch-depth: 2
+      # UL-582: a migration the change adds must be named by `pnpm db:new` and sort after every
+      # migration on the commit it lands on. HEAD^1 is the base tip for a pull request's merge
+      # commit, the previous entry for a merge queue entry and the previous main for a push.
+      # Node built-ins only, so it runs before the install.
+      - name: Check migration names
+        run: node scripts/migrations.mjs check HEAD^1 HEAD
+      - run: node --test --test-reporter=tap scripts/migrations.test.mjs
       - uses: ./.github/actions/setup
       - run: pnpm format:check
       - run: pnpm check:pins

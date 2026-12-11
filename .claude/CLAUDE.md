@@ -54,6 +54,13 @@ No project skills found. Add skills to any of: `.claude/skills/`, `.agents/skill
 
 <!-- GSD:workflow-start source:GSD defaults -->
 
+## Database migrations
+
+Create every Prisma migration with `pnpm db:new <name>` (UL-582): it names the folder
+`apps/api/prisma/migrations/<UTC YYYYMMDDHHMMSS>_<name>/` from the current time. Never choose or
+edit a migration timestamp by hand. CI (`lint`, `scripts/migrations.mjs`) fails a migration that
+does not sort after the newest one on `main` and prints the `git mv` to rename it.
+
 ## GSD Workflow (optional for the team)
 
 GSD is optional (team process doc §12, kept outside the repository by the lead). One hard rule: **only the lead changes `.planning/` on `main`** — CODEOWNERS enforces it. Phase owners edit only their own `.planning/phases/<N>-…` directory on their phase branch; anyone else works on a short `feat/UL-n-…` / `fix/UL-n-…` branch.

@@ -667,8 +667,11 @@ renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
 - The runtime connects through `@prisma/adapter-pg` (a `pg` pool). `PrismaService` never connects
   at startup; the first query does.
 - Migrations: `pnpm db:migrate` (`prisma migrate deploy`) applies the committed ones; the README
-  quick start and later deploys use it. `pnpm db:migrate:dev` (`prisma migrate dev`) creates a new
-  migration after a schema change; it is interactive, so run it in a terminal.
+  quick start and later deploys use it. Create a new migration only with `pnpm db:new <name>`
+  (UL-582): it names the folder `<UTC YYYYMMDDHHMMSS>_<name>` from the current time, and the CI
+  `lint` job fails a migration that does not sort after every one on `main` (CONTRIBUTING
+  "Database migrations"). `pnpm db:migrate:dev` (`prisma migrate dev`) applies them to your local
+  database; it is interactive, so run it in a terminal.
 - The first migration, `init`, only runs `CREATE EXTENSION IF NOT EXISTS vector`. Product tables
   arrive with their features.
 - Models live in `prisma/schema/*.prisma` (one file per model). Names are `camelCase` in Prisma and
@@ -830,7 +833,8 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `start:worker`          | `node dist/worker.js`                                           |
 | `generate`              | `prisma generate`                                               |
 | `db:migrate`            | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`        | `prisma migrate dev` (new migration, interactive)               |
+| `db:migrate:dev`        | `prisma migrate dev` (interactive, local database)              |
+| `db:new`                | `db:new <name>`: an empty `<UTC stamp>_<name>/migration.sql`    |
 | `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
 | `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
 | `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |

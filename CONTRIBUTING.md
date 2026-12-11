@@ -75,7 +75,8 @@ run every check the required CI jobs run:
 pnpm check:all
 ```
 
-It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm check:cyrillic`, `pnpm lint:root`,
+It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm check:cyrillic`,
+`pnpm check:migrations`, `pnpm lint:root`,
 `pnpm turbo run lint typecheck test build`, `pnpm check:name`, `pnpm test:root`,
 `pnpm --filter @app/web lint:fsd` and `pnpm --filter @app/web build-storybook`.
 
@@ -115,6 +116,26 @@ of a local CI run. The rules:
 
    `main-push-guard` may still raise a false alarm if GitHub's own records lag; close the issue
    once the merge commit's PR is confirmed.
+
+## Database migrations
+
+Create every Prisma migration with:
+
+```sh
+pnpm db:new <name>        # e.g. pnpm db:new add_push_devices
+```
+
+It creates `apps/api/prisma/migrations/<UTC YYYYMMDDHHMMSS>_<name>/migration.sql` from the current
+time, after every existing folder. Write the SQL there (or generate it with `prisma migrate diff`).
+Never pick a timestamp by hand.
+
+The `lint` check (`scripts/migrations.mjs`) fails when a migration your PR adds is not named that
+way, does not sort strictly after the newest migration on `main`, shares its stamp or name with
+another one, has a stamp from the future, or has no `migration.sql`. That happens when another PR
+with a migration merged first: the error prints the `git mv` that gives the folder a fresh stamp.
+Run it, commit and push; the SQL does not change. If you had applied the old name to your local
+database, `pnpm --filter @app/api exec prisma migrate reset` rebuilds it. Locally,
+`pnpm check:migrations` runs the same check against `origin/main`.
 
 ## Dependencies
 
