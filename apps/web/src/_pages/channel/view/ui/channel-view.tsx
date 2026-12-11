@@ -18,6 +18,8 @@ import { MessageComposer } from './message-composer';
 interface ChannelViewProps {
   workspaceSlug: string;
   channelId: string;
+  /** A message to open the channel on, highlighted (`?aroundSeq=`, UL-366). */
+  jumpToSeq?: string | null;
 }
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
@@ -30,7 +32,7 @@ const chatColumnClass =
  * channel and for one the caller may not read — the page shows a single "not found or no access"
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
-export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
+export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
@@ -170,6 +172,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
         workspaceSlug={workspaceSlug}
         channelId={channelId}
         channelProjectKey={channel.data.projectKey}
+        jumpToSeq={jumpToSeq}
         sendCount={sendCount}
         isArchived={isArchived}
         canManageChannel={channel.data.canManageChannel}

@@ -5,10 +5,12 @@ import {
   type SearchMessagesQuery,
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
+  type SearchMode,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { type MessageHitRow, SearchRepository } from './search.repository.js';
+import { headlineFragments } from './headline-fragments.js';
+import { type MessageHitRow, type MessageSearch, SearchRepository } from './search.repository.js';
 
 function toHit(row: MessageHitRow): SearchMessageHit {
   return {
@@ -24,7 +26,22 @@ function toHit(row: MessageHitRow): SearchMessageHit {
     createdAt: row.created_at.toISOString(),
     editedAt: row.edited_at?.toISOString() ?? null,
     text: row.body_text,
+    fragments:
+      row.headline === null
+        ? [{ text: row.body_text, match: false }]
+        : headlineFragments(row.headline),
   };
+}
+
+/**
+ * Fewest letters and digits a query needs for the trigram fallback (UL-367). A query without any
+ * has no trigrams at all, and the GIN index would then scan every entry; a query of one or two
+ * letters has a few padded trigrams but matches far too much to be a useful "similar" result.
+ */
+const TRIGRAM_MIN_LENGTH = 3;
+
+function hasTrigrams(text: string): boolean {
+  return (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= TRIGRAM_MIN_LENGTH;
 }
 
 /** Search rules (STACK §6): who may search where, and the paging around the query. */
@@ -51,22 +68,55 @@ export class SearchService {
     if (!workspace || (await this.access.getWorkspaceRole(user, workspace.id)) === null) {
       throw apiError(404, 'workspace.not_found');
     }
-    const readableChannelIds = await this.access.listReadableChannelIds(user, workspace.id);
+    // The project filter narrows the readable set itself; requested channels are intersected
+    // with it, never trusted (STACK §6): an id the caller cannot read just drops out.
+    let readableChannelIds = await this.access.listReadableChannelIds(
+      user,
+      workspace.id,
+      query.projectId,
+    );
+    if (query.channelIds !== undefined) {
+      const requested = new Set(query.channelIds.map((id) => id.toLowerCase()));
+      readableChannelIds = readableChannelIds.filter((id) => requested.has(id.toLowerCase()));
+    }
+    const cursor = query.cursor ?? null;
     // One row more than the page tells whether a next page exists without a count query.
-    const rows = await this.repository.searchMessages({
+    const search: MessageSearch = {
       readableChannelIds,
       text: query.q,
-      after: query.cursor ?? null,
+      after: cursor === null ? null : { rank: cursor.rank, id: cursor.id },
       take: query.limit + 1,
-    });
+      ...(query.authorId === undefined ? {} : { authorId: query.authorId }),
+      ...(query.from === undefined ? {} : { from: new Date(query.from) }),
+      ...(query.to === undefined ? {} : { to: new Date(query.to) }),
+    };
+
+    // Every page of one search keeps the mode of its first page, carried in the cursor.
+    let mode: SearchMode = cursor?.mode ?? 'fts';
+    // A `t:` cursor can be forged, so the trigram guard holds on later pages too: such a query
+    // gets an empty page instead of a whole-index scan.
+    let rows =
+      mode === 'fts'
+        ? await this.repository.searchMessages(search)
+        : hasTrigrams(query.q)
+          ? await this.repository.searchMessagesBySimilarity(search)
+          : [];
+    // The trigram fallback (UL-367) runs only when full-text search finds nothing at all, and
+    // only for a query long enough to have trigrams.
+    if (mode === 'fts' && cursor === null && rows.length === 0 && hasTrigrams(query.q)) {
+      mode = 'trigram';
+      rows = await this.repository.searchMessagesBySimilarity(search);
+    }
+
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
     return SearchMessagesResponseSchema.parse({
       items: page.map(toHit),
       nextCursor:
         rows.length > query.limit && last !== undefined
-          ? encodeSearchCursor(last.rank, last.id)
+          ? encodeSearchCursor(mode, last.rank, last.id)
           : null,
+      approximate: mode === 'trigram',
     });
   }
 }

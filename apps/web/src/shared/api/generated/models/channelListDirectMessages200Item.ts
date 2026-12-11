@@ -10,4 +10,11 @@ export type ChannelListDirectMessages200Item = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
   channelId: string;
   peer: ChannelListDirectMessages200ItemPeer;
+  /** @pattern ^(0|[1-9][0-9]*)$ */
+  lastReadSeq: string;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  unreadCount: number;
 };
