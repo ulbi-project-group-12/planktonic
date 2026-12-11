@@ -24,7 +24,28 @@ export interface MessageHitRow {
   edited_at: Date | null;
   /** `ts_rank_cd` of the hit, a Postgres `real`: also the first half of the page keyset. */
   rank: number;
+  /**
+   * `body_text` with the matched words between `HIGHLIGHT_START` and `HIGHLIGHT_STOP`, cut to the
+   * fragments around them when the text is long (UL-365); `null` for the trigram branch, which
+   * has no tsquery to highlight with.
+   */
+  headline: string | null;
 }
+
+/**
+ * Markers `ts_headline` puts around a matched word (UL-365): ASCII control characters, removed
+ * from the text before highlighting, so they cannot come from a message. The service splits the
+ * headline on them into plain-text fragments: no HTML is ever built from message text.
+ */
+export const HIGHLIGHT_START = '\u0002';
+export const HIGHLIGHT_STOP = '\u0003';
+
+/** A text up to this many characters is shown whole, longer ones as fragments around matches. */
+const HEADLINE_WHOLE_MAX = 280;
+
+const HEADLINE_MARKERS = `StartSel="${HIGHLIGHT_START}", StopSel="${HIGHLIGHT_STOP}"`;
+const HEADLINE_WHOLE = `HighlightAll=true, ${HEADLINE_MARKERS}`;
+const HEADLINE_FRAGMENTS = `MaxFragments=2, MaxWords=30, MinWords=12, ShortWord=2, FragmentDelimiter=" … ", ${HEADLINE_MARKERS}`;
 
 /** Where the previous page ended: its last hit's rank and id. */
 export interface SearchKeyset {
@@ -90,29 +111,47 @@ export class SearchRepository {
   /**
    * The hits of one branch, joined with what a result row shows and cut to one keyset page.
    * `hits` must select `id, seq, channel_id, author_id, body_text, created_at, edited_at, rank`.
+   *
+   * `headlineQuery` (the user's text, for the full-text branch) adds the highlighted headline. It
+   * is computed in the outer query, over the page only: `ts_headline` parses the text again and is
+   * the expensive part, so it must never run for rows the `LIMIT` drops.
    */
   private page(
     hits: Prisma.Sql,
     after: SearchKeyset | null,
     take: number,
+    headlineQuery: string | null,
     client: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
   ) {
     const afterKeyset =
       after === null
         ? Prisma.empty
         : Prisma.sql`AND (hit.rank, hit.id) < (${after.rank}::real, ${after.id}::uuid)`;
+    const clean = Prisma.sql`translate(page.body_text, ${HIGHLIGHT_START + HIGHLIGHT_STOP}, '')`;
+    const headline =
+      headlineQuery === null
+        ? Prisma.sql`NULL::text`
+        : Prisma.sql`CASE WHEN char_length(page.body_text) <= ${HEADLINE_WHOLE_MAX}
+            THEN ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_WHOLE})
+            ELSE ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_FRAGMENTS})
+          END`;
     return client.$queryRaw<MessageHitRow[]>`
-      WITH hit AS (${hits})
-      SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
-             p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
-             hit.created_at, hit.edited_at, hit.rank
-      FROM hit
-      JOIN channels c ON c.id = hit.channel_id
-      LEFT JOIN projects p ON p.id = c.project_id
-      JOIN users u ON u.id = hit.author_id
-      WHERE TRUE ${afterKeyset}
-      ORDER BY hit.rank DESC, hit.id DESC
-      LIMIT ${take}`;
+      WITH hit AS (${hits}),
+      page AS (
+        SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
+               p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
+               hit.created_at, hit.edited_at, hit.rank
+        FROM hit
+        JOIN channels c ON c.id = hit.channel_id
+        LEFT JOIN projects p ON p.id = c.project_id
+        JOIN users u ON u.id = hit.author_id
+        WHERE TRUE ${afterKeyset}
+        ORDER BY hit.rank DESC, hit.id DESC
+        LIMIT ${take}
+      )
+      SELECT page.*, ${headline} AS headline
+      FROM page
+      ORDER BY page.rank DESC, page.id DESC`;
   }
 
   /**
@@ -141,6 +180,7 @@ export class SearchRepository {
           AND m.search_tsv @@ query.tsquery`,
       after,
       take,
+      text,
     );
   }
 
@@ -184,6 +224,7 @@ export class SearchRepository {
             AND ${text}::text <% m.body_text`,
         after,
         take,
+        null,
         tx,
       );
     });

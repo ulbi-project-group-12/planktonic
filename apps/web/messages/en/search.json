@@ -20,7 +20,8 @@
   },
   "result": {
     "directMessage": "Direct message",
-    "edited": "(edited)"
+    "edited": "(edited)",
+    "open": "Open in channel"
   },
   "filters": {
     "label": "Search filters",

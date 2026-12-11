@@ -49,6 +49,7 @@ describe('routes', () => {
     const base = '/workspaces/my-team/channels/c1';
     expect(routes.channel('my-team', 'c1')).toBe(base);
     expect(routes.channel('my-team', 'c1', { message: 'm1' })).toBe(`${base}?message=m1`);
+    expect(routes.channel('my-team', 'c1', { aroundSeq: '42' })).toBe(`${base}?aroundSeq=42`);
     expect(routes.channel('my-team', 'c1', { thread: 't1' })).toBe(`${base}?thread=t1`);
     expect(routes.channel('my-team', 'c1', { message: 'm1', thread: 't1' })).toBe(
       `${base}?message=m1&thread=t1`,

@@ -9,6 +9,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { headlineFragments } from './headline-fragments.js';
 import { type MessageHitRow, type MessageSearch, SearchRepository } from './search.repository.js';
 
 function toHit(row: MessageHitRow): SearchMessageHit {
@@ -25,6 +26,10 @@ function toHit(row: MessageHitRow): SearchMessageHit {
     createdAt: row.created_at.toISOString(),
     editedAt: row.edited_at?.toISOString() ?? null,
     text: row.body_text,
+    fragments:
+      row.headline === null
+        ? [{ text: row.body_text, match: false }]
+        : headlineFragments(row.headline),
   };
 }
 
