@@ -7,6 +7,9 @@ import { PresenceRepository } from './presence.repository.js';
 import {
   PRESENCE_HEARTBEAT_MS,
   PRESENCE_SETTLE_MARGIN_MS,
+  PRESENCE_SWEEP_BATCH,
+  PRESENCE_SWEEP_MAX_ROUNDS,
+  PRESENCE_SWEEP_MS,
   PRESENCE_TIMINGS,
 } from './presence.timings.js';
 
@@ -26,8 +29,13 @@ export interface PresenceSocket {
  *
  * The grace timer runs on the replica where the last socket closed, but the decision is made in
  * Redis when it fires: a socket that opened meanwhile on any replica cancels the offline, and a
- * later close moves the deadline to that close's own timer. A replica that dies with its timers
- * leaves the offline to the sweeper of UL-238.
+ * later close moves the deadline to that close's own timer.
+ *
+ * A replica killed without closing its sockets sends no `disconnect` and loses its timers. Every
+ * replica therefore also sweeps every {@link PRESENCE_SWEEP_MS} (UL-238): it takes the users whose
+ * entries have all expired (or whose grace deadline passed) and announces their offline. The sweep
+ * of one user is one Redis script that deletes the state it settles, so when both replicas sweep
+ * the same user, or a grace timer fires as well, only one of them announces.
  *
  * Best effort, like every realtime event: a Redis or database failure is logged and the socket
  * goes on; the client reloads the snapshot on every connect.
@@ -37,6 +45,8 @@ export class PresenceService implements OnApplicationShutdown {
   private readonly logger = new Logger(PresenceService.name);
   private readonly graceTimers = new Map<string, NodeJS.Timeout>();
   private heartbeat?: NodeJS.Timeout;
+  private sweeper?: NodeJS.Timeout;
+  private sweeping = false;
   private stopped = false;
 
   constructor(
@@ -47,7 +57,7 @@ export class PresenceService implements OnApplicationShutdown {
 
   /**
    * Starts the heartbeat over this replica's sockets (the gateway passes the namespace's local
-   * socket map). Calling it again replaces the source.
+   * socket map) and the sweeper. Calling it again replaces the source.
    */
   startHeartbeat(sockets: () => Iterable<PresenceSocket>): void {
     clearInterval(this.heartbeat);
@@ -55,6 +65,48 @@ export class PresenceService implements OnApplicationShutdown {
       void this.beat(sockets());
     }, PRESENCE_HEARTBEAT_MS);
     this.heartbeat.unref();
+    clearInterval(this.sweeper);
+    this.sweeper = setInterval(() => {
+      void this.sweep();
+    }, PRESENCE_SWEEP_MS);
+    this.sweeper.unref();
+  }
+
+  /**
+   * One sweep (UL-238): announces offline for the users left without a live socket by a replica
+   * that died. Resolves with how many it took offline. Never rejects; a failure is logged and the
+   * next sweep tries again. Skipped while the previous sweep of this replica still runs.
+   */
+  async sweep(): Promise<number> {
+    if (this.sweeping || this.stopped) return 0;
+    this.sweeping = true;
+    let offline = 0;
+    try {
+      // A full batch means more users may be due: keep going, so a dead replica with many users
+      // still fits the budget. Stop when a batch took nobody offline, or every user in it would be
+      // read again (a failing user stays due) and the loop would never end.
+      for (let round = 0; round < PRESENCE_SWEEP_MAX_ROUNDS; round += 1) {
+        const due = await this.connection.run((store) => store.due(PRESENCE_SWEEP_BATCH));
+        let swept = 0;
+        for (const userId of due) {
+          try {
+            if (await this.connection.run((store) => store.sweep(userId))) {
+              swept += 1;
+              await this.announce(userId, 'offline');
+            }
+          } catch (error) {
+            this.fail(`sweep the presence of user ${userId}`, error);
+          }
+        }
+        offline += swept;
+        if (due.length < PRESENCE_SWEEP_BATCH || swept === 0) break;
+      }
+    } catch (error) {
+      this.fail('read the users due for the presence sweep', error);
+    } finally {
+      this.sweeping = false;
+    }
+    return offline;
   }
 
   /** An admitted socket opened: the user is online, announced if it is their first socket. */
@@ -90,6 +142,7 @@ export class PresenceService implements OnApplicationShutdown {
   onApplicationShutdown(): void {
     this.stopped = true;
     clearInterval(this.heartbeat);
+    clearInterval(this.sweeper);
     for (const timer of this.graceTimers.values()) clearTimeout(timer);
     this.graceTimers.clear();
   }

@@ -6,7 +6,13 @@ import type { PresenceConnection } from './presence.connection.js';
 import type { PresenceRepository } from './presence.repository.js';
 import { PresenceService, type PresenceSocket } from './presence.service.js';
 import type { PresenceStore } from './presence.store.js';
-import { PRESENCE_HEARTBEAT_MS, PRESENCE_SETTLE_MARGIN_MS } from './presence.timings.js';
+import {
+  PRESENCE_HEARTBEAT_MS,
+  PRESENCE_SETTLE_MARGIN_MS,
+  PRESENCE_SWEEP_BATCH,
+  PRESENCE_SWEEP_MAX_ROUNDS,
+  PRESENCE_SWEEP_MS,
+} from './presence.timings.js';
 
 const SETTLE_AFTER_MS = PRESENCE_OFFLINE_GRACE_MS + PRESENCE_SETTLE_MARGIN_MS;
 
@@ -31,6 +37,8 @@ function setup() {
     release: vi.fn<PresenceStore['release']>().mockResolvedValue(null),
     settle: vi.fn<PresenceStore['settle']>().mockResolvedValue(false),
     online: vi.fn<PresenceStore['online']>().mockResolvedValue([]),
+    due: vi.fn<PresenceStore['due']>().mockResolvedValue([]),
+    sweep: vi.fn<PresenceStore['sweep']>().mockResolvedValue(false),
   };
   const connection = {
     run: vi.fn((operation: (store: PresenceStore) => Promise<unknown>) =>
@@ -149,6 +157,91 @@ describe('PresenceService', () => {
     ]);
   });
 
+  it('sweeps on its own schedule once started', async () => {
+    const { service, store } = setup();
+    service.startHeartbeat(() => [].values());
+
+    await vi.advanceTimersByTimeAsync(PRESENCE_SWEEP_MS);
+
+    expect(store.due).toHaveBeenCalledExactlyOnceWith(PRESENCE_SWEEP_BATCH);
+  });
+
+  it('announces offline only for the due users the store takes offline', async () => {
+    const { service, store, publishToUsers } = setup();
+    store.due.mockResolvedValue([ADA, BOB]);
+    store.sweep.mockImplementation((userId) => Promise.resolve(userId === ADA));
+
+    await expect(service.sweep()).resolves.toBe(1);
+
+    expect(store.sweep.mock.calls).toEqual([[ADA], [BOB]]);
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith([BOB, ADA], PRESENCE_CHANGED_EVENT, {
+      userId: ADA,
+      status: 'offline',
+    });
+  });
+
+  it('reads the index again while batches come back full', async () => {
+    const { service, store } = setup();
+    const full = Array.from(
+      { length: PRESENCE_SWEEP_BATCH },
+      (_, index) => `user-${String(index)}`,
+    );
+    store.due.mockResolvedValueOnce(full).mockResolvedValueOnce([ADA]);
+    store.sweep.mockResolvedValue(true);
+
+    await expect(service.sweep()).resolves.toBe(PRESENCE_SWEEP_BATCH + 1);
+
+    expect(store.due).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops reading when a full batch takes nobody offline, and after the round limit', async () => {
+    const { service, store } = setup();
+    const full = Array.from(
+      { length: PRESENCE_SWEEP_BATCH },
+      (_, index) => `user-${String(index)}`,
+    );
+    store.due.mockResolvedValue(full);
+    store.sweep.mockResolvedValue(false);
+
+    await service.sweep();
+    expect(store.due).toHaveBeenCalledOnce();
+
+    store.due.mockClear();
+    store.sweep.mockResolvedValue(true);
+    await service.sweep();
+    expect(store.due).toHaveBeenCalledTimes(PRESENCE_SWEEP_MAX_ROUNDS);
+  });
+
+  it('runs one sweep at a time on a replica', async () => {
+    const { service, store } = setup();
+    let release!: (users: string[]) => void;
+    store.due.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+
+    const first = service.sweep();
+    await expect(service.sweep()).resolves.toBe(0);
+    release([]);
+    await first;
+
+    expect(store.due).toHaveBeenCalledOnce();
+  });
+
+  it('keeps sweeping the other users when one of them fails', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, store } = setup();
+    store.due.mockResolvedValue([ADA, BOB]);
+    store.sweep.mockRejectedValueOnce(new Error('redis blip')).mockResolvedValueOnce(true);
+
+    await expect(service.sweep()).resolves.toBe(1);
+  });
+
+  it('logs a failed sweep instead of rejecting', async () => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, store } = setup();
+    store.due.mockRejectedValue(new Error('redis down'));
+
+    await expect(service.sweep()).resolves.toBe(0);
+  });
+
   it('clears its timers on shutdown, so a stopped replica announces nothing', async () => {
     const { service, store } = setup();
     store.release.mockResolvedValue(1);
@@ -160,6 +253,7 @@ describe('PresenceService', () => {
 
     expect(store.settle).not.toHaveBeenCalled();
     expect(store.touch).not.toHaveBeenCalled();
+    expect(store.due).not.toHaveBeenCalled();
   });
 
   it('logs a Redis failure instead of throwing into the socket lifecycle', async () => {
