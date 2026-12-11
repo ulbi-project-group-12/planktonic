@@ -9,6 +9,26 @@
 public import Foundation
 /// A type that performs HTTP operations defined by the OpenAPI document.
 public protocol APIProtocol: Sendable {
+    /// List the audit journal, newest first
+    ///
+    /// - Remark: HTTP `GET /api/admin/audit`.
+    /// - Remark: Generated from `#/paths//api/admin/audit/get(Admin_audit)`.
+    func adminAudit(_ input: Operations.AdminAudit.Input) async throws -> Operations.AdminAudit.Output
+    /// Get Admin Mode of the current session
+    ///
+    /// - Remark: HTTP `GET /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/get(Admin_mode)`.
+    func adminMode(_ input: Operations.AdminMode.Input) async throws -> Operations.AdminMode.Output
+    /// Enter Admin Mode with an authentication or recovery code
+    ///
+    /// - Remark: HTTP `POST /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/post(Admin_enterMode)`.
+    func adminEnterMode(_ input: Operations.AdminEnterMode.Input) async throws -> Operations.AdminEnterMode.Output
+    /// Leave Admin Mode
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/delete(Admin_exitMode)`.
+    func adminExitMode(_ input: Operations.AdminExitMode.Input) async throws -> Operations.AdminExitMode.Output
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
@@ -365,6 +385,46 @@ public protocol APIProtocol: Sendable {
 
 /// Convenience overloads for operation inputs.
 extension APIProtocol {
+    /// List the audit journal, newest first
+    ///
+    /// - Remark: HTTP `GET /api/admin/audit`.
+    /// - Remark: Generated from `#/paths//api/admin/audit/get(Admin_audit)`.
+    public func adminAudit(
+        query: Operations.AdminAudit.Input.Query = .init(),
+        headers: Operations.AdminAudit.Input.Headers = .init()
+    ) async throws -> Operations.AdminAudit.Output {
+        try await adminAudit(Operations.AdminAudit.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Get Admin Mode of the current session
+    ///
+    /// - Remark: HTTP `GET /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/get(Admin_mode)`.
+    public func adminMode(headers: Operations.AdminMode.Input.Headers = .init()) async throws -> Operations.AdminMode.Output {
+        try await adminMode(Operations.AdminMode.Input(headers: headers))
+    }
+    /// Enter Admin Mode with an authentication or recovery code
+    ///
+    /// - Remark: HTTP `POST /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/post(Admin_enterMode)`.
+    public func adminEnterMode(
+        headers: Operations.AdminEnterMode.Input.Headers = .init(),
+        body: Operations.AdminEnterMode.Input.Body
+    ) async throws -> Operations.AdminEnterMode.Output {
+        try await adminEnterMode(Operations.AdminEnterMode.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Leave Admin Mode
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/delete(Admin_exitMode)`.
+    public func adminExitMode(headers: Operations.AdminExitMode.Input.Headers = .init()) async throws -> Operations.AdminExitMode.Output {
+        try await adminExitMode(Operations.AdminExitMode.Input(headers: headers))
+    }
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
