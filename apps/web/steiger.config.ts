@@ -28,6 +28,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // Forwarding opens from the same message menu as create-task: the channel feed today, the
+    // thread view (UL-246) and later feeds next — kept as a feature rather than copied per page.
+    files: ['./src/features/forward-message/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],

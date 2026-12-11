@@ -12,6 +12,7 @@ tried on a laptop first. The server (UL-163) and the release deploy (UL-164) bui
 | `web`       | `${IMAGE_PREFIX}-web:${APP_VERSION}` | `edge`         | Next.js standalone server, port 3000.                    |
 | `api` ×2    | `${IMAGE_PREFIX}-api:${APP_VERSION}` | `edge`, `data` | REST and Socket.IO, port 3001. `API_REPLICAS` sets ×N.   |
 | `migrate`   | same image as `api`                  | `data`         | One-shot `prisma migrate deploy`, then exits.            |
+| `worker`    | same image as `api`                  | `edge`, `data` | BullMQ jobs, `node dist/worker.js`. No port, no route.   |
 | `postgres`  | `pgvector/pgvector:0.8.6-pg18`       | `data`         | Volume `pgdata`.                                         |
 | `redis`     | `redis:8.10.3`                       | `data`         | Password required. Volume `redisdata`.                   |
 | `seaweedfs` | `chrislusf/seaweedfs:4.51`           | `data`         | S3 gateway on 8333. Volume `s3data`. Unused until files. |
@@ -24,6 +25,18 @@ GlitchTip (error tracking, UL-175) is a production-only overlay, `compose.prod.e
 Routing on one origin (`APP_HOST`): `/api`, `/api/*` and `/socket.io/*` go to the api replicas,
 everything else goes to web. A request for any other host name gets 404.
 
+## Worker
+
+`worker` (UL-254, UL-257) runs the BullMQ jobs: the api image with `node dist/worker.js`, the
+api's environment, no published port and no Traefik route. On a first `up` it starts after
+`migrate`, as the api does. Its healthcheck reads a heartbeat file the worker rewrites every 10 s
+once its processors run (`WORKER_HEARTBEAT_FILE`), since it has no HTTP endpoint. A deploy
+replaces it right after the api replicas, new container first: the old one then gets SIGTERM,
+takes no new job, finishes its active ones within `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s) and exits
+before the 30 s `stop_grace_period` (UL-255). A job cut off there runs again on the new worker.
+To check it after a deploy: `docker compose … ps worker` (healthy) and, with `QUEUE_DEBUG=true`
+on the api, `POST /api/debug/queue/ping` followed by `docker compose … logs worker`.
+
 ## Ports and networks
 
 - **Published:** Traefik's HTTP entrypoint only, on `HTTP_BIND:HTTP_PORT` (`127.0.0.1:58180` by
@@ -33,7 +46,7 @@ everything else goes to web. A request for any other host name gets 404.
   metrics listener 9464, the web 3000, and Traefik's internal entrypoint 8082 (`/ping` and its
   Prometheus `/metrics`).
 - **`data` network** is `internal`: containers on it have no route to or from the outside. The
-  api joins both networks; Postgres, Redis and S3 join only `data`.
+  api and the worker join both networks; Postgres, Redis and S3 join only `data`.
 - The api serves `/metrics` on port 9464 by default through a listener separate from its public
   port 3001. Traefik still routes only to port 3001; Prometheus scrapes 9464 and Traefik's 8082
   from inside the networks (see "Metrics"). The listener exists because `compose.prod.yml` sets
@@ -212,13 +225,14 @@ default of `compose.prod.yml`): with `false` the api replicas have no metrics li
 down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
 listener.
 
-| Target (`job`) | Service         | What it measures                                            |
-| -------------- | --------------- | ----------------------------------------------------------- |
-| `prometheus`   | `prometheus`    | Prometheus itself: scrapes, storage size.                   |
-| `node`         | `node-exporter` | The host: CPU, memory, disks, filesystems, load.            |
-| `cadvisor`     | `cadvisor`      | Every container: CPU, memory, network, disk I/O, OOM kills. |
-| `traefik`      | `traefik`       | Requests per router and service (entrypoint 8082).          |
-| `api`          | `api`           | Node.js runtime, HTTP durations, sockets and send latency.  |
+| Target (`job`) | Service         | What it measures                                             |
+| -------------- | --------------- | ------------------------------------------------------------ |
+| `prometheus`   | `prometheus`    | Prometheus itself: scrapes, storage size.                    |
+| `node`         | `node-exporter` | The host: CPU, memory, disks, filesystems, load.             |
+| `cadvisor`     | `cadvisor`      | Every container: CPU, memory, network, disk I/O, OOM kills.  |
+| `traefik`      | `traefik`       | Requests per router and service (entrypoint 8082).           |
+| `api`          | `api`           | Node.js runtime, HTTP durations, sockets and send latency.   |
+| `worker`       | `worker`        | Node.js runtime and `bullmq_queue_jobs` (UL-258), port 9465. |
 
 - **Discovery.** Prometheus lists this project's containers through the Docker API and scrapes
   those labelled `prometheus.job` and `prometheus.port` (optionally `prometheus.path`). A new
