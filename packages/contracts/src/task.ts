@@ -29,6 +29,27 @@ export const TaskDescriptionSchema = z
     params: { code: 'validation.null_character' },
   });
 
+/** Task urgency (UL-279), from least to most urgent. New tasks start at `MEDIUM`. */
+export const TaskPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']);
+
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
+/**
+ * A task deadline (UL-279): an instant, date and time, not a calendar day. The client sends it
+ * with any UTC offset; the server stores and answers it in UTC with millisecond precision. A
+ * task is overdue when `dueAt` is in the past — an instant comparison that needs no time zone;
+ * the client only formats the instant in the reader's zone.
+ */
+export const TaskDueAtSchema = z.iso.datetime({ offset: true }).refine(
+  (value) => {
+    // Bounded in UTC: an edge offset can push year 9999 into 10000, which ISO strings and the
+    // card cannot render, and Postgres rejects year 0.
+    const year = new Date(value).getUTCFullYear();
+    return year >= 1970 && year <= 9999;
+  },
+  { error: 'Due date is out of range', params: { code: 'validation.invalid_value' } },
+);
+
 /**
  * Body of `POST /workspaces/:slug/projects/:key/tasks`. `sourceMessageId` links the task to the
  * message it was created from (UL-283): the creator must be able to read that message's channel,
@@ -43,7 +64,14 @@ export const CreateTaskRequestSchema = z.object({
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
 
 /** The fields `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` may change. */
-export const UPDATE_TASK_FIELDS = ['title', 'description'] as const;
+export const UPDATE_TASK_FIELDS = [
+  'title',
+  'description',
+  'columnId',
+  'priority',
+  'dueAt',
+  'assigneeId',
+] as const;
 
 /**
  * Body of `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-461). `version` is the
@@ -56,6 +84,20 @@ export const UpdateTaskRequestSchema = z
     version: z.number().int().min(1).max(2_147_483_647),
     title: TaskTitleSchema.optional(),
     description: TaskDescriptionSchema.optional(),
+    /**
+     * The status of the task (UL-280): one of the board columns of the task's own project, as
+     * `GET …/projects/:key/columns` lists them. A column of another project is a 400
+     * `task.column_not_in_project`, never a silent move across projects.
+     */
+    columnId: z.uuid().optional(),
+    /**
+     * UL-278: the new assignee, `null` to unassign. The server accepts only an active member of
+     * the task's project (`task.assignee_not_member` otherwise).
+     */
+    assigneeId: z.uuid().nullable().optional(),
+    priority: TaskPrioritySchema.optional(),
+    /** `null` removes the deadline. */
+    dueAt: TaskDueAtSchema.nullable().optional(),
   })
   .refine((body) => UPDATE_TASK_FIELDS.some((field) => body[field] !== undefined), {
     error: 'At least one field must be provided',
@@ -68,6 +110,27 @@ export type UpdateTaskRequest = z.infer<typeof UpdateTaskRequestSchema>;
 export const TaskStatusSchema = z.enum(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE']);
 
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+
+/**
+ * A board column of a project as the task card shows it (UL-280): the status a task is in. The
+ * `category` drives the colour and the semantics (UL-306 lets several columns share one); the
+ * `name` is what the reader sees.
+ */
+export const BoardColumnSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  category: TaskStatusSchema,
+});
+
+export type BoardColumn = z.infer<typeof BoardColumnSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/columns` (UL-280): the columns a task of the project may
+ * be moved to, in board order (by category until UL-293 adds column positions).
+ */
+export const ListBoardColumnsResponseSchema = z.array(BoardColumnSchema);
+
+export type ListBoardColumnsResponse = z.infer<typeof ListBoardColumnsResponseSchema>;
 
 /**
  * The public key (`WEB-12`) is rendered from the immutable project key and the project-local
@@ -97,16 +160,46 @@ export const TaskSourceMessageSchema = z.object({
 
 export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
 
+/** A person shown on the card: the assignee (UL-278) — id plus the display name. */
+export const TaskPersonSchema = z.object({ id: z.uuid(), name: z.string() });
+
+export type TaskPerson = z.infer<typeof TaskPersonSchema>;
+
+/**
+ * `before` / `after` of a `TaskEvent` of kind `ASSIGNEE` (UL-278), like Jira's `from`/`fromString`:
+ * the id and the name as it was at the time of the change, so the history still reads after the
+ * person is renamed or leaves the project. `null` means «nobody».
+ */
+export const TaskAssigneeEventValueSchema = TaskPersonSchema.nullable();
+
+export type TaskAssigneeEventValue = z.infer<typeof TaskAssigneeEventValueSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/assignees` (UL-278): the people a task of the project may
+ * be assigned to — its active members, ordered by name. The PATCH applies the same rule.
+ */
+export const ListTaskAssigneesResponseSchema = z.array(TaskPersonSchema);
+
+export type ListTaskAssigneesResponse = z.infer<typeof ListTaskAssigneesResponseSchema>;
+
 export const TaskResponseSchema = z.object({
   id: z.uuidv7(),
   key: z.string().regex(TASK_KEY_PATTERN),
   number: z.number().int().positive(),
   title: z.string(),
   description: z.string(),
+  /** The category of `column`, kept for clients that only colour the status (UL-284). */
   status: TaskStatusSchema,
+  /** The board column the task is in: its status with the column's own name (UL-280). */
+  column: BoardColumnSchema,
   author: z.object({ id: z.uuid(), name: z.string() }),
+  /** UL-278: who does the task, `null` for nobody. */
+  assignee: TaskPersonSchema.nullable(),
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),
+  priority: TaskPrioritySchema,
+  /** The deadline in UTC, or `null` when the task has none (UL-279). */
+  dueAt: z.iso.datetime().nullable(),
   /**
    * Resolved per requesting user, so only the single-task route fills it (`Task_getByKey`);
    * the list leaves it out rather than pay one channel access check per row.

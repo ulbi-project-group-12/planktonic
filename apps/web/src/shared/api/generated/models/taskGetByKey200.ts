@@ -4,8 +4,11 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskGetByKey200Assignee } from './taskGetByKey200Assignee';
 import type { TaskGetByKey200Author } from './taskGetByKey200Author';
 import type { TaskGetByKey200ChecklistItem } from './taskGetByKey200ChecklistItem';
+import type { TaskGetByKey200Column } from './taskGetByKey200Column';
+import type { TaskGetByKey200Priority } from './taskGetByKey200Priority';
 import type { TaskGetByKey200SourceMessage } from './taskGetByKey200SourceMessage';
 import type { TaskGetByKey200Status } from './taskGetByKey200Status';
 
@@ -22,7 +25,10 @@ export type TaskGetByKey200 = {
   title: string;
   description: string;
   status: TaskGetByKey200Status;
+  column: TaskGetByKey200Column;
   author: TaskGetByKey200Author;
+  /** @nullable */
+  assignee: TaskGetByKey200Assignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
@@ -30,6 +36,12 @@ export type TaskGetByKey200 = {
   version: number;
   /** @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$ */
   createdAt: string;
+  priority: TaskGetByKey200Priority;
+  /**
+   * @nullable
+   * @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+   */
+  dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskGetByKey200SourceMessage;
   checklist?: TaskGetByKey200ChecklistItem[];
