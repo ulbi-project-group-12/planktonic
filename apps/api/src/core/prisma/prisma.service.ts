@@ -1,4 +1,4 @@
-import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client.js';
@@ -12,7 +12,7 @@ import type { Env } from '../config/env.js';
  * liveness without a database (D-12).
  */
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleDestroy {
+export class PrismaService extends PrismaClient implements OnApplicationShutdown {
   constructor(config: ConfigService<Env, true>) {
     super({
       adapter: new PrismaPg({
@@ -30,7 +30,12 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     });
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /**
+   * The last shutdown phase, not onModuleDestroy (UL-255): in the worker, @nestjs/bullmq waits for
+   * the jobs in flight in onModuleDestroy, and those jobs may still query; in the api, requests in
+   * flight still query while the HTTP server closes. So the pool closes only after both.
+   */
+  async onApplicationShutdown(): Promise<void> {
     await this.$disconnect();
   }
 }

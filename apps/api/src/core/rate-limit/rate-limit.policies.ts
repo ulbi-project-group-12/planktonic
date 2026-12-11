@@ -1,0 +1,28 @@
+/** One window of a policy: at most `limit` hits per `windowMs`. */
+export interface RateLimitWindow {
+  limit: number;
+  windowMs: number;
+}
+
+/**
+ * Every per-user limit in one place (UL-417, STACK §4.7). A policy is a set of windows that all
+ * have to pass, counted together in Redis (RateLimitStore), so the two api replicas share them.
+ * UL-418 adds uploads and AI here.
+ *
+ * - `message.send`: 5 per 5 s against bursts and 60 per minute against a steady flood.
+ * - `typing`: 1 per 2 s; the socket drops the rest silently.
+ */
+export const RATE_LIMIT_POLICIES = {
+  'message.send': [
+    { limit: 5, windowMs: 5_000 },
+    { limit: 60, windowMs: 60_000 },
+  ],
+  typing: [{ limit: 1, windowMs: 2_000 }],
+} as const satisfies Record<string, readonly RateLimitWindow[]>;
+
+export type RateLimitPolicy = keyof typeof RATE_LIMIT_POLICIES;
+
+export type RateLimitPolicies = Readonly<Record<RateLimitPolicy, readonly RateLimitWindow[]>>;
+
+/** DI token of the policies, so a test that floods on purpose can raise them. */
+export const RATE_LIMIT_POLICIES_TOKEN = Symbol('RATE_LIMIT_POLICIES');

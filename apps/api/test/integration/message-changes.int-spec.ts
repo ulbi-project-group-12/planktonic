@@ -16,9 +16,9 @@ import {
 } from '@app/contracts';
 import { createChannel, deleteMessage, patchMessage, postMessage } from './support/http.js';
 import { recordEvents } from './support/events.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 
 describe('message:updated and message:deleted after commit, across instances', () => {

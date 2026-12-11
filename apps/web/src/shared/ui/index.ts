@@ -49,7 +49,14 @@ export { Field, type FieldProps } from './field';
 export { Input } from './input';
 export { Label, type LabelProps } from './label';
 export { Link, linkVariants, type LinkProps, type LinkVariant } from './link';
-export { Markdown, MentionsProvider, type MarkdownProps, type MentionDirectory } from './markdown';
+export {
+  Markdown,
+  MentionsProvider,
+  type MarkdownProps,
+  type MentionDirectory,
+  type TaskMention,
+  type TaskMentions,
+} from './markdown';
 export {
   LoadMore,
   Pagination,
