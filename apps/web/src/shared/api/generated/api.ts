@@ -206,11 +206,13 @@ import type {
   FilesComplete404,
   FilesComplete409,
   FilesComplete413,
+  FilesComplete415,
   FilesCreateUploadUrl201,
   FilesCreateUploadUrl400,
   FilesCreateUploadUrl403,
   FilesCreateUploadUrl404,
   FilesCreateUploadUrl413,
+  FilesCreateUploadUrl415,
   FilesCreateUploadUrlBody,
   HealthLive200,
   HealthReady200,
@@ -5253,6 +5255,7 @@ export const getFilesCreateUploadUrlMutationOptions = <
     | FilesCreateUploadUrl403
     | FilesCreateUploadUrl404
     | FilesCreateUploadUrl413
+    | FilesCreateUploadUrl415
   >,
   TContext = unknown,
 >(options?: {
@@ -5297,6 +5300,7 @@ export type FilesCreateUploadUrlMutationError = ErrorType<
   | FilesCreateUploadUrl403
   | FilesCreateUploadUrl404
   | FilesCreateUploadUrl413
+  | FilesCreateUploadUrl415
 >;
 export type FilesCreateUploadUrlMutationVariables = { data: FilesCreateUploadUrlBody };
 
@@ -5306,6 +5310,7 @@ export const useFilesCreateUploadUrl = <
     | FilesCreateUploadUrl403
     | FilesCreateUploadUrl404
     | FilesCreateUploadUrl413
+    | FilesCreateUploadUrl415
   >,
   TContext = unknown,
 >(
@@ -5346,7 +5351,12 @@ export const getFilesCompleteMutationKey = () => ['filesComplete'] as const;
 
 export const getFilesCompleteMutationOptions = <
   TError = ErrorType<
-    FilesComplete400 | FilesComplete403 | FilesComplete404 | FilesComplete409 | FilesComplete413
+    | FilesComplete400
+    | FilesComplete403
+    | FilesComplete404
+    | FilesComplete409
+    | FilesComplete413
+    | FilesComplete415
   >,
   TContext = unknown,
 >(options?: {
@@ -5385,13 +5395,23 @@ export const getFilesCompleteMutationOptions = <
 export type FilesCompleteMutationResult = NonNullable<Awaited<ReturnType<typeof filesComplete>>>;
 
 export type FilesCompleteMutationError = ErrorType<
-  FilesComplete400 | FilesComplete403 | FilesComplete404 | FilesComplete409 | FilesComplete413
+  | FilesComplete400
+  | FilesComplete403
+  | FilesComplete404
+  | FilesComplete409
+  | FilesComplete413
+  | FilesComplete415
 >;
 export type FilesCompleteMutationVariables = { fileId: string };
 
 export const useFilesComplete = <
   TError = ErrorType<
-    FilesComplete400 | FilesComplete403 | FilesComplete404 | FilesComplete409 | FilesComplete413
+    | FilesComplete400
+    | FilesComplete403
+    | FilesComplete404
+    | FilesComplete409
+    | FilesComplete413
+    | FilesComplete415
   >,
   TContext = unknown,
 >(
