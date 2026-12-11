@@ -3,33 +3,16 @@
 // reads it back, and the links name S3_PUBLIC_ENDPOINT: the config gives the same gateway two
 // host names (vitest.integration.config.ts), so a link signed for the internal one would fail.
 import { randomUUID } from 'node:crypto';
-import { CreateBucketCommand, HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { validateEnv, type Env } from '../../src/core/config/env.js';
 import { s3SettingsFrom, StorageService } from '../../src/core/storage/storage.service.js';
+import { ensureBucket } from './support/storage.js';
 
 const config = new ConfigService<Env, true>(validateEnv(process.env));
 const settings = s3SettingsFrom(config);
 const storage = new StorageService(config);
 const prefix = `int-test/${randomUUID()}`;
-
-/** Creates the test bucket once; the dev stand only has `app-dev`. */
-async function ensureBucket(): Promise<void> {
-  const admin = new S3Client({
-    endpoint: settings.endpoint,
-    region: settings.region,
-    forcePathStyle: settings.forcePathStyle,
-    credentials: { accessKeyId: settings.accessKeyId, secretAccessKey: settings.secretAccessKey },
-  });
-  try {
-    await admin.send(new HeadBucketCommand({ Bucket: settings.bucket }));
-  } catch {
-    await admin.send(new CreateBucketCommand({ Bucket: settings.bucket }));
-  } finally {
-    admin.destroy();
-  }
-}
 
 function put(url: string, body: string, contentType: string): Promise<Response> {
   return fetch(url, { method: 'PUT', body, headers: { 'content-type': contentType } });
@@ -37,7 +20,7 @@ function put(url: string, body: string, contentType: string): Promise<Response> 
 
 beforeAll(async () => {
   expect(new URL(settings.publicEndpoint).host).not.toBe(new URL(settings.endpoint).host);
-  await ensureBucket();
+  await ensureBucket(settings);
 });
 
 afterAll(() => {

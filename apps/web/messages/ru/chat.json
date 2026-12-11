@@ -73,7 +73,13 @@
     "code": "Код",
     "codeTooltip": "Код · Ctrl+E",
     "keyboardHint": "Enter — отправить · Shift+Enter — новая строка",
-    "tooLong": "Сократите сообщение до {max} символов"
+    "tooLong": "Сократите сообщение до {max} символов",
+    "attach": "Прикрепить файл",
+    "attachTooltip": "Прикрепить файл · до 25 МБ",
+    "attachments": "Прикреплённые файлы",
+    "uploading": "Загрузка…",
+    "uploaded": "Загружен",
+    "removeFile": "Убрать {name}"
   },
   "editor": {
     "label": "Редактировать сообщение",

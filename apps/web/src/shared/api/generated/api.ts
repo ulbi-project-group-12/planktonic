@@ -200,6 +200,20 @@ import type {
   ChannelUpdateMemberRole404,
   ChannelUpdateMemberRole409,
   ChannelUpdateMemberRoleBody,
+  FilesComplete200,
+  FilesComplete400,
+  FilesComplete403,
+  FilesComplete404,
+  FilesComplete409,
+  FilesComplete413,
+  FilesComplete415,
+  FilesCreateUploadUrl201,
+  FilesCreateUploadUrl400,
+  FilesCreateUploadUrl403,
+  FilesCreateUploadUrl404,
+  FilesCreateUploadUrl413,
+  FilesCreateUploadUrl415,
+  FilesCreateUploadUrlBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -5196,6 +5210,228 @@ export const useChannelUpdate = <
   TContext
 > => {
   return useMutation(getChannelUpdateMutationOptions(options), queryClient);
+};
+
+export const getFilesCreateUploadUrlUrl = () => {
+  return `/api/files/upload-url`;
+};
+
+export const filesCreateUploadUrl = async (
+  filesCreateUploadUrlBody: FilesCreateUploadUrlBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<FilesCreateUploadUrl201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<FilesCreateUploadUrl201>(getFilesCreateUploadUrlUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(filesCreateUploadUrlBody),
+  });
+};
+
+export const getFilesCreateUploadUrlMutationKey = () => ['filesCreateUploadUrl'] as const;
+
+export const getFilesCreateUploadUrlMutationOptions = <
+  TError = ErrorType<
+    | FilesCreateUploadUrl400
+    | FilesCreateUploadUrl403
+    | FilesCreateUploadUrl404
+    | FilesCreateUploadUrl413
+    | FilesCreateUploadUrl415
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof filesCreateUploadUrl>>,
+    TError,
+    FilesCreateUploadUrlMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof filesCreateUploadUrl>>,
+  TError,
+  FilesCreateUploadUrlMutationVariables,
+  TContext
+> => {
+  const mutationKey = getFilesCreateUploadUrlMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof filesCreateUploadUrl>>,
+    FilesCreateUploadUrlMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return filesCreateUploadUrl(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type FilesCreateUploadUrlMutationResult = NonNullable<
+  Awaited<ReturnType<typeof filesCreateUploadUrl>>
+>;
+export type FilesCreateUploadUrlMutationBody = FilesCreateUploadUrlBody;
+export type FilesCreateUploadUrlMutationError = ErrorType<
+  | FilesCreateUploadUrl400
+  | FilesCreateUploadUrl403
+  | FilesCreateUploadUrl404
+  | FilesCreateUploadUrl413
+  | FilesCreateUploadUrl415
+>;
+export type FilesCreateUploadUrlMutationVariables = { data: FilesCreateUploadUrlBody };
+
+export const useFilesCreateUploadUrl = <
+  TError = ErrorType<
+    | FilesCreateUploadUrl400
+    | FilesCreateUploadUrl403
+    | FilesCreateUploadUrl404
+    | FilesCreateUploadUrl413
+    | FilesCreateUploadUrl415
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof filesCreateUploadUrl>>,
+      TError,
+      FilesCreateUploadUrlMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof filesCreateUploadUrl>>,
+  TError,
+  FilesCreateUploadUrlMutationVariables,
+  TContext
+> => {
+  return useMutation(getFilesCreateUploadUrlMutationOptions(options), queryClient);
+};
+
+export const getFilesCompleteUrl = (fileId: string) => {
+  return `/api/files/${encodeURIComponent(String(fileId))}/complete`;
+};
+
+export const filesComplete = async (
+  fileId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<FilesComplete200> => {
+  return apiFetch<FilesComplete200>(getFilesCompleteUrl(fileId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getFilesCompleteMutationKey = () => ['filesComplete'] as const;
+
+export const getFilesCompleteMutationOptions = <
+  TError = ErrorType<
+    | FilesComplete400
+    | FilesComplete403
+    | FilesComplete404
+    | FilesComplete409
+    | FilesComplete413
+    | FilesComplete415
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof filesComplete>>,
+    TError,
+    FilesCompleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof filesComplete>>,
+  TError,
+  FilesCompleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getFilesCompleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof filesComplete>>,
+    FilesCompleteMutationVariables
+  > = (props) => {
+    const { fileId } = props ?? {};
+
+    return filesComplete(fileId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type FilesCompleteMutationResult = NonNullable<Awaited<ReturnType<typeof filesComplete>>>;
+
+export type FilesCompleteMutationError = ErrorType<
+  | FilesComplete400
+  | FilesComplete403
+  | FilesComplete404
+  | FilesComplete409
+  | FilesComplete413
+  | FilesComplete415
+>;
+export type FilesCompleteMutationVariables = { fileId: string };
+
+export const useFilesComplete = <
+  TError = ErrorType<
+    | FilesComplete400
+    | FilesComplete403
+    | FilesComplete404
+    | FilesComplete409
+    | FilesComplete413
+    | FilesComplete415
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof filesComplete>>,
+      TError,
+      FilesCompleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof filesComplete>>,
+  TError,
+  FilesCompleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getFilesCompleteMutationOptions(options), queryClient);
 };
 
 export const getHealthLiveUrl = () => {

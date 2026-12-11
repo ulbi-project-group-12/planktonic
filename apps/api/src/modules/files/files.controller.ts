@@ -1,0 +1,56 @@
+import { Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
+import {
+  CreateUploadUrlBody,
+  FileIdParams,
+  FileResponse,
+  HttpErrorResponse,
+  UploadUrlResponse,
+  ValidationErrorResponse,
+} from '@app/contracts';
+import { RequireAccess } from '../../core/access/access.decorator.js';
+import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
+import type { AuthenticatedUser } from '../auth/auth.request.js';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { FilesService } from './files.service.js';
+
+/** HTTP adapter only (STACK §3.1): validation here, rules in FilesService. */
+@Controller('files')
+@RequireAccess({ kind: 'authenticated' })
+export class FilesController {
+  constructor(private readonly filesService: FilesService) {}
+
+  @Post('upload-url')
+  @HttpCode(201)
+  @ApiZodResponse(201, 'A PENDING file and the presigned PUT for its bytes', UploadUrlResponse)
+  @ApiZodResponse(400, 'The body failed its contract', ValidationErrorResponse)
+  @ApiZodResponse(403, 'Uploading to this channel is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
+  @ApiZodResponse(413, 'The declared size is over the limit', HttpErrorResponse)
+  @ApiZodResponse(415, 'Files of the declared type are not allowed', HttpErrorResponse)
+  createUploadUrl(
+    @Body({ schema: CreateUploadUrlBody }) body: CreateUploadUrlBody,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<UploadUrlResponse> {
+    return this.filesService.createUploadUrl(user.id, body);
+  }
+
+  @Post(':fileId/complete')
+  @HttpCode(200)
+  @ApiZodResponse(200, 'The READY file', FileResponse)
+  @ApiZodResponse(400, 'The file id failed its contract', ValidationErrorResponse)
+  @ApiZodResponse(403, 'Uploading to this channel is no longer allowed', HttpErrorResponse)
+  @ApiZodResponse(404, 'No such file of the caller', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'Not uploaded yet, another size than declared, or rejected earlier',
+    HttpErrorResponse,
+  )
+  @ApiZodResponse(413, 'The stored object is over the limit', HttpErrorResponse)
+  @ApiZodResponse(415, 'The content is not of the declared type', HttpErrorResponse)
+  complete(
+    @Param({ schema: FileIdParams }) { fileId }: FileIdParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<FileResponse> {
+    return this.filesService.complete(user.id, fileId);
+  }
+}

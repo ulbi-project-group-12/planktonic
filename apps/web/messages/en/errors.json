@@ -146,6 +146,20 @@
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again."
     },
+    "file": {
+      "not_found": "File not found.",
+      "too_large": "The file is larger than 25 MB.",
+      "upload_forbidden": "You cannot upload files to this channel.",
+      "not_uploaded": "The file has not finished uploading. Try again.",
+      "size_mismatch": "The uploaded file does not match the one you picked. Try again.",
+      "rejected": "The file was rejected.",
+      "type_not_allowed": "Files of this type cannot be uploaded.",
+      "type_mismatch": "The file content does not match its type."
+    },
+    "platform": {
+      "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
+      "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that."
+    },
     "invite": {
       "not_found": "Invitation not found",
       "expired": "The link has expired",

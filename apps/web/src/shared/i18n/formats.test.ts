@@ -1,6 +1,6 @@
 import { createFormatter } from 'next-intl';
 import { describe, expect, it } from 'vitest';
-import { formats } from './formats';
+import { fileSizeParts, formats } from './formats';
 
 const date = new Date('2026-11-30T14:05:00Z');
 
@@ -33,5 +33,13 @@ describe('formats', () => {
     const anHourAgo = new Date(date.getTime() - 60 * 60 * 1000);
     expect(formatterFor('en').relativeTime(anHourAgo)).toBe('1 hour ago');
     expect(formatterFor('ru').relativeTime(anHourAgo)).toBe('1 час назад');
+  });
+
+  it('formats a file size in megabytes or kilobytes', () => {
+    const en = formatterFor('en');
+    expect(fileSizeParts(1.5 * 1024 * 1024)).toEqual([1.5, 'megabytes']);
+    expect(en.number(...fileSizeParts(1.5 * 1024 * 1024))).toBe('1.5 MB');
+    expect(en.number(...fileSizeParts(340 * 1024))).toMatch(/^340\s?kB$/i);
+    expect(fileSizeParts(10)).toEqual([0.1, 'kilobytes']);
   });
 });

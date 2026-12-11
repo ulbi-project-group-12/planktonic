@@ -305,6 +305,23 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
+is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
+service writes an event inside its transaction, and the worker relays it:
+
+```ts
+await this.prisma.$transaction(async (tx) => {
+  // …the change, through repositories that take tx…
+  await this.outbox.add(tx, 'file.uploaded', { fileId }); // OutboxService
+});
+```
+
+The event type, its queue, job name and payload schema live in `src/core/outbox/outbox-events.ts`.
+The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their queues with
+`jobId = outbox.id` and sets `processed_at`, taking rows with `FOR UPDATE SKIP LOCKED` so two
+workers never relay the same row. One row gives one job; the job itself can still run twice
+(UL-255), so its processor deduplicates on `job.id`.
+
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
 `{ jobId, requestedBy }`; the worker logs `Processed debug.ping job <id> from <api> on <worker>`.
@@ -346,6 +363,24 @@ and `Content-Length` headers. The browser must send exactly the signed type, and
 length is fixed, so a client cannot store a bigger or differently typed object than the api
 allowed. The SDK's default CRC32 checksum on uploads is switched off
 (`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
+
+**Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
+GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and
+the same transaction writes a `file.uploaded` outbox event. The worker's `files.process` job
+(`modules/files/file-preview.processor.ts`, 3 attempts, exponential backoff) reads the original,
+renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
+(`ws/{ws}/ch/{ch}/{fileId}/thumb_320.webp`), records the upright `width`/`height` and sets READY.
+
+- `.rotate()` applies the EXIF orientation; the output keeps no EXIF, XMP or ICC (GPS stays out).
+- `limitInputPixels` (40 MP) refuses a "pixel bomb" from its header, before decoding.
+- An image sharp cannot decode, one over the limit, or one of another format than `complete`
+  detected (the object may have been replaced since) is set REJECTED and the job fails without
+  retries. Any other error (S3, Postgres, a worker out of memory) throws and is retried; after the
+  last attempt the file stays PENDING with `completed_at` set and the job stays in the failed set,
+  where it can be retried by hand. There is no automatic recovery yet.
+- Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
+  set only from a completed PENDING row, so a second run finds the file settled and does nothing.
+  A repeated `complete` returns the PENDING file and writes no second event.
 
 ## Prisma 7
 
