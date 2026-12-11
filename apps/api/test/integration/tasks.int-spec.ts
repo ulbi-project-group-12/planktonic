@@ -1267,6 +1267,26 @@ describe('task assignee (UL-278)', () => {
     });
   });
 
+  it('lets two members assign each other at the same time without a deadlock', async () => {
+    const { workspace, project } = await fixture();
+    const bob = await addProjectMember(
+      workspace.id,
+      project.id,
+      'Bob',
+      `assignee-cross-${workspace.slug}@users.invalid`,
+    );
+    await createTask(workspace.slug, 'For Bob');
+    await createTask(workspace.slug, 'For the author');
+
+    const [toBob, toAuthor] = await Promise.all([
+      patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id }),
+      patchTask(workspace.slug, 'WEB-2', { version: 1, assigneeId: DEFAULT_AUTHOR_ID }, bob.id),
+    ]);
+    expect([toBob.status, toAuthor.status]).toEqual([200, 200]);
+    expect(TaskResponseSchema.parse(await toBob.json()).assignee?.id).toBe(bob.id);
+    expect(TaskResponseSchema.parse(await toAuthor.json()).assignee?.id).toBe(DEFAULT_AUTHOR_ID);
+  });
+
   it('reassigns and unassigns, keeping the name of the time in the history', async () => {
     const { workspace, project } = await fixture();
     const bob = await addProjectMember(

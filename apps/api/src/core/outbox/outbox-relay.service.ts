@@ -47,13 +47,22 @@ export class OutboxRelayService {
     return total;
   }
 
+  /**
+   * One `addBulk` per queue, not one `add` per row: a batch costs a Redis round trip per queue,
+   * so a slow Redis cannot stretch a full batch past the transaction timeout, roll it back and
+   * make every next run retry the same rows while the later ones never move.
+   */
   private async enqueue(rows: OutboxRow[]): Promise<void> {
+    const jobs = new Map<QueueName, { name: string; data: unknown; opts: { jobId: string } }[]>();
     for (const row of rows) {
       // relayBatch selects only known types; the guard keeps the lookup typed.
       if (!isOutboxEventType(row.type)) continue;
       const route = OUTBOX_EVENTS[row.type];
-      await this.queue(route.queue).add(route.job, row.payload, { jobId: row.id });
+      const queued = jobs.get(route.queue) ?? [];
+      queued.push({ name: route.job, data: row.payload, opts: { jobId: row.id } });
+      jobs.set(route.queue, queued);
     }
+    for (const [name, queued] of jobs) await this.queue(name).addBulk(queued);
   }
 
   private queue(name: QueueName): Queue {

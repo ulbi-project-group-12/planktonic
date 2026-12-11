@@ -312,7 +312,7 @@ service writes an event inside its transaction, and the worker relays it:
 ```ts
 await this.prisma.$transaction(async (tx) => {
   // …the change, through repositories that take tx…
-  await this.outbox.add(tx, 'file.uploaded', { fileId }); // OutboxService
+  await this.outbox.add(tx, 'debug.ping', { requestedBy, requestedAt }); // OutboxService
 });
 ```
 
@@ -320,7 +320,8 @@ The event type, its queue, job name and payload schema live in `src/core/outbox/
 The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their queues with
 `jobId = outbox.id` and sets `processed_at`, taking rows with `FOR UPDATE SKIP LOCKED` so two
 workers never relay the same row. One row gives one job; the job itself can still run twice
-(UL-255), so its processor deduplicates on `job.id`.
+(UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
+effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
 
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202

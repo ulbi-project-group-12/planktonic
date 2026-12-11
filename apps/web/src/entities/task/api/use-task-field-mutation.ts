@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   type TaskResponse,
   TaskVersionConflictResponseSchema,
@@ -38,6 +38,45 @@ export type TaskFieldMutationState<V> =
 interface SaveVariables<V> {
   value: V;
   base: TaskFieldBase<V>;
+}
+
+/** An optimistic value still waiting for its answer, re-applied over every server task. */
+type PendingOverlay = (task: TaskResponse) => TaskResponse;
+
+/**
+ * The pending optimistic values per task card, shared by the field mutations of one card. The
+ * priority and the deadline are separate mutations: when one answers, the server task it brings
+ * still has the old value of the other, so the other's pending value is put back over it instead
+ * of vanishing from the card until its own answer.
+ */
+const pendingOverlays = new WeakMap<QueryClient, Map<string, Map<object, PendingOverlay>>>();
+
+function overlaysOf(queryClient: QueryClient, detailKey: readonly unknown[]) {
+  let byTask = pendingOverlays.get(queryClient);
+  if (!byTask) {
+    byTask = new Map();
+    pendingOverlays.set(queryClient, byTask);
+  }
+  const id = JSON.stringify(detailKey);
+  let overlays = byTask.get(id);
+  if (!overlays) {
+    overlays = new Map();
+    byTask.set(id, overlays);
+  }
+  return overlays;
+}
+
+/** The context `onMutate` hands to the other callbacks of the same save. */
+interface SaveContext<K extends TaskPatchKey> {
+  /** What the card showed right before the optimistic write: the rollback target. */
+  previous: TaskPatchValue<K>;
+  /**
+   * The field config of the time of the save. A re-render can pass a new config (the status
+   * select rebuilds it from the columns it knows); the rollback needs the one that wrote.
+   */
+  field: TaskFieldConfig<K>;
+  /** The identity of this save's entry in `pendingOverlays`. */
+  token: object;
 }
 
 /** How many times a 409 caused only by other fields is re-sent at the newer version. */
@@ -92,11 +131,20 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const detailKey = taskKeys.detail(workspaceSlug, projectKey, taskKey);
   const equals = field.equals ?? Object.is;
 
-  /** Writes a server task into the cache unless a newer one is already there. */
-  const putServerTask = (task: TaskResponse) => {
-    queryClient.setQueryData<TaskResponse>(detailKey, (current) =>
-      current && current.version > task.version ? current : task,
-    );
+  const overlays = overlaysOf(queryClient, detailKey);
+
+  /**
+   * Writes a server task into the cache unless a newer one is already there, with the pending
+   * optimistic values of the card's other fields put back over it. Returns whether it was
+   * written.
+   */
+  const putServerTask = (task: TaskResponse): boolean => {
+    const current = queryClient.getQueryData<TaskResponse>(detailKey);
+    if (current && current.version > task.version) return false;
+    let next = task;
+    for (const overlay of overlays.values()) next = overlay(next);
+    queryClient.setQueryData<TaskResponse>(detailKey, next);
+    return true;
   };
 
   const send = async ({ value, base }: SaveVariables<V>): Promise<TaskResponse> => {
@@ -126,17 +174,21 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
 
   const mutation = useMutation({
     mutationFn: send,
-    onMutate: async ({ value }: SaveVariables<V>): Promise<{ previous: V } | undefined> => {
+    onMutate: async ({ value }: SaveVariables<V>): Promise<SaveContext<K> | undefined> => {
       // A refetch in flight would land after the optimistic value and wipe it from the card.
       await queryClient.cancelQueries({ queryKey: detailKey });
       const task = queryClient.getQueryData<TaskResponse>(detailKey);
       if (!task) return undefined;
-      queryClient.setQueryData<TaskResponse>(detailKey, field.apply(task, value));
-      // What the card showed right before the optimistic write: the rollback target. It can be
-      // newer than `base.value` when a refetch landed while the user was typing.
-      return { previous: field.read(task) };
+      const writer = field;
+      const token = {};
+      overlays.set(token, (current) => writer.apply(current, value));
+      queryClient.setQueryData<TaskResponse>(detailKey, writer.apply(task, value));
+      // The rollback target can be newer than `base.value` when a refetch landed while the user
+      // was typing.
+      return { previous: writer.read(task), field: writer, token };
     },
-    onSuccess: async (task) => {
+    onSuccess: async (task, _variables, context) => {
+      if (context) overlays.delete(context.token);
       // A detail GET started during the save can carry the pre-PATCH task: it must not land
       // after the answer and put the old value back as fresh data.
       await queryClient.cancelQueries({ queryKey: detailKey });
@@ -147,21 +199,28 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       });
     },
     onError: async (error, { value }, context) => {
-      // Roll back only our own optimistic value: another field's edit may share the cache.
-      const rollBack = (to: V) => {
-        queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
-          task && equals(field.read(task), value) ? field.apply(task, to) : task,
-        );
-      };
+      if (context) overlays.delete(context.token);
+      const writer = context?.field ?? field;
+      const showsOurs = (task: TaskResponse | undefined) =>
+        task !== undefined && (writer.equals ?? Object.is)(writer.read(task), value);
       const latest = conflictTask(error);
       if (latest) {
         await queryClient.cancelQueries({ queryKey: detailKey });
-        putServerTask(latest);
-        // A newer cached task was kept: it may still show our rejected value.
-        rollBack(field.read(latest));
+        if (putServerTask(latest)) return;
+        // The cache already holds a newer server task than this 409's. Its value of this field
+        // is not ours to replace with an older one: if it may still be our optimistic value
+        // (another field's answer put it back), read the task again instead.
+        if (showsOurs(queryClient.getQueryData<TaskResponse>(detailKey))) {
+          void queryClient.invalidateQueries({ queryKey: detailKey });
+        }
         return;
       }
-      if (context) rollBack(context.previous);
+      // Roll back only our own optimistic value: another field's edit may share the cache.
+      if (context) {
+        queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
+          task && showsOurs(task) ? writer.apply(task, context.previous) : task,
+        );
+      }
       void queryClient.invalidateQueries({ queryKey: detailKey });
     },
     onSettled: () => {

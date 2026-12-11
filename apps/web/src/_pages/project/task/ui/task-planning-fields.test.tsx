@@ -100,6 +100,58 @@ describe('task priority and deadline in the card (UL-279)', () => {
     expect(await screen.findByText('No due date')).toBeInTheDocument();
   });
 
+  it('removes the deadline when focus goes from an edited picker to Remove, saving no draft', async () => {
+    const patches: Record<string, unknown>[] = [];
+    const dueAt = new Date(2099, 11, 20, 18, 30).toISOString();
+    let current = { ...taskBody, dueAt: dueAt as string | null };
+    useTaskApi(current, (patch) => {
+      patches.push(patch);
+      current = { ...current, dueAt: patch.dueAt as string | null, version: current.version + 1 };
+      return HttpResponse.json(current);
+    });
+
+    renderWithApi(view);
+    const input = await screen.findByLabelText('Due');
+    await waitFor(() => {
+      expect(input).toHaveValue('2099-12-20T18:30');
+    });
+    fireEvent.change(input, { target: { value: '2099-12-21T09:00' } });
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    fireEvent.blur(input, { relatedTarget: remove });
+    await userEvent.click(remove);
+
+    await waitFor(() => {
+      expect(patches).toEqual([{ version: 4, dueAt: null }]);
+    });
+    expect(await screen.findByText('No due date')).toBeInTheDocument();
+  });
+
+  it('keeps the deadline and says so when the picker holds a half-typed date', async () => {
+    const patches: Record<string, unknown>[] = [];
+    const dueAt = new Date(2099, 11, 20, 18, 30).toISOString();
+    useTaskApi({ ...taskBody, dueAt }, (patch) => {
+      patches.push(patch);
+      return HttpResponse.json({});
+    });
+
+    renderWithApi(view);
+    const input = await screen.findByLabelText('Due');
+    await waitFor(() => {
+      expect(input).toHaveValue('2099-12-20T18:30');
+    });
+    // A browser reports a partly cleared datetime-local as '' with badInput; jsdom has no such
+    // state, so the validity is stubbed.
+    Object.defineProperty(input, 'validity', { value: { badInput: true }, configurable: true });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+
+    expect(
+      await screen.findByText('This date and time can’t be saved. Check it and try again.'),
+    ).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(patches).toEqual([]);
+  });
+
   it('marks a past deadline as overdue with text, not color alone', async () => {
     useTaskApi({ ...taskBody, dueAt: '2020-01-01T09:00:00.000Z' }, () => HttpResponse.json({}));
 

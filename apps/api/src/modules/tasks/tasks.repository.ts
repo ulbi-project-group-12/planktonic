@@ -159,7 +159,10 @@ export class TasksRepository {
    * Membership facts every task write re-checks inside its transaction. The locks are the write
    * path's guard against a concurrent membership or account change; keep their shape identical
    * for create and patch so both operations serialize with membership administration in the same
-   * way.
+   * way. The actor's own project membership is share-locked, like the assignee's in
+   * `findAssignableMember`: two members assigning each other at once then hold compatible locks
+   * instead of a cycle of `FOR UPDATE` and `FOR SHARE` that Postgres breaks as a deadlock, while a
+   * role change or a removal still waits for the write.
    */
   private async readMembershipFacts(
     tx: Prisma.TransactionClient,
@@ -180,7 +183,7 @@ export class TasksRepository {
       JOIN users u ON u.id = pm.user_id
       WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
         AND u.deactivated_at IS NULL
-      FOR UPDATE OF pm FOR SHARE OF u
+      FOR SHARE OF pm, u
     `;
     return { workspaceRole, projectRole: projectMembers[0]?.role ?? null };
   }

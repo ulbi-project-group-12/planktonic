@@ -120,6 +120,7 @@
   "due": {
     "none": "No due date",
     "overdue": "Overdue",
-    "clear": "Remove"
+    "clear": "Remove",
+    "invalid": "This date and time can’t be saved. Check it and try again."
   }
 }

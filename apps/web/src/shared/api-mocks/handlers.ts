@@ -871,8 +871,11 @@ function createTaskHandlers(
           column = target;
         }
         const currentAssigneeId = task.assignee?.id ?? null;
+        // Like the api: uuids compare in lower case; `null` (unassign) and absent stay apart.
         const assigneeId =
-          parsed.data.assigneeId === undefined ? currentAssigneeId : parsed.data.assigneeId;
+          parsed.data.assigneeId === undefined
+            ? currentAssigneeId
+            : (parsed.data.assigneeId?.toLowerCase() ?? null);
         // Like the api: only a project member may be assigned, and the mock project's only
         // member is the current user.
         if (assigneeId !== currentAssigneeId && assigneeId !== null && assigneeId !== user.id) {
