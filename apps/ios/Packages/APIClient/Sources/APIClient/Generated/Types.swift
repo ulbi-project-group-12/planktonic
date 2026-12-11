@@ -276,6 +276,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/config/mobile`.
     /// - Remark: Generated from `#/paths//api/config/mobile/get(Config_mobile)`.
     func configMobile(_ input: Operations.ConfigMobile.Input) async throws -> Operations.ConfigMobile.Output
+    /// - Remark: HTTP `POST /api/files/sign`.
+    /// - Remark: Generated from `#/paths//api/files/sign/post(Files_sign)`.
+    func filesSign(_ input: Operations.FilesSign.Input) async throws -> Operations.FilesSign.Output
+    /// - Remark: HTTP `POST /api/files/upload-url`.
+    /// - Remark: Generated from `#/paths//api/files/upload-url/post(Files_createUploadUrl)`.
+    func filesCreateUploadUrl(_ input: Operations.FilesCreateUploadUrl.Input) async throws -> Operations.FilesCreateUploadUrl.Output
+    /// - Remark: HTTP `POST /api/files/{fileId}/complete`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/complete/post(Files_complete)`.
+    func filesComplete(_ input: Operations.FilesComplete.Input) async throws -> Operations.FilesComplete.Output
+    /// - Remark: HTTP `GET /api/files/{fileId}/download`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/download/get(Files_download)`.
+    func filesDownload(_ input: Operations.FilesDownload.Input) async throws -> Operations.FilesDownload.Output
     /// - Remark: HTTP `GET /api/health`.
     /// - Remark: Generated from `#/paths//api/health/get(Health_live)`.
     func healthLive(_ input: Operations.HealthLive.Input) async throws -> Operations.HealthLive.Output
@@ -297,6 +309,26 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/invites/{inviteId}/revoke`.
     /// - Remark: Generated from `#/paths//api/invites/{inviteId}/revoke/post(Invite_revoke)`.
     func inviteRevoke(_ input: Operations.InviteRevoke.Input) async throws -> Operations.InviteRevoke.Output
+    /// The VAPID public key browsers subscribe with
+    ///
+    /// - Remark: HTTP `GET /api/push/config`.
+    /// - Remark: Generated from `#/paths//api/push/config/get(Push_config)`.
+    func pushConfig(_ input: Operations.PushConfig.Input) async throws -> Operations.PushConfig.Output
+    /// Save this browser's push subscription
+    ///
+    /// - Remark: HTTP `PUT /api/push/subscriptions`.
+    /// - Remark: Generated from `#/paths//api/push/subscriptions/put(Push_subscribe)`.
+    func pushSubscribe(_ input: Operations.PushSubscribe.Input) async throws -> Operations.PushSubscribe.Output
+    /// Send a test notification to the user's subscribed browsers
+    ///
+    /// - Remark: HTTP `POST /api/push/test`.
+    /// - Remark: Generated from `#/paths//api/push/test/post(Push_test)`.
+    func pushTest(_ input: Operations.PushTest.Input) async throws -> Operations.PushTest.Output
+    /// Forget this browser's push subscription
+    ///
+    /// - Remark: HTTP `POST /api/push/unsubscribe`.
+    /// - Remark: Generated from `#/paths//api/push/unsubscribe/post(Push_unsubscribe)`.
+    func pushUnsubscribe(_ input: Operations.PushUnsubscribe.Input) async throws -> Operations.PushUnsubscribe.Output
     /// Update the current user profile
     ///
     /// - Remark: HTTP `PATCH /api/users/me`.
@@ -396,6 +428,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/workspaces/{slug}/channels/{channelId}/members/{userId}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/channels/{channelId}/members/{userId}/delete(Channel_removeMember)`.
     func channelRemoveMember(_ input: Operations.ChannelRemoveMember.Input) async throws -> Operations.ChannelRemoveMember.Output
+    /// Get a join token for the channel's voice room
+    ///
+    /// A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/channels/{channelId}/voice/token`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/channels/{channelId}/voice/token/post(Voice_createToken)`.
+    func voiceCreateToken(_ input: Operations.VoiceCreateToken.Input) async throws -> Operations.VoiceCreateToken.Output
     /// List direct messages
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/direct-messages`.
@@ -1151,6 +1190,52 @@ extension APIProtocol {
     public func configMobile(headers: Operations.ConfigMobile.Input.Headers = .init()) async throws -> Operations.ConfigMobile.Output {
         try await configMobile(Operations.ConfigMobile.Input(headers: headers))
     }
+    /// - Remark: HTTP `POST /api/files/sign`.
+    /// - Remark: Generated from `#/paths//api/files/sign/post(Files_sign)`.
+    public func filesSign(
+        headers: Operations.FilesSign.Input.Headers = .init(),
+        body: Operations.FilesSign.Input.Body
+    ) async throws -> Operations.FilesSign.Output {
+        try await filesSign(Operations.FilesSign.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /api/files/upload-url`.
+    /// - Remark: Generated from `#/paths//api/files/upload-url/post(Files_createUploadUrl)`.
+    public func filesCreateUploadUrl(
+        headers: Operations.FilesCreateUploadUrl.Input.Headers = .init(),
+        body: Operations.FilesCreateUploadUrl.Input.Body
+    ) async throws -> Operations.FilesCreateUploadUrl.Output {
+        try await filesCreateUploadUrl(Operations.FilesCreateUploadUrl.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /api/files/{fileId}/complete`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/complete/post(Files_complete)`.
+    public func filesComplete(
+        path: Operations.FilesComplete.Input.Path,
+        headers: Operations.FilesComplete.Input.Headers = .init()
+    ) async throws -> Operations.FilesComplete.Output {
+        try await filesComplete(Operations.FilesComplete.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /api/files/{fileId}/download`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/download/get(Files_download)`.
+    public func filesDownload(
+        path: Operations.FilesDownload.Input.Path,
+        query: Operations.FilesDownload.Input.Query = .init(),
+        headers: Operations.FilesDownload.Input.Headers = .init()
+    ) async throws -> Operations.FilesDownload.Output {
+        try await filesDownload(Operations.FilesDownload.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
     /// - Remark: HTTP `GET /api/health`.
     /// - Remark: Generated from `#/paths//api/health/get(Health_live)`.
     public func healthLive(headers: Operations.HealthLive.Input.Headers = .init()) async throws -> Operations.HealthLive.Output {
@@ -1198,6 +1283,46 @@ extension APIProtocol {
         try await inviteRevoke(Operations.InviteRevoke.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// The VAPID public key browsers subscribe with
+    ///
+    /// - Remark: HTTP `GET /api/push/config`.
+    /// - Remark: Generated from `#/paths//api/push/config/get(Push_config)`.
+    public func pushConfig(headers: Operations.PushConfig.Input.Headers = .init()) async throws -> Operations.PushConfig.Output {
+        try await pushConfig(Operations.PushConfig.Input(headers: headers))
+    }
+    /// Save this browser's push subscription
+    ///
+    /// - Remark: HTTP `PUT /api/push/subscriptions`.
+    /// - Remark: Generated from `#/paths//api/push/subscriptions/put(Push_subscribe)`.
+    public func pushSubscribe(
+        headers: Operations.PushSubscribe.Input.Headers = .init(),
+        body: Operations.PushSubscribe.Input.Body
+    ) async throws -> Operations.PushSubscribe.Output {
+        try await pushSubscribe(Operations.PushSubscribe.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Send a test notification to the user's subscribed browsers
+    ///
+    /// - Remark: HTTP `POST /api/push/test`.
+    /// - Remark: Generated from `#/paths//api/push/test/post(Push_test)`.
+    public func pushTest(headers: Operations.PushTest.Input.Headers = .init()) async throws -> Operations.PushTest.Output {
+        try await pushTest(Operations.PushTest.Input(headers: headers))
+    }
+    /// Forget this browser's push subscription
+    ///
+    /// - Remark: HTTP `POST /api/push/unsubscribe`.
+    /// - Remark: Generated from `#/paths//api/push/unsubscribe/post(Push_unsubscribe)`.
+    public func pushUnsubscribe(
+        headers: Operations.PushUnsubscribe.Input.Headers = .init(),
+        body: Operations.PushUnsubscribe.Input.Body
+    ) async throws -> Operations.PushUnsubscribe.Output {
+        try await pushUnsubscribe(Operations.PushUnsubscribe.Input(
+            headers: headers,
+            body: body
         ))
     }
     /// Update the current user profile
@@ -1429,6 +1554,21 @@ extension APIProtocol {
         headers: Operations.ChannelRemoveMember.Input.Headers = .init()
     ) async throws -> Operations.ChannelRemoveMember.Output {
         try await channelRemoveMember(Operations.ChannelRemoveMember.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Get a join token for the channel's voice room
+    ///
+    /// A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/channels/{channelId}/voice/token`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/channels/{channelId}/voice/token/post(Voice_createToken)`.
+    public func voiceCreateToken(
+        path: Operations.VoiceCreateToken.Input.Path,
+        headers: Operations.VoiceCreateToken.Input.Headers = .init()
+    ) async throws -> Operations.VoiceCreateToken.Output {
+        try await voiceCreateToken(Operations.VoiceCreateToken.Input(
             path: path,
             headers: headers
         ))

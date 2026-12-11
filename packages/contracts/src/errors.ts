@@ -49,6 +49,9 @@ export const ERROR_MESSAGES = {
   'app.client_invalid': 'X-Client must be ios or android',
   'app.version_invalid': 'X-App-Version must be a version like 1.4.0',
 
+  // Web push (UL-361).
+  'push.not_configured': 'Push notifications are not set up on this server',
+
   'auth.unauthorized': 'Unauthorized',
   'auth.invalid_credentials': 'Invalid email or password',
   'auth.too_many_login_attempts': 'Too many login attempts',
@@ -174,8 +177,21 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'message.attachment_invalid':
+    'A file cannot be attached: it is not yours, not uploaded, from another channel or already sent',
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
+
+  'file.not_found': 'File not found',
+  'file.too_large': 'Files may be at most {maximum} bytes',
+  'file.upload_forbidden': 'File upload to this channel is forbidden',
+  'file.not_uploaded': 'The file has not been uploaded yet',
+  'file.size_mismatch': 'The uploaded file does not match its declared size',
+  'file.rejected': 'The file was rejected',
+  'file.download_forbidden': 'You may not download this file',
+  'file.type_not_allowed': 'Files of this type cannot be uploaded',
+  'file.type_mismatch': 'The file content does not match its type',
+  'file.completing': 'The file is being checked by another request; try again shortly',
 
   'thread.nested_reply': 'A thread reply cannot have replies of its own',
 
@@ -187,6 +203,9 @@ export const ERROR_MESSAGES = {
   'invite.list_forbidden': 'Invitation list forbidden',
   'invite.revoke_forbidden': 'Invitation revocation forbidden',
   'invite.accept_forbidden': 'Invitation acceptance forbidden',
+
+  'voice.unavailable': 'Voice rooms are unavailable',
+  'voice.channel_archived': 'The channel is archived: its voice room is closed',
 } as const satisfies Record<string, string>;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

@@ -2,9 +2,11 @@
 
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useTranslations } from 'next-intl';
+import { PushSettingsSection } from './push-settings-section';
 import { Typography } from '@/shared/ui/typography';
 import { WorkHoursSection } from './work-hours-section';
 
+/** Notification settings: web push (UL-361) and working hours. */
 export function NotificationSettingsPage() {
   const t = useTranslations('account.notifications');
   return (
@@ -18,6 +20,7 @@ export function NotificationSettingsPage() {
         </Typography>
       </div>
       <WorkHoursSection />
+      <PushSettingsSection />
     </main>
   );
 }

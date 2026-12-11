@@ -7,6 +7,7 @@ src/main/kotlin/app/mobile/api/apis/DecisionsApi.kt
 src/main/kotlin/app/mobile/api/apis/DndApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailLinkApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailVerificationApi.kt
+src/main/kotlin/app/mobile/api/apis/FilesApi.kt
 src/main/kotlin/app/mobile/api/apis/GithubApi.kt
 src/main/kotlin/app/mobile/api/apis/HealthApi.kt
 src/main/kotlin/app/mobile/api/apis/ImpersonationApi.kt
@@ -18,6 +19,7 @@ src/main/kotlin/app/mobile/api/apis/MeApi.kt
 src/main/kotlin/app/mobile/api/apis/MessagesApi.kt
 src/main/kotlin/app/mobile/api/apis/MobileConfigApi.kt
 src/main/kotlin/app/mobile/api/apis/PinsApi.kt
+src/main/kotlin/app/mobile/api/apis/PushApi.kt
 src/main/kotlin/app/mobile/api/apis/ReadStateApi.kt
 src/main/kotlin/app/mobile/api/apis/RefreshApi.kt
 src/main/kotlin/app/mobile/api/apis/RegisterApi.kt
@@ -28,6 +30,7 @@ src/main/kotlin/app/mobile/api/apis/TasksApi.kt
 src/main/kotlin/app/mobile/api/apis/ThreadsApi.kt
 src/main/kotlin/app/mobile/api/apis/TwoFactorApi.kt
 src/main/kotlin/app/mobile/api/apis/UsersApi.kt
+src/main/kotlin/app/mobile/api/apis/VoiceApi.kt
 src/main/kotlin/app/mobile/api/apis/WorkHoursApi.kt
 src/main/kotlin/app/mobile/api/apis/WorkspaceApi.kt
 src/main/kotlin/app/mobile/api/auth/HttpBearerAuth.kt
@@ -155,6 +158,17 @@ src/main/kotlin/app/mobile/api/models/DecisionList200ResponseInnerSourceMessage.
 src/main/kotlin/app/mobile/api/models/DndGet200Response.kt
 src/main/kotlin/app/mobile/api/models/DndSetRequest.kt
 src/main/kotlin/app/mobile/api/models/ErrorCode.kt
+src/main/kotlin/app/mobile/api/models/FileDownloadDisposition.kt
+src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201Response.kt
+src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201ResponseFile.kt
+src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201ResponseUploadHeaders.kt
+src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrlRequest.kt
+src/main/kotlin/app/mobile/api/models/FilesDownload200Response.kt
+src/main/kotlin/app/mobile/api/models/FilesSign200Response.kt
+src/main/kotlin/app/mobile/api/models/FilesSign200ResponseFilesInner.kt
+src/main/kotlin/app/mobile/api/models/FilesSign200ResponseFilesInnerOneOf.kt
+src/main/kotlin/app/mobile/api/models/FilesSign200ResponseFilesInnerOneOf1.kt
+src/main/kotlin/app/mobile/api/models/FilesSignRequest.kt
 src/main/kotlin/app/mobile/api/models/HealthLive200Response.kt
 src/main/kotlin/app/mobile/api/models/HealthReady200Response.kt
 src/main/kotlin/app/mobile/api/models/HealthReady200ResponseDetailsValue.kt
@@ -172,6 +186,7 @@ src/main/kotlin/app/mobile/api/models/MessagesCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/MessagesForwardRequest.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200Response.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInner.kt
+src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInnerAttachmentsInner.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInnerForwarded.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInnerTasksInner.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInnerThread.kt
@@ -187,6 +202,11 @@ src/main/kotlin/app/mobile/api/models/ProjectCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ProjectGetByKey200Response.kt
 src/main/kotlin/app/mobile/api/models/ProjectList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/PushConfigResponse.kt
+src/main/kotlin/app/mobile/api/models/PushSubscriptionRequest.kt
+src/main/kotlin/app/mobile/api/models/PushSubscriptionRequestKeys.kt
+src/main/kotlin/app/mobile/api/models/PushTestResponse.kt
+src/main/kotlin/app/mobile/api/models/PushUnsubscribeRequest.kt
 src/main/kotlin/app/mobile/api/models/RateLimitedResponse.kt
 src/main/kotlin/app/mobile/api/models/SearchMessages200Response.kt
 src/main/kotlin/app/mobile/api/models/SearchMessages200ResponseItemsInner.kt
@@ -208,6 +228,7 @@ src/main/kotlin/app/mobile/api/models/TaskUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/ThreadsList200Response.kt
 src/main/kotlin/app/mobile/api/models/ThreadsList200ResponseRepliesInner.kt
 src/main/kotlin/app/mobile/api/models/UsersUpdateMeRequest.kt
+src/main/kotlin/app/mobile/api/models/VoiceTokenResponse.kt
 src/main/kotlin/app/mobile/api/models/WorkHoursGet200Response.kt
 src/main/kotlin/app/mobile/api/models/WorkHoursGet200ResponseWorkHours.kt
 src/main/kotlin/app/mobile/api/models/WorkHoursSetRequest.kt

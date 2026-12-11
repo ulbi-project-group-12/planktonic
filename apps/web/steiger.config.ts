@@ -27,6 +27,19 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // The voice room (UL-443) has one consumer today, the channel header; the participant list,
+    // the speaker, errors and screen sharing (UL-444..UL-448) build on the same store and room, so
+    // the feature stays a slice of its own instead of moving into the channel page.
+    files: ['./src/features/voice-room/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // Only the channel composer uploads today; the task card attaches files with the same slice in
+    // phase 8 (UL-270), so it stays apart from the channel page.
+    files: ['./src/features/upload-files/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // "Do not disturb" (UL-351) lives in the header today; the notification settings page (UL-350)
     // and the mobile menu will offer the same switch, so it stays a feature of its own.
     files: ['./src/features/dnd-switch/**'],

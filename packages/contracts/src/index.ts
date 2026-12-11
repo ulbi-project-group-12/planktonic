@@ -227,7 +227,9 @@ export {
   aroundSplit,
   type GetMessagesQueryInput,
   GetMessagesResponse,
+  MESSAGE_ATTACHMENTS_MAX,
   MESSAGE_BODY_MAX_LENGTH,
+  MessageAttachment,
   MESSAGES_PAGE_LIMIT,
   MessageFieldsSchema,
   MessageResponse,
@@ -243,6 +245,34 @@ export {
   type ForwardMessageBodyInput,
 } from './message.js';
 export { GetPinsResponse, PinResponse } from './pin.js';
+export {
+  ALLOWED_FILE_TYPES,
+  type AllowedFileType,
+  CreateUploadUrlBody,
+  FILE_MAX_SIZE_BYTES,
+  FILE_NAME_MAX_LENGTH,
+  FILE_DOWNLOAD_URL_TTL_SECONDS,
+  FILE_SIGN_MAX_IDS,
+  FILE_SIGN_URL_TTL_SECONDS,
+  FILE_UPLOAD_URL_TTL_SECONDS,
+  FileDownloadQuery,
+  FileDownloadResponse,
+  FileIdParams,
+  FileMime,
+  FileName,
+  FileResponse,
+  FileStatus,
+  INLINE_FILE_TYPES,
+  isInlineFileType,
+  SignedFile,
+  SignFilesBody,
+  SignFilesResponse,
+  IMAGE_FILE_TYPES,
+  isAllowedFileType,
+  OOXML_FILE_TYPES,
+  TEXT_FILE_TYPES,
+  UploadUrlResponse,
+} from './file.js';
 export {
   encodeSearchCursor,
   SEARCH_CHANNEL_FILTER_MAX,
@@ -313,6 +343,8 @@ export {
   ChannelUpdatedEvent,
   ReadUpdatedEvent,
   type ClientToServerEvents,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   CONNECTION_STATES,
   type ConnectionState,
   MESSAGE_DELETED_EVENT,
@@ -386,6 +418,22 @@ export {
   MobilePlatformConfigSchema,
   MobilePlatformSchema,
 } from './mobile.js';
+export {
+  isPushServiceUrl,
+  PUSH_ENDPOINT_MAX_LENGTH,
+  PUSH_SERVICE_HOSTS,
+  PUSH_TEXT_MAX_LENGTH,
+  type PushConfigResponse,
+  PushConfigResponseSchema,
+  type PushPayload,
+  PushPayloadSchema,
+  type PushSubscriptionRequest,
+  PushSubscriptionRequestSchema,
+  type PushTestResponse,
+  PushTestResponseSchema,
+  type PushUnsubscribeRequest,
+  PushUnsubscribeRequestSchema,
+} from './push.js';
 export {
   type LoginRequest,
   LoginRequestSchema,
@@ -549,6 +597,16 @@ export {
   USER_NAME_MIN_LENGTH,
   UserName,
 } from './user.js';
+export {
+  VOICE_CHANNEL_ROOM_PREFIX,
+  VOICE_ROOM_ENV_PATTERN,
+  VOICE_TOKEN_TTL_SECONDS,
+  type VoiceTokenParams,
+  VoiceTokenParamsSchema,
+  type VoiceTokenResponse,
+  VoiceTokenResponseSchema,
+  voiceRoomName,
+} from './voice.js';
 export {
   DND_MAX_DURATION_MS,
   DND_MORNING_HOUR,

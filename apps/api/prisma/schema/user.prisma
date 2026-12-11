@@ -64,8 +64,10 @@ model User {
   channelReadStates         ChannelReadState[]
   receivedChannelInvites    ChannelInvite[]            @relation("ChannelInviteRecipient")
   createdChannelInvites     ChannelInvite[]            @relation("ChannelInviteCreator")
+  uploadedFiles             File[]                     @relation("FileUploader")
   twoFactorBackupCodes      TwoFactorBackupCode[]
   twoFactorLoginChallenges  TwoFactorLoginChallenge[]
+  pushSubscriptions         PushSubscription[]
 
   @@map("users")
 }

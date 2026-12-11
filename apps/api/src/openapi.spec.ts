@@ -65,8 +65,10 @@ describe('pnpm openapi:export', () => {
       'get /api/channels/{channelId}/messages/{messageId}/replies Threads_list',
       'get /api/channels/{channelId}/pins Pins_list',
       'get /api/config/mobile Config_mobile',
+      'get /api/files/{fileId}/download Files_download',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
+      'get /api/push/config Push_config',
       'get /api/users/me/dnd Dnd_get',
       'get /api/users/me/work-hours WorkHours_get',
       'get /api/workspaces Workspace_list',
@@ -126,13 +128,19 @@ describe('pnpm openapi:export', () => {
       'post /api/channels/{channelId}/messages/{messageId}/forward Messages_forward',
       'post /api/channels/{channelId}/messages/{messageId}/replies Threads_create',
       'post /api/channels/{channelId}/read Channel_markRead',
+      'post /api/files/sign Files_sign',
+      'post /api/files/upload-url Files_createUploadUrl',
+      'post /api/files/{fileId}/complete Files_complete',
       'post /api/invites/accept Invite_accept',
       'post /api/invites/preview Invite_preview',
       'post /api/invites/{inviteId}/revoke Invite_revoke',
+      'post /api/push/test Push_test',
+      'post /api/push/unsubscribe Push_unsubscribe',
       'post /api/workspaces Workspace_create',
       'post /api/workspaces/{slug}/channels/{channelId}/invites Channel_createInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId}/accept Channel_acceptInvite',
       'post /api/workspaces/{slug}/channels/{channelId}/leave Channel_leave',
+      'post /api/workspaces/{slug}/channels/{channelId}/voice/token Voice_createToken',
       'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
       'post /api/workspaces/{slug}/group-conversations Channel_createGroupConversation',
       'post /api/workspaces/{slug}/invites Invite_create',
@@ -142,6 +150,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
       'put /api/admin/settings/{key} Admin_updateSetting',
       'put /api/channels/{channelId}/pins/{messageId} Pins_pin',
+      'put /api/push/subscriptions Push_subscribe',
       'put /api/users/me/dnd Dnd_set',
       'put /api/users/me/work-hours WorkHours_set',
     ]);
@@ -208,8 +217,13 @@ describe('pnpm openapi:export', () => {
         content: {
           'application/json': {
             schema: {
-              required: ['clientMsgId', 'body'],
-              properties: { body: { type: 'string', minLength: 1, maxLength: 4000 } },
+              // UL-263: the body may be empty when files are attached (a refine checks one of the
+              // two), so it is optional on the wire and has no minLength.
+              required: ['clientMsgId'],
+              properties: {
+                body: { type: 'string', maxLength: 4000 },
+                attachmentIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+              },
             },
           },
         },
