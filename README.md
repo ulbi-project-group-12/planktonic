@@ -573,7 +573,8 @@ checklist:
 
 ## CI
 
-`ci.yml` runs on every pull request and every push to `main`:
+`ci.yml` runs on every pull request, every merge queue entry (`merge_group`) and every push to
+`main`:
 
 - Seven checks: `lint` (format, pins, root lint, ESLint), `typecheck`, `test`, `build`,
   `name-guard`, `steiger` (FSD lint of `apps/web`) and `storybook` (the Storybook build). These are
@@ -674,8 +675,10 @@ The rules live as code in `.github/repo-settings.json` and `.github/rulesets/`, 
 - **SHA-pinned actions:** required at the repository level, so GitHub rejects any action that is
   not pinned to a full commit SHA.
 - **`main`:** changes land only through a pull request with green required checks and one
-  approval from any teammate (code-owner review is not required). No force
-  pushes, no deletion, linear history. A direct push is rejected (`GH013`), for the lead too.
+  approval from any teammate (code-owner review is not required), merged through the merge queue
+  (squash, up to 5 PRs per group, each entry green on its own: `ALLGREEN`, 60-minute check
+  timeout). No force pushes, no deletion, linear history. A direct push is rejected (`GH013`), for
+  the lead too.
 - **Secret scanning and push protection:** on, so GitHub flags committed secrets and rejects a
   push that contains a known token format.
 - **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch; tags cannot be

@@ -7,6 +7,9 @@
 #
 # workflow_run always runs this file from the default branch and checks out the commit CI ran
 # on, so a deploy can never pick up a newer main than the one that passed.
+# Merge queue runs of ci (UL-581: event merge_group, branch gh-readonly-queue/main/...) never
+# deploy: the branch filter and the `event == 'push'` gate below both skip them. The queue then
+# fast-forwards main to the commit it tested, and that push runs ci again and deploys here.
 #
 # workflow_dispatch (with a full `sha`) redeploys a commit when the workflow_run event never
 # arrived, e.g. during a GitHub Actions outage (CONTRIBUTING "When GitHub Actions is down"). It

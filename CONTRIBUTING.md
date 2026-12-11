@@ -8,7 +8,7 @@ How we work on this project. Setup and the release process are in the [README](R
 2. Branch from `main`: `feat/UL-n-short-slug` or `fix/UL-n-short-slug` (`chore/` and `docs/` are
    also allowed), e.g. `feat/UL-12-health-endpoint`.
 3. Make small commits.
-4. Open a PR, get it reviewed, and squash-merge it.
+4. Open a PR, get it reviewed, and add it to the merge queue (see "Merging").
 
 This is trunk-based development: a branch lives at most 2 days, 5 at the hard limit, and waiting
 for review counts toward that. Put unfinished work behind an env flag instead of keeping a long
@@ -36,7 +36,26 @@ Commits inside your branch can be as small and informal as you like; they disapp
   its comments before asking a teammate to review. To ask it something, mention the bot in a PR
   comment. Its review never replaces the required human approval.
 - CI must be green. The required checks are `lint`, `typecheck`, `test`, `build`, `name-guard`,
-  `steiger` and `storybook`.
+  `steiger`, `storybook` and `integration`.
+
+## Merging
+
+`main` merges through GitHub's merge queue. Never merge `main` into your branch just to bring it up
+to date: the queue does that for you.
+
+- Once the PR is approved, click **Merge when ready** in the PR, or run
+  `gh pr merge <n> --auto` (the queue sets the squash method). The PR joins the queue now if its checks are green, or as soon
+  as they turn green.
+- The queue squashes each PR onto the current `main` plus the PRs ahead of it, on a temporary
+  `gh-readonly-queue/main/...` branch, and runs the required checks there (`ci.yml` on
+  `merge_group`). Up to 5 PRs are built at once; each must be green on its own (`ALLGREEN`). The
+  commit CI tested is the commit that lands on `main`.
+- If a queued PR fails, the queue drops it and rebuilds the PRs behind it without it. Fix the
+  branch and add it again. A real conflict with `main` (the same lines changed) still needs a merge
+  or rebase of `main` into your branch; a PR that merely fell behind `main` does not.
+- A push to a queued PR's branch takes it out of the queue.
+- `e2e`, `e2e-multi`, `ios`, `android` and `windows-check-api` do not run in the queue: they run on
+  the PR and again on `main`.
 
 ## Review
 
@@ -51,7 +70,7 @@ Commits inside your branch can be as small and informal as you like; they disapp
   shared lint presets; that review is not required.
 - **Lead override.** The lead (org admin) may merge a PR without a teammate's approval through the
   ruleset bypass (`gh pr merge <n> --squash --admin`, or "Merge without waiting for requirements"
-  in the UI): for example after pushing review fixes into someone's branch, when the lead's own
+  in the UI), which also skips the merge queue: for example after pushing review fixes into someone's branch, when the lead's own
   approval no longer counts, or for the lead's own repository-rule PRs. The bypass works only
   through a pull request, never as a direct push, and is used only with every CI check green.
 
