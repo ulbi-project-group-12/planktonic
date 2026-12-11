@@ -35,22 +35,26 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param code
+ * @param error
  * @param message
- * @param path
+ * @param statusCode
  * @param params Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`.
  */
 @Serializable
 
-data class AuthRequestEmailLink400ResponseIssuesInner (
+data class AuthAppleSignIn401ResponseAnyOf2 (
 
     @Contextual @SerialName(value = "code")
     val code: ErrorCode,
 
+    @SerialName(value = "error")
+    val error: kotlin.String,
+
     @SerialName(value = "message")
     val message: kotlin.String,
 
-    @SerialName(value = "path")
-    val path: kotlin.String,
+    @SerialName(value = "statusCode")
+    val statusCode: kotlin.Int,
 
     /* Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`. */
     @Contextual @SerialName(value = "params")

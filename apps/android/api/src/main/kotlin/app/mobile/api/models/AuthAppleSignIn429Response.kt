@@ -34,39 +34,34 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param code
- * @param error
  * @param message
+ * @param retryAfterSeconds
  * @param statusCode
- * @param params Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`.
  */
 @Serializable
 
-data class AuthGoogleSignIn401ResponseAnyOf (
+data class AuthAppleSignIn429Response (
 
     @SerialName(value = "code")
-    val code: AuthGoogleSignIn401ResponseAnyOf.Code,
-
-    @SerialName(value = "error")
-    val error: kotlin.String,
+    val code: AuthAppleSignIn429Response.Code,
 
     @SerialName(value = "message")
     val message: kotlin.String,
 
-    @SerialName(value = "statusCode")
-    val statusCode: kotlin.Int,
+    @SerialName(value = "retryAfterSeconds")
+    val retryAfterSeconds: kotlin.Int,
 
-    /* Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`. */
-    @Contextual @SerialName(value = "params")
-    val params: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonPrimitive>? = null
+    @SerialName(value = "statusCode")
+    val statusCode: kotlin.Int
 
 ) {
 
     /**
-     * Values: AUTH_PERIOD_EXTERNAL_TOKEN_INVALID
+     * Values: AUTH_PERIOD_TOO_MANY_EXTERNAL_REQUESTS
      */
     @Serializable
     enum class Code(val value: kotlin.String) {
-        @SerialName(value = "auth.external_token_invalid") AUTH_PERIOD_EXTERNAL_TOKEN_INVALID("auth.external_token_invalid");
+        @SerialName(value = "auth.too_many_external_requests") AUTH_PERIOD_TOO_MANY_EXTERNAL_REQUESTS("auth.too_many_external_requests");
     }
 
 }

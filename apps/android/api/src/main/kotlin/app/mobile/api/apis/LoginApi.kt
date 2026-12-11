@@ -7,12 +7,12 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-import app.mobile.api.models.AuthGoogleSignIn200Response
+import app.mobile.api.models.AuthAppleSignIn200Response
+import app.mobile.api.models.AuthAppleSignIn400Response
 import app.mobile.api.models.AuthLogin401Response
 import app.mobile.api.models.AuthLogin429Response
 import app.mobile.api.models.AuthLogin503Response
 import app.mobile.api.models.AuthLoginRequest
-import app.mobile.api.models.AuthRequestEmailLink400Response
 
 interface LoginApi {
     /**
@@ -27,9 +27,9 @@ interface LoginApi {
      *  - 503: Login is unavailable
      *
      * @param authLoginRequest 
-     * @return [AuthGoogleSignIn200Response]
+     * @return [AuthAppleSignIn200Response]
      */
     @POST("api/auth/login")
-    suspend fun authLogin(@Body authLoginRequest: AuthLoginRequest): AuthGoogleSignIn200Response
+    suspend fun authLogin(@Body authLoginRequest: AuthLoginRequest): AuthAppleSignIn200Response
 
 }
