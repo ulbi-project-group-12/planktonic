@@ -152,9 +152,10 @@ URLs the api signs; the bytes never pass through the api (architecture §9). Dec
 - **Large bodies:** Traefik's read timeout is 300 s instead of 60 s on the stack entrypoint and on
   the edge's `websecure`, so a 25 MiB upload over a slow line is not cut off. Traefik buffers
   nothing and sets no body limit.
-- **Upload objects expire.** A presigned PUT writes `uploads/<storage key>`, never the key a file
-  is served from; `complete` copies it there and deletes it, best effort (`apps/api/README.md`,
-  "Upload key and served key"). Uploads that are never completed, or whose delete failed, expire
+- **Upload objects expire.** A presigned PUT writes `uploads/<storage key>`, never a key a file
+  is served from; `complete` copies it to a key of its own attempt, checks that copy, serves it
+  once settled and then deletes the upload, best effort (`apps/api/README.md`, "Upload key and
+  served key"). Uploads that are never completed, or whose delete failed, expire
   after a day: `s3-init` sets the SeaweedFS rule `fs.configure
 -locationPrefix=/buckets/<S3_BUCKET>/uploads/ -ttl=1d` and fails if it is not in place
   afterwards. A server-side copy writes new chunks without the TTL, so served files never expire.

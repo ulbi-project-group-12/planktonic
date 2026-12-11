@@ -18,7 +18,8 @@ model File {
   channelId       String     @map("channel_id") @db.Uuid
   uploaderId      String     @map("uploader_id") @db.Uuid
   /// Object key in the bucket, made by the server: `ws/{ws}/ch/{ch}/{fileId}/{random}`. The
-  /// user's file name never goes into it.
+  /// user's file name never goes into it. Until `complete` it names the upload (`uploads/` +
+  /// this key); the settle replaces it with the key of the copy that `complete` checked (UL-261).
   storageKey      String     @unique @map("storage_key")
   /// The name the user picked, for display and `Content-Disposition` only.
   name            String

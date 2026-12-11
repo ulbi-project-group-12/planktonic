@@ -592,18 +592,28 @@ allowed. The SDK's default CRC32 checksum on uploads is switched off
 (`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
 
 **Upload key and served key.** The PUT link stays valid for `FILE_UPLOAD_URL_TTL_SECONDS` (300 s)
-after `complete`, and a same-length, same-type body passes its signature, so it never points at the
-key a file is served from. It writes `uploads/<storage key>` (`uploadKeyOf`); `complete` copies
-that object to the file's `storage_key` inside the store (CopyObject), runs the size and
-magic-byte checks on the copy, and deletes the upload object, best effort. Bytes PUT again later
-land in the upload key only and are never signed for a GET. Uploads a failed cleanup leaves
-expire: `s3-init` sets a 1-day TTL on `uploads/` (`docs/prod-compose.md`). One `complete` of a file copies and checks it at a time: it first claims a lease on the row
-(`completing_until`, `COMPLETE_LEASE_SECONDS` = 60 s, by the database clock) with one conditional
-`UPDATE`, and its settle applies only while that lease is still its own. Another call meanwhile
-gets 409 `file.completing`, which a client retries; a call whose lease ran out settles nothing and
-answers the same, never READY. No connection is held during the S3 calls, which share an abort
-budget of half the lease, and a call that fails before its settle frees the lease at once. Once a
-file is settled, no call writes its served key again.
+after `complete`, and a same-length, same-type body passes its signature, so it never points at a
+key a file is served from. It writes `uploads/<storage key>` (`uploadKeyOf`, from the key the row
+holds when the link is made). Each `complete` attempt copies that object inside the store
+(CopyObject) to a key of its own (`storageKeyOf`, a fresh random tail in the file's folder), runs
+the size and magic-byte checks on that copy, and its settle writes it as `storage_key`. The upload
+object is deleted, best effort, only after the settle, so a retry still finds it. Bytes PUT again
+later land in the upload key only and are never signed for a GET.
+
+One attempt at a time: `complete` first claims a lease on the row (`completing_until`,
+`COMPLETE_LEASE_SECONDS` = 60 s, by the database clock) with one conditional `UPDATE`, and the
+settle, which writes `status` and `storage_key` together, applies only while that lease is still
+its own. Another call meanwhile gets 409 `file.completing`, which a client retries; a call whose
+lease ran out settles nothing and answers the same, never READY. No connection is held during the
+S3 calls, which share an abort budget of half the lease. Since every attempt copies to its own
+key, a copy that finishes in the store after its call gave up (an aborted CopyObject is cancelled
+on the client only) lands on an orphan key, never on the served one. A check that refuses the file
+frees the lease at once; a storage failure or an abort keeps it until it runs out.
+
+Leftovers: uploads a failed delete leaves expire, since `s3-init` sets a 1-day TTL on `uploads/`
+(`docs/prod-compose.md`). An attempt that loses its lease or is rejected deletes its copy, best
+effort; the copy of an attempt that never returned stays as an orphan in the file's folder until a
+cleanup job removes it (not built yet).
 
 **Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
 GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and

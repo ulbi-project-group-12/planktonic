@@ -89,7 +89,7 @@ async function uploadObjectOf(fileId: string): Promise<string> {
 
 describe('POST /files/upload-url → PUT → POST /files/:id/complete', () => {
   it('uploads straight to S3 and settles the file READY', async () => {
-    await ready();
+    const api = await ready();
     const channelId = await createChannel(stand.prisma);
     const body = 'hello, files';
 
@@ -119,6 +119,16 @@ describe('POST /files/upload-url → PUT → POST /files/:id/complete', () => {
       status: 'READY',
       size: Buffer.byteLength(body),
     });
+    // Served from the copy this complete checked, under a key of its own; the upload is gone.
+    const settled = await stand.prisma.file.findUniqueOrThrow({ where: { id: issued.file.id } });
+    expect(settled.storageKey).not.toBe(row.storageKey);
+    expect(settled.storageKey).toMatch(
+      new RegExp(`^ws/${row.workspaceId}/ch/${channelId}/${row.id}/[A-Za-z0-9_-]+$`),
+    );
+    expect(settled.completingUntil).toBeNull();
+    const storage = api.get(StorageService);
+    expect((await storage.read(settled.storageKey)).toString()).toBe(body);
+    expect(await storage.head(uploadKeyOf(row.storageKey))).toBeNull();
     // Completing again returns the same READY file.
     expect((await complete(issued.file.id)).status).toBe(200);
   });
@@ -391,9 +401,9 @@ describe('the complete lease (UL-261)', () => {
     const second = await files.claimCompletion(id);
     if (second === null) throw new Error('the run-out lease was not taken over');
     expect(await files.settle(id, first, 'READY', 5, 'text/plain')).toBe(false);
-    expect(await files.completeImage(id, first, 5, 'image/png', () => Promise.resolve())).toBe(
-      false,
-    );
+    expect(
+      await files.completeImage(id, first, 'never-served', 5, 'image/png', () => Promise.resolve()),
+    ).toBe(false);
 
     expect(await files.settle(id, second, 'READY', 5, 'text/plain')).toBe(true);
     const settled = await stand.prisma.file.findUniqueOrThrow({ where: { id } });

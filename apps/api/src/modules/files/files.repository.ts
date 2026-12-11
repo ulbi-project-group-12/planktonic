@@ -141,9 +141,10 @@ export class FilesRepository {
 
   /**
    * Moves a claimed PENDING file to its final status with the stored size and, when READY, the
-   * type the server detected (UL-262), and clears the claim. Fenced by `lease`: it applies only
-   * while the lease is still this call's own and has not run out, by the database clock. Returns
-   * whether it applied.
+   * type the server detected (UL-262) and the key of the checked copy (`storageKey`), and clears
+   * the claim. Fenced by `lease`: it applies only while the lease is still this call's own and has
+   * not run out, by the database clock, so the served key is only ever the copy that this lease
+   * checked. Returns whether it applied.
    */
   async settle(
     id: string,
@@ -151,11 +152,13 @@ export class FilesRepository {
     status: 'READY' | 'REJECTED',
     size: number,
     mime?: string,
+    storageKey?: string,
   ): Promise<boolean> {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE "files"
       SET "status" = ${status}::"file_status", "size" = ${size}::integer,
         "mime" = COALESCE(${mime ?? null}::text, "mime"),
+        "storage_key" = COALESCE(${storageKey ?? null}::text, "storage_key"),
         "completed_at" = now(), "completing_until" = NULL
       WHERE "id" = ${id}::uuid
         AND "status" = 'PENDING'
@@ -166,14 +169,15 @@ export class FilesRepository {
   }
 
   /**
-   * `complete` of an image (UL-266): records the stored size, the detected type and the completion
-   * time, keeps the file PENDING, clears the claim and runs `afterUpdate` (the outbox event for
+   * `complete` of an image (UL-266): records the stored size, the detected type, the key of the
+   * checked copy and the completion time, keeps the file PENDING, clears the claim and runs `afterUpdate` (the outbox event for
    * the worker) in the same transaction. Fenced by `lease` like `settle`. Returns whether it
    * applied.
    */
   async completeImage(
     id: string,
     lease: Date,
+    storageKey: string,
     size: number,
     mime: string,
     afterUpdate: (tx: Prisma.TransactionClient) => Promise<unknown>,
@@ -181,7 +185,8 @@ export class FilesRepository {
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`
         UPDATE "files"
-        SET "size" = ${size}::integer, "mime" = ${mime}::text, "completed_at" = now(), "completing_until" = NULL
+        SET "size" = ${size}::integer, "mime" = ${mime}::text, "storage_key" = ${storageKey}::text,
+          "completed_at" = now(), "completing_until" = NULL
         WHERE "id" = ${id}::uuid
           AND "status" = 'PENDING'
           AND "completed_at" IS NULL

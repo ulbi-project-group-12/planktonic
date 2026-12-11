@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type CreateUploadUrlBody,
@@ -165,9 +165,9 @@ export class FilesService {
   /**
    * Checks the stored object and settles the file: READY when it has the declared size within the
    * limit and content of the declared type, REJECTED otherwise (413 over the limit, 409 another
-   * size, 415 other content). The upload is first copied to the file's own key and the checks
-   * read that copy (uploadKeyOf); the upload object is then deleted, best effort. A rejected
-   * object stays in the bucket until the cleanup job. Only the uploader may complete; anyone else
+   * size, 415 other content). The upload (uploadKeyOf) is first copied to a key of this attempt
+   * alone, the checks read that copy, and the settle makes it the file's `storage_key`; the upload
+   * object is deleted after the settle, best effort. Only the uploader may complete; anyone else
    * gets 404. Idempotent: a READY file is returned again.
    *
    * One call at a time copies and checks a file: it first claims a lease on the row
@@ -201,63 +201,85 @@ export class FilesService {
       if (done !== null) return done;
       throw completing();
     }
+    const signal = AbortSignal.timeout(COMPLETE_STORAGE_BUDGET_MS);
     try {
-      return await this.checkUpload(file, lease, AbortSignal.timeout(COMPLETE_STORAGE_BUDGET_MS));
+      return await this.checkUpload(file, lease, signal);
     } catch (error) {
-      // A failure before the settle frees the file at once; after a settle this changes nothing.
-      await this.repository.releaseCompletion(file.id, lease).catch(() => undefined);
+      // A check that refused the file (an HttpException) frees it at once; after a settle this
+      // changes nothing. A storage failure or an abort keeps the lease until it runs out: an
+      // aborted CopyObject may still finish in the store, though only onto this call's own key.
+      if (error instanceof HttpException && !signal.aborted) {
+        await this.repository.releaseCompletion(file.id, lease).catch(() => undefined);
+      }
       throw error;
     }
   }
 
   /**
    * The copy and the checks of a PENDING, never completed file under the call's `lease`
-   * (`complete`). The storage calls share `signal`, which aborts them well before the lease runs
-   * out. Settling READY, REJECTED or a completed image ends the writes to the served key for good.
+   * (`complete`). The upload is copied to a key of this attempt alone (`storageKeyOf`, a fresh
+   * random tail) and the checks read that copy; the settle that is fenced by the lease writes it
+   * as the file's `storage_key`. So no copy of another attempt, a late one included, can ever
+   * reach the key a file is served from: it lands on its own orphan key. The upload object is
+   * deleted only after the settle, so a retry still finds it. The storage calls share `signal`,
+   * which aborts them well before the lease runs out.
    */
   private async checkUpload(
     file: FileRow,
     lease: Date,
     signal: AbortSignal,
   ): Promise<FileResponse> {
-    // The checks below run on a copy no link can write (uploadKeyOf): a PUT that lands after
-    // this line changes the upload object only, never what is served.
-    // No upload object: nothing was PUT yet, or an earlier `complete` copied and deleted it and
-    // then failed; the served copy, if any, is checked as it is.
+    // Before any settle the row still holds the key the upload link was made for (uploadKeyOf).
     const upload = uploadKeyOf(file.storageKey);
-    if (await this.storage.copy(upload, file.storageKey, signal)) {
-      await this.storage.remove(upload, signal).catch(() => undefined);
+    const attempt = storageKeyOf(file.workspaceId, file.channelId, file.id);
+    // No upload object: nothing was PUT yet (or the TTL of uploads/ removed it).
+    if (!(await this.storage.copy(upload, attempt, signal))) {
+      throw apiError(409, 'file.not_uploaded');
     }
-    const head = await this.storage.head(file.storageKey, signal);
-    if (head === null) throw apiError(409, 'file.not_uploaded');
+    // An attempt that settles nothing leaves no object behind, best effort; a copy that never
+    // returned (aborted) cannot be cleaned up here, and its orphan waits for a cleanup job.
+    const discard = () => this.storage.remove(attempt).catch(() => undefined);
+    const lost = async () => {
+      await discard();
+      return completing();
+    };
+
+    const head = await this.storage.head(attempt, signal);
+    if (head === null) {
+      await discard();
+      throw apiError(409, 'file.not_uploaded');
+    }
 
     if (head.size > FILE_MAX_SIZE_BYTES || head.size !== file.size) {
       // The stored size, not the declared one: the row then says what is really in the bucket.
       const size = Math.min(head.size, 2 ** 31 - 1);
-      if (!(await this.repository.settle(file.id, lease, 'REJECTED', size))) throw completing();
+      const rejected = await this.repository.settle(file.id, lease, 'REJECTED', size);
+      if (!rejected) throw await lost();
+      await discard();
       throw head.size > FILE_MAX_SIZE_BYTES ? tooLarge() : apiError(409, 'file.size_mismatch');
     }
 
     const detected = await sniffFileType(
-      await this.storage.readStart(file.storageKey, SNIFF_BYTES, signal),
+      await this.storage.readStart(attempt, SNIFF_BYTES, signal),
       file.mime,
     );
     if (detected === null) {
-      if (!(await this.repository.settle(file.id, lease, 'REJECTED', head.size))) {
-        throw completing();
-      }
+      const rejected = await this.repository.settle(file.id, lease, 'REJECTED', head.size);
+      if (!rejected) throw await lost();
+      await discard();
       throw apiError(415, 'file.type_mismatch');
     }
 
     // Images stay PENDING: the worker decodes them, writes the previews and sets READY (UL-266).
     // The event is written in the same transaction as the completion, so it is never lost.
     const applied = isImage(detected)
-      ? await this.repository.completeImage(file.id, lease, head.size, detected, (tx) =>
+      ? await this.repository.completeImage(file.id, lease, attempt, head.size, detected, (tx) =>
           this.outbox.add(tx, 'file.uploaded', { fileId: file.id }),
         )
-      : await this.repository.settle(file.id, lease, 'READY', head.size, detected);
+      : await this.repository.settle(file.id, lease, 'READY', head.size, detected, attempt);
     // The lease ran out meanwhile: another call may be checking the file. Never READY on this.
-    if (!applied) throw completing();
+    if (!applied) throw await lost();
+    await this.storage.remove(upload).catch(() => undefined);
     const settled = await this.repository.findById(file.id);
     if (settled === null) throw apiError(404, 'file.not_found');
     return toResponse(settled);
