@@ -8,7 +8,18 @@ import androidx.room.RoomDatabase
  * repositories write the network's answers into it. Each schema version is exported to
  * app/schemas; a change to an entity needs a new version and a migration.
  */
-@Database(entities = [MobileConfigEntity::class], version = 1, exportSchema = true)
+@Database(entities = [MobileConfigEntity::class, CurrentUserEntity::class], version = 2, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun mobileConfigDao(): MobileConfigDao
+
+    abstract fun currentUserDao(): CurrentUserDao
+
+    companion object {
+        /**
+         * Versions before the first store release were only ever dev builds, and every table is a
+         * cache of the server: their data is dropped rather than migrated. From the first release
+         * on, each version gets a real migration.
+         */
+        val PRE_RELEASE_VERSIONS = intArrayOf(1)
+    }
 }

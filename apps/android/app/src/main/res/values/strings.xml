@@ -6,7 +6,7 @@
     <string name="environment_staging">Staging</string>
     <string name="environment_prod">Production</string>
 
-    <string name="home_placeholder">Sign-in, workspaces and channels arrive in the next versions.</string>
+    <string name="home_placeholder">Workspaces and channels arrive in the next versions.</string>
     <string name="home_server">Server %1$s · version %2$s</string>
 
     <string name="update_title">Update the app</string>
@@ -16,4 +16,79 @@
 
     <string name="config_error_title">This build has no server</string>
     <string name="config_error_body">The %1$s build was made without a domain. Build it again with -PappDomain=example.com.</string>
+
+    <string name="field_name">Name</string>
+    <string name="field_email">Email</string>
+    <string name="field_password">Password</string>
+    <string name="field_confirm_password">Repeat the password</string>
+
+    <string name="sign_in_title">Sign in</string>
+    <string name="sign_in_action">Sign in</string>
+    <string name="sign_in_to_register">No account yet? Register</string>
+
+    <string name="register_title">Create an account</string>
+    <string name="register_action">Register</string>
+    <string name="register_to_sign_in">Already registered? Sign in</string>
+    <string name="register_password_hint">At least %1$d characters.</string>
+
+    <string name="sign_out_action">Sign out</string>
+
+    <string name="verify_title">Confirm your email</string>
+    <string name="verify_body">We sent a letter to %1$s. Open its link, or paste the link or code here.</string>
+    <string name="verify_field">Link or code from the letter</string>
+    <string name="verify_action">Confirm</string>
+    <string name="verify_resend">Send the letter again</string>
+    <string name="verify_sent">A new letter is on its way.</string>
+    <string name="verify_confirmed">Your email is confirmed.</string>
+
+    <string name="error_invalid_credentials">Wrong email or password.</string>
+    <string name="error_two_factor_pending">This account uses two-factor sign-in, which this version cannot do yet. Sign in on the web for now.</string>
+    <string name="error_rate_limited">Too many attempts. Try again later.</string>
+    <string name="error_rate_limited_seconds">Too many attempts. Try again in %1$d s.</string>
+    <string name="error_email_taken">This email is already registered. Sign in instead.</string>
+    <string name="error_password_too_short">The password must be at least %1$d characters long.</string>
+    <string name="error_password_compromised">This password has appeared in a data breach. Choose another one.</string>
+    <string name="error_passwords_mismatch">The passwords do not match.</string>
+    <string name="error_invalid_fields">Check the fields and try again.</string>
+    <string name="error_link_used">This link has already been used: your email is confirmed.</string>
+    <string name="error_link_expired">This link is invalid or has expired. Send a new letter.</string>
+    <string name="error_offline">No connection to the server. Check the network and try again.</string>
+    <string name="error_unavailable">The server cannot do this right now. Try again later.</string>
+    <string name="sign_in_github">Continue with GitHub</string>
+    <string name="error_github_cancelled">GitHub sign-in was cancelled.</string>
+    <string name="error_github_expired">The GitHub sign-in was interrupted or took too long. Try again.</string>
+    <string name="error_github_unavailable">Sign-in with GitHub is not available right now. Try again later or use your email.</string>
+    <string name="error_no_browser">There is no browser to sign in with. Turn one on and try again.</string>
+    <string name="error_external_refused">This account cannot sign in here. Use your email or another way to sign in.</string>
+    <string name="sign_in_apple">Continue with Apple</string>
+    <string name="error_apple_cancelled">Sign-in with Apple was cancelled.</string>
+    <string name="error_apple_unavailable">Sign-in with Apple is not available right now. Try again later or use your email.</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="error_no_google_account">There is no Google account on this device. Add one in the system settings, or sign in another way.</string>
+    <string name="error_google_unavailable">Sign-in with Google is not available right now. Try again later or use your email.</string>
+    <string name="error_external_token_invalid">The sign-in attempt is invalid or expired. Start again.</string>
+    <string name="error_external_no_verified_email">This account has no verified email address.</string>
+    <string name="error_external_email_unverified">This email is not confirmed here yet. Confirm it with the link from the letter first, then try again.</string>
+    <string name="error_external_email_ambiguous">This email address matches more than one account here. Sign in another way.</string>
+    <string name="error_external_unlinked">This account was unlinked. Sign in another way and link it again in the settings on the web.</string>
+    <string name="error_external_account_taken">This account is already linked to another user.</string>
+    <string name="sign_in_passkey">Sign in with a passkey</string>
+    <string name="passkey_title">Passkey</string>
+    <string name="passkey_body">Sign in with your fingerprint, face or screen lock instead of a password. The passkey is saved in your password manager.</string>
+    <string name="passkey_add">Add a passkey</string>
+    <string name="passkey_code_label">Two-factor or recovery code</string>
+    <string name="passkey_reauth_hint">Enter your password if your account has one, and the code from your authenticator app if two-factor sign-in is on.</string>
+    <string name="passkey_added">The passkey was added.</string>
+    <string name="error_no_passkey">There is no passkey for this account on this device. Sign in another way, then add one.</string>
+    <string name="error_passkey_unavailable">Passkeys are not available right now. Check that the device has a screen lock, or sign in another way.</string>
+    <string name="error_passkey_rejected">This passkey was not accepted. It may have been removed. Sign in another way.</string>
+    <string name="error_reauthentication_failed">Wrong password or code, or the passkey could not be checked. Try again.</string>
+    <string name="error_passkey_limit">This account already has the most passkeys it can hold. Remove one on the web first.</string>
+    <string name="error_account_deactivated">This account is deactivated.</string>
+    <string name="error_github_no_verified_email">Your GitHub account has no verified primary email address.</string>
+    <string name="error_github_no_deliverable_email">GitHub did not provide a verified email address that can receive mail.</string>
+    <string name="error_github_email_unverified">This email is not confirmed here yet. Confirm it with the link from the letter first, then link GitHub.</string>
+    <string name="error_github_unlinked">This GitHub account was unlinked. Sign in another way and link it again in the settings on the web.</string>
+    <string name="error_github_account_taken">This GitHub account is already linked to another user.</string>
+    <string name="error_github_email_ambiguous">This GitHub account’s email addresses match more than one account here. Sign in another way and link GitHub in the settings on the web.</string>
 </resources>

@@ -4,7 +4,7 @@
     <string name="environment_staging">Стейджинг</string>
     <string name="environment_prod">Продакшен</string>
 
-    <string name="home_placeholder">Вход, рабочие пространства и каналы появятся в следующих версиях.</string>
+    <string name="home_placeholder">Рабочие пространства и каналы появятся в следующих версиях.</string>
     <string name="home_server">Сервер %1$s · версия %2$s</string>
 
     <string name="update_title">Обновите приложение</string>
@@ -14,4 +14,79 @@
 
     <string name="config_error_title">У этой сборки нет сервера</string>
     <string name="config_error_body">Сборка «%1$s» собрана без домена. Соберите её заново с -PappDomain=example.com.</string>
+
+    <string name="field_name">Имя</string>
+    <string name="field_email">Email</string>
+    <string name="field_password">Пароль</string>
+    <string name="field_confirm_password">Повторите пароль</string>
+
+    <string name="sign_in_title">Вход</string>
+    <string name="sign_in_action">Войти</string>
+    <string name="sign_in_to_register">Нет аккаунта? Зарегистрироваться</string>
+
+    <string name="register_title">Регистрация</string>
+    <string name="register_action">Зарегистрироваться</string>
+    <string name="register_to_sign_in">Уже есть аккаунт? Войти</string>
+    <string name="register_password_hint">Не меньше %1$d символов.</string>
+
+    <string name="sign_out_action">Выйти</string>
+
+    <string name="verify_title">Подтвердите email</string>
+    <string name="verify_body">Мы отправили письмо на %1$s. Откройте ссылку из него или вставьте сюда ссылку или код.</string>
+    <string name="verify_field">Ссылка или код из письма</string>
+    <string name="verify_action">Подтвердить</string>
+    <string name="verify_resend">Отправить письмо ещё раз</string>
+    <string name="verify_sent">Новое письмо уже в пути.</string>
+    <string name="verify_confirmed">Email подтверждён.</string>
+
+    <string name="error_invalid_credentials">Неверный email или пароль.</string>
+    <string name="error_two_factor_pending">В этом аккаунте включён второй фактор, а эта версия его пока не поддерживает. Пока войдите через веб.</string>
+    <string name="error_rate_limited">Слишком много попыток. Попробуйте позже.</string>
+    <string name="error_rate_limited_seconds">Слишком много попыток. Попробуйте через %1$d с.</string>
+    <string name="error_email_taken">Этот email уже зарегистрирован. Войдите в аккаунт.</string>
+    <string name="error_password_too_short">Пароль должен быть не короче %1$d символов.</string>
+    <string name="error_password_compromised">Этот пароль встречался в утечках данных. Выберите другой.</string>
+    <string name="error_passwords_mismatch">Пароли не совпадают.</string>
+    <string name="error_invalid_fields">Проверьте поля и попробуйте ещё раз.</string>
+    <string name="error_link_used">Эта ссылка уже использована: email подтверждён.</string>
+    <string name="error_link_expired">Ссылка недействительна или устарела. Отправьте новое письмо.</string>
+    <string name="error_offline">Нет связи с сервером. Проверьте сеть и попробуйте ещё раз.</string>
+    <string name="error_unavailable">Сервер сейчас не может это сделать. Попробуйте позже.</string>
+    <string name="sign_in_github">Войти через GitHub</string>
+    <string name="error_github_cancelled">Вход через GitHub отменён.</string>
+    <string name="error_github_expired">Вход через GitHub прервался или занял слишком много времени. Попробуйте ещё раз.</string>
+    <string name="error_github_unavailable">Вход через GitHub сейчас недоступен. Попробуйте позже или войдите по почте.</string>
+    <string name="error_no_browser">Нет браузера для входа. Включите браузер и попробуйте ещё раз.</string>
+    <string name="error_external_refused">Этим аккаунтом здесь войти нельзя. Войдите по почте или другим способом.</string>
+    <string name="sign_in_apple">Войти через Apple</string>
+    <string name="error_apple_cancelled">Вход через Apple отменён.</string>
+    <string name="error_apple_unavailable">Вход через Apple сейчас недоступен. Попробуйте позже или войдите по почте.</string>
+    <string name="sign_in_google">Войти через Google</string>
+    <string name="error_no_google_account">На устройстве нет аккаунта Google. Добавьте его в настройках системы или войдите другим способом.</string>
+    <string name="error_google_unavailable">Вход через Google сейчас недоступен. Попробуйте позже или войдите по почте.</string>
+    <string name="error_external_token_invalid">Попытка входа недействительна или устарела. Начните заново.</string>
+    <string name="error_external_no_verified_email">У этого аккаунта нет подтверждённого адреса почты.</string>
+    <string name="error_external_email_unverified">Этот адрес здесь ещё не подтверждён. Сначала подтвердите его ссылкой из письма, затем попробуйте снова.</string>
+    <string name="error_external_email_ambiguous">Этот адрес совпадает с несколькими аккаунтами. Войдите другим способом.</string>
+    <string name="error_external_unlinked">Этот аккаунт был отвязан. Войдите другим способом и привяжите его заново в настройках в веб-версии.</string>
+    <string name="error_external_account_taken">Этот аккаунт уже привязан к другому пользователю.</string>
+    <string name="sign_in_passkey">Войти с ключом доступа</string>
+    <string name="passkey_title">Ключ доступа</string>
+    <string name="passkey_body">Вход по отпечатку, лицу или блокировке экрана вместо пароля. Ключ сохраняется в менеджере паролей.</string>
+    <string name="passkey_add">Добавить ключ доступа</string>
+    <string name="passkey_code_label">Код двухфакторной защиты или резервный код</string>
+    <string name="passkey_reauth_hint">Введите пароль, если он есть у аккаунта, и код из приложения-аутентификатора, если включена двухфакторная защита.</string>
+    <string name="passkey_added">Ключ доступа добавлен.</string>
+    <string name="error_no_passkey">На этом устройстве нет ключа доступа для аккаунта. Войдите другим способом и добавьте ключ.</string>
+    <string name="error_passkey_unavailable">Ключи доступа сейчас недоступны. Проверьте, что на устройстве есть блокировка экрана, или войдите другим способом.</string>
+    <string name="error_passkey_rejected">Ключ доступа не принят. Возможно, его удалили. Войдите другим способом.</string>
+    <string name="error_reauthentication_failed">Неверный пароль или код, либо ключ не удалось проверить. Попробуйте ещё раз.</string>
+    <string name="error_passkey_limit">У аккаунта уже максимум ключей доступа. Сначала удалите один в веб-версии.</string>
+    <string name="error_account_deactivated">Этот аккаунт отключён.</string>
+    <string name="error_github_no_verified_email">У аккаунта GitHub нет подтверждённого основного адреса.</string>
+    <string name="error_github_no_deliverable_email">GitHub не предоставил подтверждённый адрес, на который можно получать письма.</string>
+    <string name="error_github_email_unverified">Этот адрес ещё не подтверждён здесь. Сначала подтвердите его ссылкой из письма, затем привяжите GitHub.</string>
+    <string name="error_github_unlinked">Этот аккаунт GitHub был отвязан. Войдите другим способом и привяжите его заново в настройках в веб-версии.</string>
+    <string name="error_github_account_taken">Этот аккаунт GitHub уже привязан к другому пользователю.</string>
+    <string name="error_github_email_ambiguous">Адреса этого аккаунта GitHub совпадают с несколькими аккаунтами здесь. Войдите другим способом и привяжите GitHub в настройках в веб-версии.</string>
 </resources>

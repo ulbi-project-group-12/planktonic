@@ -2,6 +2,7 @@ package app.mobile.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -23,11 +24,11 @@ import androidx.compose.ui.unit.dp
 import app.mobile.R
 import app.mobile.config.AppConfiguration
 import app.mobile.config.AppEnvironment
-import app.mobile.ui.theme.AppTheme
+import app.mobile.ui.auth.SessionRoot
 import app.mobile.version.AppVersion
 import app.mobile.version.UpdateRequirement
 
-/** The root: one screen per [AppState]. Feature screens hang off [HomeScreen] in later tickets. */
+/** The root: one screen per [AppState]; a ready app continues into the session ([SessionRoot]). */
 @Composable
 fun AppRoot(state: AppState) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -35,7 +36,10 @@ fun AppRoot(state: AppState) {
             AppState.Loading -> Unit
             is AppState.ConfigurationError -> ConfigurationErrorScreen(state.environment)
             is AppState.UpdateRequired -> UpdateRequiredScreen(state.requirement)
-            is AppState.Ready -> HomeScreen(state.configuration, state.version)
+            is AppState.Ready -> Box(Modifier.fillMaxSize()) {
+                SessionRoot()
+                EnvironmentBadge(state.configuration, state.version, Modifier.align(Alignment.BottomCenter))
+            }
         }
     }
 }
@@ -52,34 +56,29 @@ private fun CenteredColumn(content: @Composable () -> Unit) {
     }
 }
 
+/** Dev and staging builds say so on every screen, so they are never mistaken for the store app. */
 @Composable
-fun HomeScreen(configuration: AppConfiguration.Ready, version: AppVersion) {
-    CenteredColumn {
-        // The label comes from the build (packages/config/product.ts), never a literal.
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
+fun EnvironmentBadge(configuration: AppConfiguration.Ready, version: AppVersion, modifier: Modifier = Modifier) {
+    if (configuration.environment == AppEnvironment.PROD) return
+    Column(
+        modifier.safeDrawingPadding().padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+            Text(
+                environmentName(configuration.environment),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
         Text(
-            stringResource(R.string.home_placeholder),
-            style = MaterialTheme.typography.bodyLarge,
+            stringResource(R.string.home_server, configuration.apiBaseUrl, version.toString()),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        // Dev and staging builds say so, so they are never mistaken for the store app.
-        if (configuration.environment != AppEnvironment.PROD) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                Text(
-                    environmentName(configuration.environment),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Text(
-                stringResource(R.string.home_server, configuration.apiBaseUrl, version.toString()),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
     }
 }
 
