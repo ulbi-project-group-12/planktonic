@@ -9,6 +9,51 @@
 public import Foundation
 /// A type that performs HTTP operations defined by the OpenAPI document.
 public protocol APIProtocol: Sendable {
+    /// List the audit journal, newest first
+    ///
+    /// - Remark: HTTP `GET /api/admin/audit`.
+    /// - Remark: Generated from `#/paths//api/admin/audit/get(Admin_audit)`.
+    func adminAudit(_ input: Operations.AdminAudit.Input) async throws -> Operations.AdminAudit.Output
+    /// Sign in as a user for support, read-only (returns a one-time handoff ticket)
+    ///
+    /// - Remark: HTTP `POST /api/admin/impersonations`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)`.
+    func adminStartImpersonation(_ input: Operations.AdminStartImpersonation.Input) async throws -> Operations.AdminStartImpersonation.Output
+    /// End a sign-in as a user
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/impersonations/{impersonationId}`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)`.
+    func adminStopImpersonation(_ input: Operations.AdminStopImpersonation.Input) async throws -> Operations.AdminStopImpersonation.Output
+    /// Get Admin Mode of the current session
+    ///
+    /// - Remark: HTTP `GET /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/get(Admin_mode)`.
+    func adminMode(_ input: Operations.AdminMode.Input) async throws -> Operations.AdminMode.Output
+    /// Enter Admin Mode with an authentication or recovery code
+    ///
+    /// - Remark: HTTP `POST /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/post(Admin_enterMode)`.
+    func adminEnterMode(_ input: Operations.AdminEnterMode.Input) async throws -> Operations.AdminEnterMode.Output
+    /// Leave Admin Mode
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/delete(Admin_exitMode)`.
+    func adminExitMode(_ input: Operations.AdminExitMode.Input) async throws -> Operations.AdminExitMode.Output
+    /// List every system setting
+    ///
+    /// - Remark: HTTP `GET /api/admin/settings`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)`.
+    func adminSettings(_ input: Operations.AdminSettings.Input) async throws -> Operations.AdminSettings.Output
+    /// Restore a setting to the value before an audit record
+    ///
+    /// - Remark: HTTP `POST /api/admin/settings/restore`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)`.
+    func adminRestoreSetting(_ input: Operations.AdminRestoreSetting.Input) async throws -> Operations.AdminRestoreSetting.Output
+    /// Change a system setting
+    ///
+    /// - Remark: HTTP `PUT /api/admin/settings/{key}`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)`.
+    func adminUpdateSetting(_ input: Operations.AdminUpdateSetting.Input) async throws -> Operations.AdminUpdateSetting.Output
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
@@ -58,6 +103,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/github/link/complete`.
     /// - Remark: Generated from `#/paths//api/auth/github/link/complete/post(Auth_completeGithubLink)`.
     func authCompleteGithubLink(_ input: Operations.AuthCompleteGithubLink.Input) async throws -> Operations.AuthCompleteGithubLink.Output
+    /// The current impersonation session
+    ///
+    /// - Remark: HTTP `GET /api/auth/impersonation`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)`.
+    func authImpersonation(_ input: Operations.AuthImpersonation.Input) async throws -> Operations.AuthImpersonation.Output
+    /// Exchange a handoff ticket for the impersonation access token
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/exchange`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)`.
+    func authExchangeImpersonation(_ input: Operations.AuthExchangeImpersonation.Input) async throws -> Operations.AuthExchangeImpersonation.Output
+    /// End the current impersonation session
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/stop`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)`.
+    func authStopImpersonation(_ input: Operations.AuthStopImpersonation.Input) async throws -> Operations.AuthStopImpersonation.Output
     /// List linked external accounts
     ///
     /// - Remark: HTTP `GET /api/auth/linked-accounts`.
@@ -168,6 +228,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/delete(Messages_delete)`.
     func messagesDelete(_ input: Operations.MessagesDelete.Input) async throws -> Operations.MessagesDelete.Output
+    /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
+    func threadsList(_ input: Operations.ThreadsList.Input) async throws -> Operations.ThreadsList.Output
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/post(Threads_create)`.
+    func threadsCreate(_ input: Operations.ThreadsCreate.Input) async throws -> Operations.ThreadsCreate.Output
+    /// - Remark: HTTP `PATCH /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/patch(Threads_update)`.
+    func threadsUpdate(_ input: Operations.ThreadsUpdate.Input) async throws -> Operations.ThreadsUpdate.Output
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
+    func threadsDelete(_ input: Operations.ThreadsDelete.Input) async throws -> Operations.ThreadsDelete.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -341,6 +413,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/channels`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/channels/post(Channel_create)`.
     func channelCreate(_ input: Operations.ChannelCreate.Input) async throws -> Operations.ChannelCreate.Output
+    /// Get the standup settings of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/get(Standup_getSettings)`.
+    func standupGetSettings(_ input: Operations.StandupGetSettings.Input) async throws -> Operations.StandupGetSettings.Output
+    /// Create or replace the standup settings of a project
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/put(Standup_updateSettings)`.
+    func standupUpdateSettings(_ input: Operations.StandupUpdateSettings.Input) async throws -> Operations.StandupUpdateSettings.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -365,6 +447,107 @@ public protocol APIProtocol: Sendable {
 
 /// Convenience overloads for operation inputs.
 extension APIProtocol {
+    /// List the audit journal, newest first
+    ///
+    /// - Remark: HTTP `GET /api/admin/audit`.
+    /// - Remark: Generated from `#/paths//api/admin/audit/get(Admin_audit)`.
+    public func adminAudit(
+        query: Operations.AdminAudit.Input.Query = .init(),
+        headers: Operations.AdminAudit.Input.Headers = .init()
+    ) async throws -> Operations.AdminAudit.Output {
+        try await adminAudit(Operations.AdminAudit.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Sign in as a user for support, read-only (returns a one-time handoff ticket)
+    ///
+    /// - Remark: HTTP `POST /api/admin/impersonations`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/post(Admin_startImpersonation)`.
+    public func adminStartImpersonation(
+        headers: Operations.AdminStartImpersonation.Input.Headers = .init(),
+        body: Operations.AdminStartImpersonation.Input.Body
+    ) async throws -> Operations.AdminStartImpersonation.Output {
+        try await adminStartImpersonation(Operations.AdminStartImpersonation.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// End a sign-in as a user
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/impersonations/{impersonationId}`.
+    /// - Remark: Generated from `#/paths//api/admin/impersonations/{impersonationId}/delete(Admin_stopImpersonation)`.
+    public func adminStopImpersonation(
+        path: Operations.AdminStopImpersonation.Input.Path,
+        headers: Operations.AdminStopImpersonation.Input.Headers = .init()
+    ) async throws -> Operations.AdminStopImpersonation.Output {
+        try await adminStopImpersonation(Operations.AdminStopImpersonation.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Get Admin Mode of the current session
+    ///
+    /// - Remark: HTTP `GET /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/get(Admin_mode)`.
+    public func adminMode(headers: Operations.AdminMode.Input.Headers = .init()) async throws -> Operations.AdminMode.Output {
+        try await adminMode(Operations.AdminMode.Input(headers: headers))
+    }
+    /// Enter Admin Mode with an authentication or recovery code
+    ///
+    /// - Remark: HTTP `POST /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/post(Admin_enterMode)`.
+    public func adminEnterMode(
+        headers: Operations.AdminEnterMode.Input.Headers = .init(),
+        body: Operations.AdminEnterMode.Input.Body
+    ) async throws -> Operations.AdminEnterMode.Output {
+        try await adminEnterMode(Operations.AdminEnterMode.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Leave Admin Mode
+    ///
+    /// - Remark: HTTP `DELETE /api/admin/mode`.
+    /// - Remark: Generated from `#/paths//api/admin/mode/delete(Admin_exitMode)`.
+    public func adminExitMode(headers: Operations.AdminExitMode.Input.Headers = .init()) async throws -> Operations.AdminExitMode.Output {
+        try await adminExitMode(Operations.AdminExitMode.Input(headers: headers))
+    }
+    /// List every system setting
+    ///
+    /// - Remark: HTTP `GET /api/admin/settings`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)`.
+    public func adminSettings(headers: Operations.AdminSettings.Input.Headers = .init()) async throws -> Operations.AdminSettings.Output {
+        try await adminSettings(Operations.AdminSettings.Input(headers: headers))
+    }
+    /// Restore a setting to the value before an audit record
+    ///
+    /// - Remark: HTTP `POST /api/admin/settings/restore`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)`.
+    public func adminRestoreSetting(
+        headers: Operations.AdminRestoreSetting.Input.Headers = .init(),
+        body: Operations.AdminRestoreSetting.Input.Body
+    ) async throws -> Operations.AdminRestoreSetting.Output {
+        try await adminRestoreSetting(Operations.AdminRestoreSetting.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Change a system setting
+    ///
+    /// - Remark: HTTP `PUT /api/admin/settings/{key}`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)`.
+    public func adminUpdateSetting(
+        path: Operations.AdminUpdateSetting.Input.Path,
+        headers: Operations.AdminUpdateSetting.Input.Headers = .init(),
+        body: Operations.AdminUpdateSetting.Input.Body
+    ) async throws -> Operations.AdminUpdateSetting.Output {
+        try await adminUpdateSetting(Operations.AdminUpdateSetting.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
@@ -451,6 +634,33 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// The current impersonation session
+    ///
+    /// - Remark: HTTP `GET /api/auth/impersonation`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/get(Auth_impersonation)`.
+    public func authImpersonation(headers: Operations.AuthImpersonation.Input.Headers = .init()) async throws -> Operations.AuthImpersonation.Output {
+        try await authImpersonation(Operations.AuthImpersonation.Input(headers: headers))
+    }
+    /// Exchange a handoff ticket for the impersonation access token
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/exchange`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/exchange/post(Auth_exchangeImpersonation)`.
+    public func authExchangeImpersonation(
+        headers: Operations.AuthExchangeImpersonation.Input.Headers = .init(),
+        body: Operations.AuthExchangeImpersonation.Input.Body
+    ) async throws -> Operations.AuthExchangeImpersonation.Output {
+        try await authExchangeImpersonation(Operations.AuthExchangeImpersonation.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// End the current impersonation session
+    ///
+    /// - Remark: HTTP `POST /api/auth/impersonation/stop`.
+    /// - Remark: Generated from `#/paths//api/auth/impersonation/stop/post(Auth_stopImpersonation)`.
+    public func authStopImpersonation(headers: Operations.AuthStopImpersonation.Input.Headers = .init()) async throws -> Operations.AuthStopImpersonation.Output {
+        try await authStopImpersonation(Operations.AuthStopImpersonation.Input(headers: headers))
     }
     /// List linked external accounts
     ///
@@ -692,6 +902,56 @@ extension APIProtocol {
         headers: Operations.MessagesDelete.Input.Headers = .init()
     ) async throws -> Operations.MessagesDelete.Output {
         try await messagesDelete(Operations.MessagesDelete.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
+    public func threadsList(
+        path: Operations.ThreadsList.Input.Path,
+        query: Operations.ThreadsList.Input.Query = .init(),
+        headers: Operations.ThreadsList.Input.Headers = .init()
+    ) async throws -> Operations.ThreadsList.Output {
+        try await threadsList(Operations.ThreadsList.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/post(Threads_create)`.
+    public func threadsCreate(
+        path: Operations.ThreadsCreate.Input.Path,
+        headers: Operations.ThreadsCreate.Input.Headers = .init(),
+        body: Operations.ThreadsCreate.Input.Body
+    ) async throws -> Operations.ThreadsCreate.Output {
+        try await threadsCreate(Operations.ThreadsCreate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `PATCH /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/patch(Threads_update)`.
+    public func threadsUpdate(
+        path: Operations.ThreadsUpdate.Input.Path,
+        headers: Operations.ThreadsUpdate.Input.Headers = .init(),
+        body: Operations.ThreadsUpdate.Input.Body
+    ) async throws -> Operations.ThreadsUpdate.Output {
+        try await threadsUpdate(Operations.ThreadsUpdate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
+    public func threadsDelete(
+        path: Operations.ThreadsDelete.Input.Path,
+        headers: Operations.ThreadsDelete.Input.Headers = .init()
+    ) async throws -> Operations.ThreadsDelete.Output {
+        try await threadsDelete(Operations.ThreadsDelete.Input(
             path: path,
             headers: headers
         ))
@@ -1140,6 +1400,34 @@ extension APIProtocol {
         body: Operations.ChannelCreate.Input.Body
     ) async throws -> Operations.ChannelCreate.Output {
         try await channelCreate(Operations.ChannelCreate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get the standup settings of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/get(Standup_getSettings)`.
+    public func standupGetSettings(
+        path: Operations.StandupGetSettings.Input.Path,
+        headers: Operations.StandupGetSettings.Input.Headers = .init()
+    ) async throws -> Operations.StandupGetSettings.Output {
+        try await standupGetSettings(Operations.StandupGetSettings.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Create or replace the standup settings of a project
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/put(Standup_updateSettings)`.
+    public func standupUpdateSettings(
+        path: Operations.StandupUpdateSettings.Input.Path,
+        headers: Operations.StandupUpdateSettings.Input.Headers = .init(),
+        body: Operations.StandupUpdateSettings.Input.Body
+    ) async throws -> Operations.StandupUpdateSettings.Output {
+        try await standupUpdateSettings(Operations.StandupUpdateSettings.Input(
             path: path,
             headers: headers,
             body: body
