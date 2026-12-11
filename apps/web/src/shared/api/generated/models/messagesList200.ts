@@ -9,4 +9,5 @@ import type { MessagesList200MessagesItem } from './messagesList200MessagesItem'
 export type MessagesList200 = {
   messages: MessagesList200MessagesItem[];
   hasMore: boolean;
+  hasMoreAfter?: boolean;
 };
