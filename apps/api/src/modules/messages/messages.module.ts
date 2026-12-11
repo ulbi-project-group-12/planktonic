@@ -12,5 +12,7 @@ import { MessagesService } from './messages.service.js';
   imports: [AccessModule, MetricsModule, RateLimitModule, RealtimeModule, TasksModule],
   controllers: [MessagesController],
   providers: [MessagesService, MessagesRepository],
+  // The threads module (UL-242) reuses the send locks, the presenter and the idempotency lookup.
+  exports: [MessagesService, MessagesRepository],
 })
 export class MessagesModule {}
