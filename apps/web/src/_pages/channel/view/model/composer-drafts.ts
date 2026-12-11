@@ -1,9 +1,12 @@
 import { createStore, useStore } from 'zustand';
 import { getSessionGeneration, sessionStore } from '@/shared/api';
+import type { MentionPick } from './mention-input';
 import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
 
 interface ComposerDraftsState {
   drafts: Record<string, string>;
+  /** Mentions picked from the suggestions in each channel's draft (UL-253), kept with the text. */
+  mentions: Record<string, MentionPick[]>;
   /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
    * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
   pendingSends: Record<string, OutgoingMessage[]>;
@@ -11,6 +14,7 @@ interface ComposerDraftsState {
 
 const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   drafts: {},
+  mentions: {},
   pendingSends: {},
 }));
 
@@ -25,7 +29,7 @@ sessionStore.subscribe((state, prevState) => {
   const sessionEnded = prevState.accessToken !== undefined && state.accessToken === undefined;
   if (sessionEnded || generation !== draftsGeneration) {
     draftsGeneration = generation;
-    composerDraftsStore.setState({ drafts: {}, pendingSends: {} }, true);
+    composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
   }
 });
 
@@ -38,6 +42,20 @@ export function useComposerDraft(channelId: string): string {
 export function setChannelDraft(channelId: string, value: string): void {
   composerDraftsStore.setState((state) => ({
     drafts: { ...state.drafts, [channelId]: value },
+  }));
+}
+
+const NO_MENTIONS: readonly MentionPick[] = [];
+
+/** Mentions picked in one channel's draft. */
+export function useComposerMentions(channelId: string): readonly MentionPick[] {
+  return useStore(composerDraftsStore, (state) => state.mentions[channelId] ?? NO_MENTIONS);
+}
+
+/** Replaces the mentions picked in one channel's draft. */
+export function setChannelMentions(channelId: string, mentions: readonly MentionPick[]): void {
+  composerDraftsStore.setState((state) => ({
+    mentions: { ...state.mentions, [channelId]: [...mentions] },
   }));
 }
 
@@ -165,5 +183,5 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
 
 /** Test-only: drops every channel draft, idempotency key and pending-send backup. Not re-exported from the page slice. */
 export function resetComposerDrafts(): void {
-  composerDraftsStore.setState({ drafts: {}, pendingSends: {} }, true);
+  composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
 }

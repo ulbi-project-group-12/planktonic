@@ -27,6 +27,7 @@ export {
 } from './model/task-fields';
 export { TaskFieldSaveStatus } from './ui/task-field-save-status';
 export { taskAssigneeField } from './model/assignee-field';
+export { useTaskEvents } from './api/task-events';
 export type { TaskSummary } from './model/types';
 export { taskFormSchema, type TaskFormValues, type TaskValidationKey } from './model/form-schema';
 export { TaskAssignee } from './ui/task-assignee';

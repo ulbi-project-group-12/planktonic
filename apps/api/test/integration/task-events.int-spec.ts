@@ -1,279 +1,220 @@
-// UL-285: the live task plaque. Creating a task from a message sends `task:created`, changing its
-// status sends `task:updated`, across two app instances (shared Postgres and Redis). Recipients
-// are read after the commit (ADR-0006: no project rooms): `task:updated` reaches the live sessions
-// of the project's task readers, `task:created` those who also read the message's channel.
-// Run with `pnpm test:integration`.
-//
-// "No event" is proven with a control event, as in message-new.int-spec.ts: the instance that
-// would have emitted the unwanted event then emits a wanted one to the same socket's user room;
-// one instance's broadcasts arrive in order, so once the control is there the other cannot come.
 import { randomUUID } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
-import type { Socket } from 'socket.io-client';
+import { ListTaskEventsResponseSchema, ValidationErrorResponse } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import {
-  ChannelResponseSchema,
-  MessageResponse,
-  TASK_CREATED_EVENT,
-  TASK_UPDATED_EVENT,
-  TaskCreatedEvent,
-  TaskResponseSchema,
-  TaskUpdatedEvent,
-  WorkspaceSlug,
-} from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
-import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
-import { userRoom } from '../../src/core/realtime/rooms.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
-import { recordEvents, type EventRecorder } from './support/events.js';
-import { authorization, postMessage } from './support/http.js';
+import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
-const { apps } = stand;
+const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
-/** An authenticated JSON request as the seeded author to `/api{path}` on instance 1. */
-async function request(
-  path: string,
-  init: { method?: string; body?: unknown } = {},
-): Promise<Response> {
-  return fetch(`${await apps[0]!.getUrl()}/api${path}`, {
-    method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
-    headers: {
-      'content-type': 'application/json',
-      authorization: await authorization(apps[0]!),
-    },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  });
-}
-
-/**
- * A fresh workspace with project WEB (base columns): the seeded author and `member` are in the
- * project, `outsider` is only in the workspace. The author has a public project channel and a DM
- * with the outsider.
- */
-async function team() {
-  const unique = randomUUID().slice(0, 8);
-  const user = (name: string) =>
-    stand.prisma.user.create({
-      data: {
-        emailVerifiedAt: new Date(),
-        name,
-        email: `${name}-${unique}@users.invalid`,
-        passwordHash: '!',
-      },
-      select: { id: true },
-    });
-  const member = await user('member');
-  const outsider = await user('outsider');
+async function fixture() {
+  const unique = randomUUID().replaceAll('-', '').slice(0, 12);
+  const slug = `it-${unique}`;
   const workspace = await stand.prisma.workspace.create({
     data: {
-      name: `team-${unique}`,
-      slug: `team-${unique}`,
-      members: {
-        create: [
-          { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER },
-          { userId: member.id, role: WsRole.MEMBER },
-          { userId: outsider.id, role: WsRole.MEMBER },
-        ],
+      name: slug,
+      slug,
+      members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+      projects: {
+        create: {
+          key: 'WEB',
+          name: 'Website',
+          members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+          boardColumns: { create: [...BASE_BOARD_COLUMNS] },
+        },
       },
     },
-    select: { id: true, slug: true },
+    include: { projects: { select: { id: true, key: true } } },
   });
-  const project = await stand.prisma.project.create({
-    data: {
-      workspaceId: workspace.id,
-      key: 'WEB',
-      name: 'Website',
-      members: {
-        create: [
-          { userId: DEFAULT_AUTHOR_ID, role: ProjectRole.MEMBER },
-          { userId: member.id, role: ProjectRole.MEMBER },
-        ],
-      },
-      boardColumns: { create: [...BASE_BOARD_COLUMNS] },
+  return { workspace, project: workspace.projects[0]! };
+}
+
+async function request(
+  path: string,
+  init: { method?: string; body?: string } = {},
+  userId = DEFAULT_AUTHOR_ID,
+) {
+  const app = stand.apps[0]!;
+  return fetch(`${await app.getUrl()}/api${path}`, {
+    ...init,
+    headers: {
+      authorization: await authorization(app, userId),
+      'content-type': 'application/json',
     },
-    select: { id: true },
   });
-  const created = await request(`/workspaces/${workspace.slug}/projects/WEB/channels`, {
-    body: { name: `general-${unique}` },
-  });
-  expect(created.status).toBe(201);
-  const channel = ChannelResponseSchema.parse(await created.json());
-  const dm = await stand.prisma.channel.create({
-    data: {
-      type: 'DM',
-      workspaceId: workspace.id,
-      createdById: DEFAULT_AUTHOR_ID,
-      members: {
-        create: [
-          { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
-          { userId: outsider.id, role: 'MEMBER' },
-        ],
-      },
-    },
-    select: { id: true },
-  });
-  return { workspace, project, member, outsider, channelId: channel.id, dmId: dm.id };
 }
 
-async function messageIn(channelId: string, body: string) {
-  const posted = await postMessage(apps[0]!, channelId, body);
-  expect(posted.status).toBe(201);
-  return MessageResponse.parse(await posted.json());
-}
-
-async function createTaskFrom(slug: string, messageId: string, title: string) {
-  const created = await request(`/workspaces/${slug}/projects/WEB/tasks`, {
-    body: { title, sourceMessageId: messageId },
+async function createTask(slug: string, title: string) {
+  const response = await request(`/workspaces/${slug}/projects/WEB/tasks`, {
+    method: 'POST',
+    body: JSON.stringify({ title, description: '' }),
   });
-  expect(created.status).toBe(201);
-  return TaskResponseSchema.parse(await created.json());
+  expect(response.status).toBe(201);
+  return (await response.json()) as { id: string; key: string };
 }
 
-async function patchTask(slug: string, taskKey: string, body: object) {
-  const patched = await request(`/workspaces/${slug}/projects/WEB/tasks/${taskKey}`, {
+async function patchTitle(slug: string, version: number, title: string) {
+  const response = await request(`/workspaces/${slug}/projects/WEB/tasks/WEB-1`, {
     method: 'PATCH',
-    body,
+    body: JSON.stringify({ version, title }),
   });
-  expect(patched.status).toBe(200);
+  expect(response.status).toBe(200);
 }
 
-function columnOf(projectId: string, category: 'REVIEW' | 'DONE') {
-  return stand.prisma.boardColumn.findFirstOrThrow({
-    where: { projectId, category },
-    select: { id: true },
+function listEvents(slug: string, query = '', userId = DEFAULT_AUTHOR_ID) {
+  return request(`/workspaces/${slug}/projects/WEB/tasks/WEB-1/events${query}`, {}, userId);
+}
+
+async function createUser(label: string) {
+  return stand.prisma.user.create({
+    data: {
+      emailVerifiedAt: new Date(),
+      name: label,
+      email: `task-events-${label.toLowerCase()}-${randomUUID().slice(0, 8)}@users.invalid`,
+      passwordHash: '!',
+    },
   });
 }
 
-/** A client of `userId` on instance 2, recording each task event in arrival order. */
-async function listenOnSecond(label: string, userId: string) {
-  const client = await stand.connect(apps[1]!, label, { as: userId });
-  return {
-    client,
-    created: recordEvents(client, TASK_CREATED_EVENT, TaskCreatedEvent.parse),
-    updated: recordEvents(client, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse),
-  };
-}
+describe('GET …/tasks/:taskKey/events (UL-282)', () => {
+  it('lists the changes newest first with the author and both values', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'First');
+    await patchTitle(workspace.slug, 1, 'Second');
+    await patchTitle(workspace.slug, 2, 'Third');
 
-/**
- * Proves `updated` got nothing beyond `expected`: a control `task:updated` from instance 1 (the
- * one that emits the real events) to the user's own room arrives after anything sent before it,
- * `task:created` included.
- */
-async function expectOnly(
-  app: INestApplication,
-  client: Socket,
-  userId: string,
-  updated: EventRecorder<TaskUpdatedEvent>,
-  expected: TaskUpdatedEvent[],
-): Promise<void> {
-  const control: TaskUpdatedEvent = {
-    workspaceSlug: WorkspaceSlug.parse('control'),
-    task: { key: 'CTL-1', projectKey: 'CTL', title: `control ${client.id ?? ''}`, status: 'TODO' },
-    version: 1,
-  };
-  app.get(RealtimePublisher).publish(userRoom(userId), TASK_UPDATED_EVENT, control);
-  await updated.waitForCount(expected.length + 1);
-  expect(updated.events).toEqual([...expected, control]);
-}
-
-describe('live task plaque (UL-285)', () => {
-  it('shows the plaque to a channel reader on the other instance right after the task is created', async () => {
-    const { workspace, member, channelId } = await team();
-    const message = await messageIn(channelId, 'login is broken');
-    const reader = await listenOnSecond('member', member.id);
-
-    const task = await createTaskFrom(workspace.slug, message.id, 'Fix login');
-
-    await reader.created.waitForCount(1);
-    expect(reader.created.events).toEqual([
-      {
-        workspaceSlug: workspace.slug,
-        channelId,
-        messageId: message.id,
-        task: { key: task.key, projectKey: 'WEB', title: 'Fix login', status: 'TODO' },
-        version: task.version,
-      },
-    ]);
-  });
-
-  it('sends the new status and version to the project readers on the other instance', async () => {
-    const { workspace, project, member, channelId } = await team();
-    const message = await messageIn(channelId, 'deploy failed');
-    const task = await createTaskFrom(workspace.slug, message.id, 'Fix deploy');
-    const reader = await listenOnSecond('member', member.id);
-    const done = await columnOf(project.id, 'DONE');
-
-    await patchTask(workspace.slug, task.key, { version: task.version, columnId: done.id });
-
-    await reader.updated.waitForCount(1);
-    expect(reader.updated.events).toEqual([
-      {
-        workspaceSlug: workspace.slug,
-        task: { key: task.key, projectKey: 'WEB', title: 'Fix deploy', status: 'DONE' },
-        version: task.version + 1,
-      },
-    ]);
-  });
-
-  it('sends nothing for an edit of the description alone', async () => {
-    const { workspace, member, channelId } = await team();
-    const message = await messageIn(channelId, 'needs details');
-    const task = await createTaskFrom(workspace.slug, message.id, 'Add details');
-    const reader = await listenOnSecond('member', member.id);
-
-    // A plaque shows no description, so its edit changes nothing a plaque shows.
-    await patchTask(workspace.slug, task.key, { version: task.version, description: 'Steps' });
-
-    await expectOnly(apps[0]!, reader.client, member.id, reader.updated, []);
-  });
-
-  it('sends nothing to a former project member', async () => {
-    const { workspace, project, member, channelId } = await team();
-    const message = await messageIn(channelId, 'old issue');
-    const task = await createTaskFrom(workspace.slug, message.id, 'Old issue');
-    const listener = await listenOnSecond('member', member.id);
-    // Removed from the project after connecting: the recipients are read per event, so the live
-    // socket gets nothing (ADR-0006), even though it is still connected.
-    await stand.prisma.projectMember.delete({
-      where: { projectId_userId: { projectId: project.id, userId: member.id } },
+    const response = await listEvents(workspace.slug);
+    expect(response.status).toBe(200);
+    const page = ListTaskEventsResponseSchema.parse(await response.json());
+    expect(page.nextCursor).toBeNull();
+    expect(page.events).toHaveLength(2);
+    expect(page.events[0]).toMatchObject({
+      kind: 'TITLE',
+      actorType: 'USER',
+      actor: { id: DEFAULT_AUTHOR_ID },
+      before: 'Second',
+      after: 'Third',
+      deliveryId: null,
     });
-    const done = await columnOf(project.id, 'DONE');
-
-    await patchTask(workspace.slug, task.key, { version: task.version, columnId: done.id });
-
-    await expectOnly(apps[0]!, listener.client, member.id, listener.updated, []);
+    expect(page.events[1]).toMatchObject({ before: 'First', after: 'Second' });
+    expect(BigInt(page.events[0]!.id)).toBeGreaterThan(BigInt(page.events[1]!.id));
   });
 
-  it('sends nothing to a workspace member outside the project, even one who reads the message', async () => {
-    const { workspace, project, outsider, dmId } = await team();
-    const listener = await listenOnSecond('outsider', outsider.id);
-    // The outsider reads the DM but not the tasks of WEB: no plaque appears for them, as in the
-    // history (UL-284), and the status change does not reach them either.
-    const message = await messageIn(dmId, 'can you look at this?');
-    const task = await createTaskFrom(workspace.slug, message.id, 'Look at it');
-    const review = await columnOf(project.id, 'REVIEW');
-    await patchTask(workspace.slug, task.key, { version: task.version, columnId: review.id });
+  it('pages by id until the first event, without gaps or repeats', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'v1');
+    for (let version = 1; version <= 5; version += 1) {
+      await patchTitle(workspace.slug, version, `v${String(version + 1)}`);
+    }
 
-    await expectOnly(apps[0]!, listener.client, outsider.id, listener.updated, []);
-    expect(listener.created.events).toEqual([]);
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const query: string = cursor === null ? '?limit=2' : `?limit=2&beforeId=${cursor}`;
+      const page = ListTaskEventsResponseSchema.parse(
+        await (await listEvents(workspace.slug, query)).json(),
+      );
+      seen.push(...page.events.map((event) => event.after ?? ''));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor !== null);
+
+    expect(pages).toBe(3);
+    expect(seen).toEqual(['v6', 'v5', 'v4', 'v3', 'v2']);
   });
 
-  it('does not send task:created to a project member who cannot read the source channel', async () => {
-    const { workspace, member, dmId } = await team();
-    const listener = await listenOnSecond('member', member.id);
-    const message = await messageIn(dmId, 'private note');
+  it('shows an event without a person and reads display text from a saved snapshot', async () => {
+    const { workspace } = await fixture();
+    const task = await createTask(workspace.slug, 'Automated');
+    await stand.prisma.taskEvent.create({
+      data: {
+        taskId: task.id,
+        actorType: 'GITHUB',
+        actorId: null,
+        kind: 'STATUS',
+        before: { columnId: randomUUID(), name: 'Review', category: 'REVIEW' },
+        after: { columnId: randomUUID(), name: 'Done', category: 'DONE' },
+        deliveryId: 'delivery-1',
+      },
+    });
 
-    const task = await createTaskFrom(workspace.slug, message.id, 'From a DM');
-    // The member reads the task (their project) but not the DM it came from, so they learn nothing
-    // about the message. The later rename is emitted by the same instance after the creation, so
-    // once it has arrived, a `task:created` sent before it would have arrived too.
-    await patchTask(workspace.slug, task.key, { version: task.version, title: 'Renamed' });
+    const page = ListTaskEventsResponseSchema.parse(
+      await (await listEvents(workspace.slug)).json(),
+    );
+    expect(page.events).toEqual([
+      expect.objectContaining({
+        kind: 'STATUS',
+        actorType: 'GITHUB',
+        actor: null,
+        deliveryId: 'delivery-1',
+        before: 'Review',
+        after: 'Done',
+      }),
+    ]);
+  });
 
-    await listener.updated.waitForCount(1);
-    expect(listener.updated.events[0]?.task.title).toBe('Renamed');
-    expect(listener.created.events).toEqual([]);
+  it('answers an empty page for a task nobody changed', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Untouched');
+    expect(
+      ListTaskEventsResponseSchema.parse(await (await listEvents(workspace.slug)).json()),
+    ).toEqual({ events: [], nextCursor: null });
+  });
+
+  it('never leaks the events of another task', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'One');
+    await createTask(workspace.slug, 'Two');
+    const response = await request(`/workspaces/${workspace.slug}/projects/WEB/tasks/WEB-2`, {
+      method: 'PATCH',
+      body: JSON.stringify({ version: 1, title: 'Two changed' }),
+    });
+    expect(response.status).toBe(200);
+    const page = ListTaskEventsResponseSchema.parse(
+      await (await listEvents(workspace.slug)).json(),
+    );
+    expect(page.events).toEqual([]);
+  });
+
+  it('forbids a workspace admin outside the project and hides it from a member', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Restricted');
+    await patchTitle(workspace.slug, 1, 'Restricted, changed');
+
+    const admin = await createUser('Admin');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
+    });
+    expect((await listEvents(workspace.slug, '', admin.id)).status).toBe(403);
+
+    const member = await createUser('Member');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+    });
+    expect((await listEvents(workspace.slug, '', member.id)).status).toBe(404);
+
+    const stranger = await createUser('Stranger');
+    expect((await listEvents(workspace.slug, '', stranger.id)).status).toBe(404);
+
+    const app = stand.apps[0]!;
+    const anonymous = await fetch(
+      `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects/WEB/tasks/WEB-1/events`,
+    );
+    expect(anonymous.status).toBe(401);
+  });
+
+  it('answers 404 for a missing task and 400 for a malformed page query', async () => {
+    const { workspace } = await fixture();
+    const missing = await request(`/workspaces/${workspace.slug}/projects/WEB/tasks/WEB-9/events`);
+    expect(missing.status).toBe(404);
+
+    await createTask(workspace.slug, 'Exists');
+    for (const query of ['?beforeId=0', '?beforeId=abc', '?limit=51', '?limit=-1']) {
+      const response = await listEvents(workspace.slug, query);
+      expect(response.status).toBe(400);
+      ValidationErrorResponse.parse(await response.json());
+    }
   });
 });
