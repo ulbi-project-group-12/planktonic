@@ -1,0 +1,198 @@
+# Notifications: types, timing and dedupe keys
+
+This page is the one table every notification ticket takes its rules from (UL-340, TZ-NOTIF-08:
+"which notifications go out immediately, which are deferred, and how not to flood the user with
+identical ones"). A ticket that adds a source, a delivery channel or a center row takes the type
+name, the recipients, the timing and the keys from here; it does not invent its own. A change to
+a row is a change to this page first, in its own PR.
+
+Background: `.planning/research/STACK.md` §5 (`Notification`, `NotificationPref`), §10 (BullMQ
+jobs, the Idempotency column) and §11 (Notifications and the Telegram bot).
+
+## How a notification is made
+
+1. A source event arrives in the worker: an `outbox` row relayed by `outbox.relay` (mention, task
+   events, thread replies), a GitHub delivery (`github.webhook`) or a scheduler job
+   (`tasks.deadline`, `standup.remind`).
+2. The handler works out the recipients, drops the actor (rule A1) and calls
+   `NotificationService.notify()` once per recipient with the `type`, `entityType`/`entityId`, the
+   `payload`, the `dedupeKey` and, for a digest, the `groupKey`.
+3. `notify()` applies the channel level (rule A4) and inserts the row. `UNIQUE(user_id,
+dedupe_key)` makes a repeat a silent no-op: `createMany({ skipDuplicates: true })` or a caught
+   `P2002`, never "find, then create".
+4. The row is the in-app notification. It always exists, whatever happens to external delivery
+   (Linear and Zulip work the same way). External delivery (Telegram, later web push) is a
+   separate `notify.deliver` step per channel that decides on its own and later (rules A5–A7).
+
+**Immediate** means the row is written as soon as the source event is processed and external
+delivery is enqueued at once (it may still wait for Do not disturb or working hours, rule A6).
+**Digest** means events are collected for a fixed window and become one row per recipient.
+
+## The table
+
+| `type`             | Source event                                                                               | Recipients                                                                                                                                        | Timing               | `dedupeKey`                              | `groupKey`               | Telegram / push                |
+| ------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------- | ------------------------ | ------------------------------ |
+| `mention`          | a message or thread reply whose text mentions `<@userId>`, on send or on edit (UL-234)     | each mentioned user who can read the channel (the `mentions` row exists)                                                                          | immediate            | `mention:<messageId>`                    | —                        | yes (closed channels: no text) |
+| `task_assigned`    | the assignee of a task changes, including a task created with an assignee (UL-292, UL-283) | the new assignee                                                                                                                                  | immediate            | `assign:<taskId>:<assigneeId>:<eventId>` | —                        | yes                            |
+| `task_blocked`     | a task becomes blocked (UL-305)                                                            | the task's assignee; no assignee, no notification                                                                                                 | immediate            | `block:<taskId>:<eventId>`               | —                        | yes                            |
+| `task_due_soon`    | the hourly `tasks.deadline` scan finds `dueAt` within the next 24 hours (UL-309)           | the task's assignee at scan time; no assignee or a `DONE`-category column, no notification                                                        | immediate            | `due:<taskId>:<dueDate>`                 | —                        | yes                            |
+| `review_requested` | GitHub `pull_request` with `action: review_requested` and a `requested_reviewer` (UL-323)  | the member linked to `requested_reviewer.id` (numeric GitHub id, not the login) who can see the PR (STACK §8); no link, no notification, no error | immediate            | `review:<pullRequestId>:<headSha>`       | —                        | yes                            |
+| `thread_replies`   | a reply in a thread (UL-242)                                                               | the root author and everyone who replied in the thread before, who can still read the channel                                                     | digest, fixed 10 min | `thread:<rootMessageId>:<firstReplyId>`  | `thread:<rootMessageId>` | no (in-app only)               |
+| `standup_reminder` | the `standup.remind` fan-out at the configured time (UL-372)                               | each member of the standup config on that run                                                                                                     | immediate            | `remind:<configId>:<localDate>:<userId>` | —                        | yes                            |
+
+`type` is the shared list of names: the server writes it, the client maps it to a row view
+(UL-341), `contracts` exports it as one enum. A new type is a new row here first. The client keeps
+a fallback view for a type it does not know yet, so an older web or mobile build never breaks on
+a newer server.
+
+Keys use the ids the source event already carries, never the wall clock at processing time, so a
+retried job, a second worker or a redelivered webhook computes the same key. A key is
+`<prefix>:<id>[:<id>…]`, ASCII, at most 200 characters, with no user-visible text in it.
+
+## Per type: what counts as "the same" notification
+
+### `mention`
+
+- One row per message per user: a message that mentions the same person twice, or is edited and
+  still mentions them, gives one notification. An edit that adds a new person gives that person
+  their first one.
+- A mention inside a thread reply is a `mention`, immediately and separately; that reply is not
+  counted again in the person's `thread_replies` digest (UL-347).
+- `payload`: `channelId`, `messageId`, `parentId` (for a reply), the author id and the
+  `mentions.kind`. No message text: the center renders the preview from the message itself, so
+  it shows the latest edit and nothing for a deleted message (rule A5).
+- `entityType = MESSAGE`, `entityId = messageId`.
+
+### `task_assigned`
+
+- `<eventId>` is the id of the `outbox` row that carried the assignment. It is stable across relay
+  retries (`jobId = outbox.id`, STACK §10), and UL-292 already writes no event for a repeated
+  request or for reassigning to the same person.
+- A → B → A gives A two notifications: being handed the task back is news, and a retry still
+  gives one. The answer to the UL-345 question is "two, and that is intended".
+- Assigning a task to yourself notifies nobody (rule A1). The previous assignee is not notified
+  in phase 11.
+- `entityType = TASK`. `payload`: `taskId`, `projectId`, the task key and title, the previous
+  assignee, the actor.
+
+### `task_blocked`
+
+- Blocked, unblocked and blocked again (with the same or another reason) is two notifications:
+  each block is its own outbox event. Unblocking writes no event (UL-305) and no notification.
+- The assignee who blocked their own task gets nothing (rule A1).
+- `entityType = TASK`. `payload`: `taskId`, `projectId`, the key and title, the reason, the
+  actor.
+
+### `task_due_soon`
+
+- `<dueDate>` is the **UTC calendar date of `Task.dueAt`**, `YYYY-MM-DD`; not the scan date and
+  not the user's local date. The user's time zone can change, and a key computed from it would
+  change with it and send a second notice. The scan runs every hour and finds the same task about
+  24 times; the key keeps it to one.
+- The deadline moved to another day after the notice: a new key, so a new notice for the new
+  deadline. Moved within the same UTC day: no second notice.
+- Reassigned after the notice: the new assignee gets their own (the key is per user by the unique
+  index). The actor rule does not apply: the actor is the scheduler.
+- `entityType = TASK`. `payload`: `taskId`, `projectId`, the key and title, `dueAt`.
+
+### `review_requested`
+
+- `<pullRequestId>` is our `PullRequest.id`; `<headSha>` is `pull_request.head.sha` from the
+  payload. A redelivered webhook (same or new `X-GitHub-Delivery`) has the same head, so it gives
+  one notification. Requested, removed and requested again on the same head: one. Requested again
+  after new commits (the usual "fixed, please look again"): a second one, which is what the
+  author wants.
+- A request for a team (`requested_team`) gives no notification in phase 11: teams are not
+  linked to members.
+- `review_request_removed` creates nothing and deletes nothing. If the request is gone by the time
+  `notify.deliver` runs, external delivery is skipped (rule A5); the in-app row stays.
+- The actor is the member linked to the webhook `sender`, if any; rule A1 still runs, although
+  GitHub does not let a person request their own review.
+- `entityType = PULL_REQUEST`. `payload`: `pullRequestId`, `projectId`, PR number and title, the
+  repository full name, the actor's GitHub login.
+
+### `thread_replies` (the only digest)
+
+- The first reply that concerns a recipient starts a **fixed 10-minute window** for
+  `(recipient, root)`. The job goes to `notify.digest` with `delay: 10 min` and
+  `deduplication: { id: 'digest:<userId>:<rootMessageId>', ttl: 10 min }`, **without** `extend`
+  and `replace`: later replies inside the window are dropped at enqueue time, and the window is
+  never pushed further, so a lively thread still gives a notice every 10 minutes at most rather
+  than never. The job data carries `firstReplyId`.
+- When the job runs, the worker counts the replies in the thread from `firstReplyId` on, without
+  the recipient's own replies and without replies that mention the recipient (those were already
+  a `mention`). If the recipient replied in the thread after `firstReplyId`, they have seen it:
+  no row. If the count is 0: no row. Otherwise one row: "N replies in the thread …".
+- Three replies in 10 minutes give one notification. A fourth reply 11 minutes after the first
+  opens a new window and, 10 minutes later, a new row with its own `firstReplyId` (UL-347
+  question 3): a new row, not an edit of the old one.
+- A retried digest job computes the same key from `firstReplyId`, so it never writes twice.
+- `groupKey = thread:<rootMessageId>` lets the center show or collapse the rows of one thread
+  together; it is not part of uniqueness.
+- In-app only: the spec sends to Telegram only standups, assignments, mentions and review
+  requests (TZ-NOTIF-06), and thread chatter is what the digest exists to keep quiet.
+- Why 10 minutes and not immediately: ten identical "new reply" notices are worse than seeing a
+  reply 10 minutes late, and anything urgent in a thread is a mention, which is immediate.
+- `entityType = MESSAGE`, `entityId = rootMessageId`. `payload`: `channelId`, `rootMessageId`,
+  `firstReplyId`, `count`, up to three author ids.
+
+### `standup_reminder`
+
+- The key is the one in STACK §10: one reminder per person per config per local day of the
+  config's time zone, so a rerun of the scheduler job or a second worker gives one.
+- No actor: the scheduler sends it.
+- `entityType = STANDUP_RUN`. `payload`: `configId`, `runId`, `projectId`, `localDate`, the thread
+  root to answer in. Who counts as a member on the day (someone added after the run started) is
+  UL-372's call.
+
+## Rules for every type
+
+**A1. The actor is never notified about their own action.** `notify()` takes the `actorId` and
+returns without writing when it equals the recipient. The scheduler and GitHub events without a
+linked sender have no actor. A test per source covers it.
+
+**A2. One row per `(user, dedupeKey)`.** Repeats are absorbed by the unique index, not by a check
+in code. External sends are absorbed by job ids: `notify.deliver` uses `jobId =
+notif:<notificationId>:<channel>`, `telegram.send` uses `jobId = tg:<notificationId>` (STACK §10).
+A digest is absorbed by BullMQ deduplication first and the unique index second.
+
+**A3. The row is created even when nothing is sent outside.** Do not disturb, working hours, an
+unlinked Telegram or a closed tab change only the external delivery, never the row.
+
+**A4. Channel levels (UL-348, UL-349) apply to channel-scoped types only**, at `notify()` time:
+
+| Effective level of the channel | `mention` | `thread_replies` |
+| ------------------------------ | --------- | ---------------- |
+| `ALL` (default)                | yes       | yes              |
+| `MENTIONS`                     | yes       | no               |
+| `NONE`                         | no        | no               |
+
+`ALL` does not mean a notification for every message in the channel; unread counters cover that.
+`task_*`, `review_requested` and `standup_reminder` are addressed to the person directly and are
+not muted by a channel or project level. A level change does not touch rows that already exist.
+
+**A5. The worker decides at the last moment.** Right before an external send (and before writing
+a digest row) the worker re-reads the state and skips when: the row is already read; the source
+is gone (message deleted, task deleted, review request removed); the user can no longer read the
+source (`AccessService`); the user's settings now say no. The text is taken from the source at
+that moment, so it is the latest edit. A skip is not an error and is not retried.
+
+**A6. Quiet time delays, it never drops.** During Do not disturb or outside working hours (in the
+user's IANA time zone) the external send is delayed to the next allowed moment (UL-358) and
+re-checked by A5 when it runs. The row is visible in the center at once.
+
+**A7. Closed channels and DMs never leak text outside.** For a private channel or a direct
+message, Telegram and push get only "New mention in #channel" or "New mention in a direct
+message" plus a deep link. Public channels may carry a short preview. Logs never carry message
+text (TZ "Backend → Code quality").
+
+**A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
+the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both
+is their delivery settings, not a duplicate.
+
+## Not in phase 11
+
+STACK §11 also names DMs as immediate and reactions, CI results and task field changes as batched.
+No phase 11 ticket builds them; a DM already shows as unread in the sidebar. When one is added, it
+gets a row in the table above first. PR opened, CI result and merge go to the project's notify
+channel as one edited message per PR (STACK §8), not to personal notifications.

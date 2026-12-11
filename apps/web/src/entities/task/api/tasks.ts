@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getTaskGetByKeyQueryKey,
+  getTaskListEventsQueryKey,
   getTaskListQueryKey,
   useTaskCreate,
   useTaskGetByKey,
@@ -11,6 +12,9 @@ import {
 export const taskKeys = {
   list: getTaskListQueryKey,
   detail: getTaskGetByKeyQueryKey,
+  /** Every loaded page of a task's history (UL-282): invalidate it after an edit. */
+  events: (slug: string, key: string, taskKey: string) =>
+    getTaskListEventsQueryKey(slug, key, taskKey),
 };
 
 export function useTasks(slug: string, key: string) {

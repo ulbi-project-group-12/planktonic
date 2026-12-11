@@ -25,6 +25,15 @@ describe('maskAuditValue', () => {
     expect(maskAuditValue(value)).toEqual(value);
   });
 
+  it('can ignore field names for schema-described values, still masking credential strings', () => {
+    const value = { overridden: true, value: { password: false, emailLink: true, github: true } };
+    expect(maskAuditValue(value, { fieldNames: false })).toEqual(value);
+    expect(maskAuditValue({ token_refresh_v2: true }, { fieldNames: false })).toEqual({
+      token_refresh_v2: true,
+    });
+    expectNoMoreThanTail(maskAuditValue({ note: JWT }, { fieldNames: false }), JWT);
+  });
+
   it('masks secret field names at any depth, keeping at most the last 4 characters', () => {
     const masked = maskAuditValue({
       provider: { name: 'openrouter', apiKey: LONG_KEY, nested: [{ client_secret: LONG_KEY }] },
