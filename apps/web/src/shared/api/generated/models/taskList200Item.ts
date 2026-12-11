@@ -11,6 +11,7 @@ import type { TaskList200ItemColumn } from './taskList200ItemColumn';
 import type { TaskList200ItemPriority } from './taskList200ItemPriority';
 import type { TaskList200ItemSourceMessage } from './taskList200ItemSourceMessage';
 import type { TaskList200ItemStatus } from './taskList200ItemStatus';
+import type { TaskList200ItemThread } from './taskList200ItemThread';
 
 export type TaskList200Item = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -45,4 +46,5 @@ export type TaskList200Item = {
   /** @nullable */
   sourceMessage?: TaskList200ItemSourceMessage;
   checklist?: TaskList200ItemChecklistItem[];
+  thread?: TaskList200ItemThread;
 };
