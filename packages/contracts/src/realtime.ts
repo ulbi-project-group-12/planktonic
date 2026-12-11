@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
-import { MessageResponse } from './message.js';
+import { MessageResponse, ThreadSummarySchema } from './message.js';
+import { ThreadReplyResponse } from './thread.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -107,6 +108,9 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const THREAD_REPLY_NEW_EVENT = 'thread:reply:new';
+export const THREAD_REPLY_UPDATED_EVENT = 'thread:reply:updated';
+export const THREAD_REPLY_DELETED_EVENT = 'thread:reply:deleted';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +214,35 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `thread:reply:new`: a reply was committed in a thread of a channel the user may read (UL-245).
+ * Sent like `message:new`: after the commit, through `publishToChannel`, to the live sessions of
+ * the channel's readers, the sender's other sockets included. It carries the full reply the `POST`
+ * returns and the root's thread summary as of that commit, so a client patches the open thread and
+ * the root's thread line in the feed without a request. Summaries of concurrent replies may arrive
+ * out of order: a client keeps the one with the greater `replyCount` (it never goes down). The
+ * root is `reply.parentId`. A retried `POST` publishes nothing.
+ */
+export const ThreadReplyNewEvent = z.object({
+  reply: ThreadReplyResponse,
+  thread: ThreadSummarySchema,
+});
+
+export type ThreadReplyNewEvent = z.infer<typeof ThreadReplyNewEvent>;
+
+/**
+ * `thread:reply:updated` / `thread:reply:deleted`: a reply was edited or soft-deleted and committed
+ * (UL-245). Sent like `message:updated` / `message:deleted`, with the full reply the `PATCH` or
+ * `DELETE` returns (a tombstone for a delete). The root's summary does not change: `replyCount`
+ * counts issued numbers, tombstones included, and the recent repliers are refreshed with the feed.
+ * A client replaces the cached reply in place unless it holds a newer `version`.
+ */
+export const ThreadReplyChangedEvent = z.object({
+  reply: ThreadReplyResponse,
+});
+
+export type ThreadReplyChangedEvent = z.infer<typeof ThreadReplyChangedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +254,9 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [THREAD_REPLY_NEW_EVENT]: (event: ThreadReplyNewEvent) => void;
+  [THREAD_REPLY_UPDATED_EVENT]: (event: ThreadReplyChangedEvent) => void;
+  [THREAD_REPLY_DELETED_EVENT]: (event: ThreadReplyChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

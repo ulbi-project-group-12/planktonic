@@ -4349,6 +4349,15 @@ export const getTaskCreateResponseMock = (
     },
     null,
   ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -4379,6 +4388,15 @@ export const getTaskCreateResponseMock201 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
   ...overrideResponse,
@@ -4490,6 +4508,15 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
       },
       null,
     ]),
+    thread: faker.helpers.arrayElement([
+      {
+        readable: faker.helpers.arrayElement([true] as const),
+        rootId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+      },
+      { readable: faker.helpers.arrayElement([false] as const) },
+      null,
+    ]),
   }));
 
 export const getTaskListResponseMock200 = (): TaskList200Item[] =>
@@ -4518,6 +4545,15 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
       },
+      null,
+    ]),
+    thread: faker.helpers.arrayElement([
+      {
+        readable: faker.helpers.arrayElement([true] as const),
+        rootId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+      },
+      { readable: faker.helpers.arrayElement([false] as const) },
       null,
     ]),
   }));
@@ -4629,6 +4665,15 @@ export const getTaskUpdateResponseMock = (
     },
     null,
   ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -4659,6 +4704,15 @@ export const getTaskUpdateResponseMock200 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
   ...overrideResponse,
@@ -4787,6 +4841,15 @@ export const getTaskUpdateResponseMock409 = (
       },
       null,
     ]),
+    thread: faker.helpers.arrayElement([
+      {
+        readable: faker.helpers.arrayElement([true] as const),
+        rootId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+      },
+      { readable: faker.helpers.arrayElement([false] as const) },
+      null,
+    ]),
   },
   ...overrideResponse,
 });
@@ -4820,6 +4883,15 @@ export const getTaskGetByKeyResponseMock = (
     },
     null,
   ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -4850,6 +4922,15 @@ export const getTaskGetByKeyResponseMock200 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
   ...overrideResponse,

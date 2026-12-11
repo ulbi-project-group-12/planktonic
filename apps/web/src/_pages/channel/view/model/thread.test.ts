@@ -1,14 +1,26 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
-import { createQueryClient, threadsList } from '@/shared/api';
+import {
+  type GetThreadResponse,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  type ThreadReplyResponse,
+  type ThreadSummary,
+} from '@app/contracts';
+import { createQueryClient, runCatchUp, threadsList } from '@/shared/api';
+import { messagesQueryKey } from './messages';
 import {
   applyReply,
+  applyThreadReplyChangedEvent,
+  applyThreadReplyNewEvent,
+  catchUpThread,
   closeThread,
   loadThreadToEnd,
   openThread,
   selectThread,
+  subscribeToThreadEvents,
   type ThreadData,
   threadDraftKey,
   threadQueryKey,
@@ -17,7 +29,11 @@ import {
 
 vi.mock('@/shared/api', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/shared/api')>();
-  return { ...original, threadsList: vi.fn() };
+  return {
+    ...original,
+    threadsList: vi.fn(),
+    runCatchUp: vi.fn((task: () => Promise<void>) => task()),
+  };
 });
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -61,6 +77,7 @@ function data(pages: { replies: ThreadReplyResponse[]; hasMore: boolean }[]): Th
 afterEach(() => {
   closeThread();
   vi.mocked(threadsList).mockReset();
+  vi.mocked(runCatchUp).mockClear();
 });
 
 describe('open thread store', () => {
@@ -143,6 +160,201 @@ describe('applyReply', () => {
     const empty = createQueryClient();
     applyReply(empty, CHANNEL, reply(1));
     expect(empty.getQueryData(threadQueryKey(CHANNEL, ROOT))).toBeUndefined();
+  });
+});
+
+describe('live thread events (UL-245)', () => {
+  const summary = (replyCount: number): ThreadSummary => ({
+    replyCount,
+    lastReplyAt: '2026-12-10T10:05:00.000Z',
+    recentReplierIds: [root.authorId],
+  });
+
+  function withThreadAndFeed(replies: ThreadReplyResponse[], hasMore = false) {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(threadQueryKey(CHANNEL, ROOT), data([{ replies, hasMore }]));
+    queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [root], hasMore: false }],
+      pageParams: [null],
+    });
+    return queryClient;
+  }
+
+  const threadOf = (queryClient: QueryClient) =>
+    queryClient.getQueryData<ThreadData>(threadQueryKey(CHANNEL, ROOT));
+  const feedRootOf = (queryClient: QueryClient) =>
+    queryClient.getQueryData<{ pages: { messages: (typeof root)[] }[] }>(messagesQueryKey(CHANNEL))
+      ?.pages[0]?.messages[0];
+
+  it('appends a new reply and puts the summary on the root in the thread and in the feed', () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+
+    const gap = applyThreadReplyNewEvent(queryClient, CHANNEL, {
+      reply: reply(2),
+      thread: summary(2),
+    });
+
+    expect(gap).toBeNull();
+    expect(threadOf(queryClient)?.pages[0]?.replies.map((item) => item.threadSeq)).toEqual([1, 2]);
+    expect(threadOf(queryClient)?.pages[0]?.root.thread).toEqual(summary(2));
+    expect(feedRootOf(queryClient)?.thread).toEqual(summary(2));
+  });
+
+  it('shows the same reply once when the event and the POST answer both arrive', () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+
+    applyReply(queryClient, CHANNEL, reply(2));
+    applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(2), thread: summary(2) });
+
+    expect(threadOf(queryClient)?.pages[0]?.replies).toHaveLength(2);
+  });
+
+  it('keeps the greater replyCount when summaries arrive out of order', () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+
+    applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(3), thread: summary(3) });
+    applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(2), thread: summary(2) });
+
+    expect(feedRootOf(queryClient)?.thread?.replyCount).toBe(3);
+    expect(threadOf(queryClient)?.pages[0]?.root.thread?.replyCount).toBe(3);
+    const view = selectThread(threadOf(queryClient)!);
+    expect(view?.replies.map((item) => item.threadSeq)).toEqual([1, 2, 3]);
+  });
+
+  it('updates the feed line of a root whose thread is not open, and creates no thread cache', () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [root], hasMore: false }],
+      pageParams: [null],
+    });
+
+    applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(1), thread: summary(1) });
+
+    expect(feedRootOf(queryClient)?.thread).toEqual(summary(1));
+    expect(threadOf(queryClient)).toBeUndefined();
+  });
+
+  it('ignores another channel and an invalid payload', () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyThreadReplyNewEvent(queryClient, OTHER_CHANNEL, { reply: reply(2), thread: summary(2) });
+    applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(2) });
+
+    expect(threadOf(queryClient)?.pages[0]?.replies).toHaveLength(1);
+    expect(feedRootOf(queryClient)?.thread).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('reports a threadSeq gap in a fully loaded thread', () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+
+    expect(
+      applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(3), thread: summary(3) }),
+    ).toBe(ROOT);
+  });
+
+  it('keeps reporting the gap until the hole is filled, even for the next number', () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+
+    applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(3), thread: summary(3) });
+
+    expect(
+      applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(4), thread: summary(4) }),
+    ).toBe(ROOT);
+  });
+
+  it('replaces an edited or deleted reply in place', () => {
+    const queryClient = withThreadAndFeed([reply(1), reply(2)]);
+
+    applyThreadReplyChangedEvent(queryClient, CHANNEL, {
+      reply: reply(1, { body: 'edited', version: 2 }),
+    });
+    applyThreadReplyChangedEvent(queryClient, CHANNEL, {
+      reply: reply(2, { body: '', version: 2, deletedAt: root.createdAt }),
+    });
+
+    const replies = threadOf(queryClient)?.pages[0]?.replies;
+    expect(replies?.map((item) => item.body)).toEqual(['edited', '']);
+    expect(replies?.[1]?.deletedAt).toBe(root.createdAt);
+  });
+
+  it('catches up the replies after the last threadSeq, page by page, with the root', async () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+    vi.mocked(threadsList)
+      .mockResolvedValueOnce({
+        root: { ...root, thread: summary(3) },
+        replies: [reply(2)],
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        root: { ...root, thread: summary(3) },
+        replies: [reply(3)],
+        hasMore: false,
+      });
+
+    await catchUpThread(queryClient, CHANNEL, ROOT);
+
+    expect(vi.mocked(threadsList).mock.calls.map((call) => call[2])).toEqual([
+      { afterThreadSeq: '1', limit: '50' },
+      { afterThreadSeq: '2', limit: '50' },
+    ]);
+    expect(threadOf(queryClient)?.pages[0]?.replies.map((item) => item.threadSeq)).toEqual([
+      1, 2, 3,
+    ]);
+    expect(feedRootOf(queryClient)?.thread).toEqual(summary(3));
+  });
+
+  it('has nothing to catch up for an uncached thread or one with pages left to load', async () => {
+    await catchUpThread(createQueryClient(), CHANNEL, ROOT);
+    await catchUpThread(withThreadAndFeed([reply(1)], true), CHANNEL, ROOT);
+
+    expect(threadsList).not.toHaveBeenCalled();
+  });
+
+  it('subscribes to the three events, catches up on a gap and unsubscribes', async () => {
+    const queryClient = withThreadAndFeed([reply(1)]);
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const socket = {
+      on: vi.fn((event: string, handler: (payload: unknown) => void) => {
+        handlers.set(event, handler);
+      }),
+      off: vi.fn(),
+    };
+    vi.mocked(threadsList).mockResolvedValue({
+      root: { ...root, thread: summary(3) },
+      replies: [reply(2), reply(3)],
+      hasMore: false,
+    });
+
+    const unsubscribe = subscribeToThreadEvents(
+      CHANNEL,
+      queryClient,
+      socket as unknown as Parameters<typeof subscribeToThreadEvents>[2],
+    );
+    expect([...handlers.keys()]).toEqual([
+      THREAD_REPLY_NEW_EVENT,
+      THREAD_REPLY_UPDATED_EVENT,
+      THREAD_REPLY_DELETED_EVENT,
+    ]);
+
+    handlers.get(THREAD_REPLY_NEW_EVENT)?.({ reply: reply(3), thread: summary(3) });
+    await vi.waitFor(() => {
+      expect(runCatchUp).toHaveBeenCalledTimes(1);
+    });
+    await vi.waitFor(() => {
+      expect(threadsList).toHaveBeenCalledWith(CHANNEL, ROOT, {
+        afterThreadSeq: '1',
+        limit: '50',
+      });
+    });
+    await vi.waitFor(() => {
+      const view = selectThread(threadOf(queryClient)!);
+      expect(view?.replies.map((item) => item.threadSeq)).toEqual([1, 2, 3]);
+    });
+
+    unsubscribe();
+    expect(socket.off).toHaveBeenCalledTimes(3);
   });
 });
 

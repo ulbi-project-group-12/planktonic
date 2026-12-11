@@ -2745,6 +2745,29 @@ describe('appendTaskToMessage (UL-284)', () => {
     expect(row?.tasks).toEqual([plaque]);
   });
 
+  it('keeps the thread line of an edited or deleted root (the answer carries no summary)', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const thread = {
+      replyCount: 3,
+      lastReplyAt: '2026-11-30T10:05:00.000Z',
+      recentReplierIds: [msg(1).authorId],
+    };
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [{ ...msg(1), thread }], hasMore: false }),
+    );
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+    const read = () =>
+      queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[0];
+    expect(read()?.body).toBe('edited');
+    expect(read()?.thread).toEqual(thread);
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted({ version: 3 }) });
+    expect(read()?.deletedAt).not.toBeNull();
+    expect(read()?.thread).toEqual(thread);
+  });
+
   it('survives the soft delete of the message: the plaque links to the task, not to the text', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(

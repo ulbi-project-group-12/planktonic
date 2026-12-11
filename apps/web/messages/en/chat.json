@@ -53,6 +53,12 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
+    },
+    "threadLine": {
+      "replies": "{count, plural, one {# reply} other {# replies}}",
+      "lastReply": "Last reply {ago}",
+      "open": "{replies}, last reply {ago}. Open thread",
+      "unknownReplier": "Member"
     }
   },
   "composer": {
