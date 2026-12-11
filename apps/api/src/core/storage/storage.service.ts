@@ -168,11 +168,15 @@ export class StorageService implements OnModuleDestroy {
     return getSignedUrl(this.signer, command, { expiresIn: ttl(input.expiresIn) });
   }
 
-  /** Size and type of a stored object, or null when there is none under `key`. */
-  async head(key: string): Promise<ObjectHead | null> {
+  /**
+   * Size and type of a stored object, or null when there is none under `key`. `signal`, here and
+   * below, aborts the request (`complete` bounds its storage calls by it, UL-261).
+   */
+  async head(key: string, signal?: AbortSignal): Promise<ObjectHead | null> {
     try {
       const head = await this.internal.send(
         new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+        { abortSignal: signal },
       );
       return { size: head.ContentLength ?? 0, contentType: head.ContentType };
     } catch (error) {
@@ -194,7 +198,7 @@ export class StorageService implements OnModuleDestroy {
    * The first `bytes` of an object (a range GET), or all of it when it is shorter: enough to read
    * a file's magic bytes without downloading 25 MiB.
    */
-  async readStart(key: string, bytes: number): Promise<Buffer> {
+  async readStart(key: string, bytes: number, signal?: AbortSignal): Promise<Buffer> {
     if (!Number.isSafeInteger(bytes) || bytes < 1) {
       throw new RangeError('bytes must be a positive whole number');
     }
@@ -204,6 +208,7 @@ export class StorageService implements OnModuleDestroy {
         Key: key,
         Range: `bytes=0-${String(bytes - 1)}`,
       }),
+      { abortSignal: signal },
     );
     if (!object.Body) throw new Error(`S3 returned no body for an object`);
     return Buffer.from(await object.Body.transformToByteArray()).subarray(0, bytes);
@@ -226,7 +231,7 @@ export class StorageService implements OnModuleDestroy {
    * Copies the object under `from` to `to` inside the store (no bytes through the api). False
    * when there is nothing under `from`.
    */
-  async copy(from: string, to: string): Promise<boolean> {
+  async copy(from: string, to: string, signal?: AbortSignal): Promise<boolean> {
     try {
       await this.internal.send(
         new CopyObjectCommand({
@@ -234,6 +239,7 @@ export class StorageService implements OnModuleDestroy {
           Key: to,
           CopySource: `${this.bucket}/${from.split('/').map(encodeURIComponent).join('/')}`,
         }),
+        { abortSignal: signal },
       );
       return true;
     } catch (error) {
@@ -243,8 +249,10 @@ export class StorageService implements OnModuleDestroy {
   }
 
   /** Deletes the object under `key`; nothing there is not an error. */
-  async remove(key: string): Promise<void> {
-    await this.internal.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  async remove(key: string, signal?: AbortSignal): Promise<void> {
+    await this.internal.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }), {
+      abortSignal: signal,
+    });
   }
 
   onModuleDestroy(): void {

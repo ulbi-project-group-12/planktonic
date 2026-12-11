@@ -64,7 +64,8 @@ const repository = {
   findDownloadTarget: vi.fn<FilesRepository['findDownloadTarget']>(),
   findDownloadTargets: vi.fn<FilesRepository['findDownloadTargets']>(),
   completeImage: vi.fn<FilesRepository['completeImage']>(),
-  whileCompleting: vi.fn<FilesRepository['whileCompleting']>(),
+  claimCompletion: vi.fn<FilesRepository['claimCompletion']>(),
+  releaseCompletion: vi.fn<FilesRepository['releaseCompletion']>(),
 };
 const access = {
   assertCanRead: vi.fn<AccessService['assertCanRead']>(),
@@ -117,7 +118,6 @@ beforeEach(() => {
   access.assertCanRead.mockResolvedValue(channel);
   access.can.mockResolvedValue(true);
   repository.nextId.mockResolvedValue(FILE);
-  repository.whileCompleting.mockImplementation((_id, work) => work());
   repository.create.mockImplementation((file) => Promise.resolve(fileRow(file)));
   storage.presignPut.mockResolvedValue('https://files.example.test/signed');
   storage.presignGet.mockResolvedValue('https://files.example.test/get');
@@ -218,192 +218,286 @@ describe('uploadKeyOf', () => {
 });
 
 describe('FilesService.complete', () => {
-  it('settles READY when the stored object has the declared size', async () => {
-    repository.findById.mockResolvedValue(fileRow());
-    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
-    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+  // The files row as FilesRepository keeps it: a claim takes a free or run-out lease, a settle
+  // applies only under the caller's own live lease and clears it. `now` is the database clock.
+  let row: FileRow | null;
+  let lease: Date | null;
+  let now: number;
+  const tx = { marker: 'tx' };
 
+  function store(next: FileRow | null) {
+    row = next;
+    lease = null;
+  }
+
+  const live = (held: Date) => lease === held && held.getTime() >= now;
+  const failure = (statusCode: number, code: string) => ({ response: { statusCode, code } });
+
+  beforeEach(() => {
+    store(fileRow());
+    now = Date.parse('2026-12-11T10:00:00Z');
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+    repository.findById.mockImplementation(() => Promise.resolve(row));
+    repository.claimCompletion.mockImplementation(() => {
+      if (row?.status !== 'PENDING' || row.completedAt !== null) return Promise.resolve(null);
+      if (lease !== null && lease.getTime() >= now) return Promise.resolve(null);
+      lease = new Date(now + 60_000);
+      return Promise.resolve(lease);
+    });
+    repository.settle.mockImplementation((_id, held, status, size, mime) => {
+      if (row?.status !== 'PENDING' || !live(held)) return Promise.resolve(false);
+      row = { ...row, status, size, mime: mime ?? row.mime, completedAt: new Date(now) };
+      lease = null;
+      return Promise.resolve(true);
+    });
+    repository.completeImage.mockImplementation(async (_id, held, size, mime, afterUpdate) => {
+      if (row?.status !== 'PENDING' || row.completedAt !== null || !live(held)) return false;
+      row = { ...row, size, mime, completedAt: new Date(now) };
+      lease = null;
+      await afterUpdate(tx as never);
+      return true;
+    });
+    repository.releaseCompletion.mockImplementation((_id, held) => {
+      if (lease === held) lease = null;
+      return Promise.resolve();
+    });
+  });
+
+  it('settles READY when the stored object has the declared size', async () => {
     await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
-    expect(repository.settle).toHaveBeenCalledWith(FILE, 'READY', 1000, 'application/pdf');
+    expect(repository.settle).toHaveBeenCalledWith(
+      FILE,
+      expect.any(Date),
+      'READY',
+      1000,
+      'application/pdf',
+    );
+    expect(lease).toBeNull();
   });
 
   it('copies the upload to the served key first and checks only that copy', async () => {
-    const row = fileRow();
-    repository.findById.mockResolvedValue(row);
-    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
-    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+    const stored = fileRow();
+    store(stored);
 
     await service.complete(USER, FILE);
 
-    expect(storage.copy).toHaveBeenCalledWith(`uploads/${row.storageKey}`, row.storageKey);
-    expect(storage.remove).toHaveBeenCalledWith(`uploads/${row.storageKey}`);
-    expect(storage.head).toHaveBeenCalledWith(row.storageKey);
-    expect(storage.readStart).toHaveBeenCalledWith(row.storageKey, expect.any(Number));
+    const signal: unknown = expect.any(AbortSignal);
+    const upload = `uploads/${stored.storageKey}`;
+    expect(storage.copy).toHaveBeenCalledWith(upload, stored.storageKey, signal);
+    expect(storage.remove).toHaveBeenCalledWith(upload, signal);
+    expect(storage.head).toHaveBeenCalledWith(stored.storageKey, signal);
+    expect(storage.readStart).toHaveBeenCalledWith(stored.storageKey, expect.any(Number), signal);
     const copied = storage.copy.mock.invocationCallOrder[0] ?? Infinity;
+    expect(repository.claimCompletion.mock.invocationCallOrder[0]).toBeLessThan(copied);
     expect(copied).toBeLessThan(storage.head.mock.invocationCallOrder[0] ?? 0);
     expect(copied).toBeLessThan(storage.readStart.mock.invocationCallOrder[0] ?? 0);
   });
 
-  it('runs the copy and the checks under the file lock, on the row read again there', async () => {
-    repository.findById
-      .mockResolvedValueOnce(fileRow())
-      .mockResolvedValueOnce(fileRow({ status: 'READY' }));
+  it('answers 409 file.completing while another call holds the file, and touches nothing', async () => {
+    lease = new Date(now + 1000);
 
-    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
-
-    expect(repository.whileCompleting).toHaveBeenCalledWith(FILE, expect.any(Function));
-    // Another call settled it while this one waited for the lock: nothing is copied again.
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(409, 'file.completing'),
+    );
     expect(storage.copy).not.toHaveBeenCalled();
     expect(repository.settle).not.toHaveBeenCalled();
   });
 
+  it('answers from the row when another call settled it before this one could claim it', async () => {
+    repository.claimCompletion.mockImplementationOnce(() => {
+      row = fileRow({ status: 'READY' });
+      return Promise.resolve(null);
+    });
+
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+    expect(storage.copy).not.toHaveBeenCalled();
+  });
+
   it('never lets an overlapping complete copy swapped bytes over a file already READY', async () => {
-    // The lock as Postgres gives it: one holder per file id, the next starts after it ends.
-    let held = Promise.resolve();
-    repository.whileCompleting.mockImplementation((_id, work) => {
-      const run = held.then(work);
-      held = run.then(
-        () => undefined,
-        () => undefined,
-      );
-      return run;
-    });
-    let row = fileRow();
-    repository.findById.mockImplementation(() => Promise.resolve(row));
-    repository.settle.mockImplementation((_id, status, size, mime) => {
-      if (row.status === 'PENDING') row = fileRow({ status, size, mime: mime ?? row.mime });
-      return Promise.resolve(row);
-    });
-    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
-    // A's copy holds the checked PDF; anything copied later would be the swapped bytes.
+    // A copies the checked PDF; B comes with swapped bytes PUT through the same link meanwhile.
+    let finishCopy: () => void = () => undefined;
+    storage.copy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCopy = () => {
+            resolve(true);
+          };
+        }),
+    );
     storage.readStart.mockResolvedValueOnce(PDF_HEAD).mockResolvedValue(EXE_HEAD);
 
-    const [a, b] = await Promise.all([service.complete(USER, FILE), service.complete(USER, FILE)]);
+    const a = service.complete(USER, FILE);
+    await vi.waitFor(() => {
+      expect(storage.copy).toHaveBeenCalledTimes(1);
+    });
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(409, 'file.completing'),
+    );
+    finishCopy();
+    await expect(a).resolves.toMatchObject({ status: 'READY' });
 
-    expect(a.status).toBe('READY');
-    expect(b.status).toBe('READY');
+    // B retried: the file is settled, so nothing is copied onto the served key again.
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
     expect(storage.copy).toHaveBeenCalledTimes(1);
     expect(storage.readStart).toHaveBeenCalledTimes(1);
     expect(repository.settle).toHaveBeenCalledExactlyOnceWith(
       FILE,
+      expect.any(Date),
       'READY',
       1000,
       'application/pdf',
     );
   });
 
-  it('settles even when deleting the upload object fails', async () => {
-    repository.findById.mockResolvedValue(fileRow());
-    storage.remove.mockRejectedValue(new Error('S3 hiccup'));
+  it('settles nothing once its lease ran out, and answers 409 file.completing, never READY', async () => {
+    let finishCopy: () => void = () => undefined;
+    storage.copy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCopy = () => {
+            resolve(true);
+          };
+        }),
+    );
+    // B checks the swapped bytes it copied; A, resumed after its lease, reads the PDF.
+    storage.readStart.mockResolvedValueOnce(EXE_HEAD).mockResolvedValue(PDF_HEAD);
+
+    const a = service.complete(USER, FILE);
+    await vi.waitFor(() => {
+      expect(storage.copy).toHaveBeenCalledTimes(1);
+    });
+    now += 61_000;
+    // B claims the file anew and rejects what it copied.
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(415, 'file.type_mismatch'),
+    );
+    finishCopy();
+    await expect(a).rejects.toMatchObject(failure(409, 'file.completing'));
+    expect(row?.status).toBe('REJECTED');
+  });
+
+  it('answers 409 file.completing and leaves the file PENDING when its lease ran out alone', async () => {
+    storage.head.mockImplementation(() => {
+      now += 61_000;
+      return Promise.resolve({ size: 1000, contentType: 'application/pdf' });
+    });
+
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(409, 'file.completing'),
+    );
+    expect(row?.status).toBe('PENDING');
+    // The next call claims it and settles it.
     storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
-    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+  });
+
+  it('frees the file at once when a check fails before the settle', async () => {
+    storage.head.mockResolvedValueOnce(null);
+
+    await expect(service.complete(USER, FILE)).rejects.toBeInstanceOf(ConflictException);
+    expect(repository.releaseCompletion).toHaveBeenCalledWith(FILE, expect.any(Date));
+    expect(lease).toBeNull();
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+  });
+
+  it('settles even when deleting the upload object fails', async () => {
+    storage.remove.mockRejectedValue(new Error('S3 hiccup'));
     await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
   });
 
   it('checks the served copy left by an earlier attempt when the upload object is gone', async () => {
-    repository.findById.mockResolvedValue(fileRow());
     storage.copy.mockResolvedValue(false);
-    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
-    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
 
     await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
     expect(storage.remove).not.toHaveBeenCalled();
   });
 
   it('rejects content of another type than declared, with 415 file.type_mismatch', async () => {
-    repository.findById.mockResolvedValue(fileRow({ mime: 'image/png', name: 'cat.png' }));
+    store(fileRow({ mime: 'image/png', name: 'cat.png' }));
     storage.head.mockResolvedValue({ size: 1000, contentType: 'image/png' });
     storage.readStart.mockResolvedValue(EXE_HEAD);
-    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
-      response: { statusCode: 415, code: 'file.type_mismatch' },
-    });
-    expect(repository.settle).toHaveBeenCalledWith(FILE, 'REJECTED', 1000);
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(415, 'file.type_mismatch'),
+    );
+    expect(repository.settle).toHaveBeenCalledWith(FILE, expect.any(Date), 'REJECTED', 1000);
+    expect(row?.status).toBe('REJECTED');
   });
 
   it.each([
     ['a missing file', null],
     ["someone else's file", fileRow({ uploaderId: OTHER })],
-  ])('answers 404 for %s', async (_label, row) => {
-    repository.findById.mockResolvedValue(row);
-    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
-      response: { statusCode: 404, code: 'file.not_found' },
-    });
+  ])('answers 404 for %s', async (_label, stored) => {
+    store(stored);
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(404, 'file.not_found'),
+    );
+    expect(repository.claimCompletion).not.toHaveBeenCalled();
     expect(storage.head).not.toHaveBeenCalled();
   });
 
   it('returns a READY file again without touching the store', async () => {
-    repository.findById.mockResolvedValue(fileRow({ status: 'READY' }));
+    store(fileRow({ status: 'READY' }));
     await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+    expect(repository.claimCompletion).not.toHaveBeenCalled();
     expect(storage.head).not.toHaveBeenCalled();
   });
 
   it('answers 409 file.rejected for a file rejected earlier', async () => {
-    repository.findById.mockResolvedValue(fileRow({ status: 'REJECTED' }));
-    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
-      response: { statusCode: 409, code: 'file.rejected' },
-    });
+    store(fileRow({ status: 'REJECTED' }));
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(failure(409, 'file.rejected'));
   });
 
   it('answers 409 file.not_uploaded while the object is missing, and keeps it PENDING', async () => {
-    repository.findById.mockResolvedValue(fileRow());
     storage.head.mockResolvedValue(null);
-    await expect(service.complete(USER, FILE)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(409, 'file.not_uploaded'),
+    );
     expect(repository.settle).not.toHaveBeenCalled();
+    expect(row?.status).toBe('PENDING');
   });
 
   it('rejects an object over 25 MiB by its real size, whatever was declared', async () => {
-    repository.findById.mockResolvedValue(fileRow());
     storage.head.mockResolvedValue({ size: FILE_MAX_SIZE_BYTES + 1, contentType: undefined });
-    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
-      response: { statusCode: 413, code: 'file.too_large' },
-    });
-    expect(repository.settle).toHaveBeenCalledWith(FILE, 'REJECTED', FILE_MAX_SIZE_BYTES + 1);
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(413, 'file.too_large'),
+    );
+    expect(repository.settle).toHaveBeenCalledWith(
+      FILE,
+      expect.any(Date),
+      'REJECTED',
+      FILE_MAX_SIZE_BYTES + 1,
+    );
   });
 
   it('rejects an object of another size than declared', async () => {
-    repository.findById.mockResolvedValue(fileRow());
     storage.head.mockResolvedValue({ size: 999, contentType: 'application/pdf' });
-    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
-      response: { statusCode: 409, code: 'file.size_mismatch' },
-    });
-    expect(repository.settle).toHaveBeenCalledWith(FILE, 'REJECTED', 999);
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+      failure(409, 'file.size_mismatch'),
+    );
+    expect(repository.settle).toHaveBeenCalledWith(FILE, expect.any(Date), 'REJECTED', 999);
   });
 
   it('answers 403 once the uploader may no longer write to the channel', async () => {
-    repository.findById.mockResolvedValue(fileRow());
     access.can.mockResolvedValue(false);
     await expect(service.complete(USER, FILE)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(repository.claimCompletion).not.toHaveBeenCalled();
     expect(storage.head).not.toHaveBeenCalled();
-  });
-
-  it('answers 409 file.rejected when a concurrent complete rejected it first', async () => {
-    repository.findById.mockResolvedValue(fileRow());
-    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
-    repository.settle.mockResolvedValue(fileRow({ status: 'REJECTED' }));
-    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
-      response: { statusCode: 409, code: 'file.rejected' },
-    });
   });
 
   describe('an image (UL-266)', () => {
     const image = { mime: 'image/png', name: 'cat.png' };
-    const tx = { marker: 'tx' };
 
     beforeEach(() => {
+      store(fileRow(image));
       storage.head.mockResolvedValue({ size: 1000, contentType: 'image/png' });
       storage.readStart.mockResolvedValue(PNG_HEAD);
-      repository.completeImage.mockImplementation(async (_id, _size, _mime, afterUpdate) => {
-        await afterUpdate(tx as never);
-        return fileRow({ ...image, completedAt: new Date() });
-      });
     });
 
     it('stays PENDING and writes file.uploaded in the same transaction', async () => {
-      repository.findById.mockResolvedValue(fileRow(image));
-
       await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'PENDING' });
       expect(repository.completeImage).toHaveBeenCalledWith(
         FILE,
+        expect.any(Date),
         1000,
         'image/png',
         expect.any(Function),
@@ -413,7 +507,7 @@ describe('FilesService.complete', () => {
     });
 
     it('returns a completed image as it is, without a second event', async () => {
-      repository.findById.mockResolvedValue(fileRow({ ...image, completedAt: new Date() }));
+      store(fileRow({ ...image, completedAt: new Date() }));
 
       await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'PENDING' });
       expect(storage.head).not.toHaveBeenCalled();
@@ -421,19 +515,22 @@ describe('FilesService.complete', () => {
       expect(outbox.add).not.toHaveBeenCalled();
     });
 
-    it('answers 409 file.rejected when the worker rejected it meanwhile', async () => {
-      repository.findById.mockResolvedValue(fileRow(image));
-      repository.completeImage.mockResolvedValue(fileRow({ ...image, status: 'REJECTED' }));
-      await expect(service.complete(USER, FILE)).rejects.toMatchObject({
-        response: { statusCode: 409, code: 'file.rejected' },
+    it('writes no event when its lease ran out, and answers 409 file.completing', async () => {
+      storage.readStart.mockImplementation(() => {
+        now += 61_000;
+        return Promise.resolve(PNG_HEAD);
       });
+      await expect(service.complete(USER, FILE)).rejects.toMatchObject(
+        failure(409, 'file.completing'),
+      );
+      expect(outbox.add).not.toHaveBeenCalled();
+      expect(row?.completedAt).toBeNull();
     });
 
     it('settles a non-image READY at once, with no event', async () => {
-      repository.findById.mockResolvedValue(fileRow());
+      store(fileRow());
       storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
       storage.readStart.mockResolvedValue(PDF_HEAD);
-      repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
 
       await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
       expect(repository.completeImage).not.toHaveBeenCalled();

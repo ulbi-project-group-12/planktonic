@@ -153,6 +153,7 @@ export const ErrorCode = {
   filedownload_forbidden: 'file.download_forbidden',
   filetype_not_allowed: 'file.type_not_allowed',
   filetype_mismatch: 'file.type_mismatch',
+  filecompleting: 'file.completing',
   threadnested_reply: 'thread.nested_reply',
   invitenot_found: 'invite.not_found',
   inviteexpired: 'invite.expired',

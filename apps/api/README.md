@@ -595,10 +595,13 @@ key a file is served from. It writes `uploads/<storage key>` (`uploadKeyOf`); `c
 that object to the file's `storage_key` inside the store (CopyObject), runs the size and
 magic-byte checks on the copy, and deletes the upload object, best effort. Bytes PUT again later
 land in the upload key only and are never signed for a GET. Uploads a failed cleanup leaves
-expire: `s3-init` sets a 1-day TTL on `uploads/` (`docs/prod-compose.md`). The `complete` calls
-of one file run one at a time, under a transaction-scoped advisory lock on its id
-(`FilesRepository.whileCompleting`), and read the row again under it: a call that overlapped
-another finds the file settled and never copies onto the served key again.
+expire: `s3-init` sets a 1-day TTL on `uploads/` (`docs/prod-compose.md`). One `complete` of a file copies and checks it at a time: it first claims a lease on the row
+(`completing_until`, `COMPLETE_LEASE_SECONDS` = 60 s, by the database clock) with one conditional
+`UPDATE`, and its settle applies only while that lease is still its own. Another call meanwhile
+gets 409 `file.completing`, which a client retries; a call whose lease ran out settles nothing and
+answers the same, never READY. No connection is held during the S3 calls, which share an abort
+budget of half the lease, and a call that fails before its settle frees the lease at once. Once a
+file is settled, no call writes its served key again.
 
 **Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
 GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and

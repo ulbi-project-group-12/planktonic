@@ -57,13 +57,14 @@ export interface NewFile {
   mime: string;
 }
 
-/** Prisma access for uploaded files (STACK §3.1). */
 /**
- * How long one `complete` may hold its file's lock (UL-261): a server-side copy of at most
- * FILE_MAX_SIZE_BYTES, a HEAD, a ranged read and an update. A slower call fails and can be retried.
+ * How long a `complete` call holds its claim on a file (UL-261): enough for a server-side copy of
+ * at most FILE_MAX_SIZE_BYTES, a HEAD, a ranged read and an update, which the service bounds to
+ * well under this. A call whose lease ran out settles nothing; the next call claims the file anew.
  */
-export const COMPLETE_LOCK_TIMEOUT_MS = 30_000;
+export const COMPLETE_LEASE_SECONDS = 60;
 
+/** Prisma access for uploaded files (STACK §3.1). */
 @Injectable()
 export class FilesRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -109,59 +110,88 @@ export class FilesRepository {
   }
 
   /**
-   * Runs `work` while holding a transaction-scoped advisory lock on the file id, so the
-   * `complete` calls of one file run one at a time (UL-261): copy, checks and settle of the
-   * second start only after the first has settled the row or failed. `work` uses its own queries;
-   * the transaction only holds the lock, for at most `COMPLETE_LOCK_TIMEOUT_MS`.
+   * Claims a file for one `complete` call (UL-261): sets `completing_until` on a PENDING, never
+   * completed file whose lease is free or ran out, by the database clock, so replicas agree.
+   * Returns the lease, which fences the settle, or null when the file is settled, completed or
+   * claimed by a live call. The claim is one statement: no connection stays held while the call
+   * copies and checks the object.
    */
-  async whileCompleting<T>(id: string, work: () => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`file_complete:${id}`}))`;
-        return work();
-      },
-      { maxWait: COMPLETE_LOCK_TIMEOUT_MS, timeout: COMPLETE_LOCK_TIMEOUT_MS },
-    );
+  async claimCompletion(id: string): Promise<Date | null> {
+    const rows = await this.prisma.$queryRaw<{ completing_until: Date }[]>`
+      UPDATE "files"
+      SET "completing_until" = now() + make_interval(secs => ${COMPLETE_LEASE_SECONDS}::double precision)
+      WHERE "id" = ${id}::uuid
+        AND "status" = 'PENDING'
+        AND "completed_at" IS NULL
+        AND ("completing_until" IS NULL OR "completing_until" < now())
+      RETURNING "completing_until"`;
+    return rows[0]?.completing_until ?? null;
   }
 
   /**
-   * Moves a PENDING file to its final status with the stored size and, when READY, the type the
-   * server detected (UL-262). Conditional on PENDING, so two
-   * concurrent `complete` calls settle the row once; the loser reads the winner's result.
+   * Gives up a claim without settling (a `complete` that failed before it could): the next call
+   * need not wait for the lease to run out. Only the call's own lease is cleared.
+   */
+  async releaseCompletion(id: string, lease: Date): Promise<void> {
+    await this.prisma.file.updateMany({
+      where: { id, completingUntil: lease },
+      data: { completingUntil: null },
+    });
+  }
+
+  /**
+   * Moves a claimed PENDING file to its final status with the stored size and, when READY, the
+   * type the server detected (UL-262), and clears the claim. Fenced by `lease`: it applies only
+   * while the lease is still this call's own and has not run out, by the database clock. Returns
+   * whether it applied.
    */
   async settle(
     id: string,
+    lease: Date,
     status: 'READY' | 'REJECTED',
     size: number,
     mime?: string,
-  ): Promise<FileRow | null> {
-    await this.prisma.file.updateMany({
-      where: { id, status: 'PENDING' },
-      data: { status, size, completedAt: new Date(), ...(mime === undefined ? {} : { mime }) },
-    });
-    return this.findById(id);
+  ): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      UPDATE "files"
+      SET "status" = ${status}::"file_status", "size" = ${size}::integer,
+        "mime" = COALESCE(${mime ?? null}::text, "mime"),
+        "completed_at" = now(), "completing_until" = NULL
+      WHERE "id" = ${id}::uuid
+        AND "status" = 'PENDING'
+        AND "completing_until" = ${lease}::timestamptz
+        AND "completing_until" >= now()
+      RETURNING "id"`;
+    return rows.length === 1;
   }
 
   /**
    * `complete` of an image (UL-266): records the stored size, the detected type and the completion
-   * time, keeps the file PENDING, and runs `afterUpdate` (the outbox event for the worker) in the
-   * same transaction. Conditional on a PENDING row that was never completed, so two concurrent
-   * `complete` calls write one event; the loser reads the winner's row.
+   * time, keeps the file PENDING, clears the claim and runs `afterUpdate` (the outbox event for
+   * the worker) in the same transaction. Fenced by `lease` like `settle`. Returns whether it
+   * applied.
    */
   async completeImage(
     id: string,
+    lease: Date,
     size: number,
     mime: string,
     afterUpdate: (tx: Prisma.TransactionClient) => Promise<unknown>,
-  ): Promise<FileRow | null> {
-    await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.file.updateMany({
-        where: { id, status: 'PENDING', completedAt: null },
-        data: { size, mime, completedAt: new Date() },
-      });
-      if (count === 1) await afterUpdate(tx);
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE "files"
+        SET "size" = ${size}::integer, "mime" = ${mime}::text, "completed_at" = now(), "completing_until" = NULL
+        WHERE "id" = ${id}::uuid
+          AND "status" = 'PENDING'
+          AND "completed_at" IS NULL
+          AND "completing_until" = ${lease}::timestamptz
+          AND "completing_until" >= now()
+        RETURNING "id"`;
+      if (rows.length !== 1) return false;
+      await afterUpdate(tx);
+      return true;
     });
-    return this.findById(id);
   }
 
   /**

@@ -19,6 +19,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../../src/core/config/env.js';
 import { s3SettingsFrom, StorageService } from '../../src/core/storage/storage.service.js';
+import { FilesRepository } from '../../src/modules/files/files.repository.js';
 import { uploadKeyOf } from '../../src/modules/files/files.service.js';
 import { authorization, createChannel } from './support/http.js';
 import { useStand } from './support/stand.js';
@@ -356,5 +357,75 @@ describe('access', () => {
     const response = await complete(issued.file.id, other.id);
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ code: 'file.not_found' });
+  });
+});
+
+describe('the complete lease (UL-261)', () => {
+  async function pendingFile(): Promise<string> {
+    await ready();
+    const channelId = await createChannel(stand.prisma);
+    const issued = UploadUrlResponse.parse(await (await uploadUrl(channelId, 5)).json());
+    return issued.file.id;
+  }
+
+  async function leaseOf(fileId: string): Promise<Date | null> {
+    const row = await stand.prisma.file.findUniqueOrThrow({ where: { id: fileId } });
+    return row.completingUntil;
+  }
+
+  it('lets one call claim a file, fences the settle by the lease and clears it', async () => {
+    const files = app().get(FilesRepository);
+    const id = await pendingFile();
+
+    const first = await files.claimCompletion(id);
+    expect(first).toBeInstanceOf(Date);
+    expect(await files.claimCompletion(id)).toBeNull();
+
+    // The lease ran out: the holder settles nothing, and another call claims the file anew.
+    await stand.prisma.file.update({
+      where: { id },
+      data: { completingUntil: new Date(Date.now() - 1000) },
+    });
+    if (first === null) throw new Error('no lease');
+    expect(await files.settle(id, first, 'READY', 5, 'text/plain')).toBe(false);
+    const second = await files.claimCompletion(id);
+    if (second === null) throw new Error('the run-out lease was not taken over');
+    expect(await files.settle(id, first, 'READY', 5, 'text/plain')).toBe(false);
+    expect(await files.completeImage(id, first, 5, 'image/png', () => Promise.resolve())).toBe(
+      false,
+    );
+
+    expect(await files.settle(id, second, 'READY', 5, 'text/plain')).toBe(true);
+    const settled = await stand.prisma.file.findUniqueOrThrow({ where: { id } });
+    expect(settled).toMatchObject({ status: 'READY', size: 5, mime: 'text/plain' });
+    expect(settled.completingUntil).toBeNull();
+    expect(settled.completedAt).not.toBeNull();
+    expect(await files.claimCompletion(id)).toBeNull();
+  });
+
+  it('frees a claim given up without a settle, and only the caller own one', async () => {
+    const files = app().get(FilesRepository);
+    const id = await pendingFile();
+    const lease = await files.claimCompletion(id);
+    if (lease === null) throw new Error('no lease');
+
+    await files.releaseCompletion(id, new Date(lease.getTime() + 1));
+    expect(await leaseOf(id)).toEqual(lease);
+    await files.releaseCompletion(id, lease);
+    expect(await leaseOf(id)).toBeNull();
+    expect(await files.claimCompletion(id)).toBeInstanceOf(Date);
+  });
+
+  it('answers 409 file.completing over HTTP while another call holds the file', async () => {
+    const id = await pendingFile();
+    await stand.prisma.file.update({
+      where: { id },
+      data: { completingUntil: new Date(Date.now() + 30_000) },
+    });
+
+    const response = await complete(id);
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { code: string }).code).toBe('file.completing');
+    expect((await stand.prisma.file.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
   });
 });

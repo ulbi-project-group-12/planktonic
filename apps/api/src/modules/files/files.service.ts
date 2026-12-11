@@ -22,7 +22,12 @@ import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { StorageService } from '../../core/storage/storage.service.js';
 import { canonicalType, SNIFF_BYTES, sniffFileType } from './file-sniffer.js';
 import { isImage, previewKeyOf } from './image-previews.js';
-import { type DownloadTargetRow, type FileRow, FilesRepository } from './files.repository.js';
+import {
+  COMPLETE_LEASE_SECONDS,
+  type DownloadTargetRow,
+  type FileRow,
+  FilesRepository,
+} from './files.repository.js';
 
 function toResponse(row: FileRow): FileResponse {
   return {
@@ -75,6 +80,17 @@ function completedResponse(file: FileRow): FileResponse | null {
   if (file.status === 'REJECTED') throw apiError(409, 'file.rejected');
   return file.completedAt === null ? null : toResponse(file);
 }
+
+/** Another `complete` holds the file, or this call's lease ran out: retry shortly (UL-261). */
+function completing() {
+  return apiError(409, 'file.completing');
+}
+
+/**
+ * The time `complete` gives its storage calls together: half the lease
+ * (COMPLETE_LEASE_SECONDS), so they are aborted long before another call may claim the file.
+ */
+export const COMPLETE_STORAGE_BUDGET_MS = (COMPLETE_LEASE_SECONDS * 1000) / 2;
 
 function tooLarge() {
   return apiError(413, 'file.too_large', { params: { maximum: FILE_MAX_SIZE_BYTES } });
@@ -152,8 +168,14 @@ export class FilesService {
    * size, 415 other content). The upload is first copied to the file's own key and the checks
    * read that copy (uploadKeyOf); the upload object is then deleted, best effort. A rejected
    * object stays in the bucket until the cleanup job. Only the uploader may complete; anyone else
-   * gets 404. Idempotent: a READY file is returned again. Calls for one file run one at a time
-   * (`whileCompleting`), so once a call settled the row, no later one writes the served key.
+   * gets 404. Idempotent: a READY file is returned again.
+   *
+   * One call at a time copies and checks a file: it first claims a lease on the row
+   * (`claimCompletion`, COMPLETE_LEASE_SECONDS), and its settle applies only while that lease is
+   * still its own. A call that finds the file claimed by another answers 409 `file.completing`,
+   * which a client retries; one whose lease ran out settles nothing and answers the same, never
+   * READY. Once a call settled the row, no later one writes the served key. No connection is held
+   * while the object is copied and read.
    *
    * An image that passes stays PENDING with an outbox event for the worker (UL-266), which sets
    * READY once its previews exist; completing it again returns it as it is.
@@ -170,62 +192,74 @@ export class FilesService {
       throw apiError(403, 'file.upload_forbidden');
     }
 
-    // One `complete` of a file at a time, and the row read again under the lock: a second call
-    // that overlapped the first finds it settled and never copies onto the served key again.
-    // Otherwise it could copy bytes PUT after the first call's checks over a file already READY.
-    return this.repository.whileCompleting(file.id, async () => {
+    const lease = await this.repository.claimCompletion(file.id);
+    if (lease === null) {
+      // Settled or completed since the read above, or another call holds a live lease.
       const current = await this.repository.findById(file.id);
       if (current === null) throw apiError(404, 'file.not_found');
-      return completedResponse(current) ?? (await this.checkUpload(current));
-    });
+      const done = completedResponse(current);
+      if (done !== null) return done;
+      throw completing();
+    }
+    try {
+      return await this.checkUpload(file, lease, AbortSignal.timeout(COMPLETE_STORAGE_BUDGET_MS));
+    } catch (error) {
+      // A failure before the settle frees the file at once; after a settle this changes nothing.
+      await this.repository.releaseCompletion(file.id, lease).catch(() => undefined);
+      throw error;
+    }
   }
 
   /**
-   * The copy and the checks of a PENDING, never completed file, under its lock (`complete`).
-   * Settling READY, REJECTED or a completed image ends the writes to the served key for good.
+   * The copy and the checks of a PENDING, never completed file under the call's `lease`
+   * (`complete`). The storage calls share `signal`, which aborts them well before the lease runs
+   * out. Settling READY, REJECTED or a completed image ends the writes to the served key for good.
    */
-  private async checkUpload(file: FileRow): Promise<FileResponse> {
+  private async checkUpload(
+    file: FileRow,
+    lease: Date,
+    signal: AbortSignal,
+  ): Promise<FileResponse> {
     // The checks below run on a copy no link can write (uploadKeyOf): a PUT that lands after
     // this line changes the upload object only, never what is served.
     // No upload object: nothing was PUT yet, or an earlier `complete` copied and deleted it and
     // then failed; the served copy, if any, is checked as it is.
     const upload = uploadKeyOf(file.storageKey);
-    if (await this.storage.copy(upload, file.storageKey)) {
-      await this.storage.remove(upload).catch(() => undefined);
+    if (await this.storage.copy(upload, file.storageKey, signal)) {
+      await this.storage.remove(upload, signal).catch(() => undefined);
     }
-    const head = await this.storage.head(file.storageKey);
+    const head = await this.storage.head(file.storageKey, signal);
     if (head === null) throw apiError(409, 'file.not_uploaded');
 
     if (head.size > FILE_MAX_SIZE_BYTES || head.size !== file.size) {
       // The stored size, not the declared one: the row then says what is really in the bucket.
       const size = Math.min(head.size, 2 ** 31 - 1);
-      await this.repository.settle(file.id, 'REJECTED', size);
+      if (!(await this.repository.settle(file.id, lease, 'REJECTED', size))) throw completing();
       throw head.size > FILE_MAX_SIZE_BYTES ? tooLarge() : apiError(409, 'file.size_mismatch');
     }
 
     const detected = await sniffFileType(
-      await this.storage.readStart(file.storageKey, SNIFF_BYTES),
+      await this.storage.readStart(file.storageKey, SNIFF_BYTES, signal),
       file.mime,
     );
     if (detected === null) {
-      await this.repository.settle(file.id, 'REJECTED', head.size);
+      if (!(await this.repository.settle(file.id, lease, 'REJECTED', head.size))) {
+        throw completing();
+      }
       throw apiError(415, 'file.type_mismatch');
     }
 
-    if (isImage(detected)) {
-      // Images stay PENDING: the worker decodes them, writes the previews and sets READY (UL-266).
-      // The event is written in the same transaction as the completion, so it is never lost.
-      const completed = await this.repository.completeImage(file.id, head.size, detected, (tx) =>
-        this.outbox.add(tx, 'file.uploaded', { fileId: file.id }),
-      );
-      if (!completed) throw apiError(404, 'file.not_found');
-      if (completed.status === 'REJECTED') throw apiError(409, 'file.rejected');
-      return toResponse(completed);
-    }
-
-    const settled = await this.repository.settle(file.id, 'READY', head.size, detected);
-    if (!settled) throw apiError(404, 'file.not_found');
-    if (settled.status === 'REJECTED') throw apiError(409, 'file.rejected');
+    // Images stay PENDING: the worker decodes them, writes the previews and sets READY (UL-266).
+    // The event is written in the same transaction as the completion, so it is never lost.
+    const applied = isImage(detected)
+      ? await this.repository.completeImage(file.id, lease, head.size, detected, (tx) =>
+          this.outbox.add(tx, 'file.uploaded', { fileId: file.id }),
+        )
+      : await this.repository.settle(file.id, lease, 'READY', head.size, detected);
+    // The lease ran out meanwhile: another call may be checking the file. Never READY on this.
+    if (!applied) throw completing();
+    const settled = await this.repository.findById(file.id);
+    if (settled === null) throw apiError(404, 'file.not_found');
     return toResponse(settled);
   }
 

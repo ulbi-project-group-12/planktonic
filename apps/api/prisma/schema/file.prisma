@@ -13,28 +13,32 @@ enum FileStatus {
 }
 
 model File {
-  id          String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  workspaceId String     @map("workspace_id") @db.Uuid
-  channelId   String     @map("channel_id") @db.Uuid
-  uploaderId  String     @map("uploader_id") @db.Uuid
+  id              String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  workspaceId     String     @map("workspace_id") @db.Uuid
+  channelId       String     @map("channel_id") @db.Uuid
+  uploaderId      String     @map("uploader_id") @db.Uuid
   /// Object key in the bucket, made by the server: `ws/{ws}/ch/{ch}/{fileId}/{random}`. The
   /// user's file name never goes into it.
-  storageKey  String     @unique @map("storage_key")
+  storageKey      String     @unique @map("storage_key")
   /// The name the user picked, for display and `Content-Disposition` only.
-  name        String
+  name            String
   /// Bytes: the declared size while PENDING, the stored size once READY or REJECTED. At most
   /// 25 MiB for READY (FILE_MAX_SIZE_BYTES in contracts), so an Int is enough.
-  size        Int
+  size            Int
   /// The browser's claim until UL-262 checks the bytes.
-  mime        String
-  status      FileStatus @default(PENDING)
+  mime            String
+  status          FileStatus @default(PENDING)
   /// Images only (UL-266): pixel size as displayed, after the EXIF orientation, set by the worker
   /// with the previews. Null for other files and until the image is READY. Sent with the
   /// attachment so the feed can reserve the space (UL-267).
-  width       Int?
-  height      Int?
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  completedAt DateTime?  @map("completed_at") @db.Timestamptz(3)
+  width           Int?
+  height          Int?
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt     DateTime?  @map("completed_at") @db.Timestamptz(3)
+  /// The lease of the `complete` checking this file (UL-261): set when a call claims the file,
+  /// until when it may settle it, and cleared by its settle or failure. One call copies and checks
+  /// at a time, and a call whose lease ran out settles nothing. Holds no connection meanwhile.
+  completingUntil DateTime?  @map("completing_until") @db.Timestamptz(3)
 
   workspace  Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   channel    Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)

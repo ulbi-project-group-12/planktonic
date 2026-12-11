@@ -159,7 +159,8 @@
       "rejected": "The file was rejected.",
       "download_forbidden": "You may not download this file.",
       "type_not_allowed": "Files of this type cannot be uploaded.",
-      "type_mismatch": "The file content does not match its type."
+      "type_mismatch": "The file content does not match its type.",
+      "completing": "The file is still being checked. Try again in a moment."
     },
     "thread": {
       "nested_reply": "Replies go to the thread of the original message, not to a reply."

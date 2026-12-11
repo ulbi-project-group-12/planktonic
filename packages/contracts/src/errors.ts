@@ -181,6 +181,7 @@ export const ERROR_MESSAGES = {
   'file.download_forbidden': 'You may not download this file',
   'file.type_not_allowed': 'Files of this type cannot be uploaded',
   'file.type_mismatch': 'The file content does not match its type',
+  'file.completing': 'The file is being checked by another request; try again shortly',
 
   'thread.nested_reply': 'A thread reply cannot have replies of its own',
 
