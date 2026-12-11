@@ -215,6 +215,8 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         CHANNEL_UPDATED_EVENT,
         READ_UPDATED_EVENT,
         'mention:new',
+        'pin:added',
+        'pin:removed',
         'task:created',
         'task:updated',
         'account:impersonation',
