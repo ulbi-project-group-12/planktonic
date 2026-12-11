@@ -228,6 +228,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/delete(Messages_delete)`.
     func messagesDelete(_ input: Operations.MessagesDelete.Input) async throws -> Operations.MessagesDelete.Output
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
     /// - Remark: HTTP `POST /api/channels/{channelId}/scheduled-messages`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/scheduled-messages/post(ScheduledMessages_create)`.
     func scheduledMessagesCreate(_ input: Operations.ScheduledMessagesCreate.Input) async throws -> Operations.ScheduledMessagesCreate.Output
@@ -406,6 +411,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/patch(Project_update)`.
     func projectUpdate(_ input: Operations.ProjectUpdate.Input) async throws -> Operations.ProjectUpdate.Output
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    func taskListAssignees(_ input: Operations.TaskListAssignees.Input) async throws -> Operations.TaskListAssignees.Output
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -416,6 +428,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/channels`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/channels/post(Channel_create)`.
     func channelCreate(_ input: Operations.ChannelCreate.Input) async throws -> Operations.ChannelCreate.Output
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    func boardColumnList(_ input: Operations.BoardColumnList.Input) async throws -> Operations.BoardColumnList.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -436,6 +453,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/patch(Task_update)`.
     func taskUpdate(_ input: Operations.TaskUpdate.Input) async throws -> Operations.TaskUpdate.Output
+    /// List the change history of a task, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events/get(Task_listEvents)`.
+    func taskListEvents(_ input: Operations.TaskListEvents.Input) async throws -> Operations.TaskListEvents.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -897,6 +919,21 @@ extension APIProtocol {
         try await messagesDelete(Operations.MessagesDelete.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    public func channelMarkRead(
+        path: Operations.ChannelMarkRead.Input.Path,
+        headers: Operations.ChannelMarkRead.Input.Headers = .init(),
+        body: Operations.ChannelMarkRead.Input.Body
+    ) async throws -> Operations.ChannelMarkRead.Output {
+        try await channelMarkRead(Operations.ChannelMarkRead.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// - Remark: HTTP `POST /api/channels/{channelId}/scheduled-messages`.
@@ -1379,6 +1416,21 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    public func taskListAssignees(
+        path: Operations.TaskListAssignees.Input.Path,
+        headers: Operations.TaskListAssignees.Input.Headers = .init()
+    ) async throws -> Operations.TaskListAssignees.Output {
+        try await taskListAssignees(Operations.TaskListAssignees.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -1405,6 +1457,19 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    public func boardColumnList(
+        path: Operations.BoardColumnList.Input.Path,
+        headers: Operations.BoardColumnList.Input.Headers = .init()
+    ) async throws -> Operations.BoardColumnList.Output {
+        try await boardColumnList(Operations.BoardColumnList.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// List the tasks of a project
@@ -1461,6 +1526,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// List the change history of a task, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events/get(Task_listEvents)`.
+    public func taskListEvents(
+        path: Operations.TaskListEvents.Input.Path,
+        query: Operations.TaskListEvents.Input.Query = .init(),
+        headers: Operations.TaskListEvents.Input.Headers = .init()
+    ) async throws -> Operations.TaskListEvents.Output {
+        try await taskListEvents(Operations.TaskListEvents.Input(
+            path: path,
+            query: query,
+            headers: headers
         ))
     }
 }

@@ -5,6 +5,7 @@ import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { MetricsModule } from './core/metrics/metrics.module.js';
+import { OutboxModule } from './core/outbox/outbox.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { MaintenanceModule } from './core/settings/maintenance.module.js';
 import { SettingsModule } from './core/settings/settings.module.js';
@@ -17,6 +18,7 @@ import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { QueueDebugModule } from './modules/queue-debug/queue-debug.module.js';
+import { ReadStateModule } from './modules/read-state/read-state.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { ScheduledMessagesModule } from './modules/scheduled-messages/scheduled-messages.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
@@ -35,6 +37,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MetricsModule,
     PrismaModule,
     AuditModule,
+    OutboxModule,
     SettingsModule,
     MaintenanceModule,
     // The api only enqueues: no processor is a provider here (UL-254, worker.module.ts).
@@ -50,6 +53,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     HealthModule,
     MessagesModule,
     QueueDebugModule,
+    ReadStateModule,
     RealtimeModule,
     ScheduledMessagesModule,
     TasksModule,

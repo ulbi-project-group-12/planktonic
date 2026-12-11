@@ -6,6 +6,10 @@
 export const QUEUES = {
   /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
   debugPing: 'debug.ping',
+  /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
+  outboxRelay: 'outbox.relay',
+  /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
+  taskAssigned: 'task.assigned',
   /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
   scheduledMessages: 'messages.scheduled',
 } as const;

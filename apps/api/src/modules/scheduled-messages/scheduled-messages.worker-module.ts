@@ -3,6 +3,7 @@ import { AccessModule } from '../../core/access/access.module.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
+import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { RedisConnectionLifecycle } from '../../core/realtime/redis-connection.lifecycle.js';
 import { WorkerRealtimeBinding } from '../../core/realtime/worker-realtime.js';
@@ -23,7 +24,14 @@ import { ScheduledMessagesRepository } from './scheduled-messages.repository.js'
  * HTTP controllers and the Socket.IO gateway, which a worker has no use for.
  */
 @Module({
-  imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.scheduledMessages)],
+  imports: [
+    AccessModule,
+    MetricsModule,
+    // The per-user send limit counts a scheduled send like a typed one (UL-417); over it, a 429 is
+    // transient and the job retries.
+    RateLimitModule,
+    QueueModule.forFeature(QUEUES.scheduledMessages),
+  ],
   providers: [
     MessagesService,
     MessagesRepository,

@@ -17,6 +17,7 @@ const AUTHORlessTask = {
   key: 'WEB-3',
   number: 3,
   status: 'TODO',
+  column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
   version: 1,
   createdAt: '2026-12-07T09:00:00.000Z',
