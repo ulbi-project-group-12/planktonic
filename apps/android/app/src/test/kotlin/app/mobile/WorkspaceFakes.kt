@@ -39,6 +39,8 @@ class FakeWorkspaceDao : WorkspaceDao() {
         rows.value = bySlug.values.toList()
     }
 
+    override suspend fun slugOf(id: String): String? = rows.value.firstOrNull { it.id == id }?.slug
+
     override suspend fun nextPosition(): Int = (rows.value.maxOfOrNull { it.position } ?: -1) + 1
 }
 

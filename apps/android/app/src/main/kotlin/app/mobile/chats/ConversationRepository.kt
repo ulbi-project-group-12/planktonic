@@ -124,6 +124,11 @@ class ConversationRepository @Inject constructor(
         return OpenResult.Opened(channelId)
     }
 
+    /** `channel:removed`: the user lost these channels; they leave every workspace's list. */
+    suspend fun removeChannels(ids: List<String>) {
+        if (ids.isNotEmpty()) dao.deleteIds(ids)
+    }
+
     override suspend fun onSignOut() {
         dao.clear()
     }

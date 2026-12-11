@@ -18,6 +18,7 @@ fun rememberChatsHost(viewModel: ChatsViewModel): ChatsHost {
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val syncFailed by viewModel.syncFailed.collectAsStateWithLifecycle()
     val opened by viewModel.opened.collectAsStateWithLifecycle()
+    val connection by viewModel.connection.collectAsStateWithLifecycle()
     // ON_START after the first one: the first load already runs with the workspace.
     var started by remember { mutableStateOf(false) }
     LifecycleStartEffect(viewModel) {
@@ -30,6 +31,7 @@ fun rememberChatsHost(viewModel: ChatsViewModel): ChatsHost {
             refreshing = refreshing || sections == null,
             syncFailed = syncFailed,
             onRefresh = viewModel::refresh,
+            connection = connection,
         ),
         opened = opened,
         onOpenedHandled = viewModel::consumeOpened,

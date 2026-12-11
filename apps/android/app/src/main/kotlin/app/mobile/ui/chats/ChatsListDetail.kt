@@ -48,6 +48,8 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import app.mobile.R
 import app.mobile.data.local.ConversationKind
+import app.mobile.realtime.ConnectionState
+import app.mobile.ui.realtime.ConnectionBanner
 import kotlinx.serialization.Serializable
 
 /** One row of the conversation list (UL-516). [unread] is null while the server has no counts. */
@@ -77,6 +79,7 @@ data class ChatsUi(
     val refreshing: Boolean = false,
     val syncFailed: Boolean = false,
     val onRefresh: () -> Unit = {},
+    val connection: ConnectionState = ConnectionState.CONNECTED,
 ) {
     val rows: List<ChannelRow> get() = sections.flatMap { it.rows }
 }
@@ -112,6 +115,8 @@ fun ChatsListDetail(
     chats: ChatsUi,
     adaptiveInfo: WindowAdaptiveInfo,
     title: @Composable () -> Unit = { Text(stringResource(R.string.nav_chats)) },
+    conversation: (@Composable (channelId: String) -> Unit)? = null,
+    notice: @Composable () -> Unit = {},
 ) {
     val directive = calculatePaneScaffoldDirective(adaptiveInfo)
     // Two panes: the list stays visible, so the conversation has no back arrow.
@@ -124,13 +129,14 @@ fun ChatsListDetail(
         sceneStrategies = listOf(strategy),
         entryProvider = entryProvider {
             entry<ChannelListKey>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = { NoChannelSelected() })) {
-                ChannelListPane(chats, selectedId, onOpen = backStack::openChannel, title = title)
+                ChannelListPane(chats, selectedId, onOpen = backStack::openChannel, title = title, notice = notice)
             }
             entry<ChannelKey>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
                 ChannelPane(
                     channel = chats.rows.firstOrNull { it.id == key.id },
                     showBack = !twoPane,
                     onBack = { backStack.removeLastOrNull() },
+                    content = conversation?.let { feed -> @Composable { feed(key.id) } },
                 )
             }
         },
@@ -144,10 +150,13 @@ fun ChannelListPane(
     selectedId: String?,
     onOpen: (String) -> Unit,
     title: @Composable () -> Unit = { Text(stringResource(R.string.nav_chats)) },
+    notice: @Composable () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         // The title slot holds the workspace switcher (UL-515).
         TopAppBar(title = title)
+        ConnectionBanner(chats.connection)
+        notice()
         PullToRefreshBox(isRefreshing = chats.refreshing, onRefresh = chats.onRefresh, modifier = Modifier.fillMaxSize()) {
             // Always a list, even when empty, so that a pull works on every state.
             LazyColumn(Modifier.fillMaxSize()) {
@@ -235,7 +244,12 @@ private fun ChannelIcon(channel: ChannelRow) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelPane(channel: ChannelRow?, showBack: Boolean, onBack: () -> Unit) {
+fun ChannelPane(
+    channel: ChannelRow?,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    content: (@Composable () -> Unit)? = null,
+) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopAppBar(
             title = { Text(channel?.name ?: stringResource(R.string.chats_not_found), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -247,8 +261,8 @@ fun ChannelPane(channel: ChannelRow?, showBack: Boolean, onBack: () -> Unit) {
                 }
             },
         )
-        // The feed and the composer arrive with UL-517.
-        Message(stringResource(R.string.chats_feed_placeholder))
+        // The feed and the composer (UL-517); a placeholder where none is given (previews, tests).
+        if (content != null) content() else Message(stringResource(R.string.chats_feed_placeholder))
     }
 }
 

@@ -71,6 +71,10 @@ class FakeConversationDao : ConversationDao() {
         rows.value = emptyList()
     }
 
+    override suspend fun deleteIds(ids: List<String>) {
+        rows.value = rows.value.filterNot { it.id in ids }
+    }
+
     override suspend fun insert(conversations: List<ConversationEntity>) {
         val byKey = rows.value.associateBy { it.workspaceSlug to it.id }.toMutableMap()
         conversations.forEach { byKey[it.workspaceSlug to it.id] = it }
