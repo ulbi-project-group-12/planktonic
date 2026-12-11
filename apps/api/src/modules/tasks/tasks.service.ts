@@ -104,6 +104,16 @@ export class TasksService {
    * the same 404 as a number nobody took yet.
    */
   async getTask(slug: string, key: string, taskKey: string, userId: string): Promise<TaskResponse> {
+    const { user, task } = await this.requireReadableTask(slug, key, taskKey, userId);
+    return TaskResponseSchema.parse(await this.toDetailedResponse(task, user));
+  }
+
+  /**
+   * The task of the route as the user may read it, or the route's error: 404 for an invisible
+   * project or a missing task, 403 without the task read right. Shared by the card and its
+   * history (UL-282), so both answer an outsider exactly the same way.
+   */
+  async requireReadableTask(slug: string, key: string, taskKey: string, userId: string) {
     const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
     if (
       !(await this.access.can(user, 'project.task.read', {
@@ -116,7 +126,7 @@ export class TasksService {
     const number = this.taskNumberForProject(project.key, taskKey);
     const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
-    return TaskResponseSchema.parse(await this.toDetailedResponse(task, user));
+    return { user, task };
   }
 
   /**

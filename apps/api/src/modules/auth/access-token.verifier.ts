@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { z } from 'zod';
+import type { ImpersonationActor } from '../../core/access/actor-context.js';
 import type { Env } from '../../core/config/env.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 import type { AuthenticatedUser } from './auth.request.js';
 import { SessionRepository } from './session/session.repository.js';
 
@@ -16,6 +18,8 @@ const accessTokenClaims = z.object({
 export interface VerifiedAccess {
   user: AuthenticatedUser;
   sessionId: string;
+  /** Set for an impersonation session (UL-550): who really acts. */
+  impersonation: ImpersonationActor | null;
 }
 
 /**
@@ -30,6 +34,7 @@ export class AccessTokenVerifier {
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env>,
     private readonly sessionRepository: SessionRepository,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -62,10 +67,22 @@ export class AccessTokenVerifier {
     const user = session.user;
     if (user.deactivatedAt !== null) return null;
 
+    // ADR-0007 §7.9: the switch (env, or the setting that can only turn it off) and everything the
+    // impersonation hangs on are checked on every request and handshake; failing, it is a 401.
+    let impersonation: ImpersonationActor | null = null;
+    if (session.impersonation) {
+      const { id, adminUserId, parentSessionId, live } = session.impersonation;
+      if (!live || !id || !parentSessionId || !this.settings.get('impersonation.enabled')) {
+        return null;
+      }
+      impersonation = { id, adminUserId, parentSessionId };
+    }
+
     const { id, name, email, tz, locale, emailVerifiedAt } = user;
     return {
       user: { id, name, email, tz, locale, emailVerified: emailVerifiedAt !== null },
       sessionId: session.id,
+      impersonation,
     };
   }
 }
