@@ -4,6 +4,7 @@ import { WsRole } from '../../generated/prisma/enums.js';
 import type { AccessRepository } from './access.repository.js';
 import { AccessService, type MessageSendFacts, type Permission } from './access.service.js';
 import { platformRoles } from './platform-permissions.js';
+import { ActorContext } from './actor-context.js';
 
 const { OWNER, ADMIN, MEMBER } = WsRole;
 const user = { id: 'actor' };
@@ -34,22 +35,78 @@ describe('AccessService', () => {
 
   describe('platformAccess (ADR-0007 §2)', () => {
     const twoFactorOn = new Date('2026-12-01T00:00:00Z');
+    const sessionId = 'session';
+    const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
 
-    it('grants every platform permission to PLATFORM_ADMIN with 2FA on', async () => {
+    it('grants every platform permission to PLATFORM_ADMIN with 2FA on in Admin Mode', async () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: 'PLATFORM_ADMIN',
         totpEnabledAt: twoFactorOn,
+        adminModeUntil: inAnHour(),
       });
       for (const permission of Object.keys(platformRoles)) {
-        await expect(service.platformAccess(user, permission)).resolves.toBe('granted');
+        await expect(service.platformAccess(user, permission, { sessionId })).resolves.toBe(
+          'granted',
+        );
       }
-      expect(repository.findPlatformAccount).toHaveBeenCalledWith(user.id);
+      expect(repository.findPlatformAccount).toHaveBeenCalledWith(user.id, sessionId);
+    });
+
+    it('asks for Admin Mode when the session never opened it (ADR-0007 §4)', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: twoFactorOn,
+        adminModeUntil: null,
+      });
+      await expect(
+        service.platformAccess(user, 'platform.settings.read', { sessionId }),
+      ).resolves.toBe('admin_mode_required');
+    });
+
+    it('asks for Admin Mode again once the hour is over', async () => {
+      vi.useFakeTimers({ now: new Date('2026-12-10T10:00:00Z') });
+      try {
+        repository.findPlatformAccount.mockResolvedValue({
+          platformRole: 'PLATFORM_ADMIN',
+          totpEnabledAt: twoFactorOn,
+          adminModeUntil: new Date('2026-12-10T11:00:00Z'),
+        });
+        await expect(
+          service.platformAccess(user, 'platform.settings.read', { sessionId }),
+        ).resolves.toBe('granted');
+        vi.setSystemTime(new Date('2026-12-10T11:00:00Z'));
+        await expect(
+          service.platformAccess(user, 'platform.settings.read', { sessionId }),
+        ).resolves.toBe('admin_mode_required');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('lets the mode routes through without Admin Mode, but never without 2FA', async () => {
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: twoFactorOn,
+        adminModeUntil: null,
+      });
+      await expect(
+        service.platformAccess(user, 'platform.admin_mode', { sessionId, adminMode: 'optional' }),
+      ).resolves.toBe('granted');
+      repository.findPlatformAccount.mockResolvedValue({
+        platformRole: 'PLATFORM_ADMIN',
+        totpEnabledAt: null,
+        adminModeUntil: null,
+      });
+      await expect(
+        service.platformAccess(user, 'platform.admin_mode', { sessionId, adminMode: 'optional' }),
+      ).resolves.toBe('two_factor_required');
     });
 
     it('hides the route from an ordinary or deactivated account', async () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: null,
         totpEnabledAt: twoFactorOn,
+        adminModeUntil: inAnHour(),
       });
       await expect(service.platformAccess(user, 'platform.settings.read')).resolves.toBe('hidden');
       // The repository answers null for a deactivated account (P-2).
@@ -67,6 +124,7 @@ describe('AccessService', () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: 'PLATFORM_ADMIN',
         totpEnabledAt: null,
+        adminModeUntil: inAnHour(),
       });
       await expect(service.platformAccess(user, 'platform.settings.read')).resolves.toBe(
         'two_factor_required',
@@ -77,6 +135,7 @@ describe('AccessService', () => {
       repository.findPlatformAccount.mockResolvedValue({
         platformRole: 'PLATFORM_ADMIN',
         totpEnabledAt: twoFactorOn,
+        adminModeUntil: inAnHour(),
       });
       await expect(service.can(user, 'workspace.read', scope)).resolves.toBe(false);
       await expect(service.can(user, 'channel.read', { channelId: 'channel' })).resolves.toBe(
@@ -622,6 +681,80 @@ describe('AccessService', () => {
       'a',
       'b',
     ]);
-    expect(repository.listReadableChannelIds).toHaveBeenCalledWith(user.id, workspaceId, 'project');
+    expect(repository.listReadableChannelIds).toHaveBeenCalledWith(
+      user.id,
+      workspaceId,
+      'project',
+      false,
+    );
+  });
+
+  describe('an impersonation session (UL-550, ADR-0007 §7.4, §7.7)', () => {
+    const impersonation = { id: 'imp', adminUserId: 'admin', parentSessionId: 'parent' };
+    const channel = { id: 'channel', workspaceId, projectId: 'project' } as const;
+    const asSupport = <T>(work: () => Promise<T>) => ActorContext.run(work, impersonation);
+
+    it('reads a PUBLIC channel as the user does, never PRIVATE, DM or GROUP', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(OWNER);
+      repository.findProjectRole.mockResolvedValue('MEMBER');
+      repository.findChannelRole.mockResolvedValue('ADMIN');
+      await asSupport(async () => {
+        await expect(
+          service.can(user, 'channel.read', { channel: { ...channel, type: 'PUBLIC' } }),
+        ).resolves.toBe(true);
+        for (const type of ['PRIVATE', 'DM', 'GROUP'] as const) {
+          await expect(
+            service.can(user, 'channel.read', { channel: { ...channel, type } }),
+          ).resolves.toBe(false);
+        }
+      });
+      // Outside the impersonation the same OWNER reads the PRIVATE channel.
+      await expect(
+        service.can(user, 'channel.read', { channel: { ...channel, type: 'PRIVATE' } }),
+      ).resolves.toBe(true);
+    });
+
+    it('answers 404 for a PRIVATE channel', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(OWNER);
+      repository.findChannel.mockResolvedValue({
+        ...channel,
+        type: 'PRIVATE',
+        name: 'ops',
+        description: '',
+        archivedAt: null,
+      });
+      await asSupport(async () => {
+        await expect(service.assertCanRead(user, 'channel')).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      });
+    });
+
+    it('inherits no right beyond reading, a workspace OWNER included', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(OWNER);
+      await asSupport(async () => {
+        for (const permission of [
+          'workspace.update',
+          'workspace.invite.create',
+          'workspace.member.remove',
+          'project.create',
+          'workspace.create',
+        ] as Permission[]) {
+          await expect(service.can(user, permission, scope)).resolves.toBe(false);
+        }
+        await expect(service.can(user, 'workspace.read', scope)).resolves.toBe(true);
+      });
+    });
+
+    it('lists PUBLIC channels only', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+      await asSupport(() => service.listReadableChannelIds(user, workspaceId));
+      expect(repository.listReadableChannelIds).toHaveBeenCalledWith(
+        user.id,
+        workspaceId,
+        undefined,
+        true,
+      );
+    });
   });
 });

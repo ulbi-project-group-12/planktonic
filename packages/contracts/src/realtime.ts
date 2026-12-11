@@ -237,6 +237,23 @@ export const PinRemovedEvent = z.object({
 export type PinRemovedEvent = z.infer<typeof PinRemovedEvent>;
 
 /**
+ * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
+ * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
+ * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
+ */
+export const ACCOUNT_IMPERSONATION_EVENT = 'account:impersonation';
+
+export const AccountImpersonationEvent = z.object({
+  impersonationId: z.uuid(),
+  state: z.enum(['started', 'ended']),
+  reason: z.string(),
+  ticketRef: z.string(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type AccountImpersonationEvent = z.infer<typeof AccountImpersonationEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -250,6 +267,7 @@ export interface ServerToClientEvents {
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
   [PIN_ADDED_EVENT]: (event: PinAddedEvent) => void;
   [PIN_REMOVED_EVENT]: (event: PinRemovedEvent) => void;
+  [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

@@ -5,10 +5,11 @@ import { JwtService } from '@nestjs/jwt';
 import type { Locale } from '@app/contracts';
 import type { Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
 import { SessionClient } from './session-client.js';
 import { type CreateSessionData, SessionRepository } from './session.repository.js';
 
-const REFRESH_TTL_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface IssuedSession {
   accessToken: string;
@@ -23,7 +24,7 @@ export interface PreparedSession extends IssuedSession {
 
 /**
  * Starts a device session for a user who has just proved who they are: a sessions row with the
- * refresh token's hash, a 7-day refresh token for the cookie and a 15-minute access token. Every
+ * refresh token's hash, a refresh token living `session.refresh_ttl_days` (7 by default) for the cookie and a 15-minute access token. Every
  * sign-in method (password, email link) ends here, so refresh, logout and the guard see one kind
  * of session.
  */
@@ -33,6 +34,7 @@ export class SessionIssuer {
     private readonly sessionRepository: SessionRepository,
     private readonly jwt: JwtService,
     private readonly config: ConfigService<Env>,
+    private readonly settings: SettingsService,
   ) {}
 
   /** Throws 503 when the signing secrets are missing; callers check this before any work. */
@@ -43,6 +45,19 @@ export class SessionIssuer {
       throw apiError(503, 'service.unavailable', { message: 'Login is unavailable' });
     }
     return { accessSecret, refreshSecret };
+  }
+
+  /**
+   * The access token of an impersonation session (UL-550, ADR-0007 §7.1): it lives exactly as long
+   * as the session (at most 30 minutes) and no refresh token exists for it, so it can never be
+   * extended. The verifier still checks the session, the parent and the switch on every request.
+   */
+  signImpersonationAccess(userId: string, sessionId: string, expiresAt: Date): Promise<string> {
+    const { accessSecret } = this.secrets();
+    return this.jwt.signAsync(
+      { sub: userId, sid: sessionId, exp: Math.floor(expiresAt.getTime() / 1000) },
+      { secret: accessSecret, algorithm: 'HS256' },
+    );
   }
 
   /** `fillLocale`: saved with the session for an account that has no language yet (UL-451). */
@@ -147,7 +162,7 @@ export class SessionIssuer {
     const { accessSecret, refreshSecret } = this.secrets();
     const sessionId = randomUUID();
     const jti = randomUUID();
-    const expiresAt = new Date(Date.now() + REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + this.settings.get('session.refresh_ttl_days') * DAY_MS);
 
     const refreshToken = await this.jwt.signAsync(
       { sub: userId, sid: sessionId, jti, exp: Math.floor(expiresAt.getTime() / 1000) },
