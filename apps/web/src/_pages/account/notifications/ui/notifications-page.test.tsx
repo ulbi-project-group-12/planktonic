@@ -30,7 +30,7 @@ describe('NotificationSettingsPage: Telegram', () => {
     renderWithApi(<NotificationSettingsPage />, { locale: 'en' });
 
     expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
-    expect(screen.getByText(/^Not linked/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Not linked/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Link Telegram' }));
 
     const open = await screen.findByRole('link', { name: 'Open Telegram' });
