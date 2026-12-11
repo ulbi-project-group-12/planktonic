@@ -25,6 +25,8 @@ model Message {
   sourceTasks Task[]       @relation("TaskSourceMessage")
   /// Files sent with the message (UL-263).
   attachments Attachment[]
+  /// The people this message mentions (UL-234).
+  mentions    Mention[]
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])

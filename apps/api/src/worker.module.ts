@@ -5,11 +5,12 @@ import { AuditModule } from './core/audit/audit.module.js';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
-import { outboxQueues } from './core/outbox/outbox-events.js';
+import { MetricsModule } from './core/metrics/metrics.module.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
 import { OutboxRelayService } from './core/outbox/outbox-relay.service.js';
 import { OutboxModule } from './core/outbox/outbox.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { QueueMetrics } from './core/queue/queue-metrics.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { WorkerRealtimeModule } from './core/realtime/worker-realtime.module.js';
@@ -37,6 +38,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     appConfigModule(),
     InstanceModule,
     LoggingModule,
+    MetricsModule,
     PrismaModule,
     OutboxModule,
     WorkerRealtimeModule,
@@ -46,10 +48,9 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     DiscoveryModule,
     QueueModule.forRoot('worker'),
     StorageModule,
-    // Every queue the outbox relay writes to (UL-256), plus the ones processed here.
-    QueueModule.forFeature(
-      ...new Set([QUEUES.debugPing, QUEUES.outboxRelay, QUEUES.filesProcess, ...outboxQueues()]),
-    ),
+    // Every queue: QueueMetrics counts each one (UL-258), and the outbox relay writes to its
+    // targets (UL-256), processed here or not.
+    QueueModule.forFeature(...Object.values(QUEUES)),
   ],
   providers: [
     WorkerMaintenance,
@@ -60,6 +61,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // Image previews (UL-266).
     FilesRepository,
     FilePreviewProcessor,
+    QueueMetrics,
   ],
 })
 export class WorkerModule {}

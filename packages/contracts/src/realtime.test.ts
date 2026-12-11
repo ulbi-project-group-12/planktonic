@@ -17,6 +17,8 @@ import {
   MessageNewEvent,
   MessageUpdatedEvent,
   SERVER_TO_CLIENT_EVENT_SCHEMAS,
+  READ_UPDATED_EVENT,
+  ReadUpdatedEvent,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   SocketConnectErrorData,
@@ -251,6 +253,11 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         CHANNEL_CHANGED_EVENT,
         CHANNEL_UPDATED_EVENT,
         FILE_READY_EVENT,
+        'account:impersonation',
+        'task:created',
+        'task:updated',
+        READ_UPDATED_EVENT,
+        'mention:new',
       ].sort(),
     );
   });
@@ -262,5 +269,29 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
     };
     expect(SERVER_TO_CLIENT_EVENT_SCHEMAS[CHANNEL_UPDATED_EVENT].parse(event)).toEqual(event);
     expect(SERVER_TO_CLIENT_EVENT_SCHEMAS[CHANNEL_UPDATED_EVENT].safeParse({}).success).toBe(false);
+  });
+});
+
+describe('ReadUpdatedEvent', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+
+  it('is named read:updated and carries the stored pointer (UL-230)', () => {
+    expect(READ_UPDATED_EVENT).toBe('read:updated');
+    expect(ReadUpdatedEvent.parse({ channelId, lastReadSeq: '50', mentionCount: 1 })).toEqual({
+      channelId,
+      lastReadSeq: '50',
+      mentionCount: 1,
+    });
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: 50, mentionCount: 0 }).success,
+    ).toBe(false);
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId: 'nope', lastReadSeq: '1', mentionCount: 0 }).success,
+    ).toBe(false);
+    // UL-236: the mentions left above the pointer ride along; an older api may still omit them.
+    expect(ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50' }).success).toBe(true);
+    expect(
+      ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50', mentionCount: -1 }).success,
+    ).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import {
 } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { markOwnMessageRead } from '../read-state/read-state.repository.js';
 
 export interface MessageRow {
   id: string;
@@ -30,6 +31,18 @@ export interface MessageRow {
 export interface CreateMessageRowResult {
   row: MessageRow;
   created: boolean;
+  /** Who got a `mentions` row in this insert (UL-234); empty or absent for a retry. */
+  mentionedUserIds?: string[];
+}
+
+/**
+ * The mentions of a new message (UL-234): the candidate ids read from its body, without the
+ * author, and the access rule that keeps only those who may read the channel, decided inside the
+ * insert transaction with its client.
+ */
+export interface MessageMentions {
+  userIds: readonly string[];
+  filterReaders: (tx: Prisma.TransactionClient, userIds: readonly string[]) => Promise<string[]>;
 }
 
 export type CreateMessageRepositoryResult =
@@ -114,7 +127,7 @@ type CreateTxResult =
   | { status: 'missing' }
   | { status: 'forbidden' }
   | { status: 'attachment_invalid' }
-  | { status: 'created'; row: MessageRow };
+  | { status: 'created'; row: MessageRow; mentionedUserIds: string[] };
 
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
@@ -177,6 +190,9 @@ export class MessagesRepository {
    * evaluated, so removing the author from the workspace, project, or channel cannot slip between
    * the controller-time check and the insert. Returns null when the channel does not exist and
    * `'forbidden'` when the locked facts deny the send.
+   *
+   * `mentions` (UL-234): a `mentions` row for each candidate who may read the channel, in the same
+   * transaction, so a message never commits without its mentions or the other way round.
    */
   async create(
     channelId: string,
@@ -184,6 +200,7 @@ export class MessagesRepository {
     clientMsgId: string,
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
+    mentions?: MessageMentions,
     attachmentIds: readonly string[] = [],
   ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
@@ -222,12 +239,29 @@ export class MessagesRepository {
             data: attachmentIds.map((fileId) => ({ fileId, messageId: row.id })),
           });
         }
-        return { status: 'created', row };
+        // A person's own message is never unread to them (UL-229).
+        await markOwnMessageRead(tx, authorId, channelId, seq);
+        const mentionedUserIds =
+          mentions === undefined || mentions.userIds.length === 0
+            ? []
+            : await mentions.filterReaders(tx, mentions.userIds);
+        if (mentionedUserIds.length > 0) {
+          await tx.mention.createMany({
+            data: mentionedUserIds.map((userId) => ({
+              userId,
+              messageId: row.id,
+              channelId: row.channelId,
+              seq,
+              kind: 'USER' as const,
+            })),
+          });
+        }
+        return { status: 'created', row, mentionedUserIds };
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
       if (outcome.status === 'attachment_invalid') return 'attachment_invalid';
-      return { row: outcome.row, created: true };
+      return { row: outcome.row, created: true, mentionedUserIds: outcome.mentionedUserIds };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;
