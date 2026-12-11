@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ScheduledMessagesSendNow201AttachmentsItem } from './scheduledMessagesSendNow201AttachmentsItem';
 import type { ScheduledMessagesSendNow201Forwarded } from './scheduledMessagesSendNow201Forwarded';
 import type { ScheduledMessagesSendNow201TasksItem } from './scheduledMessagesSendNow201TasksItem';
 import type { ScheduledMessagesSendNow201Thread } from './scheduledMessagesSendNow201Thread';
@@ -40,5 +41,6 @@ export type ScheduledMessagesSendNow201 = {
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: ScheduledMessagesSendNow201Thread;
+  attachments?: ScheduledMessagesSendNow201AttachmentsItem[];
   forwarded?: ScheduledMessagesSendNow201Forwarded;
 };

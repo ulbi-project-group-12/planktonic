@@ -54,6 +54,34 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PUT /api/admin/settings/{key}`.
     /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)`.
     func adminUpdateSetting(_ input: Operations.AdminUpdateSetting.Input) async throws -> Operations.AdminUpdateSetting.Output
+    /// Sign in with an Apple identity token
+    ///
+    /// Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/post(Auth_appleSignIn)`.
+    func authAppleSignIn(_ input: Operations.AuthAppleSignIn.Input) async throws -> Operations.AuthAppleSignIn.Output
+    /// Finish Sign in with Apple on Android
+    ///
+    /// Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/complete/post(Auth_appleAndroidComplete)`.
+    func authAppleAndroidComplete(_ input: Operations.AuthAppleAndroidComplete.Input) async throws -> Operations.AuthAppleAndroidComplete.Output
+    /// Start Sign in with Apple on Android
+    ///
+    /// Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/start`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/start/post(Auth_appleAndroidStart)`.
+    func authAppleAndroidStart(_ input: Operations.AuthAppleAndroidStart.Input) async throws -> Operations.AuthAppleAndroidStart.Output
+    /// Get a nonce for Sign in with Apple
+    ///
+    /// A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/nonce/post(Auth_appleNonce)`.
+    func authAppleNonce(_ input: Operations.AuthAppleNonce.Input) async throws -> Operations.AuthAppleNonce.Output
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
@@ -84,7 +112,7 @@ public protocol APIProtocol: Sendable {
     func authGithubCallback(_ input: Operations.AuthGithubCallback.Input) async throws -> Operations.AuthGithubCallback.Output
     /// Spend the sign-in ticket
     ///
-    /// The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+    /// The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
     ///
     /// - Remark: HTTP `POST /api/auth/github/complete`.
     /// - Remark: Generated from `#/paths//api/auth/github/complete/post(Auth_githubComplete)`.
@@ -103,6 +131,34 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/github/link/complete`.
     /// - Remark: Generated from `#/paths//api/auth/github/link/complete/post(Auth_completeGithubLink)`.
     func authCompleteGithubLink(_ input: Operations.AuthCompleteGithubLink.Input) async throws -> Operations.AuthCompleteGithubLink.Output
+    /// Finish sign-in with GitHub in a native app
+    ///
+    /// Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/complete/post(Auth_completeGithubNative)`.
+    func authCompleteGithubNative(_ input: Operations.AuthCompleteGithubNative.Input) async throws -> Operations.AuthCompleteGithubNative.Output
+    /// Start sign-in with GitHub from a native app
+    ///
+    /// Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/start`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/start/post(Auth_startGithubNative)`.
+    func authStartGithubNative(_ input: Operations.AuthStartGithubNative.Input) async throws -> Operations.AuthStartGithubNative.Output
+    /// Sign in with a Google ID token
+    ///
+    /// Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google`.
+    /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)`.
+    func authGoogleSignIn(_ input: Operations.AuthGoogleSignIn.Input) async throws -> Operations.AuthGoogleSignIn.Output
+    /// Get a nonce for sign-in with Google
+    ///
+    /// A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)`.
+    func authGoogleNonce(_ input: Operations.AuthGoogleNonce.Input) async throws -> Operations.AuthGoogleNonce.Output
     /// The current impersonation session
     ///
     /// - Remark: HTTP `GET /api/auth/impersonation`.
@@ -265,6 +321,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/config/mobile`.
     /// - Remark: Generated from `#/paths//api/config/mobile/get(Config_mobile)`.
     func configMobile(_ input: Operations.ConfigMobile.Input) async throws -> Operations.ConfigMobile.Output
+    /// - Remark: HTTP `POST /api/files/sign`.
+    /// - Remark: Generated from `#/paths//api/files/sign/post(Files_sign)`.
+    func filesSign(_ input: Operations.FilesSign.Input) async throws -> Operations.FilesSign.Output
+    /// - Remark: HTTP `POST /api/files/upload-url`.
+    /// - Remark: Generated from `#/paths//api/files/upload-url/post(Files_createUploadUrl)`.
+    func filesCreateUploadUrl(_ input: Operations.FilesCreateUploadUrl.Input) async throws -> Operations.FilesCreateUploadUrl.Output
+    /// - Remark: HTTP `POST /api/files/{fileId}/complete`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/complete/post(Files_complete)`.
+    func filesComplete(_ input: Operations.FilesComplete.Input) async throws -> Operations.FilesComplete.Output
+    /// - Remark: HTTP `GET /api/files/{fileId}/download`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/download/get(Files_download)`.
+    func filesDownload(_ input: Operations.FilesDownload.Input) async throws -> Operations.FilesDownload.Output
     /// - Remark: HTTP `GET /api/health`.
     /// - Remark: Generated from `#/paths//api/health/get(Health_live)`.
     func healthLive(_ input: Operations.HealthLive.Input) async throws -> Operations.HealthLive.Output
@@ -286,6 +354,26 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/invites/{inviteId}/revoke`.
     /// - Remark: Generated from `#/paths//api/invites/{inviteId}/revoke/post(Invite_revoke)`.
     func inviteRevoke(_ input: Operations.InviteRevoke.Input) async throws -> Operations.InviteRevoke.Output
+    /// The VAPID public key browsers subscribe with
+    ///
+    /// - Remark: HTTP `GET /api/push/config`.
+    /// - Remark: Generated from `#/paths//api/push/config/get(Push_config)`.
+    func pushConfig(_ input: Operations.PushConfig.Input) async throws -> Operations.PushConfig.Output
+    /// Save this browser's push subscription
+    ///
+    /// - Remark: HTTP `PUT /api/push/subscriptions`.
+    /// - Remark: Generated from `#/paths//api/push/subscriptions/put(Push_subscribe)`.
+    func pushSubscribe(_ input: Operations.PushSubscribe.Input) async throws -> Operations.PushSubscribe.Output
+    /// Send a test notification to the user's subscribed browsers
+    ///
+    /// - Remark: HTTP `POST /api/push/test`.
+    /// - Remark: Generated from `#/paths//api/push/test/post(Push_test)`.
+    func pushTest(_ input: Operations.PushTest.Input) async throws -> Operations.PushTest.Output
+    /// Forget this browser's push subscription
+    ///
+    /// - Remark: HTTP `POST /api/push/unsubscribe`.
+    /// - Remark: Generated from `#/paths//api/push/unsubscribe/post(Push_unsubscribe)`.
+    func pushUnsubscribe(_ input: Operations.PushUnsubscribe.Input) async throws -> Operations.PushUnsubscribe.Output
     /// - Remark: HTTP `GET /api/scheduled-messages`.
     /// - Remark: Generated from `#/paths//api/scheduled-messages/get(ScheduledMessages_list)`.
     func scheduledMessagesList(_ input: Operations.ScheduledMessagesList.Input) async throws -> Operations.ScheduledMessagesList.Output
@@ -303,6 +391,35 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/users/me`.
     /// - Remark: Generated from `#/paths//api/users/me/patch(Users_updateMe)`.
     func usersUpdateMe(_ input: Operations.UsersUpdateMe.Input) async throws -> Operations.UsersUpdateMe.Output
+    /// Read "do not disturb" of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/get(Dnd_get)`.
+    func dndGet(_ input: Operations.DndGet.Input) async throws -> Operations.DndGet.Output
+    /// Switch "do not disturb" on for a period
+    ///
+    /// Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/put(Dnd_set)`.
+    func dndSet(_ input: Operations.DndSet.Input) async throws -> Operations.DndSet.Output
+    /// Switch "do not disturb" off
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
+    func dndClear(_ input: Operations.DndClear.Input) async throws -> Operations.DndClear.Output
+    /// Read the working hours of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/get(WorkHours_get)`.
+    func workHoursGet(_ input: Operations.WorkHoursGet.Input) async throws -> Operations.WorkHoursGet.Output
+    /// Set or clear the working hours of the current user
+    ///
+    /// Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/put(WorkHours_set)`.
+    func workHoursSet(_ input: Operations.WorkHoursSet.Input) async throws -> Operations.WorkHoursSet.Output
     /// List the current user’s workspaces
     ///
     /// - Remark: HTTP `GET /api/workspaces`.
@@ -368,6 +485,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/workspaces/{slug}/channels/{channelId}/members/{userId}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/channels/{channelId}/members/{userId}/delete(Channel_removeMember)`.
     func channelRemoveMember(_ input: Operations.ChannelRemoveMember.Input) async throws -> Operations.ChannelRemoveMember.Output
+    /// Get a join token for the channel's voice room
+    ///
+    /// A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/channels/{channelId}/voice/token`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/channels/{channelId}/voice/token/post(Voice_createToken)`.
+    func voiceCreateToken(_ input: Operations.VoiceCreateToken.Input) async throws -> Operations.VoiceCreateToken.Output
     /// List direct messages
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/direct-messages`.
@@ -413,6 +537,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/members/{userId}/role`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/members/{userId}/role/patch(Workspace_changeMemberRole)`.
     func workspaceChangeMemberRole(_ input: Operations.WorkspaceChangeMemberRole.Input) async throws -> Operations.WorkspaceChangeMemberRole.Output
+    /// List the workspace members who are online now
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/presence`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/presence/get(Workspace_getPresence)`.
+    func workspaceGetPresence(_ input: Operations.WorkspaceGetPresence.Input) async throws -> Operations.WorkspaceGetPresence.Output
     /// List accessible workspace projects
     ///
     /// Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
@@ -457,6 +586,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
     func boardColumnList(_ input: Operations.BoardColumnList.Input) async throws -> Operations.BoardColumnList.Output
+    /// List the decisions of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/get(Decision_list)`.
+    func decisionList(_ input: Operations.DecisionList.Input) async throws -> Operations.DecisionList.Output
+    /// Save a message as a decision of the project
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/post(Decision_create)`.
+    func decisionCreate(_ input: Operations.DecisionCreate.Input) async throws -> Operations.DecisionCreate.Output
+    /// Get a decision by its id
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
+    func decisionGetById(_ input: Operations.DecisionGetById.Input) async throws -> Operations.DecisionGetById.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -487,6 +631,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events/get(Task_listEvents)`.
     func taskListEvents(_ input: Operations.TaskListEvents.Input) async throws -> Operations.TaskListEvents.Output
+    /// Search messages
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/search/messages/get(Search_messages)`.
+    func searchMessages(_ input: Operations.SearchMessages.Input) async throws -> Operations.SearchMessages.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -592,6 +741,60 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// Sign in with an Apple identity token
+    ///
+    /// Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/post(Auth_appleSignIn)`.
+    public func authAppleSignIn(
+        headers: Operations.AuthAppleSignIn.Input.Headers = .init(),
+        body: Operations.AuthAppleSignIn.Input.Body
+    ) async throws -> Operations.AuthAppleSignIn.Output {
+        try await authAppleSignIn(Operations.AuthAppleSignIn.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Finish Sign in with Apple on Android
+    ///
+    /// Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/complete/post(Auth_appleAndroidComplete)`.
+    public func authAppleAndroidComplete(
+        headers: Operations.AuthAppleAndroidComplete.Input.Headers = .init(),
+        body: Operations.AuthAppleAndroidComplete.Input.Body
+    ) async throws -> Operations.AuthAppleAndroidComplete.Output {
+        try await authAppleAndroidComplete(Operations.AuthAppleAndroidComplete.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start Sign in with Apple on Android
+    ///
+    /// Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/start`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/start/post(Auth_appleAndroidStart)`.
+    public func authAppleAndroidStart(
+        headers: Operations.AuthAppleAndroidStart.Input.Headers = .init(),
+        body: Operations.AuthAppleAndroidStart.Input.Body
+    ) async throws -> Operations.AuthAppleAndroidStart.Output {
+        try await authAppleAndroidStart(Operations.AuthAppleAndroidStart.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get a nonce for Sign in with Apple
+    ///
+    /// A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/nonce/post(Auth_appleNonce)`.
+    public func authAppleNonce(headers: Operations.AuthAppleNonce.Input.Headers = .init()) async throws -> Operations.AuthAppleNonce.Output {
+        try await authAppleNonce(Operations.AuthAppleNonce.Input(headers: headers))
+    }
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
@@ -642,7 +845,7 @@ extension APIProtocol {
     }
     /// Spend the sign-in ticket
     ///
-    /// The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+    /// The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
     ///
     /// - Remark: HTTP `POST /api/auth/github/complete`.
     /// - Remark: Generated from `#/paths//api/auth/github/complete/post(Auth_githubComplete)`.
@@ -678,6 +881,60 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// Finish sign-in with GitHub in a native app
+    ///
+    /// Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/complete/post(Auth_completeGithubNative)`.
+    public func authCompleteGithubNative(
+        headers: Operations.AuthCompleteGithubNative.Input.Headers = .init(),
+        body: Operations.AuthCompleteGithubNative.Input.Body
+    ) async throws -> Operations.AuthCompleteGithubNative.Output {
+        try await authCompleteGithubNative(Operations.AuthCompleteGithubNative.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start sign-in with GitHub from a native app
+    ///
+    /// Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/start`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/start/post(Auth_startGithubNative)`.
+    public func authStartGithubNative(
+        headers: Operations.AuthStartGithubNative.Input.Headers = .init(),
+        body: Operations.AuthStartGithubNative.Input.Body
+    ) async throws -> Operations.AuthStartGithubNative.Output {
+        try await authStartGithubNative(Operations.AuthStartGithubNative.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Sign in with a Google ID token
+    ///
+    /// Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google`.
+    /// - Remark: Generated from `#/paths//api/auth/google/post(Auth_googleSignIn)`.
+    public func authGoogleSignIn(
+        headers: Operations.AuthGoogleSignIn.Input.Headers = .init(),
+        body: Operations.AuthGoogleSignIn.Input.Body
+    ) async throws -> Operations.AuthGoogleSignIn.Output {
+        try await authGoogleSignIn(Operations.AuthGoogleSignIn.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get a nonce for sign-in with Google
+    ///
+    /// A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+    ///
+    /// - Remark: HTTP `POST /api/auth/google/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/google/nonce/post(Auth_googleNonce)`.
+    public func authGoogleNonce(headers: Operations.AuthGoogleNonce.Input.Headers = .init()) async throws -> Operations.AuthGoogleNonce.Output {
+        try await authGoogleNonce(Operations.AuthGoogleNonce.Input(headers: headers))
     }
     /// The current impersonation session
     ///
@@ -1081,6 +1338,52 @@ extension APIProtocol {
     public func configMobile(headers: Operations.ConfigMobile.Input.Headers = .init()) async throws -> Operations.ConfigMobile.Output {
         try await configMobile(Operations.ConfigMobile.Input(headers: headers))
     }
+    /// - Remark: HTTP `POST /api/files/sign`.
+    /// - Remark: Generated from `#/paths//api/files/sign/post(Files_sign)`.
+    public func filesSign(
+        headers: Operations.FilesSign.Input.Headers = .init(),
+        body: Operations.FilesSign.Input.Body
+    ) async throws -> Operations.FilesSign.Output {
+        try await filesSign(Operations.FilesSign.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /api/files/upload-url`.
+    /// - Remark: Generated from `#/paths//api/files/upload-url/post(Files_createUploadUrl)`.
+    public func filesCreateUploadUrl(
+        headers: Operations.FilesCreateUploadUrl.Input.Headers = .init(),
+        body: Operations.FilesCreateUploadUrl.Input.Body
+    ) async throws -> Operations.FilesCreateUploadUrl.Output {
+        try await filesCreateUploadUrl(Operations.FilesCreateUploadUrl.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /api/files/{fileId}/complete`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/complete/post(Files_complete)`.
+    public func filesComplete(
+        path: Operations.FilesComplete.Input.Path,
+        headers: Operations.FilesComplete.Input.Headers = .init()
+    ) async throws -> Operations.FilesComplete.Output {
+        try await filesComplete(Operations.FilesComplete.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /api/files/{fileId}/download`.
+    /// - Remark: Generated from `#/paths//api/files/{fileId}/download/get(Files_download)`.
+    public func filesDownload(
+        path: Operations.FilesDownload.Input.Path,
+        query: Operations.FilesDownload.Input.Query = .init(),
+        headers: Operations.FilesDownload.Input.Headers = .init()
+    ) async throws -> Operations.FilesDownload.Output {
+        try await filesDownload(Operations.FilesDownload.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
     /// - Remark: HTTP `GET /api/health`.
     /// - Remark: Generated from `#/paths//api/health/get(Health_live)`.
     public func healthLive(headers: Operations.HealthLive.Input.Headers = .init()) async throws -> Operations.HealthLive.Output {
@@ -1128,6 +1431,46 @@ extension APIProtocol {
         try await inviteRevoke(Operations.InviteRevoke.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// The VAPID public key browsers subscribe with
+    ///
+    /// - Remark: HTTP `GET /api/push/config`.
+    /// - Remark: Generated from `#/paths//api/push/config/get(Push_config)`.
+    public func pushConfig(headers: Operations.PushConfig.Input.Headers = .init()) async throws -> Operations.PushConfig.Output {
+        try await pushConfig(Operations.PushConfig.Input(headers: headers))
+    }
+    /// Save this browser's push subscription
+    ///
+    /// - Remark: HTTP `PUT /api/push/subscriptions`.
+    /// - Remark: Generated from `#/paths//api/push/subscriptions/put(Push_subscribe)`.
+    public func pushSubscribe(
+        headers: Operations.PushSubscribe.Input.Headers = .init(),
+        body: Operations.PushSubscribe.Input.Body
+    ) async throws -> Operations.PushSubscribe.Output {
+        try await pushSubscribe(Operations.PushSubscribe.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Send a test notification to the user's subscribed browsers
+    ///
+    /// - Remark: HTTP `POST /api/push/test`.
+    /// - Remark: Generated from `#/paths//api/push/test/post(Push_test)`.
+    public func pushTest(headers: Operations.PushTest.Input.Headers = .init()) async throws -> Operations.PushTest.Output {
+        try await pushTest(Operations.PushTest.Input(headers: headers))
+    }
+    /// Forget this browser's push subscription
+    ///
+    /// - Remark: HTTP `POST /api/push/unsubscribe`.
+    /// - Remark: Generated from `#/paths//api/push/unsubscribe/post(Push_unsubscribe)`.
+    public func pushUnsubscribe(
+        headers: Operations.PushUnsubscribe.Input.Headers = .init(),
+        body: Operations.PushUnsubscribe.Input.Body
+    ) async throws -> Operations.PushUnsubscribe.Output {
+        try await pushUnsubscribe(Operations.PushUnsubscribe.Input(
+            headers: headers,
+            body: body
         ))
     }
     /// - Remark: HTTP `GET /api/scheduled-messages`.
@@ -1185,6 +1528,57 @@ extension APIProtocol {
         body: Operations.UsersUpdateMe.Input.Body
     ) async throws -> Operations.UsersUpdateMe.Output {
         try await usersUpdateMe(Operations.UsersUpdateMe.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Read "do not disturb" of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/get(Dnd_get)`.
+    public func dndGet(headers: Operations.DndGet.Input.Headers = .init()) async throws -> Operations.DndGet.Output {
+        try await dndGet(Operations.DndGet.Input(headers: headers))
+    }
+    /// Switch "do not disturb" on for a period
+    ///
+    /// Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/put(Dnd_set)`.
+    public func dndSet(
+        headers: Operations.DndSet.Input.Headers = .init(),
+        body: Operations.DndSet.Input.Body
+    ) async throws -> Operations.DndSet.Output {
+        try await dndSet(Operations.DndSet.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Switch "do not disturb" off
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
+    public func dndClear(headers: Operations.DndClear.Input.Headers = .init()) async throws -> Operations.DndClear.Output {
+        try await dndClear(Operations.DndClear.Input(headers: headers))
+    }
+    /// Read the working hours of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/get(WorkHours_get)`.
+    public func workHoursGet(headers: Operations.WorkHoursGet.Input.Headers = .init()) async throws -> Operations.WorkHoursGet.Output {
+        try await workHoursGet(Operations.WorkHoursGet.Input(headers: headers))
+    }
+    /// Set or clear the working hours of the current user
+    ///
+    /// Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/put(WorkHours_set)`.
+    public func workHoursSet(
+        headers: Operations.WorkHoursSet.Input.Headers = .init(),
+        body: Operations.WorkHoursSet.Input.Body
+    ) async throws -> Operations.WorkHoursSet.Output {
+        try await workHoursSet(Operations.WorkHoursSet.Input(
             headers: headers,
             body: body
         ))
@@ -1358,6 +1752,21 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Get a join token for the channel's voice room
+    ///
+    /// A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/channels/{channelId}/voice/token`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/channels/{channelId}/voice/token/post(Voice_createToken)`.
+    public func voiceCreateToken(
+        path: Operations.VoiceCreateToken.Input.Path,
+        headers: Operations.VoiceCreateToken.Input.Headers = .init()
+    ) async throws -> Operations.VoiceCreateToken.Output {
+        try await voiceCreateToken(Operations.VoiceCreateToken.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List direct messages
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/direct-messages`.
@@ -1483,6 +1892,19 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// List the workspace members who are online now
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/presence`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/presence/get(Workspace_getPresence)`.
+    public func workspaceGetPresence(
+        path: Operations.WorkspaceGetPresence.Input.Path,
+        headers: Operations.WorkspaceGetPresence.Input.Headers = .init()
+    ) async throws -> Operations.WorkspaceGetPresence.Output {
+        try await workspaceGetPresence(Operations.WorkspaceGetPresence.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List accessible workspace projects
     ///
     /// Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
@@ -1597,6 +2019,47 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// List the decisions of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/get(Decision_list)`.
+    public func decisionList(
+        path: Operations.DecisionList.Input.Path,
+        headers: Operations.DecisionList.Input.Headers = .init()
+    ) async throws -> Operations.DecisionList.Output {
+        try await decisionList(Operations.DecisionList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Save a message as a decision of the project
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/post(Decision_create)`.
+    public func decisionCreate(
+        path: Operations.DecisionCreate.Input.Path,
+        headers: Operations.DecisionCreate.Input.Headers = .init(),
+        body: Operations.DecisionCreate.Input.Body
+    ) async throws -> Operations.DecisionCreate.Output {
+        try await decisionCreate(Operations.DecisionCreate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get a decision by its id
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
+    public func decisionGetById(
+        path: Operations.DecisionGetById.Input.Path,
+        headers: Operations.DecisionGetById.Input.Headers = .init()
+    ) async throws -> Operations.DecisionGetById.Output {
+        try await decisionGetById(Operations.DecisionGetById.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -1678,6 +2141,21 @@ extension APIProtocol {
         headers: Operations.TaskListEvents.Input.Headers = .init()
     ) async throws -> Operations.TaskListEvents.Output {
         try await taskListEvents(Operations.TaskListEvents.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Search messages
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/search/messages/get(Search_messages)`.
+    public func searchMessages(
+        path: Operations.SearchMessages.Input.Path,
+        query: Operations.SearchMessages.Input.Query,
+        headers: Operations.SearchMessages.Input.Headers = .init()
+    ) async throws -> Operations.SearchMessages.Output {
+        try await searchMessages(Operations.SearchMessages.Input(
             path: path,
             query: query,
             headers: headers

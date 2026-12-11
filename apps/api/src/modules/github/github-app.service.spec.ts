@@ -14,6 +14,16 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type Env, validateEnv } from '../../core/config/env.js';
 import { GithubAppService } from './github-app.service.js';
 
+// Object storage is required since UL-260; any well-formed values do.
+const S3_ENV = {
+  S3_ENDPOINT: 'http://127.0.0.1:58333',
+  S3_PUBLIC_ENDPOINT: 'https://files.example.test',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'app-dev',
+  S3_ACCESS_KEY_ID: 'test-access-key',
+  S3_SECRET_ACCESS_KEY: 'test-secret-key',
+};
+
 const APP_ID = '424242';
 const INSTALLATION_ID = 31337;
 const WEBHOOK_SECRET = 'unit-webhook-secret-5e18-0123456789abcdef';
@@ -42,7 +52,7 @@ const REDIS_URL = 'redis://localhost:6379';
 
 /** The service over a validated env, as ConfigModule would hand it. */
 function serviceFor(raw: Record<string, unknown>): GithubAppService {
-  const env = validateEnv({ DATABASE_URL, REDIS_URL, ...raw });
+  const env = validateEnv({ DATABASE_URL, REDIS_URL, ...S3_ENV, ...raw });
   const config = {
     get: (name: keyof Env) => env[name],
   } as unknown as ConfigService<Env, true>;

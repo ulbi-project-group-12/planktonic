@@ -6,10 +6,13 @@ import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
+import { FileDropZone } from '@/features/upload-files';
 import { PinnedMessages } from '@/features/pin-message';
+import { ScreenShareStage, VoiceParticipants, VoiceRoomControls } from '@/features/voice-room';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { CallSummary } from './call-summary';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
@@ -17,11 +20,14 @@ import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
+import { TypingIndicator } from './typing-indicator';
 import { ThreadPanel } from './thread-panel';
 
 interface ChannelViewProps {
   workspaceSlug: string;
   channelId: string;
+  /** A message to open the channel on, highlighted (`?aroundSeq=`, UL-366). */
+  jumpToSeq?: string | null;
 }
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
@@ -34,7 +40,7 @@ const chatColumnClass =
  * channel and for one the caller may not read — the page shows a single "not found or no access"
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
-export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
+export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
@@ -43,6 +49,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const [sendCount, setSendCount] = useState(0);
   // The feed returns focus here after Retry or Hide/Delete of a failed row.
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
+  const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
   const openRootId = useOpenThread(channelId);
   // A thread belongs to its channel: leaving the channel closes it (UL-243), so coming back
   // later does not reopen a thread from long ago.
@@ -155,6 +163,20 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
             </Typography>
             {isPrivate || channel.data.type === 'PUBLIC' ? (
               <div className="ml-auto flex flex-wrap justify-end gap-2">
+                <VoiceRoomControls
+                  workspaceSlug={workspaceSlug}
+                  channelId={channelId}
+                  disabled={isArchived}
+                />
+                {/* Keyed: an open form never follows the user to another channel. */}
+                <CallSummary
+                  key={channelId}
+                  channelId={channelId}
+                  disabled={isArchived}
+                  onSend={() => {
+                    setSendCount((count) => count + 1);
+                  }}
+                />
                 {pinnedMessages}
                 <ChannelMembers
                   key={channelId}
@@ -218,42 +240,55 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
             </Typography>
           ) : null}
         </header>
-        <ChannelMessages
-          workspaceSlug={workspaceSlug}
-          channelId={channelId}
-          channelProjectKey={channel.data.projectKey}
-          channelType={channel.data.type}
-          sendCount={sendCount}
-          isArchived={isArchived}
-          canManageChannel={channel.data.canManageChannel}
-          isConversation={isDirectMessage || isGroup}
-          jumpRequest={jumpRequest}
-          onFocusComposer={() => {
-            const input = composerInputRef.current;
-            if (!input || input.disabled) return false;
-            input.focus();
-            return document.activeElement === input;
+        <VoiceParticipants channelId={channelId} />
+        <ScreenShareStage channelId={channelId} />
+        <FileDropZone
+          className="flex min-h-0 flex-1 flex-col gap-3"
+          disabled={isArchived || (isDirectMessage && peer?.active !== true)}
+          onFiles={(files) => {
+            addFilesRef.current?.(files);
           }}
-        />
-        {isDirectMessage && peer?.active !== true ? (
-          <Typography color="text-secondary" role="status">
-            {t('directMessageUnavailable')}
-          </Typography>
-        ) : (
-          <>
-            <ScheduledMessagesPanel channelId={channelId} />
-            <MessageComposer
-              channelId={channelId}
-              channelName={channelDisplayName}
-              isArchived={isArchived}
-              inputRef={composerInputRef}
-              mentionSource={mentionSource}
-              onSend={() => {
-                setSendCount((count) => count + 1);
-              }}
-            />
-          </>
-        )}
+        >
+          <ChannelMessages
+            workspaceSlug={workspaceSlug}
+            channelId={channelId}
+            channelProjectKey={channel.data.projectKey}
+            jumpToSeq={jumpToSeq}
+            channelType={channel.data.type}
+            sendCount={sendCount}
+            isArchived={isArchived}
+            canManageChannel={channel.data.canManageChannel}
+            isConversation={isDirectMessage || isGroup}
+            jumpRequest={jumpRequest}
+            onFocusComposer={() => {
+              const input = composerInputRef.current;
+              if (!input || input.disabled) return false;
+              input.focus();
+              return document.activeElement === input;
+            }}
+          />
+          <TypingIndicator workspaceSlug={workspaceSlug} channelId={channelId} />
+          {isDirectMessage && peer?.active !== true ? (
+            <Typography color="text-secondary" role="status">
+              {t('directMessageUnavailable')}
+            </Typography>
+          ) : (
+            <>
+              <ScheduledMessagesPanel channelId={channelId} />
+              <MessageComposer
+                channelId={channelId}
+                channelName={channelDisplayName}
+                isArchived={isArchived}
+                inputRef={composerInputRef}
+                addFilesRef={addFilesRef}
+                mentionSource={mentionSource}
+                onSend={() => {
+                  setSendCount((count) => count + 1);
+                }}
+              />
+            </>
+          )}
+        </FileDropZone>
       </main>
       {openRootId !== null ? (
         <ThreadPanel

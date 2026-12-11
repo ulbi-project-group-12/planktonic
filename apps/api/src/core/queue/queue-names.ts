@@ -8,6 +8,8 @@ export const QUEUES = {
   debugPing: 'debug.ping',
   /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
   outboxRelay: 'outbox.relay',
+  /** Image previews and dimensions after `complete` (UL-266, modules/files). */
+  filesProcess: 'files.process',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
   /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */

@@ -62,6 +62,51 @@ describe('GithubLandingPage', () => {
     });
   });
 
+  it('asks an account with two-factor authentication for its code before the session', async () => {
+    let completed: unknown;
+    server.use(
+      http.post('*/api/auth/github/complete', () =>
+        HttpResponse.json(
+          {
+            statusCode: 401,
+            code: 'auth.two_factor_required',
+            message: 'Two-factor authentication required',
+            error: 'Unauthorized',
+            twoFactorTicket: 'github-two-factor-ticket-with-enough-length',
+          },
+          { status: 401 },
+        ),
+      ),
+      http.post('*/api/auth/login/two-factor', async ({ request }) => {
+        completed = await request.json();
+        return HttpResponse.json({ accessToken: 'github-access-token', next: '/invite/abc' });
+      }),
+    );
+    openPage(`#ticket=${TICKET}`);
+    const user = userEvent.setup();
+    renderWithApi(<GithubLandingPage next="/invite/abc" />, { locale: 'en' });
+
+    const factor = await screen.findByLabelText('Authentication code');
+    expect(screen.getByRole('heading', { name: 'One more step' })).toBeVisible();
+    expect(
+      screen.getByText(/GitHub confirmed your account\. Now enter the authenticator code/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Back to sign-in options' })).toBeVisible();
+    expect(sessionStore.getState().accessToken).toBeUndefined();
+    expect(push).not.toHaveBeenCalled();
+    await user.type(factor, '123456');
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/abc');
+    });
+    expect(completed).toEqual({
+      ticket: 'github-two-factor-ticket-with-enough-length',
+      code: '123456',
+    });
+    expect(sessionStore.getState().accessToken).toBe('github-access-token');
+  });
+
   it.each([
     ['auth.github_state_invalid', 'interrupted or has expired'],
     ['auth.github_no_verified_email', 'primary email isn’t verified'],

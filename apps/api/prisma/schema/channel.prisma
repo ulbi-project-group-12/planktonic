@@ -43,6 +43,7 @@ model Channel {
   scheduledMessages ScheduledMessage[]
   readStates        ChannelReadState[]
   mentions          Mention[]
+  files             File[]
 
   @@index([workspaceId])
   @@index([projectId])
