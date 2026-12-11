@@ -157,7 +157,7 @@ describe('blocking the bot', () => {
   it('unlinks the chat when the user blocks the bot', async () => {
     await service().handleUpdate(blocked('kicked', 1_765_000_000));
     // Only links made before the block: a late update must not undo a newer link.
-    expect(links.unlinkChat).toHaveBeenCalledWith(CHAT, new Date(1_765_000_000_000));
+    expect(links.unlinkChat).toHaveBeenCalledWith(CHAT, new Date(1_765_000_001_000));
     expect(sent).toEqual([]);
   });
 

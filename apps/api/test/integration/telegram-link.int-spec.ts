@@ -213,12 +213,14 @@ describe('Telegram linking', () => {
   it('links one of two users racing for one chat, and refuses the other', async () => {
     const other = await createUser('Racer');
     const [mine, theirs] = await Promise.all([startLink(), startLink(other.id)]);
-    const replies = await Promise.all([
-      start(mine.token, 777_000_011),
-      start(theirs.token, 777_000_011),
-    ]);
-    expect(replies.filter((reply) => reply?.startsWith('Done'))).toHaveLength(1);
-    expect(replies.filter((reply) => reply?.includes('already linked to another'))).toHaveLength(1);
+    await Promise.all([start(mine.token, 777_000_011), start(theirs.token, 777_000_011)]);
+    // Both calls overlap, so each one's own reply cannot be told apart: read both from the chat.
+    const replies = sent
+      .filter((message) => String(message.chatId) === '777000011')
+      .map((message) => message.text);
+    expect(replies).toHaveLength(2);
+    expect(replies.filter((reply) => reply.startsWith('Done'))).toHaveLength(1);
+    expect(replies.filter((reply) => reply.includes('already linked to another'))).toHaveLength(1);
     const linked = await stand.prisma.user.count({ where: { telegramChatId: 777_000_011n } });
     expect(linked).toBe(1);
   });

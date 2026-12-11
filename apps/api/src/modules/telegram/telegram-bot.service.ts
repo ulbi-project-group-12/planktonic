@@ -92,7 +92,9 @@ export class TelegramBotService {
     bot.chatType('private').on('my_chat_member', async (ctx) => {
       if (ctx.myChatMember.new_chat_member.status !== 'kicked') return;
       // Only links older than the block: a late update must not undo a link made after unblocking.
-      await links.unlinkChat(ctx.chat.id, new Date(ctx.myChatMember.date * 1000));
+      // `date` is whole seconds, the link time has milliseconds: take the end of that second, so
+      // a block right after linking still unlinks.
+      await links.unlinkChat(ctx.chat.id, new Date((ctx.myChatMember.date + 1) * 1000));
     });
     this.bot = bot;
   }

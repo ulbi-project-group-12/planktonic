@@ -36,8 +36,11 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects',
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
+  'GET /api/workspaces/{slug}/projects/{key}/columns',
+  'GET /api/workspaces/{slug}/projects/{key}/assignees',
   'GET /api/workspaces/{slug}/projects/{key}/tasks',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}',
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events',
 ]);
 
 /** GET routes closed to an impersonation session, by exact route or by prefix (`…/*`). */
@@ -50,6 +53,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/linked-accounts',
   'GET /api/auth/github',
   'GET /api/auth/github/*',
+  // The linked Telegram chat (UL-354): a notification channel of the user's own.
+  'GET /api/users/me/telegram',
   // Invites: reading one is the first step of accepting it.
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',
