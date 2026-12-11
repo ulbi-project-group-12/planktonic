@@ -15,6 +15,7 @@ import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: [] });
 
@@ -141,7 +142,7 @@ describe('outbox', () => {
 
       const { id } = await changeWithEvent(1);
 
-      await expect.poll(() => queue.getJobState(id), { timeout: 8_000 }).toBe('completed');
+      await expect.poll(() => queue.getJobState(id), WAIT).toBe('completed');
       expect((await queue.getJob(id))?.returnvalue).toEqual({ processedBy: 'test-worker-outbox' });
     },
   );

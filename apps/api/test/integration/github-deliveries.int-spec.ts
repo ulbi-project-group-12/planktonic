@@ -12,6 +12,7 @@ import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { githubWebhookJobId } from '../../src/modules/github/github-delivery.service.js';
 import { WorkerModule } from '../../src/worker.module.js';
+import { caseTimeout } from './support/wait.js';
 import { useStand } from './support/stand.js';
 
 const SECRET = await vi.hoisted(async () => {
@@ -143,23 +144,27 @@ async function statusOf(deliveryId: string): Promise<string | undefined> {
 }
 
 describe('github.webhook worker on the stand (UL-319)', () => {
-  it('settles a listed event DONE and an unlisted one IGNORED, one attempt each', async () => {
-    const ignoredId = '0b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
-    const issues = JSON.stringify({ action: 'opened', issue: { number: 1 } });
-    expect(await deliver()).toBe(202);
-    expect(await deliver(issues, sign(issues), ignoredId, 'issues')).toBe(202);
+  it(
+    'settles a listed event DONE and an unlisted one IGNORED, one attempt each',
+    async () => {
+      const ignoredId = '0b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
+      const issues = JSON.stringify({ action: 'opened', issue: { number: 1 } });
+      expect(await deliver()).toBe(202);
+      expect(await deliver(issues, sign(issues), ignoredId, 'issues')).toBe(202);
 
-    await startWorker();
+      await startWorker();
 
-    await expect.poll(() => statusOf(DELIVERY_ID), { timeout: 10_000 }).toBe('DONE');
-    await expect.poll(() => statusOf(ignoredId), { timeout: 10_000 }).toBe('IGNORED');
-    const rows = await stand.prisma.githubDelivery.findMany({ orderBy: { deliveryId: 'asc' } });
-    for (const row of rows) {
-      expect(row.attempts).toBe(1);
-      expect(row.lastError).toBeNull();
-      expect(row.processedAt).toBeInstanceOf(Date);
-    }
-    // A redelivery of a settled delivery stays a duplicate.
-    expect(await deliver()).toBe(200);
-  });
+      await expect.poll(() => statusOf(DELIVERY_ID), { timeout: 10_000 }).toBe('DONE');
+      await expect.poll(() => statusOf(ignoredId), { timeout: 10_000 }).toBe('IGNORED');
+      const rows = await stand.prisma.githubDelivery.findMany({ orderBy: { deliveryId: 'asc' } });
+      for (const row of rows) {
+        expect(row.attempts).toBe(1);
+        expect(row.lastError).toBeNull();
+        expect(row.processedAt).toBeInstanceOf(Date);
+      }
+      // A redelivery of a settled delivery stays a duplicate.
+      expect(await deliver()).toBe(200);
+    },
+    caseTimeout(2),
+  );
 });
