@@ -7,12 +7,11 @@
 import type { PinsPin200MessageForwarded } from './pinsPin200MessageForwarded';
 import type { PinsPin200MessageReactionsItem } from './pinsPin200MessageReactionsItem';
 import type { PinsPin200MessageTasksItem } from './pinsPin200MessageTasksItem';
+import type { PinsPin200MessageThread } from './pinsPin200MessageThread';
 
 export type PinsPin200Message = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   id: string;
-  /** @pattern ^[1-9][0-9]*$ */
-  seq: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   channelId: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
@@ -39,6 +38,9 @@ export type PinsPin200Message = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: PinsPin200MessageTasksItem[];
+  /** @pattern ^[1-9][0-9]*$ */
+  seq: string;
+  thread?: PinsPin200MessageThread;
   forwarded?: PinsPin200MessageForwarded;
   reactions?: PinsPin200MessageReactionsItem[];
 };

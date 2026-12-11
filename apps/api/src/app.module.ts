@@ -24,6 +24,7 @@ import { ReactionsModule } from './modules/reactions/reactions.module.js';
 import { ReadStateModule } from './modules/read-state/read-state.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
+import { ThreadsModule } from './modules/threads/threads.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WorkspaceModule } from './modules/workspace/workspace.module.js';
 
@@ -61,6 +62,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     ReadStateModule,
     RealtimeModule,
     TasksModule,
+    ThreadsModule,
     UsersModule,
     WorkspaceModule,
   ],

@@ -10,6 +10,9 @@ import {
   type MessageResponse,
   mentionedUserIds,
   type MessageTask,
+  THREAD_RECENT_REPLIERS_LIMIT,
+  type ThreadReplyResponse,
+  type ThreadSummary,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -25,11 +28,10 @@ import {
   MessagesRepository,
 } from './messages.repository.js';
 
-/** A stored message as the API returns it, without task plaques (also used for pins, UL-248). */
-export function toResponse(row: MessageRow): MessageResponse {
+/** The fields a channel message and a thread reply share (UL-242). */
+function toFields(row: MessageRow) {
   return {
     id: row.id,
-    seq: row.seq.toString(),
     channelId: row.channelId,
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
@@ -57,6 +59,26 @@ export function toResponse(row: MessageRow): MessageResponse {
         },
       }),
   };
+}
+
+/**
+ * A channel message on the wire. The channel routes read roots only (`seq` set, `parent_id` null),
+ * and the `messages_thread_shape` CHECK keeps the two together, so a null here is a broken invariant.
+ * Without task plaques; pins (UL-248) use it too.
+ */
+export function toResponse(row: MessageRow): MessageResponse {
+  if (row.seq === null) {
+    throw new Error(`Message ${row.id} is a thread reply, not a channel message`);
+  }
+  return { ...toFields(row), seq: row.seq.toString() };
+}
+
+/** A thread reply on the wire (UL-242): `parentId` and `threadSeq` instead of a channel `seq`. */
+export function toReplyResponse(row: MessageRow): ThreadReplyResponse {
+  if (row.parentId === null || row.threadSeq === null) {
+    throw new Error(`Message ${row.id} is a channel message, not a thread reply`);
+  }
+  return { ...toFields(row), parentId: row.parentId, threadSeq: row.threadSeq };
 }
 
 /**
@@ -256,7 +278,8 @@ export class MessagesService {
    * Postgres returns lowercase: compare lowercased. A retry publishes nothing: the first did.
    */
   private retried(row: MessageRow, channelId: string): CreateMessageResult {
-    if (row.channelId !== channelId.toLowerCase()) {
+    // A thread reply under this key (UL-242) is another message too, not this send's retry.
+    if (row.channelId !== channelId.toLowerCase() || row.parentId !== null) {
       throw apiError(409, 'message.client_msg_id_reused');
     }
     return { message: toResponse(row), created: false };
@@ -294,8 +317,54 @@ export class MessagesService {
       rows = await this.repository.findAfter(channelId, BigInt(afterSeq), take);
       page = rows.length > limit ? rows.slice(0, limit) : rows;
     }
-    const messages = await this.withReactions(await this.withTasks(page, user), userId);
-    return { messages, hasMore: rows.length > limit };
+    return { messages: await this.present(page, user), hasMore: rows.length > limit };
+  }
+
+  /**
+   * Channel messages as the reader sees them: with their task plaques (UL-284), reaction chips (UL-246)
+   * and, on roots with replies, the thread summary (UL-242). Also the root of the thread `GET`.
+   */
+  async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
+    const messages = await this.withReactions(
+      await this.withTasks(rows, user, toResponse),
+      user.id,
+    );
+    const summaries = await this.threadSummaries(rows);
+    if (summaries.size === 0) return messages;
+    return messages.map((message) => {
+      const thread = summaries.get(message.id);
+      return thread === undefined ? message : { ...message, thread };
+    });
+  }
+
+  /**
+   * The thread summary of every root in `rows` that has replies, by root id (UL-242): its counters
+   * and its newest distinct live repliers, read for all roots in one query. Also the summary a
+   * `thread:reply:new` event carries (UL-245).
+   */
+  async threadSummaries(rows: readonly MessageRow[]): Promise<Map<string, ThreadSummary>> {
+    const summaries = new Map<string, ThreadSummary>();
+    const roots = rows.filter((row) => row.replyCount > 0 && row.lastReplyAt !== null);
+    if (roots.length === 0) return summaries;
+    const repliers = await this.repository.findRecentRepliers(
+      roots.map((row) => row.id),
+      THREAD_RECENT_REPLIERS_LIMIT,
+    );
+    const repliersByRoot = new Map<string, string[]>();
+    for (const { parent_id, author_id } of repliers) {
+      const ids = repliersByRoot.get(parent_id) ?? [];
+      ids.push(author_id);
+      repliersByRoot.set(parent_id, ids);
+    }
+    for (const row of roots) {
+      if (row.lastReplyAt === null) continue;
+      summaries.set(row.id, {
+        replyCount: row.replyCount,
+        lastReplyAt: row.lastReplyAt.toISOString(),
+        recentReplierIds: repliersByRoot.get(row.id) ?? [],
+      });
+    }
+    return summaries;
   }
 
   /**
@@ -340,7 +409,7 @@ export class MessagesService {
       ...(newer.length > after ? newer.slice(0, after) : newer),
     ];
     return {
-      messages: await this.withTasks(page, user),
+      messages: await this.present(page, user),
       hasMore: older.length > before,
       hasMoreAfter: newer.length > after,
     };
@@ -352,10 +421,15 @@ export class MessagesService {
    * access filter: a task whose project the reader cannot read is dropped entirely, key and
    * title alike, exactly as hidden as the project itself. The projects of one page are few
    * (usually one), so the per-project `project.task.read` checks stay a handful of queries in
-   * the worst case and typically one.
+   * the worst case and typically one. `present` turns a row into its wire shape: a channel
+   * message, or a thread reply for the thread `GET` (UL-242).
    */
-  private async withTasks(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = rows.map(toResponse);
+  async withTasks<T extends { id: string; tasks?: MessageTask[] }>(
+    rows: MessageRow[],
+    user: { id: string },
+    present: (row: MessageRow) => T,
+  ): Promise<T[]> {
+    const messages = rows.map(present);
     const tasks = await this.tasks.findBySourceMessages(rows.map((row) => row.id));
     if (tasks.length === 0) return messages;
     const readableProjects = new Map<string, boolean>();

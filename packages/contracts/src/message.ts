@@ -80,7 +80,6 @@ export const MessageTaskSchema = z.object({
 
 export type MessageTask = z.infer<typeof MessageTaskSchema>;
 
-/** A message as the API returns it (also the `POST` and `PATCH` response). */
 /**
  * What a forwarded copy carries of its original (UL-200): an immutable snapshot taken at forwarding
  * time, never updated by later edits or the deletion of the original, and a link to it. The
@@ -98,10 +97,32 @@ export const ForwardedMessage = z.object({
 
 export type ForwardedMessage = z.infer<typeof ForwardedMessage>;
 
-export const MessageResponse = z.object({
+/** How many of the newest distinct repliers a thread root lists (UL-242, for the avatars in UL-244). */
+export const THREAD_RECENT_REPLIERS_LIMIT = 3;
+
+/**
+ * The thread under a channel message (UL-242): present only on a root that has replies. Tombstoned
+ * replies still count: `replyCount` is how many replies were ever posted, so it never goes down.
+ */
+export const ThreadSummarySchema = z.object({
+  replyCount: z.number().int().min(1),
+  /** ISO 8601 timestamp of the newest reply. */
+  lastReplyAt: z.iso.datetime(),
+  /**
+   * Authors of the newest replies, newest first, each once, at most
+   * `THREAD_RECENT_REPLIERS_LIMIT`. Deleted replies do not make their authors "recent".
+   */
+  recentReplierIds: z.array(z.uuid()).max(THREAD_RECENT_REPLIERS_LIMIT),
+});
+
+export type ThreadSummary = z.infer<typeof ThreadSummarySchema>;
+
+/**
+ * Fields every message carries, channel message and thread reply alike. A reply (UL-242) has no
+ * channel `seq`: see `ThreadReplyResponse` in `thread.ts`.
+ */
+const messageFields = {
   id: z.uuid(),
-  /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
-  seq: MessageSeq,
   channelId: z.uuid(),
   authorId: z.uuid(),
   /** The key the author sent with `POST`; lets the client match its pending message (UL-126). */
@@ -128,6 +149,24 @@ export const MessageResponse = z.object({
    * its key and title are as hidden as the project itself.
    */
   tasks: z.array(MessageTaskSchema).optional(),
+};
+
+/** Shared fields of a message as a schema, for `ThreadReplyResponse` to extend. */
+export const MessageFieldsSchema = z.object(messageFields);
+
+/**
+ * A channel message as the API returns it (also the `POST` and `PATCH` response). Thread replies
+ * never appear here: the feed, `PATCH` and `DELETE` of the channel routes see roots only (UL-242).
+ */
+export const MessageResponse = z.object({
+  ...messageFields,
+  /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
+  seq: MessageSeq,
+  /**
+   * The thread under this message (UL-242), when it has replies; absent otherwise. Only the
+   * history `GET` and the thread `GET` fill it.
+   */
+  thread: ThreadSummarySchema.optional(),
   /**
    * For a forwarded copy, the original's snapshot (UL-200): then `body` is the forwarder's note and
    * may be empty. Absent for an ordinary message and for a deleted copy (its tombstone keeps no

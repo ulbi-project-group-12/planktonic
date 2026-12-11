@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MentionKind } from './mention.js';
-import { MessageResponse, MessageSeq, MessageTaskSchema } from './message.js';
+import { MessageResponse, MessageSeq, MessageTaskSchema, ThreadSummarySchema } from './message.js';
 import { ReactionEmoji } from './reaction.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
+import { ThreadReplyResponse } from './thread.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -112,6 +113,9 @@ export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
 export const REACTION_CHANGED_EVENT = 'reaction:changed';
+export const THREAD_REPLY_NEW_EVENT = 'thread:reply:new';
+export const THREAD_REPLY_UPDATED_EVENT = 'thread:reply:updated';
+export const THREAD_REPLY_DELETED_EVENT = 'thread:reply:deleted';
 export const PIN_ADDED_EVENT = 'pin:added';
 export const PIN_REMOVED_EVENT = 'pin:removed';
 export const READ_UPDATED_EVENT = 'read:updated';
@@ -242,6 +246,35 @@ export const ReactionChangedEvent = z.object({
 });
 
 export type ReactionChangedEvent = z.infer<typeof ReactionChangedEvent>;
+
+/**
+ * `thread:reply:new`: a reply was committed in a thread of a channel the user may read (UL-245).
+ * Sent like `message:new`: after the commit, through `publishToChannel`, to the live sessions of
+ * the channel's readers, the sender's other sockets included. It carries the full reply the `POST`
+ * returns and the root's thread summary as of that commit, so a client patches the open thread and
+ * the root's thread line in the feed without a request. Summaries of concurrent replies may arrive
+ * out of order: a client keeps the one with the greater `replyCount` (it never goes down). The
+ * root is `reply.parentId`. A retried `POST` publishes nothing.
+ */
+export const ThreadReplyNewEvent = z.object({
+  reply: ThreadReplyResponse,
+  thread: ThreadSummarySchema,
+});
+
+export type ThreadReplyNewEvent = z.infer<typeof ThreadReplyNewEvent>;
+
+/**
+ * `thread:reply:updated` / `thread:reply:deleted`: a reply was edited or soft-deleted and committed
+ * (UL-245). Sent like `message:updated` / `message:deleted`, with the full reply the `PATCH` or
+ * `DELETE` returns (a tombstone for a delete). The root's summary does not change: `replyCount`
+ * counts issued numbers, tombstones included, and the recent repliers are refreshed with the feed.
+ * A client replaces the cached reply in place unless it holds a newer `version`.
+ */
+export const ThreadReplyChangedEvent = z.object({
+  reply: ThreadReplyResponse,
+});
+
+export type ThreadReplyChangedEvent = z.infer<typeof ThreadReplyChangedEvent>;
 
 /**
  * `pin:added`: a message of the channel was pinned and the pin committed (UL-249). Sent after the
@@ -378,6 +411,9 @@ export interface ServerToClientEvents {
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
   [REACTION_CHANGED_EVENT]: (event: ReactionChangedEvent) => void;
+  [THREAD_REPLY_NEW_EVENT]: (event: ThreadReplyNewEvent) => void;
+  [THREAD_REPLY_UPDATED_EVENT]: (event: ThreadReplyChangedEvent) => void;
+  [THREAD_REPLY_DELETED_EVENT]: (event: ThreadReplyChangedEvent) => void;
   [PIN_ADDED_EVENT]: (event: PinAddedEvent) => void;
   [PIN_REMOVED_EVENT]: (event: PinRemovedEvent) => void;
   [READ_UPDATED_EVENT]: (event: ReadUpdatedEvent) => void;
@@ -402,6 +438,9 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [DIRECT_MESSAGES_CHANGED_EVENT]: DirectMessagesChangedEvent,
   [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
   [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
+  [THREAD_REPLY_NEW_EVENT]: ThreadReplyNewEvent,
+  [THREAD_REPLY_UPDATED_EVENT]: ThreadReplyChangedEvent,
+  [THREAD_REPLY_DELETED_EVENT]: ThreadReplyChangedEvent,
   [PIN_ADDED_EVENT]: PinAddedEvent,
   [PIN_REMOVED_EVENT]: PinRemovedEvent,
   [READ_UPDATED_EVENT]: ReadUpdatedEvent,

@@ -140,6 +140,7 @@ export const ErrorCode = {
   messagereact_forbidden: 'message.react_forbidden',
   messageforward_forbidden: 'message.forward_forbidden',
   pinforbidden: 'pin.forbidden',
+  threadnested_reply: 'thread.nested_reply',
   invitenot_found: 'invite.not_found',
   inviteexpired: 'invite.expired',
   inviteconsumed: 'invite.consumed',

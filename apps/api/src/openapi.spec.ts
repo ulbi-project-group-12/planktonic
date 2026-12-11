@@ -46,6 +46,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
       'delete /api/channels/{channelId}/messages/{messageId}/reactions/{emoji} Reactions_remove',
+      'delete /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_delete',
       'delete /api/channels/{channelId}/pins/{messageId} Pins_unpin',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
@@ -61,6 +62,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/sessions Auth_listSessions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
+      'get /api/channels/{channelId}/messages/{messageId}/replies Threads_list',
       'get /api/channels/{channelId}/pins Pins_list',
       'get /api/config/mobile Config_mobile',
       'get /api/health Health_live',
@@ -85,6 +87,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
+      'patch /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_update',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
       'patch /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_updateMemberRole',
@@ -114,6 +117,7 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/verify-email/resend Auth_resendEmailVerification',
       'post /api/channels/{channelId}/messages Messages_create',
       'post /api/channels/{channelId}/messages/{messageId}/forward Messages_forward',
+      'post /api/channels/{channelId}/messages/{messageId}/replies Threads_create',
       'post /api/channels/{channelId}/read Channel_markRead',
       'post /api/invites/{inviteId}/revoke Invite_revoke',
       'post /api/invites/{token}/accept Invite_accept',
@@ -207,7 +211,6 @@ describe('pnpm openapi:export', () => {
               schema: {
                 required: [
                   'id',
-                  'seq',
                   'channelId',
                   'authorId',
                   'clientMsgId',
@@ -217,6 +220,7 @@ describe('pnpm openapi:export', () => {
                   'editedAt',
                   'deletedAt',
                   'deletedByModerator',
+                  'seq',
                 ],
                 properties: { createdAt: { type: 'string', format: 'date-time' } },
               },
@@ -291,7 +295,6 @@ describe('pnpm openapi:export', () => {
               schema: {
                 required: [
                   'id',
-                  'seq',
                   'channelId',
                   'authorId',
                   'clientMsgId',
@@ -301,6 +304,7 @@ describe('pnpm openapi:export', () => {
                   'editedAt',
                   'deletedAt',
                   'deletedByModerator',
+                  'seq',
                 ],
               },
             },

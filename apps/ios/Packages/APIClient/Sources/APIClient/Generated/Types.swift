@@ -231,12 +231,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
     func messagesForward(_ input: Operations.MessagesForward.Input) async throws -> Operations.MessagesForward.Output
-    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
-    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/put(Reactions_add)`.
-    func reactionsAdd(_ input: Operations.ReactionsAdd.Input) async throws -> Operations.ReactionsAdd.Output
-    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
-    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/delete(Reactions_remove)`.
-    func reactionsRemove(_ input: Operations.ReactionsRemove.Input) async throws -> Operations.ReactionsRemove.Output
+    /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
+    func threadsList(_ input: Operations.ThreadsList.Input) async throws -> Operations.ThreadsList.Output
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/post(Threads_create)`.
+    func threadsCreate(_ input: Operations.ThreadsCreate.Input) async throws -> Operations.ThreadsCreate.Output
+    /// - Remark: HTTP `PATCH /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/patch(Threads_update)`.
+    func threadsUpdate(_ input: Operations.ThreadsUpdate.Input) async throws -> Operations.ThreadsUpdate.Output
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
+    func threadsDelete(_ input: Operations.ThreadsDelete.Input) async throws -> Operations.ThreadsDelete.Output
     /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
     func pinsList(_ input: Operations.PinsList.Input) async throws -> Operations.PinsList.Output
@@ -942,24 +948,52 @@ extension APIProtocol {
             body: body
         ))
     }
-    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
-    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/put(Reactions_add)`.
-    public func reactionsAdd(
-        path: Operations.ReactionsAdd.Input.Path,
-        headers: Operations.ReactionsAdd.Input.Headers = .init()
-    ) async throws -> Operations.ReactionsAdd.Output {
-        try await reactionsAdd(Operations.ReactionsAdd.Input(
+    /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
+    public func threadsList(
+        path: Operations.ThreadsList.Input.Path,
+        query: Operations.ThreadsList.Input.Query = .init(),
+        headers: Operations.ThreadsList.Input.Headers = .init()
+    ) async throws -> Operations.ThreadsList.Output {
+        try await threadsList(Operations.ThreadsList.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }
-    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
-    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/delete(Reactions_remove)`.
-    public func reactionsRemove(
-        path: Operations.ReactionsRemove.Input.Path,
-        headers: Operations.ReactionsRemove.Input.Headers = .init()
-    ) async throws -> Operations.ReactionsRemove.Output {
-        try await reactionsRemove(Operations.ReactionsRemove.Input(
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/post(Threads_create)`.
+    public func threadsCreate(
+        path: Operations.ThreadsCreate.Input.Path,
+        headers: Operations.ThreadsCreate.Input.Headers = .init(),
+        body: Operations.ThreadsCreate.Input.Body
+    ) async throws -> Operations.ThreadsCreate.Output {
+        try await threadsCreate(Operations.ThreadsCreate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `PATCH /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/patch(Threads_update)`.
+    public func threadsUpdate(
+        path: Operations.ThreadsUpdate.Input.Path,
+        headers: Operations.ThreadsUpdate.Input.Headers = .init(),
+        body: Operations.ThreadsUpdate.Input.Body
+    ) async throws -> Operations.ThreadsUpdate.Output {
+        try await threadsUpdate(Operations.ThreadsUpdate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
+    public func threadsDelete(
+        path: Operations.ThreadsDelete.Input.Path,
+        headers: Operations.ThreadsDelete.Input.Headers = .init()
+    ) async throws -> Operations.ThreadsDelete.Output {
+        try await threadsDelete(Operations.ThreadsDelete.Input(
             path: path,
             headers: headers
         ))

@@ -24,6 +24,7 @@ import {
   MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
+  type ThreadSummary,
   TASK_CREATED_EVENT,
   TASK_UPDATED_EVENT,
   TaskCreatedEvent,
@@ -1135,16 +1136,51 @@ export interface EditMessageCallbacks {
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
-function keepHistoryExtras(cached: MessageResponse, message: MessageResponse): MessageResponse {
-  const tasks = message.tasks ?? cached.tasks;
-  const reactions =
-    message.deletedAt === null ? (message.reactions ?? cached.reactions) : message.reactions;
-  if (tasks === message.tasks && reactions === message.reactions) return message;
-  return {
-    ...message,
-    ...(tasks === undefined ? {} : { tasks }),
-    ...(reactions === undefined ? {} : { reactions }),
-  };
+/**
+ * The server's copy of a message, with the history-only fields of the cached one it replaces:
+ * task plaques (UL-284), the thread summary (UL-242) and reaction chips (UL-246). A tombstone
+ * shows no chips, so they are not carried onto one.
+ */
+function keepReadOnlyFields(cached: MessageResponse, message: MessageResponse): MessageResponse {
+  let next = message;
+  if (next.tasks === undefined && cached.tasks !== undefined) {
+    next = { ...next, tasks: cached.tasks };
+  }
+  if (next.thread === undefined && cached.thread !== undefined) {
+    next = { ...next, thread: cached.thread };
+  }
+  if (next.reactions === undefined && cached.reactions !== undefined && next.deletedAt === null) {
+    next = { ...next, reactions: cached.reactions };
+  }
+  return next;
+}
+
+/**
+ * Puts a root's thread summary from a `thread:reply:new` event (UL-245) on its cached copy in the
+ * feed, whichever page holds it, so the thread line under it counts the reply without a refetch.
+ * Summaries of concurrent replies can arrive out of order and `replyCount` never goes down, so a
+ * cached summary with a greater count is kept. A root that is not loaded is left alone: it comes
+ * with its summary when its page is read.
+ */
+export function applyThreadSummary(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  thread: ThreadSummary,
+): void {
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (data) => {
+    if (!data) return data;
+    const pages = data.pages.map((page) => {
+      const cached = page.messages.find((item) => item.id === rootId);
+      if (cached === undefined) return page;
+      if (cached.thread !== undefined && cached.thread.replyCount > thread.replyCount) return page;
+      return {
+        ...page,
+        messages: page.messages.map((item) => (item.id === rootId ? { ...item, thread } : item)),
+      };
+    });
+    return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+  });
 }
 
 /**
@@ -1163,11 +1199,11 @@ function applyMessageChanges(
     const rows = page.messages.map((item) => {
       const message = fresh.get(item.id);
       if (message === undefined || message === item || isStaleCopy(item, message)) return item;
-      // `tasks` and `reactions` ride only on history reads (UL-284, UL-246): a mutation answer
-      // never carries them, so a wholesale replacement would drop the plaques and chips on every
-      // edit. The cached lists survive the replacement; stale ones are re-read with the next
-      // history page anyway. A tombstone shows no chips, so they are not carried onto one.
-      return keepHistoryExtras(item, message);
+      // `tasks`, `thread` and `reactions` ride only on history reads (UL-284, UL-242, UL-246): a
+      // mutation answer never carries them, so a wholesale replacement would drop the plaques, the
+      // thread line and the chips on every edit or delete. The cached ones survive the replacement;
+      // stale ones are re-read with the next history page anyway.
+      return keepReadOnlyFields(item, message);
     });
     return rows.some((row, index) => row !== page.messages[index])
       ? { ...page, messages: rows }

@@ -7,12 +7,11 @@
 import type { MessagesCreate201Forwarded } from './messagesCreate201Forwarded';
 import type { MessagesCreate201ReactionsItem } from './messagesCreate201ReactionsItem';
 import type { MessagesCreate201TasksItem } from './messagesCreate201TasksItem';
+import type { MessagesCreate201Thread } from './messagesCreate201Thread';
 
 export type MessagesCreate201 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   id: string;
-  /** @pattern ^[1-9][0-9]*$ */
-  seq: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   channelId: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
@@ -39,6 +38,9 @@ export type MessagesCreate201 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: MessagesCreate201TasksItem[];
+  /** @pattern ^[1-9][0-9]*$ */
+  seq: string;
+  thread?: MessagesCreate201Thread;
   forwarded?: MessagesCreate201Forwarded;
   reactions?: MessagesCreate201ReactionsItem[];
 };
