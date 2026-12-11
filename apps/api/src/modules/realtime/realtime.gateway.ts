@@ -12,6 +12,7 @@ import {
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { reportSocketError } from '../../core/errors/report-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { socketRateLimit } from '../../core/rate-limit/socket-rate-limit.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
@@ -22,6 +23,13 @@ import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 export interface SocketData {
   userId: string;
   sessionId: string;
+  /**
+   * An admin reading as `userId` (ADR-0007 §7.5). Such a socket is not the user: it never counts
+   * for their presence (UL-237).
+   */
+  impersonating?: true;
+  /** Set once presence tracks the socket (UL-237): the heartbeat refreshes only these. */
+  present?: true;
 }
 
 /** A socket as the handshake sees it: the contracts' event maps and typed `socket.data`. */
@@ -55,6 +63,7 @@ export class RealtimeGateway implements OnGatewayInit {
     private readonly realtime: RealtimeService,
     private readonly verifier: AccessTokenVerifier,
     private readonly metrics: MetricsService,
+    private readonly presence: PresenceService,
     private readonly limits: UserRateLimits,
   ) {}
 
@@ -91,8 +100,14 @@ export class RealtimeGateway implements OnGatewayInit {
       // Per-user limits on client events (UL-417), before any handler sees them.
       socket.use(socketRateLimit(this.limits, socket.data.userId));
       this.countConnection(socket);
-      void this.confirm(socket);
+      // Presence starts only once the re-check has kept the socket (UL-237): a socket it drops
+      // never makes its user online, and presence's own reads cannot delay the re-check.
+      void this.confirm(socket).then((live) => {
+        if (live && socket.connected) this.trackPresence(socket);
+      });
     });
+    // The heartbeat refreshes this replica's own sockets only; the others refresh theirs.
+    this.presence.startHeartbeat(() => server.of('/').sockets.values());
   }
 
   /**
@@ -107,8 +122,27 @@ export class RealtimeGateway implements OnGatewayInit {
     });
   }
 
-  /** The check after registration; a socket whose session ended meanwhile is disconnected. */
-  private async confirm(socket: AppSocket): Promise<void> {
+  /**
+   * Presence (UL-237), for a socket the re-check kept and that is still open. The disconnect is
+   * registered before the open is recorded, so a socket that closes at once is still released.
+   * Both go through one Redis connection in this order, so the release is applied after the open.
+   * `data.present` lets the heartbeat refresh only the sockets presence knows about.
+   */
+  private trackPresence(socket: AppSocket): void {
+    // An admin reading as the user is not the user coming online (ADR-0007 §7.5).
+    if (socket.data.impersonating) return;
+    socket.data.present = true;
+    socket.once('disconnect', () => {
+      void this.presence.disconnected(socket);
+    });
+    void this.presence.connected(socket);
+  }
+
+  /**
+   * The check after registration; a socket whose session ended meanwhile is disconnected.
+   * Resolves with whether the socket was kept.
+   */
+  private async confirm(socket: AppSocket): Promise<boolean> {
     const auth = SocketHandshakeAuth.safeParse(socket.handshake.auth);
     let live = false;
     try {
@@ -122,6 +156,7 @@ export class RealtimeGateway implements OnGatewayInit {
       reportSocketError(error, 'recheck');
     }
     if (!live) socket.disconnect(true);
+    return live;
   }
 
   /**
@@ -140,6 +175,7 @@ export class RealtimeGateway implements OnGatewayInit {
     socket.data.userId = access.user.id;
     socket.data.sessionId = access.sessionId;
     if (access.impersonation) {
+      socket.data.impersonating = true;
       // ADR-0007 §7.5: an impersonation socket is not in `user:{id}` (events about the user's
       // account are not for the admin) and sends nothing; channel events reach it through its
       // session room, for PUBLIC channels only (listReaderSessionIds).

@@ -1,9 +1,15 @@
 // Environment schema for the api (D-13): validated by zod through @nestjs/config's `validate`
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
-import { APP_VERSION_PATTERN } from '@app/contracts';
+import {
+  APP_VERSION_PATTERN,
+  FILE_DOWNLOAD_URL_TTL_SECONDS,
+  VOICE_ROOM_ENV_PATTERN,
+} from '@app/contracts';
+import { createECDH } from 'node:crypto';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
+import { parseTrustedProxies } from '../http/trusted-proxies.js';
 import { productNameFromFile } from '../mail/product-name.js';
 import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-key.js';
 
@@ -12,6 +18,26 @@ import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-
 export const DEFAULT_ADMIN_MODE_TTL_MINUTES = 60;
 
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
+
+/**
+ * The native GitHub redirect (UL-495): `https:` for a universal / app link, or an app's own scheme
+ * (`app.example:/oauth/github`). Plain `http:` and the script-capable schemes are refused, and so
+ * is a fragment, which OAuth forbids in a redirect URI (RFC 6749 §3.1.2).
+ */
+export function isNativeRedirectUri(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.hash !== '' || value.includes('#')) return false;
+  if (url.protocol === 'https:') return url.hostname !== '';
+  if (['http:', 'javascript:', 'data:', 'file:', 'blob:', 'about:'].includes(url.protocol)) {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol);
+}
 
 /**
  * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
@@ -28,6 +54,42 @@ const storeUrl = () =>
       .optional(),
   );
 
+/** Bytes of a base64url VAPID key, or null when it is not base64url without padding. */
+function base64UrlBytes(value: string): number | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  return Buffer.from(value, 'base64url').length;
+}
+
+/**
+ * A VAPID key as `npx web-push generate-vapid-keys` prints it (UL-361): base64url without
+ * padding, `bytes` long once decoded (65 for the public P-256 point, 32 for the private scalar).
+ */
+const vapidKey = (bytes: number) =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => base64UrlBytes(value) === bytes, {
+        message: `must be a ${String(bytes)}-byte base64url key (generate with: npx web-push generate-vapid-keys)`,
+      })
+      .optional(),
+  );
+
+/**
+ * Whether `publicKey` is the P-256 public point of `privateKey` (both base64url). A key from
+ * another pair would let browsers subscribe and then have every push refused with 403.
+ */
+export function vapidKeysMatch(publicKey: string, privateKey: string): boolean {
+  try {
+    const ecdh = createECDH('prime256v1');
+    ecdh.setPrivateKey(Buffer.from(privateKey, 'base64url'));
+    return ecdh.getPublicKey().toString('base64url') === publicKey;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Decodes TWO_FACTOR_ENCRYPTION_KEY: standard base64 of exactly 32 bytes, as printed by
  * `openssl rand -base64 32`. Returns null for anything else, so no caller echoes the value.
@@ -38,6 +100,23 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   const key = Buffer.from(trimmed, 'base64');
   return key.length === 32 ? key : null;
 }
+
+/**
+ * An S3 endpoint (UL-260): an http(s) origin, optionally with a path prefix, never a query or a
+ * fragment, which the SDK would carry into every request and every signed link.
+ */
+const s3Endpoint = () =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => !value.includes('?') && !value.includes('#'), {
+        message: 'must be an http(s) URL without a query or fragment',
+      }),
+  );
+
+/** S3 bucket naming rules: 3–63 lowercase letters, digits, dots and hyphens, alphanumeric ends. */
+const S3_BUCKET_PATTERN = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 
 export const envSchema = z.object({
   NODE_ENV: z.preprocess(
@@ -70,8 +149,27 @@ export const envSchema = z.object({
     emptyAsUnset,
     z.coerce.number().int().min(1).max(65535).default(9465),
   ),
-  // Enable only when the API is reachable through exactly one trusted reverse proxy.
+  // The api runs behind Traefik: X-Forwarded-Host is never taken from the local dev rewrite, and
+  // without API_TRUSTED_PROXIES one Docker-network proxy is trusted (core/http/trusted-proxies.ts).
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
+  // Who may name the visitor in X-Forwarded-For (UL-476): comma-separated addresses, CIDR ranges
+  // and `loopback`, `linklocal`, `uniquelocal`. A hop counts only if it is on this list AND
+  // within the first API_TRUSTED_PROXY_HOPS hops (default 1); the server sets 3 with the
+  // Cloudflare ranges (compose.prod.server.yml).
+  API_TRUSTED_PROXIES: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => parseTrustedProxies(value) !== null, {
+        message:
+          'must be comma-separated IP addresses, CIDR ranges or loopback, linklocal, uniquelocal',
+      })
+      .optional(),
+  ),
+  API_TRUSTED_PROXY_HOPS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(10).optional(),
+  ),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
   DATABASE_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^postgres(ql)?$/ })),
   // Required: Socket.IO crosses replicas through the Redis Streams adapter, and BullMQ queues
@@ -105,6 +203,27 @@ export const envSchema = z.object({
   // OAuth app must name exactly `<APP_PUBLIC_URL>/api/auth/github/callback`.
   GITHUB_OAUTH_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // GitHub sign-in from the native apps (UL-495). The address GitHub returns the app to: the app's
+  // own scheme (`app.example:/oauth/github`) or a universal / app link (`https://…`). Unset
+  // disables `POST /api/auth/github/native/*` (503). An OAuth App has one callback URL and
+  // accepts only its subpaths as `redirect_uri`, so a custom scheme needs a second OAuth App:
+  // its pair goes into the NATIVE_ variables. Without them the web app's pair is used, and the
+  // redirect must then be a subpath of `<APP_PUBLIC_URL>/api/auth/github/callback`.
+  GITHUB_OAUTH_NATIVE_REDIRECT_URI: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine(isNativeRedirectUri, {
+        message: 'must be an https:// address or a custom scheme, without a fragment',
+      })
+      .optional(),
+  ),
+  GITHUB_OAUTH_NATIVE_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GITHUB_OAUTH_NATIVE_CLIENT_SECRET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().min(1).optional(),
+  ),
   // GitHub App (UL-312, apps/api/README.md "GitHub App for development"): the integration's own
   // identity, separate from the OAuth sign-in app above. All three or none (checked below); none
   // disables the integration, which then answers 503.
@@ -240,6 +359,66 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  // Voice rooms (UL-441, phase 15): the LiveKit server the clients connect to (`wss://…`, `ws://…`
+  // locally), the API key pair that signs their join tokens and the room prefix. All four or none
+  // (checked below);
+  // unset turns voice off and POST …/voice/token answers 503. The secret never leaves the api.
+  LIVEKIT_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^wss?$/ }).optional()),
+  LIVEKIT_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // LiveKit refuses secrets shorter than 32 characters, so a shorter one fails here, at startup.
+  LIVEKIT_API_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
+  // The environment every room name starts with (`<prefix>:ch_<channelId>`), e.g. `staging` or
+  // `prod`. Required with the others: environments can share one LiveKit server, and its room names
+  // are one namespace for every API key, so without it a staging token could open a prod room.
+  // Each environment sharing a server needs its own value.
+  LIVEKIT_ROOM_PREFIX: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(VOICE_ROOM_ENV_PATTERN, {
+        message: 'must be lowercase letters, digits or dashes, starting with a letter (e.g. prod)',
+      })
+      .optional(),
+  ),
+  // Object storage (UL-260, apps/api/README.md "Files"). Required, all of them: files, previews and
+  // downloads cannot work without the store, so a missing variable stops the api at startup
+  // instead of failing the first upload. Two addresses: S3_ENDPOINT is what the api and the
+  // worker call (inside the Docker network on a server), S3_PUBLIC_ENDPOINT is what the browser
+  // calls, and every presigned link is signed for it, because the signature covers the host.
+  S3_ENDPOINT: s3Endpoint(),
+  S3_PUBLIC_ENDPOINT: s3Endpoint(),
+  S3_REGION: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_BUCKET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().regex(S3_BUCKET_PATTERN, { message: 'must be a valid S3 bucket name' }),
+  ),
+  S3_ACCESS_KEY_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  // Path-style addressing (bucket in the path). SeaweedFS needs true; AWS itself prefers false.
+  S3_FORCE_PATH_STYLE: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+  ),
+  // Web push (UL-361, apps/api/README.md): the server's VAPID key pair and the contact the push
+  // services may write to about this sender (`mailto:` or an https URL). The three come together
+  // (checked below); unset turns web push off: GET /api/push/config gives no key and the browser
+  // cannot subscribe.
+  VAPID_PUBLIC_KEY: vapidKey(65),
+  VAPID_PRIVATE_KEY: vapidKey(32),
+  VAPID_SUBJECT: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^(mailto:\S+@\S+|https:\/\/\S+)$/, {
+        message: 'must be a mailto: address or an https URL',
+      })
+      .optional(),
+  ),
   // Platform admin, env only by decision (ADR-0007 §5): what a hijacked admin account must not be
   // able to loosen from the admin. Read-only in GET /admin/settings.
   // Whether the admin may start a support session as a user (UL-550); off unless set to true.
@@ -249,6 +428,13 @@ export const envSchema = z.object({
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+  ),
+  // Lifetime of a file download link in seconds (UL-264, UL-273). A presigned GET cannot be
+  // revoked, so it lives only as long as a click needs. The e2e stand shortens it to check that an
+  // expired link serves nothing without waiting two minutes.
+  FILE_DOWNLOAD_URL_TTL_SECONDS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(300).default(FILE_DOWNLOAD_URL_TTL_SECONDS),
   ),
   // Comma-separated IPs or CIDRs that may reach /admin; empty means no restriction.
   ADMIN_IP_ALLOWLIST: z.preprocess(emptyAsUnset, z.string().trim().max(2000).optional()),
@@ -407,6 +593,24 @@ const githubOAuthPaired = mailConfigured
       env.GITHUB_OAUTH_CLIENT_ID === undefined ||
       env.APP_PUBLIC_URL !== undefined,
     { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
+  )
+  .refine(
+    (env) =>
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined) ===
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_SECRET === undefined),
+    {
+      path: ['GITHUB_OAUTH_NATIVE_CLIENT_SECRET'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined ||
+      env.GITHUB_OAUTH_NATIVE_REDIRECT_URI !== undefined,
+    {
+      path: ['GITHUB_OAUTH_NATIVE_REDIRECT_URI'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
   );
 
 // Production has enrolled authenticators to decrypt: starting without the key would lock every
@@ -419,6 +623,29 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+// Voice needs the server address, both halves of the key pair and the room prefix: a partial set
+// would turn voice off silently, sign tokens for no server or for rooms another environment shares,
+// so it is a startup error instead.
+const LIVEKIT_VARIABLES = [
+  'LIVEKIT_URL',
+  'LIVEKIT_API_KEY',
+  'LIVEKIT_API_SECRET',
+  'LIVEKIT_ROOM_PREFIX',
+] as const;
+const livekitComplete = twoFactorKeyed.superRefine((env, context) => {
+  const set = LIVEKIT_VARIABLES.filter((name) => env[name] !== undefined);
+  if (set.length === 0 || set.length === LIVEKIT_VARIABLES.length) return;
+  for (const name of LIVEKIT_VARIABLES) {
+    if (env[name] === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `is required together with ${set.join(', ')}`,
+      });
+    }
+  }
+});
+
 const GITHUB_APP_VARIABLES = [
   'GITHUB_APP_ID',
   'GITHUB_APP_PRIVATE_KEY',
@@ -429,7 +656,7 @@ const GITHUB_APP_VARIABLES = [
 // installation tokens fail on first use, so it is a startup error naming what is missing. None
 // at all is allowed for now, production included: the servers get their App with UL-321, which
 // then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
-const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
+const githubAppConfigured = livekitComplete.superRefine((env, context) => {
   const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
   if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;
   for (const name of missing) {
@@ -441,9 +668,35 @@ const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
   }
 });
 
+// Half a VAPID set would silently leave web push off; a typo should stop the api instead.
+const vapidComplete = githubAppConfigured
+  .refine(
+    (env) => {
+      const set = [env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY, env.VAPID_SUBJECT].filter(
+        (value) => value !== undefined,
+      );
+      return set.length === 0 || set.length === 3;
+    },
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message:
+        'VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are set together or not at all',
+    },
+  )
+  .refine(
+    (env) =>
+      env.VAPID_PUBLIC_KEY === undefined ||
+      env.VAPID_PRIVATE_KEY === undefined ||
+      vapidKeysMatch(env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY),
+    {
+      path: ['VAPID_PUBLIC_KEY'],
+      message: 'does not match VAPID_PRIVATE_KEY (generate both together)',
+    },
+  );
+
 // Half a bot is a startup error: a token without a secret would accept forged updates, and a
 // secret without a token cannot answer anything.
-const telegramPaired = githubAppConfigured
+const telegramPaired = vapidComplete
   .refine(
     (env) => env.TELEGRAM_BOT_TOKEN === undefined || env.TELEGRAM_WEBHOOK_SECRET !== undefined,
     {

@@ -81,6 +81,11 @@ workspace list and the profile with names from `apps/web/messages/ru`, then swit
 in the header and checks that the choice is saved in the profile, survives a reload and follows
 the account into a fresh browser (UL-467). Files named `*.ru.spec.ts` run only in that project.
 
+`tests/file-access.spec.ts` covers who may download a file of a private channel (UL-273), over the
+api with both seed users: someone outside the channel gets 403, a member removed from it gets 403
+on a new download request, and a link past its lifetime serves nothing. `scripts/e2e.mjs` sets
+`FILE_DOWNLOAD_URL_TTL_SECONDS=5` for the stand, so the last case waits seconds, not two minutes.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to

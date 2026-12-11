@@ -19,6 +19,13 @@ Object.assign(process.env, {
   // Production refuses to start without the 2FA key; the export decrypts nothing. A dummy key of
   // 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
   TWO_FACTOR_ENCRYPTION_KEY: Buffer.from('openapi-export-2fa-key-32-bytes!').toString('base64'),
+  // The store is required too; the export stores nothing.
+  S3_ENDPOINT: 'http://127.0.0.1:1',
+  S3_PUBLIC_ENDPOINT: 'http://127.0.0.1:1',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'openapi-export',
+  S3_ACCESS_KEY_ID: 'openapi-export',
+  S3_SECRET_ACCESS_KEY: 'openapi-export',
 });
 
 const explicitPath = process.argv[2] ?? process.env.OPENAPI_EXPORT_PATH;

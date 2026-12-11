@@ -54,6 +54,14 @@ describe('AppHeader', () => {
     expect(push).toHaveBeenCalledWith('/settings/profile');
   });
 
+  it('navigates to the notification settings', async () => {
+    const user = userEvent.setup();
+    renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
+    await user.click(await screen.findByText('Ada'));
+    await user.click(screen.getByRole('menuitem', { name: /Уведомления/ }));
+    expect(push).toHaveBeenCalledWith('/settings/notifications');
+  });
+
   it('navigates to the devices settings', async () => {
     const user = userEvent.setup();
     renderRu(<AppHeader onOpenMobileSidebar={vi.fn()} />);
