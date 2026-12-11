@@ -1,8 +1,8 @@
 # Demo 3: the script
 
 The step-by-step script for the final demo: who clicks what, under which account, on which data,
-how long each step takes, and what to do when a step fails. The bug bash (UL-434) and the
-rehearsal on production (UL-437) follow it.
+how long each step takes, and what to do when a step fails. The bug bash (UL-435, checklist in
+[bug-bash.md](bug-bash.md)) and the rehearsal on production (UL-437) follow it.
 
 **State of this file.** It describes what `main` can show today. A step that needs work still in
 progress is kept in its place in the story and marked **Not on `main` yet** with the tickets that
@@ -115,7 +115,10 @@ Times are estimates; the total target is 20–25 minutes with questions afterwar
 - **Fallback:** if live delivery stalls, reload window B: the feed catches up from the server by
   `seq`, so nothing is lost. If the network is the problem, Socket.IO falls back to long-polling
   and messages still arrive, only slower.
-- **Not on `main` yet:** threads arrive with phase 6.
+- **Optional, 30 s each:** type `@` in the composer and pick `demo-member` from the suggestions:
+  the mention is highlighted in the feed (UL-253). Pin the bug message and open **Pinned**
+  (UL-248). Forward it into the direct message with `demo-member` (UL-200).
+- **Not on `main` yet:** threads (UL-242) and reactions (UL-246).
 
 ### 5. Task from a message — 2 min
 
@@ -128,18 +131,23 @@ Times are estimates; the total target is 20–25 minutes with questions afterwar
 
 ### 6. Take the task to done — 2 min
 
-- **Today on `main`:** the task card is read-only; it shows key, title, description, author,
-  status and the source message. The project's **Tasks** page lists the tasks.
-- **Not on `main` yet:** setting the assignee (UL-278) and the status (UL-280) from the card, the
-  history of changes (UL-282) and the project board with drag and drop (UL-293, UL-294, UL-296).
-  When they merge: **Teammate** takes the task (assignee = self) and drags it across the board to
-  **Done**; window A sees the board move live (UL-299).
-- **Fallback:** the task list and the card from step 5.
+- **Teammate, window B:** open `DEMO-1` (from the plaque on the message, or the project's
+  **Tasks** page). In the card set **Assignee** to `demo-member` (UL-278), then **Status** to
+  **Done** (UL-280). Optionally set a **Priority** and a **Due** date (UL-279), or edit the title
+  (UL-277).
+- **Audience sees:** each field saves on its own; the **History** tab of the card lists both
+  changes, who made them and the value before and after (UL-282). **Presenter, window A:** reload
+  the card: it shows the same assignee and status.
+- **Not on `main` yet:** the project board with drag and drop and live moves (UL-293 to UL-299).
+  When it merges, **Teammate** drags the card to **Done** instead and window A sees it move live.
+- **Fallback:** the task created from a message in `demo-backup`, with the same fields.
 
 ### 7. GitHub: a PR moves the task — 3 min
 
-- **Not on `main` yet** (phase 10): the project's GitHub App installation (UL-313), the PR ↔ task
-  link by the key in the branch or title (UL-324, UL-325), the automatic moves "PR opened → In
+- **On `main`:** only the rules that read a task key from a branch name or PR title (UL-324),
+  with nothing yet that calls them from a webhook.
+- **Not on `main` yet** (phase 10): the project's GitHub App installation (UL-313), recording the
+  PR ↔ task link (UL-325), the automatic moves "PR opened → In
   review" and "merged → Done" (UL-326, UL-327), the PR message in the channel (UL-330, UL-331) and
   the PR in the task card (UL-333). The scenario's tests: UL-335, UL-336.
 - **When they merge:** the **Teammate** opens a PR with `DEMO-1` in its title in the demo
@@ -170,10 +178,12 @@ Times are estimates; the total target is 20–25 minutes with questions afterwar
 **F1. A long channel (1 min).** Open a channel with 10 000 messages and scroll from the bottom
 to the top: the feed stays smooth and loads history in pages.
 
-- On the stand: `SEED_MESSAGE_COUNT=10000 pnpm db:seed:long-history` after `pnpm db:seed` fills
-  the channel `long-history` of workspace `dev`. It refuses production.
-- On production: only if the lead decides to load the load seed there (UL-425). Otherwise show it
-  on the stand.
+- On the stand: `pnpm db:seed:load` after `pnpm db:seed` (the load seed, UL-425) fills the
+  channel `long-history` of workspace `dev` with 10 000 messages from 50 extra users; the same
+  data as the load test ([load-test.md](load-test.md)). `SEED_MESSAGE_COUNT=10000 pnpm
+db:seed:long-history` gives the messages without the extra users.
+- On production: neither seed runs there (both refuse `NODE_ENV=production`), so show F1 on the
+  stand.
 - **Fallback:** a screen recording of the scroll made on the stand.
 
 **F2. A limit (1 min).** Today on `main`: sign in as `demo-member` with a wrong password five
@@ -226,4 +236,5 @@ production: migrate first, then the replicas one generation at a time, then a he
 
 - Remove `demo-member` from `demo-backup` only if the lead wants a clean state; the accounts stay
   for the final report.
-- Bugs found on stage go to the tracker with the bug template of the bug bash (UL-434).
+- Bugs found on stage go to the tracker with the bug template of the bug bash
+  ([bug-bash.md](bug-bash.md)).

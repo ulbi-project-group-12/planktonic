@@ -117,8 +117,13 @@ tickets in "arrives with" say which parts are still in progress today.
 - Send rate limit (UL-417): more than 5 messages in 5 s answer `429 request.rate_limited`; the
   message stays in the feed as failed with Retry, and Retry a few seconds later sends it once
   (the client's "retry in N s" arrives with UL-419).
-- Arrives with: threads (phase 6), reactions, mentions, pins (phase 6), presence and typing
-  (UL-237, UL-240).
+- Mentions (UL-253): `@` in the composer suggests people and `@here`; the mention is
+  highlighted in the feed with the person's current name. No notification yet (zone 7).
+- Pins (UL-248): pin and unpin, the **Pinned** panel; who may pin.
+- Forwarding (UL-200): forward a message to another channel or a direct message. A message from
+  a private channel cannot go to a public one (refused, `403`), and a channel the user cannot
+  read is "not found".
+- Arrives with: threads (UL-242), reactions (UL-246), presence and typing (UL-237, UL-240).
 
 ### 4. Files
 
@@ -132,15 +137,21 @@ tickets in "arrives with" say which parts are still in progress today.
 - Create a task in the project and from a message; the plaque on the message; the card opens by
   its key; the link back to the source message; a source in a channel the reader cannot read
   shows "no access", not the text.
-- Arrives with: assignee, priority and due date, status, checklist and history (UL-278 to
-  UL-282), the board with drag and drop and live updates (UL-293 to UL-299), board filters
-  (UL-302, UL-303).
+- Edit the title and description (UL-277); a stale edit from a second window is refused with a
+  reload, not silently overwritten.
+- Assignee (UL-278), priority and due date (UL-279), status (UL-280) from the card.
+- History (UL-282): every change above appears with who, when, before and after; older changes
+  load with **Show earlier changes**.
+- Arrives with: the checklist (UL-281), the board with drag and drop and live updates (UL-293 to
+  UL-299), board filters (UL-302, UL-303).
 - No access: the task URL as a non-member of the project is "not found".
 
 ### 6. GitHub
 
-- Arrives with phase 10: installing the App on a project (UL-313), PR ↔ task by key (UL-324,
-  UL-325), automatic moves to review and done (UL-326, UL-327), the PR message in the channel
+- On `main`: the rules that read a task key from a branch or PR title (UL-324), covered by unit
+  tests; nothing to click yet.
+- Arrives with phase 10: installing the App on a project (UL-313), recording PR ↔ task links
+  (UL-325), automatic moves to review and done (UL-326, UL-327), the PR message in the channel
   (UL-330, UL-331), private repository visibility (UL-315).
 - The demo path: a PR with the task key in its title moves the task; merge moves it to done.
 
