@@ -21,6 +21,18 @@ model Message {
   editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
   version     Int       @default(1)
 
+  /// Forwarding (UL-200): the copy's own `body` is the forwarder's note (may be empty); these are an
+  /// immutable snapshot of the original, taken once. Edits or deletion of the original never reach
+  /// the copy. The original's author is not part of the snapshot. Forwarding a forwarded message
+  /// points at the first original again, so the chain is never longer than one.
+  forwardedFromId    String?   @map("forwarded_from_id") @db.Uuid
+  forwardedFrom      Message?  @relation("MessageForward", fields: [forwardedFromId], references: [id], onDelete: SetNull)
+  forwards           Message[] @relation("MessageForward")
+  /// Where the original was: the copy links there; the channel page itself checks access.
+  forwardedChannelId String?   @map("forwarded_channel_id") @db.Uuid
+  forwardedBody      String?   @map("forwarded_body")
+  forwardedCreatedAt DateTime? @map("forwarded_created_at") @db.Timestamptz(3)
+
   /// Tasks created from this message (UL-283).
   sourceTasks Task[]            @relation("TaskSourceMessage")
   /// The people this message mentions (UL-234).
@@ -33,5 +45,6 @@ model Message {
   // A retry with the same key hits this index and gets the stored message back (UL-126, ADR-0003).
   @@unique([authorId, clientMsgId])
   @@index([authorId])
+  @@index([forwardedFromId])
   @@map("messages")
 }
