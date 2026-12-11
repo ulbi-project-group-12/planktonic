@@ -4,6 +4,7 @@ import android.content.Context
 import app.mobile.api.apis.InviteApi
 import app.mobile.api.apis.WorkspaceApi
 import app.mobile.api.infrastructure.Serializer
+import app.mobile.api.models.InviteAcceptRequest
 import app.mobile.api.models.WorkspaceCreateRequest
 import app.mobile.auth.SignOutHook
 import app.mobile.data.local.WorkspaceDao
@@ -141,7 +142,7 @@ class WorkspaceRepository @Inject constructor(
     suspend fun previewInvite(token: String): Pair<InvitePreview?, WorkspaceResult> {
         var preview: InvitePreview? = null
         val result = call {
-            val invite = inviteApi.inviteGet(token)
+            val invite = inviteApi.invitePreview(InviteAcceptRequest(token))
             preview = InvitePreview(invite.workspaceName, invite.workspaceSlug, invite.role.value == "ADMIN")
             WorkspaceResult.Success(invite.workspaceSlug)
         }
@@ -150,7 +151,7 @@ class WorkspaceRepository @Inject constructor(
 
     /** Joins (or finds the user already in) the invitation's workspace and switches to it. */
     suspend fun acceptInvite(token: String): WorkspaceResult = call {
-        val answer = inviteApi.inviteAccept(token)
+        val answer = inviteApi.inviteAccept(InviteAcceptRequest(token))
         pendingInvite.set(null)
         // The new workspace comes from the server's list; offline right now, the switch still holds.
         try {

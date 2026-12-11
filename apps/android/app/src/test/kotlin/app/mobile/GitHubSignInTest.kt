@@ -1,25 +1,34 @@
 package app.mobile
 
 import androidx.lifecycle.SavedStateHandle
-import app.mobile.auth.AuthRepository
+import app.mobile.api.apis.GithubApi
+import app.mobile.api.models.AuthCompleteGithubLink200Response
+import app.mobile.api.models.AuthCompleteGithubLinkRequest
+import app.mobile.api.models.AuthCompleteGithubNative200Response
+import app.mobile.api.models.AuthCompleteGithubNativeRequest
+import app.mobile.api.models.AuthGithubComplete200Response
+import app.mobile.api.models.AuthGithubCompleteRequest
+import app.mobile.api.models.AuthStartGithubLink200Response
+import app.mobile.api.models.AuthStartGithubNative200Response
+import app.mobile.api.models.AuthStartGithubNativeRequest
 import app.mobile.auth.AppleSignIn
+import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.EncryptedPendingGitHubStore
-import app.mobile.auth.GitHubNativeApi
-import app.mobile.auth.GitHubNativeCompleteRequest
-import app.mobile.auth.GitHubNativeCompleteResponse
-import app.mobile.auth.GitHubNativeStartRequest
-import app.mobile.auth.GitHubNativeStartResponse
 import app.mobile.auth.GitHubRedirect
-import app.mobile.auth.OAuthRedirects
 import app.mobile.auth.GitHubSignIn
 import app.mobile.auth.GitHubStart
-import app.mobile.auth.PendingGitHubFlow
 import app.mobile.auth.GoogleSignInRepository
+import app.mobile.auth.OAuthRedirects
 import app.mobile.auth.PasskeyRepository
+import app.mobile.auth.PendingGitHubFlow
 import app.mobile.auth.Pkce
 import app.mobile.auth.Tokens
 import app.mobile.ui.auth.AuthViewModel
+import java.io.IOException
+import java.net.URI
+import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -34,31 +43,44 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
-import java.security.MessageDigest
-import java.util.Base64
 
 private const val SCHEME = "app.example.dev"
 private const val REDIRECT = "$SCHEME:/oauth/github"
 private val STATE = "s".repeat(43)
 
-class FakeGitHubNativeApi : GitHubNativeApi {
-    val starts = mutableListOf<GitHubNativeStartRequest>()
-    val completes = mutableListOf<GitHubNativeCompleteRequest>()
-    var startAnswer: () -> GitHubNativeStartResponse =
-        { GitHubNativeStartResponse("https://github.com/login/oauth/authorize?state=$STATE", STATE, REDIRECT) }
-    var completeAnswer: () -> GitHubNativeCompleteResponse = { GitHubNativeCompleteResponse("a-gh", "r-gh") }
+class FakeGitHubNativeApi : GithubApi {
+    val starts = mutableListOf<AuthStartGithubNativeRequest>()
+    val completes = mutableListOf<AuthCompleteGithubNativeRequest>()
+    var startAnswer: () -> AuthStartGithubNative200Response =
+        { startResponse("https://github.com/login/oauth/authorize?state=$STATE", STATE, REDIRECT) }
+    var completeAnswer: () -> AuthCompleteGithubNative200Response = { AuthCompleteGithubNative200Response("a-gh", "r-gh") }
 
-    override suspend fun start(body: GitHubNativeStartRequest): GitHubNativeStartResponse {
-        starts += body
+    override suspend fun authStartGithubNative(authStartGithubNativeRequest: AuthStartGithubNativeRequest): AuthStartGithubNative200Response {
+        starts += authStartGithubNativeRequest
         return startAnswer()
     }
 
-    override suspend fun complete(body: GitHubNativeCompleteRequest): GitHubNativeCompleteResponse {
-        completes += body
+    override suspend fun authCompleteGithubNative(
+        authCompleteGithubNativeRequest: AuthCompleteGithubNativeRequest,
+    ): AuthCompleteGithubNative200Response {
+        completes += authCompleteGithubNativeRequest
         return completeAnswer()
     }
+
+    override suspend fun authCompleteGithubLink(authCompleteGithubLinkRequest: AuthCompleteGithubLinkRequest): AuthCompleteGithubLink200Response =
+        unused()
+
+    override suspend fun authGithubCallback(): Unit = unused()
+
+    override suspend fun authGithubComplete(authGithubCompleteRequest: AuthGithubCompleteRequest): AuthGithubComplete200Response = unused()
+
+    override suspend fun authStartGithub(): Unit = unused()
+
+    override suspend fun authStartGithubLink(): AuthStartGithubLink200Response = unused()
 }
+
+fun startResponse(authorizeUrl: String, state: String, redirectUri: String) =
+    AuthStartGithubNative200Response(authorizeUrl = URI(authorizeUrl), redirectUri = redirectUri, state = state)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GitHubSignInTest {
@@ -98,7 +120,7 @@ class GitHubSignInTest {
 
         assertEquals(GitHubStart.Open("https://github.com/login/oauth/authorize?state=$STATE"), start)
         val request = api.starts.single()
-        assertEquals("S256", request.codeChallengeMethod)
+        assertEquals(AuthStartGithubNativeRequest.CodeChallengeMethod.S256, request.codeChallengeMethod)
         val flow = pending.load()!!
         assertEquals(Pkce.challenge(flow.verifier), request.codeChallenge)
         assertEquals(STATE, flow.state)
@@ -108,7 +130,7 @@ class GitHubSignInTest {
 
     @Test
     fun aRedirectToAnotherSchemeIsAServerMisconfiguration() = runTest {
-        api.startAnswer = { GitHubNativeStartResponse("https://github.com/x", STATE, "app.other:/oauth/github") }
+        api.startAnswer = { startResponse("https://github.com/x", STATE, "app.other:/oauth/github") }
 
         assertEquals(GitHubStart.Failed(AuthResult.GitHubUnavailable), github.start())
         assertNull(pending.load())
@@ -116,7 +138,7 @@ class GitHubSignInTest {
 
     @Test
     fun onlyGitHubsPageIsOpened() = runTest {
-        api.startAnswer = { GitHubNativeStartResponse("https://evil.example/login", STATE, REDIRECT) }
+        api.startAnswer = { startResponse("https://evil.example/login", STATE, REDIRECT) }
 
         assertEquals(GitHubStart.Failed(AuthResult.GitHubUnavailable), github.start())
     }
@@ -140,7 +162,7 @@ class GitHubSignInTest {
 
         assertEquals(AuthResult.Success, github.complete("$REDIRECT?code=abc%2B1&state=$STATE"))
 
-        assertEquals(GitHubNativeCompleteRequest("abc+1", STATE, verifier), api.completes.single())
+        assertEquals(AuthCompleteGithubNativeRequest(code = "abc+1", codeVerifier = verifier, state = STATE), api.completes.single())
         assertEquals(Tokens("a-gh", "r-gh"), store.tokens.value)
         assertEquals(true, users.user.value?.emailVerified)
         assertNull(pending.load())

@@ -1,7 +1,19 @@
 package app.mobile.auth
 
+import app.mobile.api.apis.GithubApi
 import app.mobile.api.infrastructure.Serializer
+import app.mobile.api.models.AuthCompleteGithubNativeRequest
+import app.mobile.api.models.AuthStartGithubNativeRequest
 import app.mobile.di.OAuthRedirectScheme
+import java.io.IOException
+import java.net.URI
+import java.net.URISyntaxException
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,17 +25,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
-import retrofit2.http.Body
-import retrofit2.http.POST
-import java.io.IOException
-import java.net.URI
-import java.net.URISyntaxException
-import java.net.URLDecoder
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /*
  * Sign-in with GitHub from the app (UL-514) over the api's native PKCE flow (UL-495,
@@ -39,30 +40,6 @@ import javax.inject.Singleton
  * The verifier and state are kept encrypted until the redirect, so the flow survives the system
  * stopping the app while the user is on GitHub.
  */
-
-/**
- * The two native routes, written by hand until the generated Kotlin client is regenerated from the
- * spec of UL-495 (`pnpm gen:mobile`); the shapes are those of the contracts.
- */
-interface GitHubNativeApi {
-    @POST("api/auth/github/native/start")
-    suspend fun start(@Body body: GitHubNativeStartRequest): GitHubNativeStartResponse
-
-    @POST("api/auth/github/native/complete")
-    suspend fun complete(@Body body: GitHubNativeCompleteRequest): GitHubNativeCompleteResponse
-}
-
-@Serializable
-data class GitHubNativeStartRequest(val codeChallenge: String, val codeChallengeMethod: String = "S256")
-
-@Serializable
-data class GitHubNativeStartResponse(val authorizeUrl: String, val state: String, val redirectUri: String)
-
-@Serializable
-data class GitHubNativeCompleteRequest(val code: String, val state: String, val codeVerifier: String)
-
-@Serializable
-data class GitHubNativeCompleteResponse(val accessToken: String, val refreshToken: String)
 
 /** RFC 7636 with S256, the only method GitHub accepts. */
 object Pkce {
@@ -177,7 +154,7 @@ sealed interface GitHubStart {
 
 @Singleton
 class GitHubSignIn @Inject constructor(
-    private val api: GitHubNativeApi,
+    private val api: GithubApi,
     private val pending: PendingGitHubStore,
     private val tokens: TokenStore,
     private val auth: AuthRepository,
@@ -204,7 +181,7 @@ class GitHubSignIn @Inject constructor(
     suspend fun start(): GitHubStart {
         val verifier = Pkce.verifier()
         val answer = try {
-            api.start(GitHubNativeStartRequest(Pkce.challenge(verifier)))
+            api.authStartGithubNative(AuthStartGithubNativeRequest(Pkce.challenge(verifier), AuthStartGithubNativeRequest.CodeChallengeMethod.S256))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: HttpException) {
@@ -216,11 +193,12 @@ class GitHubSignIn @Inject constructor(
         }
         // A redirect to another scheme would never come back to this build (server misconfigured),
         // and the page to open must be GitHub's.
-        if (!answer.redirectUri.startsWith("$scheme:", ignoreCase = true) || !answer.authorizeUrl.startsWith(GITHUB_AUTHORIZE)) {
+        val authorizeUrl = answer.authorizeUrl.toString()
+        if (!answer.redirectUri.startsWith("$scheme:", ignoreCase = true) || !authorizeUrl.startsWith(GITHUB_AUTHORIZE)) {
             return GitHubStart.Failed(AuthResult.GitHubUnavailable)
         }
         pending.save(PendingGitHubFlow(answer.state, verifier, answer.redirectUri))
-        return GitHubStart.Open(answer.authorizeUrl)
+        return GitHubStart.Open(authorizeUrl)
     }
 
     /**
@@ -241,7 +219,9 @@ class GitHubSignIn @Inject constructor(
         }
         redirect as GitHubRedirect.Code
         return try {
-            val session = api.complete(GitHubNativeCompleteRequest(redirect.code, flow.state, flow.verifier))
+            val session = api.authCompleteGithubNative(
+                AuthCompleteGithubNativeRequest(code = redirect.code, codeVerifier = flow.verifier, state = flow.state),
+            )
             auth.beginSession(Tokens(session.accessToken, session.refreshToken))
             AuthResult.Success
         } catch (cancelled: CancellationException) {

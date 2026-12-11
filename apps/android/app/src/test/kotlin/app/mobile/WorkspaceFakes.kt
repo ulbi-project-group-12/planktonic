@@ -3,26 +3,28 @@ package app.mobile
 import app.mobile.api.apis.InviteApi
 import app.mobile.api.apis.WorkspaceApi
 import app.mobile.api.models.InviteAccept200Response
+import app.mobile.api.models.InviteAcceptRequest
 import app.mobile.api.models.InviteCreate201Response
 import app.mobile.api.models.InviteCreateRequest
-import app.mobile.api.models.InviteGet200Response
 import app.mobile.api.models.InviteList200ResponseInner
+import app.mobile.api.models.InvitePreview200Response
 import app.mobile.api.models.ProjectCreateRequest
 import app.mobile.api.models.ProjectGetByKey200Response
 import app.mobile.api.models.ProjectList200ResponseInner
 import app.mobile.api.models.ProjectUpdateRequest
 import app.mobile.api.models.WorkspaceCreateRequest
 import app.mobile.api.models.WorkspaceGetBySlug200Response
+import app.mobile.api.models.WorkspaceGetPresence200Response
 import app.mobile.api.models.WorkspaceList200ResponseInner
 import app.mobile.api.models.WorkspaceListMembers200ResponseInner
 import app.mobile.data.local.WorkspaceDao
 import app.mobile.data.local.WorkspaceEntity
 import app.mobile.workspace.CurrentWorkspaceStore
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
-import java.util.UUID
 
 class FakeWorkspaceDao : WorkspaceDao() {
     val rows = MutableStateFlow<List<WorkspaceEntity>>(emptyList())
@@ -93,22 +95,24 @@ class FakeWorkspaceApi : WorkspaceApi {
     override suspend fun workspaceListMembers(slug: String): List<WorkspaceListMembers200ResponseInner> = members(slug)
 
     override suspend fun workspaceRemoveMember(slug: String, userId: UUID): Unit = unused()
+
+    override suspend fun workspaceGetPresence(slug: String): WorkspaceGetPresence200Response = unused()
 }
 
 class FakeInviteApi : InviteApi {
-    var get: (String) -> InviteGet200Response = {
-        InviteGet200Response(InviteGet200Response.Role.MEMBER, "Mobile team", "mobile")
+    var get: (String) -> InvitePreview200Response = {
+        InvitePreview200Response(InvitePreview200Response.Role.MEMBER, "Mobile team", "mobile")
     }
     var accept: (String) -> InviteAccept200Response = {
         InviteAccept200Response(InviteAccept200Response.Outcome.JOINED, "mobile")
     }
     val accepted = mutableListOf<String>()
 
-    override suspend fun inviteGet(token: String) = get(token)
+    override suspend fun invitePreview(inviteAcceptRequest: InviteAcceptRequest) = get(inviteAcceptRequest.token)
 
-    override suspend fun inviteAccept(token: String): InviteAccept200Response {
-        accepted += token
-        return accept(token)
+    override suspend fun inviteAccept(inviteAcceptRequest: InviteAcceptRequest): InviteAccept200Response {
+        accepted += inviteAcceptRequest.token
+        return accept(inviteAcceptRequest.token)
     }
 
     override suspend fun inviteRevoke(inviteId: UUID): Unit = unused()

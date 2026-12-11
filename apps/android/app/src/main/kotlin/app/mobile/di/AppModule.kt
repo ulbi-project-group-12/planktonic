@@ -5,6 +5,7 @@ import androidx.room.Room
 import app.mobile.BuildConfig
 import app.mobile.api.apis.EmailLinkApi
 import app.mobile.api.apis.EmailVerificationApi
+import app.mobile.api.apis.GithubApi
 import app.mobile.api.apis.LoginApi
 import app.mobile.api.apis.LogoutApi
 import app.mobile.api.apis.MeApi
@@ -18,7 +19,6 @@ import app.mobile.auth.BearerTokenInterceptor
 import app.mobile.auth.EmailLinkSignInApi
 import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.EncryptedTokenStore
-import app.mobile.auth.GitHubNativeApi
 import app.mobile.auth.GoogleApi
 import app.mobile.auth.KeystoreCipher
 import app.mobile.auth.PasskeyApi
@@ -218,7 +218,7 @@ object AppModule {
     fun passkeyApi(retrofit: Retrofit): PasskeyApi = retrofit.create(PasskeyApi::class.java)
 
     @Provides
-    fun gitHubNativeApi(retrofit: Retrofit): GitHubNativeApi = retrofit.create(GitHubNativeApi::class.java)
+    fun githubApi(retrofit: Retrofit): GithubApi = retrofit.create(GithubApi::class.java)
 
     @Provides
     @OAuthRedirectScheme

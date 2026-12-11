@@ -161,7 +161,7 @@ A `next` path the link was requested with (an invite) is kept for the signed-in 
   waits encrypted, so the flow survives the system stopping the app. Coming back without a redirect
   counts as cancelled. The scheme is `app.<slug>` with `.staging` / `.dev` like the application id;
   each server's `GITHUB_OAUTH_NATIVE_REDIRECT_URI` must be `<scheme>:/oauth/github`. The two routes
-  are a hand-written Retrofit interface until `pnpm gen:mobile` regenerates the client.
+  come from the generated client (`GithubApi`).
 - **Passkeys** (UL-533): Credential Manager (`androidx.credentials`, plus its Play services module for
   Android 13 and older) over the api's WebAuthn routes (UL-530). The api's options go to the prompt
   as they are and the prompt's JSON answer goes back as it is (`auth/Passkeys.kt`). Signing in uses
