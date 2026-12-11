@@ -22,6 +22,7 @@ export const COVERED_PREFIXES = ['apps/', 'packages/', 'e2e/', '.github/actions/
 /** Single files that install or run the workspace. */
 export const COVERED_FILES = new Set([
   'scripts/e2e.mjs',
+  'scripts/e2e-run.mjs',
   '.github/workflows/ci.yml',
   'package.json',
   'pnpm-lock.yaml',

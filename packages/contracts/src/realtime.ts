@@ -107,6 +107,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const FILE_READY_EVENT = 'file:ready';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +211,35 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `file:ready`: the worker settled an image attached to one of the channel's messages (UL-268):
+ * `READY` once its previews exist, with its upright size, or `REJECTED` when it cannot be decoded.
+ * Sent by the worker through `publishToChannel` after that commit, so it reaches the live sessions
+ * of the channel's readers only (ADR-0006). On `READY` the client sets the attachment READY with
+ * its size in the cached feed and asks for its links (`POST /files/sign`); on `REJECTED` it shows
+ * the image as unavailable. At most once, like every event, though the worker sends it again when
+ * a repeated job finds the image already settled: a client that missed it gets the status with the
+ * message on its next read. An image settled before its message is sent gets no event.
+ */
+export const FileReadyEvent = z.discriminatedUnion('status', [
+  z.object({
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    fileId: z.uuid(),
+    status: z.literal('READY'),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }),
+  z.object({
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    fileId: z.uuid(),
+    status: z.literal('REJECTED'),
+  }),
+]);
+
+export type FileReadyEvent = z.infer<typeof FileReadyEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,7 +251,28 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
 }
+
+/**
+ * The payload schema of every server → client event (UL-259). A process that has no sockets (the
+ * worker) sends events to the api replicas over Redis; each replica parses the payload with the
+ * schema of its event before emitting, so only an event named here, in its contract shape, ever
+ * reaches a socket. A new event goes into {@link ServerToClientEvents} and here; the `satisfies`
+ * fails the build if one is missing or its schema does not match.
+ */
+export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
+  [MESSAGE_NEW_EVENT]: MessageNewEvent,
+  [MESSAGE_UPDATED_EVENT]: MessageUpdatedEvent,
+  [MESSAGE_DELETED_EVENT]: MessageDeletedEvent,
+  [CHANNEL_REMOVED_EVENT]: ChannelRemovedEvent,
+  [DIRECT_MESSAGES_CHANGED_EVENT]: DirectMessagesChangedEvent,
+  [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
+  [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
+  [FILE_READY_EVENT]: FileReadyEvent,
+} as const satisfies {
+  [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
+};
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */
 export type ClientToServerEvents = Record<string, never>;

@@ -1,9 +1,13 @@
-import { Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import {
   CreateUploadUrlBody,
+  FileDownloadQuery,
+  FileDownloadResponse,
   FileIdParams,
   FileResponse,
   HttpErrorResponse,
+  SignFilesBody,
+  SignFilesResponse,
   UploadUrlResponse,
   ValidationErrorResponse,
 } from '@app/contracts';
@@ -52,5 +56,42 @@ export class FilesController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<FileResponse> {
     return this.filesService.complete(user.id, fileId);
+  }
+
+  @Get(':fileId/download')
+  @HttpCode(200)
+  @ApiZodResponse(
+    200,
+    'A presigned GET of the file, valid for FILE_DOWNLOAD_URL_TTL_SECONDS',
+    FileDownloadResponse,
+  )
+  @ApiZodResponse(400, 'The file id failed its contract', ValidationErrorResponse)
+  @ApiZodResponse(403, "The caller may not read the file's channel", HttpErrorResponse)
+  @ApiZodResponse(404, 'No such file attached to a live message', HttpErrorResponse)
+  download(
+    @Param({ schema: FileIdParams }) { fileId }: FileIdParams,
+    @Query({ schema: FileDownloadQuery }) { as }: FileDownloadQuery,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<FileDownloadResponse> {
+    return this.filesService.download(user.id, fileId, as);
+  }
+
+  @Post('sign')
+  @HttpCode(200)
+  @ApiZodResponse(
+    200,
+    'Links for every requested file the caller may read; `unavailable` for the rest',
+    SignFilesResponse,
+  )
+  @ApiZodResponse(
+    400,
+    'The body failed its contract (at most FILE_SIGN_MAX_IDS ids)',
+    ValidationErrorResponse,
+  )
+  sign(
+    @Body({ schema: SignFilesBody }) body: SignFilesBody,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<SignFilesResponse> {
+    return this.filesService.sign(user.id, body.ids);
   }
 }

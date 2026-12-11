@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { validateEnv, type Env } from '../../src/core/config/env.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { s3SettingsFrom, StorageService } from '../../src/core/storage/storage.service.js';
 import {
   type FilePreviewJob,
@@ -37,6 +38,8 @@ function processor(): FilePreviewProcessor {
   return new FilePreviewProcessor(
     new FilesRepository(stand.prisma as unknown as PrismaService),
     storage,
+    // Nothing here is attached to a message, so no event is sent (file-ready.int-spec.ts).
+    { publishToChannel: () => Promise.resolve() } as unknown as RealtimePublisher,
   );
 }
 

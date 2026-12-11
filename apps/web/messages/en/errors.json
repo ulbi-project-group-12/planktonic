@@ -154,6 +154,7 @@
       "not_uploaded": "The file has not finished uploading. Try again.",
       "size_mismatch": "The uploaded file does not match the one you picked. Try again.",
       "rejected": "The file was rejected.",
+      "download_forbidden": "You may not download this file.",
       "type_not_allowed": "Files of this type cannot be uploaded.",
       "type_mismatch": "The file content does not match its type."
     },

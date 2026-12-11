@@ -36,7 +36,9 @@ export default defineConfig({
       name: 'chromium',
       dependencies: ['setup'],
       testMatch: /\.spec\.ts/,
-      testIgnore: /\.ru\.spec\.ts/,
+      // Russian tests run in `chromium-ru`; multi-instance tests need the two-api stand and run
+      // only through playwright.multi.config.ts (`pnpm e2e:multi`).
+      testIgnore: [/\.ru\.spec\.ts/, /\.multi\.spec\.ts/],
       use: {
         ...devices['Desktop Chrome'],
         storageState: 'playwright/.auth/user.json',
