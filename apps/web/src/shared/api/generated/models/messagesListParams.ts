@@ -17,6 +17,11 @@ export type MessagesListParams = {
    */
   beforeSeq?: string;
   /**
+   * @maxLength 19
+   * @pattern ^[1-9][0-9]*$
+   */
+  aroundSeq?: string;
+  /**
    * @maxLength 3
    * @pattern ^[1-9][0-9]*$
    */

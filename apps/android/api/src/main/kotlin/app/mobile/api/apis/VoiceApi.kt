@@ -7,15 +7,15 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-import app.mobile.api.models.AuthRequestEmailLink400Response
-import app.mobile.api.models.AuthRequestEmailLink503Response
+import app.mobile.api.models.AdminAudit400Response
+import app.mobile.api.models.AdminAudit403Response
 import app.mobile.api.models.VoiceTokenResponse
 
 interface VoiceApi {
     /**
      * POST api/workspaces/{slug}/channels/{channelId}/voice/token
      * Get a join token for the channel&#39;s voice room
-     * A LiveKit token for the room &#x60;ch_&lt;channelId&gt;&#x60; only, valid for 10 minutes: connect with it before &#x60;expiresAt&#x60; and ask for a new one to reconnect later. Issued to whoever may read the channel.
+     * A LiveKit token for the room &#x60;&lt;env&gt;:ch_&lt;channelId&gt;&#x60; only, valid for 10 minutes: connect with it before &#x60;expiresAt&#x60; and ask for a new one to reconnect later. Issued to whoever may read the channel.
      * Responses:
      *  - 200: Join token
      *  - 400: Invalid workspace slug or channel id

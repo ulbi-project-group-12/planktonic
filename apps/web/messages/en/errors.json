@@ -20,6 +20,7 @@
     "request": {
       "invalid": "The request is invalid.",
       "conflict": "The data has changed. Refresh the page and try again.",
+      "rate_limited": "You are going too fast. Try again in a few seconds.",
       "too_many": "Too many requests. Try again a little later.",
       "too_large": "The request is too large.",
       "failed": "The request failed. Try again a little later."
@@ -168,7 +169,9 @@
       "read_forbidden": "You cannot see the tasks of this project.",
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
-      "source_message_forbidden": "You cannot create a task from this message."
+      "source_message_forbidden": "You cannot create a task from this message.",
+      "column_not_in_project": "There is no such column in this project. Reload the page.",
+      "assignee_not_member": "Only a project member can be assigned."
     },
     "voice": {
       "unavailable": "Voice rooms are not available on this server.",

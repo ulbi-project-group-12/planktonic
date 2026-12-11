@@ -12,6 +12,7 @@ import {
   type ChannelResponse,
   ChannelResponseSchema,
   type ChannelType,
+  type ChannelUnread,
   type CreateChannelRequest,
   type CreateGroupConversationRequest,
   type CreateGroupConversationResponse,
@@ -33,7 +34,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { ActorContext } from '../../core/access/actor-context.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
-import { ChannelsRepository } from './channels.repository.js';
+import { ChannelsRepository, type UnreadRow } from './channels.repository.js';
 import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
@@ -55,6 +56,15 @@ function toResponse(channel: ChannelRow): ChannelResponse {
     description: channel.description,
     type: channel.type,
     archivedAt: channel.archivedAt?.toISOString() ?? null,
+  };
+}
+
+/** The unread state on the wire (UL-229/236): the seq as a decimal string, the counts as numbers. */
+function toUnreadResponse(row: UnreadRow): ChannelUnread {
+  return {
+    lastReadSeq: row.lastReadSeq.toString(),
+    unreadCount: Number(row.unreadCount),
+    mentionCount: Number(row.mentionCount),
   };
 }
 
@@ -89,8 +99,10 @@ export class ChannelsService {
   async listChannels(slug: string, key: string, userId: string): Promise<ListChannelsResponse> {
     const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
     const ids = await this.access.listReadableChannelIds(user, workspace.id, project.id);
-    const channels = await this.repository.listByIds(ids);
-    return ListChannelsResponseSchema.parse(channels.map(toResponse));
+    const channels = await this.repository.listByIds(ids, userId);
+    return ListChannelsResponseSchema.parse(
+      channels.map((channel) => ({ ...toResponse(channel), ...toUnreadResponse(channel) })),
+    );
   }
 
   /** The caller's DMs in the workspace; 404 for anyone outside it (ADR-0002 §0). */
@@ -101,8 +113,9 @@ export class ChannelsService {
     }
     // ADR-0007 §7.4: an impersonation session sees no DM, not even that one exists.
     if (ActorContext.isImpersonating()) return [];
+    const conversations = await this.repository.listDirectMessages(workspace.id, userId);
     return ListDirectMessagesResponseSchema.parse(
-      await this.repository.listDirectMessages(workspace.id, userId),
+      conversations.map((conversation) => ({ ...conversation, ...toUnreadResponse(conversation) })),
     );
   }
 
@@ -143,8 +156,9 @@ export class ChannelsService {
       throw apiError(404, 'workspace.not_found');
     }
     if (ActorContext.isImpersonating()) return [];
+    const groups = await this.repository.listGroupConversations(workspace.id, userId);
     return ListGroupConversationsResponseSchema.parse(
-      await this.repository.listGroupConversations(workspace.id, userId),
+      groups.map((group) => ({ ...group, ...toUnreadResponse(group) })),
     );
   }
 
