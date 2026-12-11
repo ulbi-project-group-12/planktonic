@@ -58,6 +58,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // Reactions (UL-246/UL-247) are used by the channel feed today; the thread view and later
+    // feeds render the same message row, so the picker stays a feature of its own.
+    files: ['./src/features/react/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // Pin and unpin (UL-248): the menu and the panel live on the channel page today; the thread
     // view (UL-242) and live updates (UL-249) plug into the same slice.
     files: ['./src/features/pin-message/**'],

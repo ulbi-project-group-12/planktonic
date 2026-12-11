@@ -318,7 +318,7 @@ describe('2FA stays on while the account is a platform admin (ADR-0007 §4)', ()
 
   it('refuses under the row lock too, when the role arrives after the first check', async () => {
     const admin = await createAdmin(null);
-    const { totpSecretEncrypted } = await stand.prisma.user.findUniqueOrThrow({
+    const { totpGeneration } = await stand.prisma.user.findUniqueOrThrow({
       where: { id: admin.id },
     });
     await stand.prisma.user.update({
@@ -327,7 +327,7 @@ describe('2FA stays on while the account is a platform admin (ADR-0007 §4)', ()
     });
 
     await expect(
-      stand.apps[0]!.get(TwoFactorRepository).disable(admin.id, totpSecretEncrypted!),
+      stand.apps[0]!.get(TwoFactorRepository).disable(admin.id, totpGeneration),
     ).resolves.toBe('platform_admin');
     const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: admin.id } });
     expect(user.totpEnabledAt).not.toBeNull();
