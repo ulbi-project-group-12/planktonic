@@ -55,9 +55,11 @@ export const VOICE_REMOVAL_RETRY_DELAYS_MS: readonly number[] = [2_000, 10_000, 
  * participant connects, so someone removed from a channel would keep listening until they left:
  * after every committed removal the user is taken out of the channel rooms they can no longer
  * read. A token for a new join is refused by the same check (UL-441). Tokens already issued are
- * revoked only where the LiveKit server supports it: LiveKit Cloud, or a self-hosted server from
- * v1.14.0 with its token revocation list enabled. Until then a removed user can rejoin with a
- * token issued before the removal for up to its 10 minutes (VOICE_TOKEN_TTL_SECONDS).
+ * revoked with the removal (`revokeTokenTs`): the self-hosted server runs v1.14.0 with its token
+ * revocation list enabled (infra/livekit/livekit.yaml), which keeps each revocation longer than
+ * a token lives (VOICE_TOKEN_TTL_SECONDS), so a removed user cannot rejoin with a token issued
+ * before the removal. A server without the list ignores the cutoff; there such a token would
+ * still open the room for up to its 10 minutes.
  */
 @Injectable()
 export class VoiceRoomsService {
@@ -82,8 +84,7 @@ export class VoiceRoomsService {
     if (!this.rooms || channelIds.length === 0) return;
     const { client, roomPrefix } = this.rooms;
     const identity = userId.toLowerCase();
-    // Revokes the tokens issued up to the end of this second (where the server supports it, see
-    // above): `nbf` is whole seconds, so a token signed in the same second as the removal goes too.
+    // Revokes the tokens issued up to the end of this second (token revocation list, see above): `nbf` is whole seconds, so a token signed in the same second as the removal goes too.
     // The same cutoff serves the retries: LiveKit accepts one up to 60 s old, past the last retry.
     const revokeTokenTs = BigInt(Math.ceil(Date.now() / 1000));
     await Promise.all(
