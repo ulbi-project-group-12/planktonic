@@ -6,12 +6,11 @@
  */
 import type { SavedMessageList200ItemsItemMessageForwarded } from './savedMessageList200ItemsItemMessageForwarded';
 import type { SavedMessageList200ItemsItemMessageTasksItem } from './savedMessageList200ItemsItemMessageTasksItem';
+import type { SavedMessageList200ItemsItemMessageThread } from './savedMessageList200ItemsItemMessageThread';
 
 export type SavedMessageList200ItemsItemMessage = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   id: string;
-  /** @pattern ^[1-9][0-9]*$ */
-  seq: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   channelId: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
@@ -38,5 +37,8 @@ export type SavedMessageList200ItemsItemMessage = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: SavedMessageList200ItemsItemMessageTasksItem[];
+  /** @pattern ^[1-9][0-9]*$ */
+  seq: string;
+  thread?: SavedMessageList200ItemsItemMessageThread;
   forwarded?: SavedMessageList200ItemsItemMessageForwarded;
 };

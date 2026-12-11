@@ -10,6 +10,7 @@ import type { TaskCreate201Column } from './taskCreate201Column';
 import type { TaskCreate201Priority } from './taskCreate201Priority';
 import type { TaskCreate201SourceMessage } from './taskCreate201SourceMessage';
 import type { TaskCreate201Status } from './taskCreate201Status';
+import type { TaskCreate201Thread } from './taskCreate201Thread';
 
 export type TaskCreate201 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -43,4 +44,5 @@ export type TaskCreate201 = {
   dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskCreate201SourceMessage;
+  thread?: TaskCreate201Thread;
 };
