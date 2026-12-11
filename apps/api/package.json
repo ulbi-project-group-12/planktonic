@@ -25,7 +25,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "prisma generate && prisma db seed",
-    "db:seed:long-history": "tsx prisma/seed-long-channel.ts"
+    "db:seed:long-history": "tsx prisma/seed-long-channel.ts",
+    "webhook:send": "node --env-file-if-exists=../../.env test/fixtures/github-webhooks/send.ts"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
@@ -39,6 +40,7 @@
     "@nestjs/swagger": "catalog:",
     "@nestjs/terminus": "catalog:",
     "@nestjs/websockets": "catalog:",
+    "@octokit/app": "catalog:",
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
     "@sentry/nestjs": "catalog:",
