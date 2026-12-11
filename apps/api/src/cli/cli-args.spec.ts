@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { CliUsageError, parseCliArgs } from './cli-args.js';
+
+describe('parseCliArgs', () => {
+  it('answers help with no arguments and with help flags', () => {
+    expect(parseCliArgs([])).toEqual({ kind: 'help' });
+    expect(parseCliArgs(['help'])).toEqual({ kind: 'help' });
+    expect(parseCliArgs(['--help'])).toEqual({ kind: 'help' });
+    expect(parseCliArgs(['-h'])).toEqual({ kind: 'help' });
+  });
+
+  it.each(['grant', 'revoke', 'reset-2fa'] as const)('parses %s <email>', (sub) => {
+    expect(parseCliArgs(['platform-admin', sub, ' Admin@Example.com '])).toEqual({
+      kind: `platform-admin.${sub}`,
+      email: 'Admin@Example.com',
+      reason: null,
+    });
+  });
+
+  it('takes --reason before or after the email, in both spellings', () => {
+    expect(parseCliArgs(['platform-admin', 'grant', '--reason', 'new ops lead', 'a@b.c'])).toEqual({
+      kind: 'platform-admin.grant',
+      email: 'a@b.c',
+      reason: 'new ops lead',
+    });
+    expect(parseCliArgs(['platform-admin', 'revoke', 'a@b.c', '--reason=left the team'])).toEqual({
+      kind: 'platform-admin.revoke',
+      email: 'a@b.c',
+      reason: 'left the team',
+    });
+  });
+
+  it('parses list', () => {
+    expect(parseCliArgs(['platform-admin', 'list'])).toEqual({ kind: 'platform-admin.list' });
+  });
+
+  it.each([
+    [['users']],
+    [['platform-admin']],
+    [['platform-admin', 'promote', 'a@b.c']],
+    [['platform-admin', 'grant']],
+    [['platform-admin', 'grant', 'a@b.c', 'd@e.f']],
+    [['platform-admin', 'grant', 'not-an-email']],
+    [['platform-admin', 'grant', 'a@b.c', '--force']],
+    [['platform-admin', 'grant', 'a@b.c', '--reason']],
+    [['platform-admin', 'grant', 'a@b.c', '--reason=']],
+    [['platform-admin', 'grant', 'a@b.c', '--reason', 'x'.repeat(2001)]],
+    [['platform-admin', 'list', 'a@b.c']],
+  ])('refuses %j as a usage error', (argv) => {
+    expect(() => parseCliArgs(argv)).toThrow(CliUsageError);
+  });
+});

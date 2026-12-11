@@ -19,6 +19,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "node dist/main.js",
     "start:worker": "node dist/worker.js",
+    "cli": "node dist/cli.js",
     "dev": "prisma generate && nest start --watch",
     "dev:worker": "nest start --watch --entryFile worker --path tsconfig.worker-dev.json",
     "generate": "prisma generate",
@@ -29,6 +30,8 @@
     "db:backfill:body-text": "tsx prisma/backfill-body-text.ts",
     "db:seed:search-load": "tsx prisma/seed-search-load.ts",
     "search:measure": "tsx prisma/measure-search.ts",
+    "db:seed:load": "tsx prisma/seed-long-channel.ts --load",
+    "load:run": "tsx load/run.ts",
     "webhook:send": "node --env-file-if-exists=../../.env test/fixtures/github-webhooks/send.ts"
   },
   "dependencies": {
