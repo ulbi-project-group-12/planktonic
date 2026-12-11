@@ -184,7 +184,7 @@ async function send(client: Client, sent: SentMessage[]): Promise<void> {
   const body = `load ${String(client.index + 1)} ${clientMsgId}`;
   for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt++) {
     const sentAt = performance.now();
-    let status = 0;
+    let status: number;
     let retryAfterMs = 500 * attempt;
     try {
       const response = await request(`/api/channels/${CHANNEL_ID}/messages`, {
