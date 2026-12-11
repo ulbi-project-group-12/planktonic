@@ -31,17 +31,21 @@ import {
   WorkspaceDetailsResponseSchema,
   type WorkspaceMember,
   WorkspaceMemberSchema,
+  type WorkspacePresenceResponse,
+  WorkspacePresenceResponseSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
   WorkspaceSlug,
   type WorkspaceSlugConflictResponse,
   fieldConflictIssue,
 } from '@app/contracts';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
+import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
@@ -59,6 +63,8 @@ export class WorkspaceService {
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
+    private readonly voiceRooms: VoiceRoomsService,
+    private readonly presence: PresenceService,
     private readonly settings: SettingsService,
   ) {}
 
@@ -115,6 +121,36 @@ export class WorkspaceService {
     );
   }
 
+  /**
+   * `GET /workspaces/:slug/presence` (UL-237): the active members who are online now. The same
+   * permission and the same 404 as the member list. Fails closed with 503 when presence cannot be
+   * read: an empty list would show everybody offline.
+   */
+  async presenceSnapshot(slug: string, userId: string): Promise<WorkspacePresenceResponse> {
+    const workspace = await this.repository.findBySlug(slug);
+    if (
+      !workspace ||
+      !(await this.access.can({ id: userId }, 'workspace.member.list', {
+        workspaceId: workspace.id,
+      }))
+    ) {
+      throw apiError(404, 'workspace.not_found');
+    }
+
+    const members = await this.repository.listMembers(workspace.id);
+    let onlineUserIds: string[];
+    try {
+      onlineUserIds = await this.presence.online(members.map((member) => member.userId));
+    } catch (error) {
+      this.logger.error(
+        `Failed to read the presence of workspace ${workspace.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw apiError(503, 'service.unavailable');
+    }
+    return WorkspacePresenceResponseSchema.parse({ onlineUserIds });
+  }
+
   async removeMember(slug: string, actorId: string, targetUserId: string): Promise<void> {
     const workspace = await this.repository.findBySlug(slug);
     const actor = { id: actorId };
@@ -150,8 +186,36 @@ export class WorkspaceService {
       });
     }
     if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
+    void this.leaveVoiceRooms(workspaceId, userId, readableBefore);
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
     await this.announceConversationsChanged(workspaceId, workspace.slug, userId);
+  }
+
+  /**
+   * After a committed removal, takes the user out of the calls of this workspace (UL-442): without
+   * a workspace membership they may read none of its channels (ADR-0002 §4), so every room they
+   * could be in goes. Unlike `channel:removed` this is not only a UI hint (a join token is checked
+   * only at connect), so it lists every channel of the workspace after the commit: a channel
+   * created after `readableBefore` was read may hold a call the user joined in between. Falls back
+   * to `readableBefore` when that list fails. Never throws: the removal is already committed.
+   */
+  private async leaveVoiceRooms(
+    workspaceId: string,
+    userId: string,
+    readableBefore: readonly string[] | null,
+  ): Promise<void> {
+    let channelIds: readonly string[];
+    try {
+      channelIds = await this.repository.listChannelIds(workspaceId);
+    } catch (error) {
+      this.logger.error(
+        `Failed to list the voice rooms of workspace:${workspaceId} for user:${userId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      if (!readableBefore) return;
+      channelIds = readableBefore;
+    }
+    await this.voiceRooms.removeFromRooms(channelIds, userId);
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */

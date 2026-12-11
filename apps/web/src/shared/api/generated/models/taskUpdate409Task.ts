@@ -10,6 +10,7 @@ import type { TaskUpdate409TaskColumn } from './taskUpdate409TaskColumn';
 import type { TaskUpdate409TaskPriority } from './taskUpdate409TaskPriority';
 import type { TaskUpdate409TaskSourceMessage } from './taskUpdate409TaskSourceMessage';
 import type { TaskUpdate409TaskStatus } from './taskUpdate409TaskStatus';
+import type { TaskUpdate409TaskThread } from './taskUpdate409TaskThread';
 
 export type TaskUpdate409Task = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -43,4 +44,5 @@ export type TaskUpdate409Task = {
   dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskUpdate409TaskSourceMessage;
+  thread?: TaskUpdate409TaskThread;
 };

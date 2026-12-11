@@ -64,7 +64,7 @@ export function MentionSuggestions({ id, options, activeIndex, onPick }: Mention
               </span>
             )}
             <span data-slot="mention-name" className="min-w-0 truncate font-semibold">
-              {isHere ? '@here' : option.name}
+              {isHere ? '@here' : (option.label ?? option.name)}
             </span>
             {isHere ? <span className="truncate text-fg-muted">{t('here')}</span> : null}
           </li>

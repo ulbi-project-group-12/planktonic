@@ -161,6 +161,35 @@ describe('api JSON request logging', () => {
     expect(written.join('')).not.toContain(token);
   });
 
+  it('never logs the invite token sent in the body of the invite routes (UL-477)', async () => {
+    const token = 'secret-invite-token-in-body-0123456789';
+    for (const path of ['/api/invites/preview', '/api/invites/accept']) {
+      const response = await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      const id = response.headers.get('x-request-id');
+
+      const lines = requestLogLines().filter(
+        (line) => (line.req as Record<string, unknown>).requestId === id,
+      );
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        // The route stays readable: nothing in the path needs redacting any more.
+        expect((line.req as Record<string, unknown>).url).toBe(path);
+      }
+    }
+    // A guest's sign-in start returns to the bare invite page: its `next` is no credential.
+    const start = await fetch(`${baseUrl}/api/auth/github?next=%2Finvite`, { redirect: 'manual' });
+    const startId = start.headers.get('x-request-id');
+    const startLines = requestLogLines().filter(
+      (line) => (line.req as Record<string, unknown>).requestId === startId,
+    );
+    expect(startLines.length).toBeGreaterThan(0);
+    expect(written.join('')).not.toContain(token);
+  });
+
   it('logs an unmatched route with its /api prefix', async () => {
     const response = await fetch(`${baseUrl}/api/no-such-route`);
     expect(response.status).toBe(404);

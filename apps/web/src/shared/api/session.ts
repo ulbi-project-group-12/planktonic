@@ -17,6 +17,8 @@ import { createStore } from 'zustand/vanilla';
 import { forgetProfileLocale } from '@/shared/i18n';
 import {
   authGithubComplete,
+  authAppleSignIn,
+  authGoogleSignIn,
   authLogin,
   authPasskeyLogin,
   authTwoFactorLogin,
@@ -32,6 +34,7 @@ import {
 } from './http-client';
 import { bumpSessionGeneration, getSessionGeneration } from './session-generation';
 import { clearStoredSends } from './outbox-storage';
+import { forgetPushSubscription, rebindPushSubscription } from './push-binding';
 
 interface SessionState {
   accessToken: string | undefined;
@@ -222,6 +225,27 @@ export function ensureSessionHandlers(): void {
   setRefreshHandler(refreshAccessToken);
 }
 
+let stopPushBinding: (() => void) | undefined;
+
+/**
+ * Web push follows the signed-in account (UL-361): each time a session starts (after a sign-in,
+ * or on load with a restored one) this browser's existing subscription is sent again, and the api
+ * rebinds it to the new account. Called next to `ensureSessionHandlers()` at app start.
+ */
+export function ensurePushBinding(): void {
+  if (stopPushBinding) return;
+  if (sessionStore.getState().accessToken) void rebindPushSubscription();
+  stopPushBinding = sessionStore.subscribe((state, previous) => {
+    if (state.accessToken && !previous.accessToken) void rebindPushSubscription();
+  });
+}
+
+/** Tests only: drop the watcher so each test starts clean. */
+export function resetPushBindingForTests(): void {
+  stopPushBinding?.();
+  stopPushBinding = undefined;
+}
+
 export type PasswordSignInResult =
   { kind: 'signed_in' } | { kind: 'two_factor_required'; ticket: string };
 
@@ -311,17 +335,70 @@ export async function signInWithPasskey(
 /**
  * Signs in with the one-time ticket of the GitHub flow's redirect (UL-160). Resolves with the
  * return address the api kept with the flow's state (`/invite/…`), unchecked: callers pass it
- * through `routes.afterLogin`.
+ * through `routes.afterLogin`. An account with two-factor authentication gets the second-factor
+ * challenge instead (UL-495): GitHub proves the identity, not how the person signed in there.
  */
-export async function signInWithGithub(
-  ticket: GithubCompleteRequest,
-): Promise<{ accepted: true; next?: string } | { accepted: false }> {
-  const result = await startSession(() => authGithubComplete(ticket));
-  if (!result.accepted) return { accepted: false };
-  const parsed = GithubCompleteResponseSchema.safeParse(result.body);
-  return parsed.success && parsed.data.next
-    ? { accepted: true, next: parsed.data.next }
-    : { accepted: true };
+export async function signInWithGithub(ticket: GithubCompleteRequest): Promise<EmailLinkSignIn> {
+  try {
+    const result = await startSession(() => authGithubComplete(ticket));
+    if (!result.accepted) return { accepted: false };
+    const parsed = GithubCompleteResponseSchema.safeParse(result.body);
+    return parsed.success && parsed.data.next
+      ? { accepted: true, next: parsed.data.next }
+      : { accepted: true };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return {
+          accepted: true,
+          kind: 'two_factor_required',
+          ticket: challenge.data.twoFactorTicket,
+        };
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Sign in with Apple (UL-523): the identity token and authorization code Sign in with Apple JS
+ * returned, plus the name Apple shares on the first authorization only.
+ */
+export async function signInWithApple(
+  request: Parameters<typeof authAppleSignIn>[0],
+): Promise<PasswordSignInResult> {
+  try {
+    await startSession(() => authAppleSignIn(request));
+    return { kind: 'signed_in' };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return { kind: 'two_factor_required', ticket: challenge.data.twoFactorTicket };
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Signs in with a Google ID token (UL-526): the same answers as a password sign-in, including the
+ * second-factor challenge of an account with two-factor authentication.
+ */
+export async function signInWithGoogle(idToken: string): Promise<PasswordSignInResult> {
+  try {
+    await startSession(() => authGoogleSignIn({ idToken }));
+    return { kind: 'signed_in' };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return { kind: 'two_factor_required', ticket: challenge.data.twoFactorTicket };
+      }
+    }
+    throw error;
+  }
 }
 
 type SessionStart = { accepted: true; body: unknown } | { accepted: false };
@@ -391,6 +468,9 @@ export async function signOut(): Promise<void> {
   forgetProfileLocale();
   // Unsent messages kept for a reload (UL-194) belong to the account that is leaving.
   void clearStoredSends();
+  // Web push belonged to the account (UL-361): the api forgets this browser's subscription while
+  // the access token still works, then the browser drops it, before the session is revoked.
+  const pushForgotten = forgetPushSubscription();
   let localTimeout: ReturnType<typeof setTimeout> | undefined;
   const localCleanup = new Promise<void>((resolve) => {
     localTimeout = setTimeout(() => {
@@ -398,7 +478,7 @@ export async function signOut(): Promise<void> {
       resolve();
     }, LOGOUT_TIMEOUT_MS);
   });
-  const serverLogout = withSessionLock(async () => {
+  const logout = async () => {
     const controller = new AbortController();
     const requestTimeout = setTimeout(() => {
       controller.abort();
@@ -414,7 +494,11 @@ export async function signOut(): Promise<void> {
     } finally {
       clearTimeout(requestTimeout);
     }
-  });
+  };
+  // Without a push subscription to forget, logout starts at once, as before.
+  const serverLogout = pushForgotten
+    ? pushForgotten.then(() => withSessionLock(logout))
+    : withSessionLock(logout);
   try {
     await Promise.race([serverLogout, localCleanup]);
   } catch {

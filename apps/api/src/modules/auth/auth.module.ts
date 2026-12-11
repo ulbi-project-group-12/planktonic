@@ -6,6 +6,15 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { EmailLinkController } from './email-link/email-link.controller.js';
 import { GithubController } from './github/github.controller.js';
+import { AppleIdentityTokenVerifier } from './apple/apple-identity-token.verifier.js';
+import { AppleAuthClient } from './apple/apple.client.js';
+import { AppleController } from './apple/apple.controller.js';
+import { AppleAccountRepository } from './apple/apple.repository.js';
+import { AppleSignInService } from './apple/apple.service.js';
+import { GoogleIdTokenVerifier } from './google/google-id-token.verifier.js';
+import { GoogleController } from './google/google.controller.js';
+import { GoogleAccountRepository } from './google/google.repository.js';
+import { GoogleSignInService } from './google/google.service.js';
 import { GithubClient } from './github/github.client.js';
 import { GithubOAuthConnection } from './github/github.connection.js';
 import { GithubOAuthRepository } from './github/github.repository.js';
@@ -58,6 +67,8 @@ import { RegisterService } from './register/register.service.js';
     TwoFactorController,
     PasskeyController,
     GithubController,
+    GoogleController,
+    AppleController,
     LinkedAccountsController,
   ],
   providers: [
@@ -86,6 +97,13 @@ import { RegisterService } from './register/register.service.js';
     GithubClient,
     GithubOAuthConnection,
     GithubOAuthRepository,
+    GoogleIdTokenVerifier,
+    GoogleAccountRepository,
+    GoogleSignInService,
+    AppleIdentityTokenVerifier,
+    AppleAuthClient,
+    AppleAccountRepository,
+    AppleSignInService,
     GithubOAuthService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

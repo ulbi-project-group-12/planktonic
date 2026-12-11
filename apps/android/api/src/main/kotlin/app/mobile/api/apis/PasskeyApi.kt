@@ -11,7 +11,7 @@ import app.mobile.api.models.AdminAudit400Response
 import app.mobile.api.models.AdminAudit401Response
 import app.mobile.api.models.AdminAudit403Response
 import app.mobile.api.models.AdminEnterMode429Response
-import app.mobile.api.models.AuthLogin200Response
+import app.mobile.api.models.AuthAppleSignIn200Response
 import app.mobile.api.models.AuthPasskeyList200Response
 import app.mobile.api.models.AuthPasskeyLogin429Response
 import app.mobile.api.models.AuthPasskeyLoginOptions200Response
@@ -67,10 +67,10 @@ interface PasskeyApi {
      *  - 503: Passkeys are unavailable
      *
      * @param authPasskeyLoginRequest 
-     * @return [AuthLogin200Response]
+     * @return [AuthAppleSignIn200Response]
      */
     @POST("api/auth/login/passkey")
-    suspend fun authPasskeyLogin(@Body authPasskeyLoginRequest: AuthPasskeyLoginRequest): AuthLogin200Response
+    suspend fun authPasskeyLogin(@Body authPasskeyLoginRequest: AuthPasskeyLoginRequest): AuthAppleSignIn200Response
 
     /**
      * POST api/auth/login/passkey/options

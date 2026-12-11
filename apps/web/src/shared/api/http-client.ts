@@ -28,6 +28,8 @@ const SIGN_IN_URLS: ReadonlySet<string> = new Set([
   '/api/auth/email-link/verify',
   '/api/auth/github/complete',
   '/api/auth/login/passkey',
+  '/api/auth/google',
+  '/api/auth/apple',
 ]);
 
 let accessTokenProvider: (() => string | undefined) | undefined;

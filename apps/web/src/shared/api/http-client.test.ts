@@ -359,6 +359,8 @@ describe('refresh on 401', () => {
     '/api/auth/email-link/verify',
     '/api/auth/github/complete',
     '/api/auth/login/passkey',
+    '/api/auth/google',
+    '/api/auth/apple',
   ])('does not refresh a rejected sign-in at %s', async (url) => {
     const fetcher = vi
       .spyOn(globalThis, 'fetch')

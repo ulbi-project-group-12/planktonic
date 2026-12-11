@@ -94,6 +94,8 @@ describe('check-cyrillic', () => {
       tracked: {
         'apps/web/messages/ru/common.json': `{ "hi": "${RU}" }\n`,
         'apps/api/src/core/mail/messages/ru/letter.ts': line,
+        'apps/android/app/src/main/res/values-ru/strings.xml': `<string name="a">${RU}</string>\n`,
+        'apps/ios/App/Localizable.xcstrings': `{ "ru": "${RU}" }\n`,
         'apps/web/src/a.test.tsx': line,
         'apps/api/src/b.spec.ts': line,
         'apps/api/test/access.e2e-spec.ts': line,
@@ -109,7 +111,7 @@ describe('check-cyrillic', () => {
     });
     const { status, stdout, stderr } = runGuard(dir);
     assert.equal(status, 0, stderr);
-    assert.match(stdout, /0 files clean \(13 dictionaries, tests, fixtures and migrations exempt/);
+    assert.match(stdout, /0 files clean \(15 dictionaries, tests, fixtures and migrations exempt/);
   });
 
   it('matches exempt directories by whole segment, not by substring', () => {
@@ -120,6 +122,9 @@ describe('check-cyrillic', () => {
         'apps/web/src/latest.ts': line,
         'apps/web/src/messages/rus/a.ts': line,
         'apps/web/src/testing/a.ts': line,
+        'apps/android/app/src/main/res/values/strings.xml': line,
+        'apps/android/app/src/main/res/values-rus/strings.xml': line,
+        'apps/ios/App/Localizable.xcstrings.swift': line,
       },
     });
     const { status, stderr } = runGuard(dir);
@@ -127,6 +132,10 @@ describe('check-cyrillic', () => {
     for (const file of ['contest/a.ts', 'latest.ts', 'messages/rus/a.ts', 'testing/a.ts']) {
       assert.ok(stderr.includes(`apps/web/src/${file}:1:`), stderr);
     }
+    for (const dir of ['values', 'values-rus']) {
+      assert.ok(stderr.includes(`apps/android/app/src/main/res/${dir}/strings.xml:1:`), stderr);
+    }
+    assert.ok(stderr.includes('apps/ios/App/Localizable.xcstrings.swift:1:'), stderr);
   });
 
   it('scans apps/ and packages/ only and ignores untracked files', () => {
