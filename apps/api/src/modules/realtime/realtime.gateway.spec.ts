@@ -1,3 +1,4 @@
+import { WorkspaceSlug } from '@app/contracts';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -5,9 +6,11 @@ import type { Server, Socket } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
 import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 
@@ -62,7 +65,9 @@ interface Handshake {
   /** What the client put into `socket.auth`; the default is a token the verifier accepts. */
   auth?: unknown;
   /** The verifier's answer; the default accepts `TOKEN` only. */
-  verify?: (token: string | undefined) => Promise<typeof access | null>;
+  verify?: (
+    token: string | undefined,
+  ) => Promise<(typeof access & { impersonation?: unknown }) | null>;
   accessProvider?: ReturnType<typeof accessWith>;
   join?: (rooms: string[]) => unknown;
 }
@@ -78,6 +83,12 @@ async function realtimeWith(
   }: Handshake = {},
 ) {
   const verifier = { verify: vi.fn(verify) };
+  const presence = {
+    connected: vi.fn().mockResolvedValue(undefined),
+    disconnected: vi.fn().mockResolvedValue(undefined),
+    startHeartbeat: vi.fn(),
+  };
+  const limits = { consume: vi.fn().mockResolvedValue({ allowed: true }) };
   const moduleRef = await Test.createTestingModule({
     controllers: [RealtimeDebugController],
     providers: [
@@ -88,6 +99,8 @@ async function realtimeWith(
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: (key: keyof typeof env) => env[key] } },
       MetricsService,
+      { provide: PresenceService, useValue: presence },
+      { provide: UserRateLimits, useValue: limits },
     ],
   }).compile();
   const gateway = moduleRef.get(RealtimeGateway);
@@ -99,7 +112,13 @@ async function realtimeWith(
   const on = vi.fn();
   gateway.afterInit({ to, use, on } as unknown as Server);
   expect(use).toHaveBeenCalledOnce();
-  const socket = { id: 'socket-1', join, handshake: { auth }, data: {} as Partial<SocketData> };
+  const socket = {
+    id: 'socket-1',
+    join,
+    use: vi.fn(),
+    handshake: { auth },
+    data: {} as Partial<SocketData>,
+  };
   const nextError = await new Promise<Error | undefined>((resolve) => {
     (use.mock.calls[0]![0] as Middleware)(socket as unknown as Socket, resolve);
   });
@@ -109,6 +128,7 @@ async function realtimeWith(
     for (const listener of disconnectListeners.splice(0)) listener();
   };
   /** Runs the `connection` handler, as Socket.IO does once the socket is registered. */
+  const socketUse = vi.fn();
   const connected = async () => {
     const onConnection = on.mock.calls.find(([event]) => event === 'connection')?.[1] as
       ((socket: unknown) => void) | undefined;
@@ -116,7 +136,7 @@ async function realtimeWith(
     const once = (event: string, listener: () => void) => {
       if (event === 'disconnect') disconnectListeners.push(listener);
     };
-    onConnection?.({ ...socket, disconnect, once });
+    onConnection?.({ ...socket, connected: true, disconnect, once, use: socketUse });
     await vi.waitFor(() => {
       expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
@@ -136,6 +156,9 @@ async function realtimeWith(
     connected,
     disconnected,
     metrics,
+    presence,
+    limits,
+    socketUse,
   };
 }
 
@@ -282,6 +305,28 @@ describe('Rooms on connect', () => {
     }
   });
 
+  it("limits the admitted socket's client events by its user (UL-417)", async () => {
+    const { moduleRef, connected, socketUse, limits } = await realtimeWith({
+      NODE_ENV: 'production',
+    });
+    try {
+      await connected();
+      expect(socketUse).toHaveBeenCalledOnce();
+      const middleware = socketUse.mock.calls[0]![0] as (
+        packet: unknown[],
+        next: (error?: Error) => void,
+      ) => void;
+      await new Promise<void>((resolve) => {
+        middleware(['typing', { channelId: CHANNEL_A }], () => {
+          resolve();
+        });
+      });
+      expect(limits.consume).toHaveBeenCalledWith('typing', USER_ID);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
   it('counts an admitted socket in ws_connections until it disconnects', async () => {
     const { moduleRef, connected, disconnected, metrics } = await realtimeWith({
       NODE_ENV: 'production',
@@ -296,6 +341,66 @@ describe('Rooms on connect', () => {
       // Socket.IO emits `disconnect` once; a second one must not take the gauge below zero.
       disconnected();
       expect(await open()).toBe(0);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('reports an admitted socket to presence when it opens and when it closes', async () => {
+    const { moduleRef, connected, disconnected, presence } = await realtimeWith({
+      NODE_ENV: 'production',
+    });
+    try {
+      expect(presence.startHeartbeat).toHaveBeenCalledOnce();
+      await connected();
+      await vi.waitFor(() => {
+        expect(presence.connected).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'socket-1' }),
+        );
+      });
+      expect(presence.disconnected).not.toHaveBeenCalled();
+      disconnected();
+      expect(presence.disconnected).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'socket-1' }),
+      );
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('reports nothing to presence for a socket the re-check drops (UL-237)', async () => {
+    const answers = [access, null];
+    const { moduleRef, connected, disconnected, presence } = await realtimeWith(
+      { NODE_ENV: 'production' },
+      { verify: () => Promise.resolve(answers.shift() ?? null) },
+    );
+    try {
+      const disconnect = await connected();
+      await vi.waitFor(() => {
+        expect(disconnect).toHaveBeenCalledWith(true);
+      });
+      disconnected();
+      await Promise.resolve();
+      expect(presence.connected).not.toHaveBeenCalled();
+      expect(presence.disconnected).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('never reports an impersonation socket to presence: the admin is not the user (ADR-0007 §7.5)', async () => {
+    const impersonation = { ...access, impersonation: { impersonationId: 'imp-1' } };
+    const { moduleRef, connected, disconnected, presence, socket, nextError } = await realtimeWith(
+      { NODE_ENV: 'production' },
+      { verify: (token) => Promise.resolve(token === TOKEN ? impersonation : null) },
+    );
+    try {
+      expect(nextError).toBeUndefined();
+      expect(socket.data).toMatchObject({ userId: USER_ID, impersonating: true });
+      await connected();
+      disconnected();
+      expect(presence.connected).not.toHaveBeenCalled();
+      expect(presence.disconnected).not.toHaveBeenCalled();
     } finally {
       await moduleRef.close();
     }
@@ -510,6 +615,99 @@ describe('RealtimeService as RealtimePublisher', () => {
       expect(() => {
         realtime.publish('user:x', 'message:new', event);
       }).not.toThrow();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+});
+
+describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
+  const PROJECT = '00000000-0000-7000-8000-0000000000a1';
+  const BOTH = '00000000-0000-7000-8000-0000000000b1';
+  const TASK_ONLY = '00000000-0000-7000-8000-0000000000b2';
+  const workspaceSlug = WorkspaceSlug.parse('acme');
+  const task = { key: 'WEB-1', projectKey: 'WEB', title: 'Fix login', status: 'DONE' as const };
+
+  async function publisher() {
+    // The access query does the channel filter itself (one SQL snapshot); the stub mirrors it.
+    const listProjectTaskReaderSessionIds = vi.fn((_projectId: string, channelId?: string) =>
+      Promise.resolve(channelId === undefined ? [BOTH, TASK_ONLY] : [BOTH]),
+    );
+    const listReaderSessionIds = vi.fn(() => Promise.resolve([] as string[]));
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        RealtimeService,
+        {
+          provide: AccessService,
+          useValue: { listProjectTaskReaderSessionIds, listReaderSessionIds },
+        },
+        { provide: INSTANCE_ID, useValue: 'test-api-1' },
+        { provide: ConfigService, useValue: { get: () => undefined } },
+      ],
+    }).compile();
+    const emit = vi.fn();
+    const to = vi.fn(() => ({ emit }));
+    const realtime = moduleRef.get(RealtimeService);
+    realtime.bindServer({ to } as unknown as Server);
+    return { moduleRef, realtime, to, emit, listProjectTaskReaderSessionIds, listReaderSessionIds };
+  }
+
+  it('sends task:updated to the live sessions of the project task readers', async () => {
+    const { moduleRef, realtime, to, emit, listProjectTaskReaderSessionIds } = await publisher();
+    try {
+      await realtime.publishToTaskReaders({ projectId: PROJECT }, 'task:updated', {
+        workspaceSlug,
+        task,
+        version: 2,
+      });
+      expect(listProjectTaskReaderSessionIds).toHaveBeenCalledExactlyOnceWith(PROJECT, undefined);
+      expect(to).toHaveBeenCalledExactlyOnceWith([`session:${BOTH}`, `session:${TASK_ONLY}`]);
+      expect(emit).toHaveBeenCalledExactlyOnceWith('task:updated', {
+        workspaceSlug,
+        task,
+        version: 2,
+      });
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('sends task:created only to sessions that read both the channel and the tasks', async () => {
+    const { moduleRef, realtime, to, listProjectTaskReaderSessionIds, listReaderSessionIds } =
+      await publisher();
+    try {
+      await realtime.publishToTaskReaders(
+        { projectId: PROJECT, channelId: CHANNEL_A },
+        'task:created',
+        {
+          workspaceSlug,
+          channelId: CHANNEL_A,
+          messageId: '00000000-0000-7000-8000-0000000000c1',
+          task,
+          version: 1,
+        },
+      );
+      expect(listProjectTaskReaderSessionIds).toHaveBeenCalledExactlyOnceWith(PROJECT, CHANNEL_A);
+      expect(listReaderSessionIds).not.toHaveBeenCalled();
+      expect(to).toHaveBeenCalledExactlyOnceWith([`session:${BOTH}`]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('drops the event without throwing when the readers cannot be read', async () => {
+    const { moduleRef, realtime, to, listProjectTaskReaderSessionIds } = await publisher();
+    try {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      listProjectTaskReaderSessionIds.mockRejectedValueOnce(new Error('db down'));
+      await expect(
+        realtime.publishToTaskReaders({ projectId: PROJECT }, 'task:updated', {
+          workspaceSlug,
+          task,
+          version: 2,
+        }),
+      ).resolves.toBeUndefined();
+      expect(to).not.toHaveBeenCalled();
     } finally {
       await moduleRef.close();
     }

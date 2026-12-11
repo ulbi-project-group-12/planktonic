@@ -1,4 +1,5 @@
 import {
+  type BoardColumn,
   type AuthSession,
   ChannelMessageParams,
   EMAIL_LINK_TTL_MINUTES,
@@ -9,6 +10,8 @@ import {
   CreateGroupConversationRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
+  MarkChannelReadParams,
+  MarkChannelReadRequestSchema,
   GetMessagesQuery,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
@@ -19,10 +22,16 @@ import {
   ProjectKeyParamsSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   TaskKeyParamsSchema,
+  TaskMentionsQuerySchema,
   type TaskResponse,
+  type TaskStatus,
   UpdateChannelMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
+  SetDndRequestSchema,
+  WorkHoursRequestSchema,
+  type WorkHours,
+  DND_MORNING_HOUR,
   UpdateProjectRequestSchema,
   UpdateTaskRequestSchema,
   UpdateMessageBody,
@@ -30,6 +39,7 @@ import {
   type ValidationErrorResponse,
   type WorkspaceMember,
 } from '@app/contracts';
+import { TZDate } from '@date-fns/tz';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
 import {
@@ -188,6 +198,14 @@ function unavailableMockInvite(invite: MockInvite | undefined) {
   );
 }
 
+/** The token from the body of the invite preview or accept call; '' when there is none. */
+async function mockInviteToken(request: Request): Promise<string> {
+  const body: unknown = await request.json().catch(() => null);
+  const token =
+    typeof body === 'object' && body !== null ? (body as { token?: unknown }).token : '';
+  return typeof token === 'string' ? token : '';
+}
+
 function mockInviteIsActive(invite: MockInvite): boolean {
   return !invite.used && !invite.revoked && Date.parse(invite.expiresAt) > Date.now();
 }
@@ -203,6 +221,7 @@ const PROJECTS_KEY = 'api-mocks.projects';
 const TASKS_KEY = 'api-mocks.tasks';
 const CHANNELS_KEY = 'api-mocks.channels';
 const MESSAGES_KEY = 'api-mocks.messages';
+const PINS_KEY = 'api-mocks.pins';
 const MEMBERS_KEY = 'api-mocks.members';
 const CHANNEL_ROSTERS_KEY = 'api-mocks.channel-rosters';
 const CHANNEL_INVITES_KEY = 'api-mocks.channel-invites';
@@ -374,8 +393,9 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       saveMap(INVITES_KEY, invites);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.get('*/api/invites/:token', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    // UL-477: the token travels in the body, as with the real api.
+    http.post('*/api/invites/preview', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       return HttpResponse.json({
         workspaceName: workspaces.get(invite.workspaceSlug)?.name ?? invite.workspaceSlug,
@@ -383,8 +403,8 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
         role: invite.role,
       });
     }),
-    http.post('*/api/invites/:token/accept', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    http.post('*/api/invites/accept', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       invite.used = true;
       saveMap(INVITES_KEY, invites);
@@ -577,7 +597,51 @@ function createProjectHandlers(
   ];
 }
 
-type MockTask = TaskResponse & { workspaceSlug: string; projectKey: string };
+// `priority` and `dueAt` are optional: tasks persisted in localStorage before UL-279 lack them.
+type MockTask = Omit<TaskResponse, 'priority' | 'dueAt'> &
+  Partial<Pick<TaskResponse, 'priority' | 'dueAt'>> & { workspaceSlug: string; projectKey: string };
+
+/** The base board of every mock project (UL-280), in board order, like the api's base columns. */
+const MOCK_BASE_COLUMNS: readonly { category: TaskStatus; name: string }[] = [
+  { category: 'TODO', name: 'To do' },
+  { category: 'IN_PROGRESS', name: 'In progress' },
+  { category: 'REVIEW', name: 'Review' },
+  { category: 'DONE', name: 'Done' },
+];
+
+/**
+ * A stable uuid-shaped id of a mock column: derived from the project and the category, so a
+ * task persisted in localStorage keeps pointing at the same column after a page reload.
+ */
+function mockColumnId(projectStoreId: string, category: TaskStatus): string {
+  let hash = 0x811c9dc5;
+  const hex: string[] = [];
+  for (let round = 0; hex.join('').length < 32; round += 1) {
+    for (const char of `${projectStoreId}#${category}#${String(round)}`) {
+      hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193) >>> 0;
+    }
+    hex.push(hash.toString(16).padStart(8, '0'));
+  }
+  const digits = hex.join('').slice(0, 32).split('');
+  digits[12] = '7';
+  digits[16] = '8';
+  const id = digits.join('');
+  return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
+}
+
+/** The base column of a category: every mock project has exactly one per category. */
+function mockColumn(projectStoreId: string, category: TaskStatus): BoardColumn {
+  const name = MOCK_BASE_COLUMNS.find((column) => column.category === category)?.name ?? category;
+  return { id: mockColumnId(projectStoreId, category), name, category };
+}
+
+function mockColumns(projectStoreId: string): BoardColumn[] {
+  return MOCK_BASE_COLUMNS.map(({ category, name }) => ({
+    id: mockColumnId(projectStoreId, category),
+    name,
+    category,
+  }));
+}
 
 /**
  * Stateful project tasks (UL-461): POST allocates the project-local number (`WEB-1`, `WEB-2`,
@@ -632,16 +696,28 @@ function createTaskHandlers(
    * author's name resolves from the live profile on every read, like the api's `author` relation:
    * a rename after the POST shows up in later GETs. Other authors keep their stored name.
    */
+  // A task persisted before UL-280 has no column yet: its status category picks the base one.
+  const columnOf = (task: MockTask): BoardColumn =>
+    (task as Partial<MockTask>).column ??
+    mockColumn(storeId(task.workspaceSlug, task.projectKey), task.status);
   const toTaskResponse = (task: MockTask): TaskResponse => ({
     id: task.id,
     key: task.key,
     number: task.number,
     title: task.title,
     description: task.description,
-    status: task.status,
+    status: columnOf(task).category,
+    column: columnOf(task),
     author: task.author.id === user.id ? { id: user.id, name: user.name } : task.author,
+    // UL-278: the mock project has one member — the current user — so that is the only person a
+    // task can be assigned to; the name resolves live like the author's. Tasks stored before the
+    // field existed have none.
+    assignee: task.assignee ? { id: user.id, name: user.name } : null,
     version: task.version,
     createdAt: task.createdAt,
+    // Tasks persisted before UL-279 have neither field: they read as the api's defaults.
+    priority: task.priority ?? 'MEDIUM',
+    dueAt: task.dueAt ?? null,
   });
   // The detail representation (GET one, PATCH answers, the 409's task) resolves the source
   // block per requesting user; the mock links no messages, so it is always null there.
@@ -689,11 +765,15 @@ function createTaskHandlers(
           title: parsed.data.title,
           description: parsed.data.description,
           status: 'TODO',
+          column: mockColumn(id, 'TODO'),
           // Only the author's id matters for later reads: `toTaskResponse` resolves the name from
           // the mutable per-set user each time, exactly like the api reading the live user row.
           author: { id: user.id, name: user.name },
+          assignee: null,
           version: 1,
           createdAt: new Date().toISOString(),
+          priority: 'MEDIUM',
+          dueAt: null,
           workspaceSlug: slug,
           projectKey: key,
         };
@@ -701,6 +781,30 @@ function createTaskHandlers(
         saveTasks();
         // Like the real create response for a task without a resolved source: no sourceMessage.
         return HttpResponse.json(toTaskResponse(task), { status: 201 });
+      },
+    ),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/columns',
+      ({ params }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        return HttpResponse.json(mockColumns(storeId(slug, key)));
+      },
+    ),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/assignees',
+      ({ params }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        return HttpResponse.json([{ id: user.id, name: user.name }]);
       },
     ),
     http.get<{ slug: string; key: string }>(
@@ -717,6 +821,34 @@ function createTaskHandlers(
           // The list pays no per-row channel access check: sourceMessage stays out entirely.
           .map(toTaskResponse);
         return HttpResponse.json(items);
+      },
+    ),
+    // Before `tasks/:taskKey`, like the api route: `mentions` is not a task key (UL-291).
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+      ({ params, request }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsedQuery = TaskMentionsQuerySchema.safeParse({
+          keys: new URL(request.url).searchParams.get('keys') ?? undefined,
+        });
+        if (!parsedQuery.success) {
+          return validationFailed(parsedQuery.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        // Missing and hidden tasks are both just absent, and so is an unknown project.
+        if (!findProject(slug, key)) return HttpResponse.json([]);
+        const found = parsedQuery.data.keys
+          .map((taskKey) => findTask(slug, key, taskKey))
+          .filter((task) => task !== undefined)
+          .sort((a, b) => a.number - b.number)
+          .map((task) => {
+            const { key: taskKey, title, status } = toTaskResponse(task);
+            return { key: taskKey, title, status };
+          });
+        return HttpResponse.json(found);
       },
     ),
     http.get<{ slug: string; key: string; taskKey: string }>(
@@ -766,12 +898,75 @@ function createTaskHandlers(
         }
         const title = parsed.data.title ?? task.title;
         const description = parsed.data.description ?? task.description;
+        let column = columnOf(task);
+        const columnId = parsed.data.columnId?.toLowerCase();
+        if (columnId !== undefined && columnId !== column.id) {
+          // Like the api: only a column of the task's own project is a status (UL-280).
+          const target = mockColumns(id).find((item) => item.id === columnId);
+          if (!target) {
+            return HttpResponse.json(
+              {
+                statusCode: 400,
+                code: 'task.column_not_in_project',
+                message: 'The column does not belong to the project of the task',
+                error: 'Bad Request',
+              },
+              { status: 400 },
+            );
+          }
+          column = target;
+        }
+        const currentAssigneeId = task.assignee?.id ?? null;
+        // Like the api: uuids compare in lower case; `null` (unassign) and absent stay apart.
+        const assigneeId =
+          parsed.data.assigneeId === undefined
+            ? currentAssigneeId
+            : (parsed.data.assigneeId?.toLowerCase() ?? null);
+        // Like the api: only a project member may be assigned, and the mock project's only
+        // member is the current user.
+        if (assigneeId !== currentAssigneeId && assigneeId !== null && assigneeId !== user.id) {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              code: 'task.assignee_not_member',
+              message: 'The assignee must be a member of the project',
+              error: 'Bad Request',
+            },
+            { status: 400 },
+          );
+        }
+        const current = toTaskResponse(task);
+        const priority = parsed.data.priority ?? current.priority;
+        // Like the api: any offset in, canonical UTC milliseconds out; `null` clears.
+        const dueAt =
+          parsed.data.dueAt === undefined
+            ? current.dueAt
+            : parsed.data.dueAt === null
+              ? null
+              : new Date(parsed.data.dueAt).toISOString();
         // A no-op writes nothing and does not increment the version: it represents a state
         // change, and incrementing it would conflict other editors even though nothing changed.
-        if (title === task.title && description === task.description) {
+        if (
+          title === task.title &&
+          description === task.description &&
+          column.id === columnOf(task).id &&
+          assigneeId === currentAssigneeId &&
+          priority === current.priority &&
+          dueAt === current.dueAt
+        ) {
           return HttpResponse.json(toDetailedTaskResponse(task));
         }
-        const updated: MockTask = { ...task, title, description, version: task.version + 1 };
+        const updated: MockTask = {
+          ...task,
+          title,
+          description,
+          status: column.category,
+          column,
+          assignee: assigneeId === null ? null : { id: user.id, name: user.name },
+          priority,
+          dueAt,
+          version: task.version + 1,
+        };
         tasksByProject.set(
           id,
           list.map((item) => (item.number === task.number ? updated : item)),
@@ -858,6 +1053,14 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
         );
       return HttpResponse.json(items);
     }),
+    // UL-237 snapshot: the signed-in user and every second member (in list order) are online.
+    http.get<{ slug: string }>('*/api/workspaces/:slug/presence', ({ params }) => {
+      if (!workspaces.get(params.slug)) return workspaceNotFound();
+      const onlineUserIds = membersOf(params.slug)
+        .filter((member, index) => member.userId === currentUser.id || index % 2 === 0)
+        .map((member) => member.userId);
+      return HttpResponse.json({ onlineUserIds });
+    }),
     http.patch<{ slug: string; userId: string }>(
       '*/api/workspaces/:slug/members/:userId/role',
       async ({ params, request }) => {
@@ -934,6 +1137,29 @@ interface MockChannel {
 }
 
 /**
+ * The mock user's read pointers (UL-229), shared by the channel lists and the message handlers:
+ * the lists report `last seq − pointer`, a send or `POST …/read` moves the pointer forward. In
+ * memory only: a reload starts with everything unread, which is what a new reader sees.
+ */
+interface MockReadState {
+  pointers: Map<string, number>;
+  /** The newest seq of a channel; the message handlers fill it in. */
+  lastSeq: (channelId: string) => number;
+}
+
+function mockUnread(readState: MockReadState, channelId: string) {
+  const lastSeq = readState.lastSeq(channelId);
+  const lastReadSeq = Math.min(readState.pointers.get(channelId) ?? 0, lastSeq);
+  // The mock writes no mention rows: the mention badge (UL-236) stays at zero in the demo.
+  return { lastReadSeq: String(lastReadSeq), unreadCount: lastSeq - lastReadSeq, mentionCount: 0 };
+}
+
+function markMockRead(readState: MockReadState, channelId: string, seq: number) {
+  const clamped = Math.min(seq, readState.lastSeq(channelId));
+  readState.pointers.set(channelId, Math.max(readState.pointers.get(channelId) ?? 0, clamped));
+}
+
+/**
  * Channel mocks mirror the channel contract: a project-scoped list, create, get-by-id and update
  * (the private channel roster is `createChannelMemberHandlers`). The api hides a channel from a
  * caller outside its project, and a PRIVATE one from everyone outside the channel; the mock has
@@ -945,6 +1171,7 @@ function createChannelHandlers(
   projects: Map<string, MockProject>,
   channels: Map<string, MockChannel>,
   rosters: Map<string, MockChannelMember[]>,
+  readState: MockReadState,
 ) {
   const canManage = (channel: MockChannel, request: Request) =>
     canManageMockChannel(channel, rosters.get(channel.id), request);
@@ -1026,7 +1253,9 @@ function createChannelHandlers(
         [...channels.values()]
           .flatMap((channel) => {
             const participants = channel.workspaceSlug === params.slug && othersInGroup(channel);
-            return participants ? [{ channelId: channel.id, participants }] : [];
+            return participants
+              ? [{ channelId: channel.id, participants, ...mockUnread(readState, channel.id) }]
+              : [];
           })
           .reverse(),
       );
@@ -1080,7 +1309,13 @@ function createChannelHandlers(
       if (!workspaces.has(params.slug)) return workspaceNotFound();
       const conversations = [...channels.values()].flatMap((channel) =>
         channel.workspaceSlug === params.slug && channel.directMessagePeer
-          ? [{ channelId: channel.id, peer: channel.directMessagePeer }]
+          ? [
+              {
+                channelId: channel.id,
+                peer: channel.directMessagePeer,
+                ...mockUnread(readState, channel.id),
+              },
+            ]
           : [],
       );
       return HttpResponse.json(conversations.reverse());
@@ -1140,7 +1375,10 @@ function createChannelHandlers(
             (channel) => channel.workspaceSlug === params.slug && channel.projectKey === params.key,
           )
           .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
-          .map(toChannelResponse);
+          .map((channel) => ({
+            ...toChannelResponse(channel),
+            ...mockUnread(readState, channel.id),
+          }));
         return HttpResponse.json(items);
       },
     ),
@@ -1674,11 +1912,13 @@ function canReadMockChannel(channel: MockChannel): boolean {
 function createMessageHandlers(
   channels: Map<string, MockChannel>,
   rosters: Map<string, MockChannelMember[]>,
+  readState: MockReadState,
 ) {
   const messagesByChannel = loadMap<MockMessage[]>(MESSAGES_KEY);
   for (const [channelId, list] of messagesByChannel) {
     messagesByChannel.set(channelId, list.map(normalizeMessage));
   }
+  readState.lastSeq = (channelId) => messagesByChannel.get(channelId)?.at(-1)?.seq ?? 0;
   const saveMessages = () => {
     saveMap(MESSAGES_KEY, messagesByChannel);
   };
@@ -1693,8 +1933,97 @@ function createMessageHandlers(
       { status: 404 },
     );
   const allMessages = () => [...messagesByChannel.values()].flat();
+  // Pins per channel (UL-248), newest first, as `{ messageId, pinnedById, pinnedAt }`.
+  const pinsByChannel =
+    loadMap<{ messageId: string; pinnedById: string; pinnedAt: string }[]>(PINS_KEY);
+  const savePins = () => {
+    saveMap(PINS_KEY, pinsByChannel);
+  };
+  const pinForbidden = () =>
+    HttpResponse.json(
+      {
+        statusCode: 403,
+        code: 'pin.forbidden',
+        message: 'Pinning messages in this channel is forbidden',
+        error: 'Forbidden',
+      },
+      { status: 403 },
+    );
+  const pinResponse = (
+    channelId: string,
+    pin: { messageId: string; pinnedById: string; pinnedAt: string },
+    message: MockMessage,
+  ) => ({ channelId, ...pin, message: toMessageResponse(message) });
+  /** The channel the mock user may change pins in, or the error response (like the api). */
+  const pinChannel = (params: { channelId: string; messageId: string }) => {
+    const parsed = ChannelMessageParams.safeParse(params);
+    if (!parsed.success) return { error: validationFailed(parsed.error.issues) };
+    const channel = channels.get(parsed.data.channelId);
+    if (!channel || !canReadMockChannel(channel)) return { error: channelNotFound() };
+    if (channel.archivedAt !== null) return { error: pinForbidden() };
+    return { ...parsed.data };
+  };
 
   return [
+    http.get<{ channelId: string }>('*/api/channels/:channelId/pins', ({ params }) => {
+      const channel = channels.get(params.channelId);
+      if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+      const list = messagesByChannel.get(params.channelId) ?? [];
+      const pins = (pinsByChannel.get(params.channelId) ?? []).flatMap((pin) => {
+        const message = list.find((item) => item.id === pin.messageId);
+        return message?.deletedAt === null ? [pinResponse(params.channelId, pin, message)] : [];
+      });
+      return HttpResponse.json({ pins });
+    }),
+
+    http.put<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/pins/:messageId',
+      ({ params }) => {
+        const target = pinChannel(params);
+        if ('error' in target) return target.error;
+        const { channelId, messageId } = target;
+        const message = (messagesByChannel.get(channelId) ?? []).find(
+          (item) => item.id === messageId && item.deletedAt === null,
+        );
+        if (!message) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const pins = pinsByChannel.get(channelId) ?? [];
+        // Like the api: a second pin is no duplicate and keeps the first author and time.
+        let pin = pins.find((item) => item.messageId === messageId);
+        if (!pin) {
+          pin = { messageId, pinnedById: currentUser.id, pinnedAt: new Date().toISOString() };
+          pinsByChannel.set(channelId, [pin, ...pins]);
+          savePins();
+        }
+        return HttpResponse.json(pinResponse(channelId, pin, message));
+      },
+    ),
+
+    http.delete<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/pins/:messageId',
+      ({ params }) => {
+        const target = pinChannel(params);
+        if ('error' in target) return target.error;
+        const { channelId, messageId } = target;
+        const pins = pinsByChannel.get(channelId) ?? [];
+        pinsByChannel.set(
+          channelId,
+          pins.filter((item) => item.messageId !== messageId),
+        );
+        savePins();
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+
     http.get<{ channelId: string }>('*/api/channels/:channelId/messages', ({ params, request }) => {
       const channelId = params.channelId;
       if (!channels.has(channelId)) return channelNotFound();
@@ -1766,7 +2095,24 @@ function createMessageHandlers(
         };
         messagesByChannel.set(channelId, [...list, message]);
         saveMessages();
+        // The sender's own message is never unread to them.
+        markMockRead(readState, channelId, message.seq);
         return HttpResponse.json(toMessageResponse(message), { status: 201 });
+      },
+    ),
+
+    http.post<{ channelId: string }>(
+      '*/api/channels/:channelId/read',
+      async ({ params, request }) => {
+        const parsedParams = MarkChannelReadParams.safeParse(params);
+        if (!parsedParams.success) return validationFailed(parsedParams.error.issues);
+        const { channelId } = parsedParams.data;
+        const channel = channels.get(channelId);
+        if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+        const parsed = MarkChannelReadRequestSchema.safeParse(await request.json());
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        markMockRead(readState, channelId, Number(parsed.data.seq));
+        return HttpResponse.json({ channelId, ...mockUnread(readState, channelId) });
       },
     ),
 
@@ -1916,6 +2262,15 @@ function createMessageHandlers(
         const next = list.map((item) => (item.id === message.id ? deleted : item));
         messagesByChannel.set(channelId, next);
         saveMessages();
+        // Like the api (UL-248): a deleted message loses its pin.
+        const pins = pinsByChannel.get(channelId);
+        if (pins?.some((item) => item.messageId === message.id)) {
+          pinsByChannel.set(
+            channelId,
+            pins.filter((item) => item.messageId !== message.id),
+          );
+          savePins();
+        }
         return HttpResponse.json(toMessageResponse(deleted));
       },
     ),
@@ -2025,6 +2380,7 @@ export function createApiHandlers() {
   );
   // One roster map for the channel details (`canManageChannel`) and the roster handlers.
   const channelRosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
+  const readState: MockReadState = { pointers: new Map(), lastSeq: () => 0 };
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -2048,9 +2404,9 @@ export function createApiHandlers() {
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
     ...createTaskHandlers(workspaces, projects, user),
-    ...createChannelHandlers(workspaces, projects, channels, channelRosters),
+    ...createChannelHandlers(workspaces, projects, channels, channelRosters, readState),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
-    ...createMessageHandlers(channels, channelRosters),
+    ...createMessageHandlers(channels, channelRosters, readState),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
@@ -2118,7 +2474,44 @@ function createEmailLinkHandlers() {
  * checked against the same contract schema the real API applies.
  */
 function createUserHandlers(user: typeof currentUser) {
+  // "Do not disturb" (UL-351): off until a story or test switches it on.
+  let dndUntil: Date | null = null;
+  let workHours: WorkHours | null = null;
+  const dndStatus = () =>
+    HttpResponse.json({
+      until: dndUntil && dndUntil.getTime() > Date.now() ? dndUntil.toISOString() : null,
+    });
   return [
+    http.get('*/api/users/me/dnd', dndStatus),
+    http.put('*/api/users/me/dnd', async ({ request }) => {
+      const parsed = SetDndRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const now = new Date();
+      if (parsed.data.preset === 'until') dndUntil = new Date(parsed.data.until ?? '');
+      else if (parsed.data.preset === 'hour') dndUntil = new Date(now.getTime() + 60 * 60 * 1000);
+      else {
+        // The api's rule: the nearest DND_MORNING_HOUR:00 of the user's zone after now.
+        const morning = new TZDate(now.getTime(), user.tz);
+        morning.setHours(DND_MORNING_HOUR, 0, 0, 0);
+        if (morning.getTime() <= now.getTime()) morning.setDate(morning.getDate() + 1);
+        dndUntil = new Date(morning.getTime());
+      }
+      return dndStatus();
+    }),
+    // Working hours (UL-352): not set until a story or test saves them.
+    http.get('*/api/users/me/work-hours', () => HttpResponse.json({ workHours })),
+    http.put('*/api/users/me/work-hours', async ({ request }) => {
+      const parsed = WorkHoursRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      workHours = parsed.data.workHours
+        ? { ...parsed.data.workHours, days: [...parsed.data.workHours.days].sort((a, b) => a - b) }
+        : null;
+      return HttpResponse.json({ workHours });
+    }),
+    http.delete('*/api/users/me/dnd', () => {
+      dndUntil = null;
+      return dndStatus();
+    }),
     http.patch('*/api/users/me', async ({ request }) => {
       const parsed = UpdateMeRequestSchema.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) {

@@ -5,6 +5,7 @@ import type {
   ProjectRole,
   WsRole,
 } from '../../generated/prisma/enums.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { AccessRepository } from './access.repository.js';
 import {
   type PlatformAccess,
@@ -60,8 +61,11 @@ export type Permission =
   | 'project.update'
   | 'project.task.read'
   | 'project.task.write'
+  | 'project.decision.read'
+  | 'project.decision.write'
   | 'channel.read'
   | 'channel.message.send'
+  | 'channel.message.pin'
   | 'channel.create'
   | 'channel.manage';
 
@@ -191,6 +195,19 @@ export class AccessService {
         : this.canReadTaskFacts(workspaceRole, projectRole);
     }
 
+    if (permission === 'project.decision.read' || permission === 'project.decision.write') {
+      const { workspaceId, projectId } = scope;
+      if (!workspaceId || !projectId) return false;
+      const workspaceRole = await this.getWorkspaceRole(user, workspaceId);
+      const projectRole =
+        workspaceRole === null
+          ? null
+          : await this.repository.findProjectRole(user.id, workspaceId, projectId);
+      return permission === 'project.decision.write'
+        ? this.canWriteDecisionFacts(workspaceRole, projectRole)
+        : this.canReadDecisionFacts(workspaceRole, projectRole);
+    }
+
     if (permission === 'channel.read') {
       const channel =
         scope.channel ??
@@ -212,6 +229,19 @@ export class AccessService {
             channel.id,
             channel.workspaceId,
           )))
+      );
+    }
+
+    if (permission === 'channel.message.pin') {
+      // Pinning and unpinning (ADR-0002 §7, UL-248): anyone who can read an active channel. Unlike
+      // sending, a `DM` whose peer left still allows it.
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      return (
+        channel !== null &&
+        channel.archivedAt === null &&
+        (await this.canReadChannel(user, channel))
       );
     }
 
@@ -316,6 +346,20 @@ export class AccessService {
   /** Creation follows the same project-membership row as reading; writer roles arrive later. */
   canWriteTaskFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
     return this.canReadTaskFacts(workspaceRole, projectRole);
+  }
+
+  /**
+   * Decisions are project content, like tasks (UL-377): project membership plus active workspace
+   * membership. Workspace administrators without a project membership manage the project but do
+   * not read what its team decided.
+   */
+  canReadDecisionFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return workspaceRole !== null && projectRole !== null;
+  }
+
+  /** Any project member may save a decision; the source message adds its own read check. */
+  canWriteDecisionFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return this.canReadDecisionFacts(workspaceRole, projectRole);
   }
 
   /** The `project.create` row of the matrix for a role already read under a row lock. */
@@ -503,6 +547,32 @@ export class AccessService {
    */
   async listReaderSessionIds(channelId: string): Promise<string[]> {
     const rows = await this.repository.listReaderSessionIds(channelId);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * The ids among `userIds` that may read the channel right now, by the ADR-0002 §4 rule every
+   * list and event recipient uses: who a mention may notify (UL-234). Pass the transaction's
+   * client to decide inside it. No query for an empty list.
+   */
+  async filterChannelReaders(
+    channelId: string,
+    userIds: readonly string[],
+    client?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const rows = await this.repository.filterChannelReaders(channelId, userIds, client);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Ids of the live sessions of the active users who may read the tasks of the project right now
+   * (`project.task.read`): the recipients of task events (UL-285), read per event after the commit
+   * like `listReaderSessionIds` (ADR-0006), so a former project member gets nothing. With
+   * `channelId`, only those who may also read that channel (one query, one snapshot).
+   */
+  async listProjectTaskReaderSessionIds(projectId: string, channelId?: string): Promise<string[]> {
+    const rows = await this.repository.listProjectTaskReaderSessionIds(projectId, channelId);
     return rows.map(({ id }) => id);
   }
 }

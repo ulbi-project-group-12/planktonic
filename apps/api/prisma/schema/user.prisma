@@ -30,14 +30,24 @@ model User {
   totpEnabledAt       DateTime?     @map("totp_enabled_at") @db.Timestamptz(3)
   /// Newest accepted TOTP time step: one authenticator code cannot be reused in its step.
   totpLastStep        BigInt?       @map("totp_last_step")
+  /// "Do not disturb" ends at this moment (UL-351); null when it is off. A moment instead of a
+  /// flag: the mode expires by itself, no job switches it off. Read through `isQuiet`.
+  dndUntil            DateTime?     @map("dnd_until") @db.Timestamptz(3)
+  /// Working hours (UL-352): `{ days: number[], start: "HH:mm", end: "HH:mm" }`, wall time in
+  /// `tz`, checked by WorkHoursSchema in contracts. Null means "always allowed".
+  workHours           Json?         @map("work_hours")
   /// Null for an ordinary user. Granted and revoked only from the CLI (UL-543); read from the
   /// database on every check, so a revocation takes effect on the next request (ADR-0007 §2).
   platformRole        PlatformRole? @map("platform_role")
 
   messages                  Message[]                  @relation("MessageAuthor")
   deletedMessages           Message[]                  @relation("MessageDeletedBy")
-  tasks                     Task[]
+  pins                      Pin[]                      @relation("PinPinnedBy")
+  mentions                  Mention[]
+  tasks                     Task[]                     @relation("TaskAuthor")
+  assignedTasks             Task[]                     @relation("TaskAssignee")
   taskEvents                TaskEvent[]
+  decisions                 Decision[]
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
   projectMemberships        ProjectMember[]
@@ -51,6 +61,7 @@ model User {
   emailVerifications        EmailVerification[]
   createdChannels           Channel[]
   channelMemberships        ChannelMember[]
+  channelReadStates         ChannelReadState[]
   receivedChannelInvites    ChannelInvite[]            @relation("ChannelInviteRecipient")
   createdChannelInvites     ChannelInvite[]            @relation("ChannelInviteCreator")
   twoFactorBackupCodes      TwoFactorBackupCode[]

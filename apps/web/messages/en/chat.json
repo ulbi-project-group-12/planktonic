@@ -3,6 +3,7 @@
     "label": "Channel messages",
     "loading": "Loading messages",
     "loadingOlder": "Loading older messages",
+    "loadingNewer": "Loading newer messages",
     "loadOlder": "Load earlier messages",
     "retryOlder": "Retry loading older messages",
     "loadFailed": "Couldn't load messages.",
@@ -13,7 +14,9 @@
     "unknownAuthor": "Member",
     "backToLatest": "Back to latest messages",
     "newMessages": "{count, plural, one {# new message} other {# new messages}}",
+    "newDivider": "New",
     "messageActions": "Message actions",
+    "replyInThreadAction": "Reply in thread",
     "editAction": "Edit",
     "edited": "edited",
     "deleteAction": "Delete",
@@ -43,6 +46,7 @@
     },
     "failure": {
       "unknown": "something went wrong",
+      "interrupted": "the page was closed before the server answered",
       "offline": "you are offline",
       "network": "no connection to the server",
       "timeout": "the server didn't answer in time",
@@ -52,7 +56,32 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
-    }
+    },
+    "threadLine": {
+      "replies": "{count, plural, one {# reply} other {# replies}}",
+      "lastReply": "Last reply {ago}",
+      "open": "{replies}, last reply {ago}. Open thread",
+      "unknownReplier": "Member"
+    },
+    "forwardAction": "Forward",
+    "forwarded": "Forwarded",
+    "forwardedOpen": "Open original"
+  },
+  "pins": {
+    "open": "Pinned",
+    "openWithCount": "Pinned ({count})",
+    "title": "Pinned messages",
+    "loading": "Loading pinned messages",
+    "loadFailed": "Couldn't load the pinned messages.",
+    "empty": "No pinned messages yet. Pin one from its menu to keep it here for everyone in the channel.",
+    "jump": "Go to the message by {author}",
+    "pinAction": "Pin",
+    "unpinAction": "Unpin",
+    "unpinFrom": "Unpin the message by {author}",
+    "pinned": "pinned",
+    "pinFailed": "Couldn't pin the message.",
+    "unpinFailed": "Couldn't unpin the message.",
+    "notLoaded": "This message is further back than the loaded history. Scroll up to load it."
   },
   "composer": {
     "form": "Send a message",
@@ -161,5 +190,31 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "thread": {
+    "label": "Thread",
+    "title": "Thread",
+    "close": "Close thread",
+    "loading": "Loading thread",
+    "loadFailed": "Couldn't load the thread.",
+    "notFound": "This message is not available.",
+    "loadMore": "Load more replies",
+    "placeholder": "Reply…",
+    "replyCount": "{count, plural, =0 {No replies yet} one {# reply} other {# replies}}"
+  },
+  "forward": {
+    "title": "Forward message",
+    "target": "Send to",
+    "targetPlaceholder": "Choose a channel or conversation",
+    "loadingTargets": "Loading channels…",
+    "closedToPublicHint": "Public channels are not offered: a message from a private channel or a conversation stays out of them.",
+    "note": "Note",
+    "notePlaceholder": "Add a note (optional)",
+    "noteTooLong": "Shorten the note to {max} characters",
+    "submit": "Forward",
+    "failed": "Couldn’t forward the message",
+    "done": "Message forwarded",
+    "openCopy": "Open",
+    "groupFallback": "Group conversation"
   }
 }

@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
-import { MessageResponse } from './message.js';
+import { MentionKind } from './mention.js';
+import { MessageResponse, MessageSeq, MessageTaskSchema, ThreadSummarySchema } from './message.js';
+import { PresenceStatus } from './presence.js';
+import { ReadSeq } from './read-state.js';
+import { PinResponse } from './pin.js';
+import { ThreadReplyResponse } from './thread.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -107,6 +112,16 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const PRESENCE_CHANGED_EVENT = 'presence:changed';
+export const THREAD_REPLY_NEW_EVENT = 'thread:reply:new';
+export const THREAD_REPLY_UPDATED_EVENT = 'thread:reply:updated';
+export const THREAD_REPLY_DELETED_EVENT = 'thread:reply:deleted';
+export const PIN_ADDED_EVENT = 'pin:added';
+export const PIN_REMOVED_EVENT = 'pin:removed';
+export const READ_UPDATED_EVENT = 'read:updated';
+export const MENTION_NEW_EVENT = 'mention:new';
+export const TASK_CREATED_EVENT = 'task:created';
+export const TASK_UPDATED_EVENT = 'task:updated';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +225,158 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `presence:changed`: a user went online (their first socket opened) or offline (their last socket
+ * closed and the grace period passed without a new one) (UL-237, STACK §4.5). Sent to the
+ * `user:{id}` rooms of everyone who shares a workspace with that user at the moment of sending,
+ * the user included, so it follows workspace membership without rooms that would have to change
+ * while a socket lives (ADR-0006). One event per change, whatever the number of shared
+ * workspaces. Never sent for a second tab or a reconnect within the grace period.
+ *
+ * At most once: after every `connect` the client reloads the snapshot
+ * (`GET /workspaces/:slug/presence`, presence.ts) instead of trusting the events it may have missed.
+ */
+export const PresenceChangedEvent = z.object({
+  userId: z.uuid(),
+  status: PresenceStatus,
+});
+
+export type PresenceChangedEvent = z.infer<typeof PresenceChangedEvent>;
+
+/**
+ * `thread:reply:new`: a reply was committed in a thread of a channel the user may read (UL-245).
+ * Sent like `message:new`: after the commit, through `publishToChannel`, to the live sessions of
+ * the channel's readers, the sender's other sockets included. It carries the full reply the `POST`
+ * returns and the root's thread summary as of that commit, so a client patches the open thread and
+ * the root's thread line in the feed without a request. Summaries of concurrent replies may arrive
+ * out of order: a client keeps the one with the greater `replyCount` (it never goes down). The
+ * root is `reply.parentId`. A retried `POST` publishes nothing.
+ */
+export const ThreadReplyNewEvent = z.object({
+  reply: ThreadReplyResponse,
+  thread: ThreadSummarySchema,
+});
+
+export type ThreadReplyNewEvent = z.infer<typeof ThreadReplyNewEvent>;
+
+/**
+ * `thread:reply:updated` / `thread:reply:deleted`: a reply was edited or soft-deleted and committed
+ * (UL-245). Sent like `message:updated` / `message:deleted`, with the full reply the `PATCH` or
+ * `DELETE` returns (a tombstone for a delete). The root's summary does not change: `replyCount`
+ * counts issued numbers, tombstones included, and the recent repliers are refreshed with the feed.
+ * A client replaces the cached reply in place unless it holds a newer `version`.
+ */
+export const ThreadReplyChangedEvent = z.object({
+  reply: ThreadReplyResponse,
+});
+
+export type ThreadReplyChangedEvent = z.infer<typeof ThreadReplyChangedEvent>;
+
+/**
+ * `pin:added`: a message of the channel was pinned and the pin committed (UL-249). Sent after the
+ * commit to the live sessions of the channel's readers, the pinner's other sockets included, like
+ * `message:new`. It carries the same `PinResponse` the `PUT` returns. A repeated pin of a pinned
+ * message changes nothing and sends nothing.
+ */
+export const PinAddedEvent = z.object({
+  pin: PinResponse,
+});
+
+export type PinAddedEvent = z.infer<typeof PinAddedEvent>;
+
+/**
+ * `pin:removed`: a pin of the channel was removed by an unpin (UL-249), after the commit, to the
+ * channel's readers. A message that is deleted loses its pin without this event: the client
+ * drops the pin on `message:deleted` itself.
+ */
+export const PinRemovedEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+});
+
+export type PinRemovedEvent = z.infer<typeof PinRemovedEvent>;
+
+/**
+ * `read:updated`: this user marked a channel read (UL-230): `POST /channels/:id/read` committed.
+ * Sent to `user:{id}` after the commit, so every open tab and device of the user — on any api
+ * instance — clears that channel's counter without a reload. `lastReadSeq` is the stored pointer;
+ * a client ignores an event whose `lastReadSeq` is not above the one it already has (events are
+ * at most once and may arrive after a fresher list load). Not sent for a person's own message:
+ * their sockets get `message:new` with themselves as the author and treat it as read.
+ */
+export const ReadUpdatedEvent = z.object({
+  channelId: z.uuid(),
+  lastReadSeq: ReadSeq,
+  /**
+   * The caller's unread mentions left above the stored pointer (UL-236). Optional so that a
+   * client keeps clearing the unread counter while an older api instance (no count yet) is still
+   * serving during a rolling deploy; the current api always sends it.
+   */
+  mentionCount: z.number().int().min(0).optional(),
+});
+
+export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
+
+/**
+ * `mention:new`: someone mentioned this user in a message (UL-234). The server reads the
+ * `<@userId>` tokens of the body when the message is sent and writes a `mentions` row for every
+ * person named there who may read the channel, except the author, in the same transaction as the
+ * message. After the commit it sends this event to the `user:{id}` room of each of them who can
+ * still read the channel. A person who cannot see the channel gets neither a row nor the event,
+ * and the send is not refused for it.
+ *
+ * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
+ * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
+ * this event only says that it names them, so the client can bump the channel's mention badge.
+ */
+export const MentionNewEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  seq: MessageSeq,
+  authorId: z.uuid(),
+  kind: MentionKind,
+});
+
+export type MentionNewEvent = z.infer<typeof MentionNewEvent>;
+
+/**
+ * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
+ * after the commit to the live sessions of the users who may read BOTH the message's channel and
+ * the tasks of the task's project (ADR-0006: recipients read at emit time, no project rooms): a
+ * channel reader outside the project sees no plaque, as in the history (UL-284), and a project
+ * member outside the channel learns nothing about the message. The client adds the plaque to the
+ * cached feed of `channelId`. At most once: the next read of the feed carries the plaque anyway.
+ * `version` is the task's version at the commit: events of one task may arrive out of order (two
+ * requests on two replicas), and the client keeps the plaque of the highest version it has seen.
+ */
+export const TaskCreatedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  task: MessageTaskSchema,
+  version: z.number().int().positive(),
+});
+
+export type TaskCreatedEvent = z.infer<typeof TaskCreatedEvent>;
+
+/**
+ * `task:updated`: what a plaque shows of a task — its title or status — changed and committed
+ * (UL-285); an edit of the description alone sends nothing. Sent after the commit to the live
+ * sessions of the users who may read the tasks of the project at that moment (ADR-0006), never to
+ * a former member. It names no channel or message: the client updates the plaques of `task.key`
+ * in the feed it has loaded for the channel it shows, in `workspaceSlug` (task keys are unique per
+ * workspace only); other feeds read the current plaque when they are opened. `version` orders the
+ * events of one task: the client drops one older than what it has already applied. At most once:
+ * a feed read again after a lost event shows the current status.
+ */
+export const TaskUpdatedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  task: MessageTaskSchema,
+  version: z.number().int().positive(),
+});
+
+export type TaskUpdatedEvent = z.infer<typeof TaskUpdatedEvent>;
+
+/**
  * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
  * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
  * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
@@ -238,8 +405,48 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [PRESENCE_CHANGED_EVENT]: (event: PresenceChangedEvent) => void;
+  [THREAD_REPLY_NEW_EVENT]: (event: ThreadReplyNewEvent) => void;
+  [THREAD_REPLY_UPDATED_EVENT]: (event: ThreadReplyChangedEvent) => void;
+  [THREAD_REPLY_DELETED_EVENT]: (event: ThreadReplyChangedEvent) => void;
+  [PIN_ADDED_EVENT]: (event: PinAddedEvent) => void;
+  [PIN_REMOVED_EVENT]: (event: PinRemovedEvent) => void;
+  [READ_UPDATED_EVENT]: (event: ReadUpdatedEvent) => void;
+  [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
+  [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
+  [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
 }
+
+/**
+ * The payload schema of every server → client event (UL-259). A process that has no sockets (the
+ * worker) sends events to the api replicas over Redis; each replica parses the payload with the
+ * schema of its event before emitting, so only an event named here, in its contract shape, ever
+ * reaches a socket. A new event goes into {@link ServerToClientEvents} and here; the `satisfies`
+ * fails the build if one is missing or its schema does not match.
+ */
+export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
+  [MESSAGE_NEW_EVENT]: MessageNewEvent,
+  [MESSAGE_UPDATED_EVENT]: MessageUpdatedEvent,
+  [MESSAGE_DELETED_EVENT]: MessageDeletedEvent,
+  [CHANNEL_REMOVED_EVENT]: ChannelRemovedEvent,
+  [DIRECT_MESSAGES_CHANGED_EVENT]: DirectMessagesChangedEvent,
+  [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
+  [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
+  [THREAD_REPLY_NEW_EVENT]: ThreadReplyNewEvent,
+  [THREAD_REPLY_UPDATED_EVENT]: ThreadReplyChangedEvent,
+  [THREAD_REPLY_DELETED_EVENT]: ThreadReplyChangedEvent,
+  [PIN_ADDED_EVENT]: PinAddedEvent,
+  [PIN_REMOVED_EVENT]: PinRemovedEvent,
+  [READ_UPDATED_EVENT]: ReadUpdatedEvent,
+  [MENTION_NEW_EVENT]: MentionNewEvent,
+  [TASK_CREATED_EVENT]: TaskCreatedEvent,
+  [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
+  [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,
+} as const satisfies {
+  [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
+};
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */
 export type ClientToServerEvents = Record<string, never>;

@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
+    "@date-fns/tz": "catalog:",
     "@hookform/resolvers": "catalog:",
     "@sentry/nextjs": "catalog:",
     "@tanstack/react-query": "catalog:",
@@ -59,6 +60,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "eslint": "catalog:",
+    "fake-indexeddb": "catalog:",
     "jsdom": "catalog:",
     "msw": "catalog:",
     "orval": "catalog:",

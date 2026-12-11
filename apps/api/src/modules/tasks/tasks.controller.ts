@@ -1,15 +1,24 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
   type CreateTaskRequest,
   CreateTaskRequestSchema,
   HttpErrorResponse,
+  type ListBoardColumnsResponse,
+  ListBoardColumnsResponseSchema,
+  type ListTaskAssigneesResponse,
+  ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
+  type TaskMentionsQuery,
+  TaskMentionsQuerySchema,
+  type TaskMentionsResponse,
+  TaskMentionsResponseSchema,
   type TaskResponse,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
@@ -53,14 +62,40 @@ export class TasksController {
     return this.tasksService.createTask(slug, key, body, user.id);
   }
 
+  // Declared before `tasks/:taskKey`: `mentions` must not be read as a task key.
+  @Get('projects/:key/tasks/mentions')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Key, title and status of the tasks among the given keys (task mentions)',
+    operationId: 'Task_mentions',
+  })
+  @ApiZodResponse(
+    200,
+    'The tasks found and readable among the keys; missing and hidden ones are absent',
+    TaskMentionsResponseSchema,
+  )
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or task keys', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  listMentions(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Query({ schema: TaskMentionsQuerySchema }) { keys }: TaskMentionsQuery,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<TaskMentionsResponse> {
+    return this.tasksService.listMentions(slug, key, keys, user.id);
+  }
+
   @Patch('projects/:key/tasks/:taskKey')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Update mutable fields of a task', operationId: 'Task_update' })
   @ApiZodResponse(200, 'The updated or unchanged task', TaskResponseSchema)
   @ApiZodResponse(
     400,
-    'Invalid task fields, workspace slug, project key or task key',
-    ValidationErrorResponse,
+    'Invalid task fields, workspace slug, project key or task key, or a column of another project',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(
     401,
@@ -101,6 +136,28 @@ export class TasksController {
     return this.tasksService.getTask(slug, key, taskKey, user.id);
   }
 
+  @Get('projects/:key/columns')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List the board columns a task of the project can be in',
+    operationId: 'BoardColumn_list',
+  })
+  @ApiZodResponse(200, 'Board columns', ListBoardColumnsResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Column list forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listColumns(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListBoardColumnsResponse> {
+    return this.tasksService.listColumns(slug, key, user.id);
+  }
+
   @Get('projects/:key/tasks')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'List the tasks of a project', operationId: 'Task_list' })
@@ -118,5 +175,28 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListTasksResponse> {
     return this.tasksService.listTasks(slug, key, user.id);
+  }
+
+  @Get('projects/:key/assignees')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List the people a task of the project may be assigned to',
+    description: 'Active project members, ordered by name.',
+    operationId: 'Task_listAssignees',
+  })
+  @ApiZodResponse(200, 'Assignable members', ListTaskAssigneesResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Task read forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listAssignees(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListTaskAssigneesResponse> {
+    return this.tasksService.listAssignees(slug, key, user.id);
   }
 }

@@ -2,23 +2,35 @@ import { Injectable } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
+  aroundSplit,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
+  MENTION_NEW_EVENT,
   type MessageResponse,
+  mentionedUserIds,
   type MessageTask,
+  THREAD_RECENT_REPLIERS_LIMIT,
+  type ThreadReplyResponse,
+  type ThreadSummary,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
-import { type MessageRow, MessagesRepository } from './messages.repository.js';
+import {
+  type ForwardSnapshot,
+  type MessageRow,
+  MessagesRepository,
+} from './messages.repository.js';
 
-function toResponse(row: MessageRow): MessageResponse {
+/** The fields a channel message and a thread reply share (UL-242). */
+function toFields(row: MessageRow) {
   return {
     id: row.id,
-    seq: row.seq.toString(),
     channelId: row.channelId,
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
@@ -31,7 +43,41 @@ function toResponse(row: MessageRow): MessageResponse {
     // Tombstones from before UL-478 have no deleter: their authors deleted them.
     deletedByModerator:
       row.deletedAt !== null && row.deletedById !== null && row.deletedById !== row.authorId,
+    // Only a live forwarded copy carries the field (UL-200); an ordinary message and a tombstone
+    // leave it out, so their payloads are exactly what they were before forwarding existed.
+    ...(row.deletedAt === null &&
+      row.forwardedFromId !== null &&
+      row.forwardedChannelId !== null &&
+      row.forwardedBody !== null &&
+      row.forwardedCreatedAt !== null && {
+        forwarded: {
+          messageId: row.forwardedFromId,
+          channelId: row.forwardedChannelId,
+          body: row.forwardedBody,
+          createdAt: row.forwardedCreatedAt.toISOString(),
+        },
+      }),
   };
+}
+
+/**
+ * A channel message on the wire. The channel routes read roots only (`seq` set, `parent_id` null),
+ * and the `messages_thread_shape` CHECK keeps the two together, so a null here is a broken invariant.
+ * Without task plaques; pins (UL-248) use it too.
+ */
+export function toResponse(row: MessageRow): MessageResponse {
+  if (row.seq === null) {
+    throw new Error(`Message ${row.id} is a thread reply, not a channel message`);
+  }
+  return { ...toFields(row), seq: row.seq.toString() };
+}
+
+/** A thread reply on the wire (UL-242): `parentId` and `threadSeq` instead of a channel `seq`. */
+export function toReplyResponse(row: MessageRow): ThreadReplyResponse {
+  if (row.parentId === null || row.threadSeq === null) {
+    throw new Error(`Message ${row.id} is a channel message, not a thread reply`);
+  }
+  return { ...toFields(row), parentId: row.parentId, threadSeq: row.threadSeq };
 }
 
 /**
@@ -55,6 +101,7 @@ export class MessagesService {
     private readonly access: AccessService,
     private readonly metrics: MetricsService,
     private readonly tasks: TasksRepository,
+    private readonly limits: UserRateLimits,
   ) {}
 
   /**
@@ -70,12 +117,19 @@ export class MessagesService {
    * emit inside `$transaction`, STACK §4.3). A retry publishes nothing: the first request did.
    *
    * A fresh send is timed into `message_send_latency_seconds` (UL-174), up to the emit.
+   *
+   * Mentions (UL-234): the server reads the `<@userId>` tokens of the body; everyone named there
+   * except the author who may read the channel gets a `mentions` row in the insert transaction and,
+   * after the commit, `mention:new` in their `user:{id}` room if they still read it then. Naming
+   * someone who cannot see the channel is not an error: they are skipped, so the send neither
+   * fails nor tells the author whether that person can see the channel.
    */
   async create(
     channelId: string,
     authorId: string,
     clientMsgId: string,
     body: string,
+    forward?: ForwardSnapshot,
   ): Promise<CreateMessageResult> {
     const endTimer = this.metrics.messageSendLatency.startTimer();
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
@@ -86,11 +140,25 @@ export class MessagesService {
     if (earlier !== null) {
       return this.retried(earlier, channelId);
     }
+    // The per-user send limit (UL-417) counts new messages only: a retry of a stored one is
+    // answered above, so a lost response stays recoverable however fast the user was sending.
+    // Over the limit: 429 with retryAfterMs (and Retry-After, ApiExceptionFilter); nothing stored.
+    await this.limits.enforce('message.send', authorId);
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
-    const result = await this.repository.create(channelId, authorId, clientMsgId, body, (facts) =>
-      this.access.canSendMessageFacts(facts),
+    const author = authorId.toLowerCase();
+    const result = await this.repository.create(
+      channelId,
+      authorId,
+      clientMsgId,
+      body,
+      (facts) => this.access.canSendMessageFacts(facts),
+      {
+        userIds: mentionedUserIds(body).filter((id) => id !== author),
+        filterReaders: (tx, userIds) => this.access.filterChannelReaders(channelId, userIds, tx),
+      },
+      ...(forward ? [forward] : []),
     );
     if (result === null) {
       throw apiError(404, 'channel.not_found');
@@ -104,10 +172,102 @@ export class MessagesService {
     }
     const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
+    await this.announceMentions(message, result.mentionedUserIds ?? []);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
     // pull the quantiles of real sends down (or up).
     endTimer();
     return { message, created: true };
+  }
+
+  /**
+   * Forwards a message (UL-200): a new message in `targetChannelId` whose body is the note, with an
+   * immutable snapshot of the original. The source must be readable and not deleted (404 either
+   * way, so nothing about an unreadable channel leaks); the target must be readable (404) and
+   * accept the sender's messages (403, as an ordinary send). A message whose original lives in a
+   * non-public channel cannot go to a public channel (403 `message.forward_forbidden`): forwarding
+   * must not widen who can read it, and neither can a message leave its workspace. Forwarding a forwarded copy forwards its original, so the link
+   * always points one step back. A retry of the same `clientMsgId` returns the stored copy.
+   */
+  async forward(
+    sourceChannelId: string,
+    messageId: string,
+    userId: string,
+    request: { targetChannelId: string; clientMsgId: string; note: string },
+  ): Promise<CreateMessageResult> {
+    const user = { id: userId };
+    // A retry after a lost answer gets the stored copy back, even if the original has been deleted
+    // or its channel closed since: the forward was allowed when it was made. Reading the target
+    // is still required; a key used for something other than a forward is a client bug (409).
+    const earlier = await this.repository.findByKey(userId, request.clientMsgId);
+    if (earlier !== null) {
+      const target = await this.access.assertCanRead(user, request.targetChannelId);
+      if (earlier.forwardedFromId === null) throw apiError(409, 'message.client_msg_id_reused');
+      return this.retried(earlier, target.id);
+    }
+    const sourceChannel = await this.access.assertCanRead(user, sourceChannelId);
+    const source = await this.repository.findInChannel(sourceChannel.id, messageId.toLowerCase());
+    if (source?.deletedAt !== null) {
+      throw apiError(404, 'message.not_found');
+    }
+    const target = await this.access.assertCanRead(user, request.targetChannelId);
+    // The link resolves inside the workspace it was made in: no forwarding across workspaces.
+    if (target.workspaceId !== sourceChannel.workspaceId) {
+      throw apiError(403, 'message.forward_forbidden');
+    }
+
+    const snapshot: ForwardSnapshot =
+      source.forwardedFromId !== null &&
+      source.forwardedChannelId !== null &&
+      source.forwardedBody !== null &&
+      source.forwardedCreatedAt !== null
+        ? {
+            fromId: source.forwardedFromId,
+            channelId: source.forwardedChannelId,
+            body: source.forwardedBody,
+            createdAt: source.forwardedCreatedAt,
+          }
+        : {
+            fromId: source.id,
+            channelId: sourceChannel.id,
+            body: source.body,
+            createdAt: source.createdAt,
+          };
+
+    if (target.type === 'PUBLIC') {
+      // A PUBLIC channel is open to its project's members only, so the text may go to one only if
+      // it was already public to that same project: the source and the first original both PUBLIC
+      // and in the target's project. Anything else would widen who can read it.
+      const origin =
+        snapshot.channelId === sourceChannel.id
+          ? sourceChannel
+          : await this.repository.findChannelScope(snapshot.channelId);
+      // A vanished origin is treated as closed: nothing proves the text was public.
+      const sameProjectPublic = (channel: { type: string; projectId: string | null } | null) =>
+        channel !== null && channel.type === 'PUBLIC' && channel.projectId === target.projectId;
+      if (!sameProjectPublic(sourceChannel) || !sameProjectPublic(origin)) {
+        throw apiError(403, 'message.forward_forbidden');
+      }
+    }
+    return this.create(target.id, userId, request.clientMsgId, request.note, snapshot);
+  }
+
+  /**
+   * `mention:new` to each mentioned user who can still read the channel after the commit (one
+   * query; access may have ended since the insert). At most once, like every event: the
+   * `mentions` row is the truth, the event only a hint (UL-234).
+   */
+  private async announceMentions(message: MessageResponse, userIds: string[]): Promise<void> {
+    if (userIds.length === 0) return;
+    const readers = await this.access.filterChannelReaders(message.channelId, userIds);
+    for (const userId of readers) {
+      this.realtime.publish(userRoom(userId), MENTION_NEW_EVENT, {
+        channelId: message.channelId,
+        messageId: message.id,
+        seq: message.seq,
+        authorId: message.authorId,
+        kind: 'USER',
+      });
+    }
   }
 
   /**
@@ -116,7 +276,8 @@ export class MessagesService {
    * Postgres returns lowercase: compare lowercased. A retry publishes nothing: the first did.
    */
   private retried(row: MessageRow, channelId: string): CreateMessageResult {
-    if (row.channelId !== channelId.toLowerCase()) {
+    // A thread reply under this key (UL-242) is another message too, not this send's retry.
+    if (row.channelId !== channelId.toLowerCase() || row.parentId !== null) {
       throw apiError(409, 'message.client_msg_id_reused');
     }
     return { message: toResponse(row), created: false };
@@ -135,7 +296,10 @@ export class MessagesService {
   ): Promise<GetMessagesResponse> {
     const user = { id: userId };
     await this.access.assertCanRead(user, channelId);
-    const { afterSeq, beforeSeq, limit } = query;
+    const { afterSeq, beforeSeq, aroundSeq, limit } = query;
+    if (aroundSeq !== undefined) {
+      return this.listAround(channelId, BigInt(aroundSeq), limit, user);
+    }
     const take = limit + 1;
     let rows: MessageRow[];
     let page: MessageRow[];
@@ -151,7 +315,79 @@ export class MessagesService {
       rows = await this.repository.findAfter(channelId, BigInt(afterSeq), take);
       page = rows.length > limit ? rows.slice(0, limit) : rows;
     }
-    return { messages: await this.withTasks(page, user), hasMore: rows.length > limit };
+    return { messages: await this.present(page, user), hasMore: rows.length > limit };
+  }
+
+  /**
+   * Channel messages as the reader sees them: with their task plaques (UL-284) and, on roots with
+   * replies, the thread summary (UL-242). Also the root of the thread `GET`.
+   */
+  async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
+    const messages = await this.withTasks(rows, user, toResponse);
+    const summaries = await this.threadSummaries(rows);
+    if (summaries.size === 0) return messages;
+    return messages.map((message) => {
+      const thread = summaries.get(message.id);
+      return thread === undefined ? message : { ...message, thread };
+    });
+  }
+
+  /**
+   * The thread summary of every root in `rows` that has replies, by root id (UL-242): its counters
+   * and its newest distinct live repliers, read for all roots in one query. Also the summary a
+   * `thread:reply:new` event carries (UL-245).
+   */
+  async threadSummaries(rows: readonly MessageRow[]): Promise<Map<string, ThreadSummary>> {
+    const summaries = new Map<string, ThreadSummary>();
+    const roots = rows.filter((row) => row.replyCount > 0 && row.lastReplyAt !== null);
+    if (roots.length === 0) return summaries;
+    const repliers = await this.repository.findRecentRepliers(
+      roots.map((row) => row.id),
+      THREAD_RECENT_REPLIERS_LIMIT,
+    );
+    const repliersByRoot = new Map<string, string[]>();
+    for (const { parent_id, author_id } of repliers) {
+      const ids = repliersByRoot.get(parent_id) ?? [];
+      ids.push(author_id);
+      repliersByRoot.set(parent_id, ids);
+    }
+    for (const row of roots) {
+      if (row.lastReplyAt === null) continue;
+      summaries.set(row.id, {
+        replyCount: row.replyCount,
+        lastReplyAt: row.lastReplyAt.toISOString(),
+        recentReplierIds: repliersByRoot.get(row.id) ?? [],
+      });
+    }
+    return summaries;
+  }
+
+  /**
+   * A window around `aroundSeq` (UL-233): the newest `before` messages older than it and the first
+   * `after` from it onwards, each read one row long to set its own `hasMore` flag. Both halves use
+   * the `(channel_id, seq)` index, so a window deep in a long channel costs the same as the tail.
+   */
+  private async listAround(
+    channelId: string,
+    aroundSeq: bigint,
+    limit: number,
+    user: { id: string },
+  ): Promise<GetMessagesResponse> {
+    const { before, after } = aroundSplit(limit);
+    const [older, newer] = await Promise.all([
+      this.repository.findBefore(channelId, aroundSeq, before + 1),
+      this.repository.findAfter(channelId, aroundSeq - 1n, after + 1),
+    ]);
+    // `older` is oldest first, so its extra row (the oldest) is the first one; `newer`'s is the last.
+    const page = [
+      ...(older.length > before ? older.slice(1) : older),
+      ...(newer.length > after ? newer.slice(0, after) : newer),
+    ];
+    return {
+      messages: await this.present(page, user),
+      hasMore: older.length > before,
+      hasMoreAfter: newer.length > after,
+    };
   }
 
   /**
@@ -160,10 +396,15 @@ export class MessagesService {
    * access filter: a task whose project the reader cannot read is dropped entirely, key and
    * title alike, exactly as hidden as the project itself. The projects of one page are few
    * (usually one), so the per-project `project.task.read` checks stay a handful of queries in
-   * the worst case and typically one.
+   * the worst case and typically one. `present` turns a row into its wire shape: a channel
+   * message, or a thread reply for the thread `GET` (UL-242).
    */
-  private async withTasks(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = rows.map(toResponse);
+  async withTasks<T extends { id: string; tasks?: MessageTask[] }>(
+    rows: MessageRow[],
+    user: { id: string },
+    present: (row: MessageRow) => T,
+  ): Promise<T[]> {
+    const messages = rows.map(present);
     const tasks = await this.tasks.findBySourceMessages(rows.map((row) => row.id));
     if (tasks.length === 0) return messages;
     const readableProjects = new Map<string, boolean>();

@@ -143,6 +143,7 @@ extension Components {
             case request_invalid = "request.invalid"
             case request_conflict = "request.conflict"
             case request_tooMany = "request.too_many"
+            case request_rateLimited = "request.rate_limited"
             case request_tooLarge = "request.too_large"
             case request_failed = "request.failed"
             case resource_notFound = "resource.not_found"
@@ -210,6 +211,11 @@ extension Components {
             case auth_twoFactorSetupNotStarted = "auth.two_factor_setup_not_started"
             case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
             case user_timeZoneInvalid = "user.time_zone_invalid"
+            case dnd_untilInPast = "dnd.until_in_past"
+            case dnd_untilTooFar = "dnd.until_too_far"
+            case dnd_untilNotAllowed = "dnd.until_not_allowed"
+            case workHours_daysRepeated = "work_hours.days_repeated"
+            case workHours_endBeforeStart = "work_hours.end_before_start"
             case platform_twoFactorRequired = "platform.two_factor_required"
             case platform_adminHasNoWorkspaceRoles = "platform.admin_has_no_workspace_roles"
             case platform_adminModeRequired = "platform.admin_mode_required"
@@ -244,6 +250,12 @@ extension Components {
             case task_writeForbidden = "task.write_forbidden"
             case task_versionConflict = "task.version_conflict"
             case task_sourceMessageForbidden = "task.source_message_forbidden"
+            case task_columnNotInProject = "task.column_not_in_project"
+            case task_assigneeNotMember = "task.assignee_not_member"
+            case decision_notFound = "decision.not_found"
+            case decision_readForbidden = "decision.read_forbidden"
+            case decision_writeForbidden = "decision.write_forbidden"
+            case decision_sourceMessageForbidden = "decision.source_message_forbidden"
             case ticket_keyInvalid = "ticket.key_invalid"
             case channel_notFound = "channel.not_found"
             case channel_dmSelf = "channel.dm_self"
@@ -263,6 +275,9 @@ extension Components {
             case message_editForbidden = "message.edit_forbidden"
             case message_deleteForbidden = "message.delete_forbidden"
             case message_versionConflict = "message.version_conflict"
+            case message_forwardForbidden = "message.forward_forbidden"
+            case pin_forbidden = "pin.forbidden"
+            case thread_nestedReply = "thread.nested_reply"
             case invite_notFound = "invite.not_found"
             case invite_expired = "invite.expired"
             case invite_consumed = "invite.consumed"
@@ -419,6 +434,83 @@ extension Components {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "minVersion",
                     "storeUrl"
+                ])
+            }
+        }
+        /// A per-user rate limit refused the request; retry after `retryAfterMs`.
+        ///
+        /// - Remark: Generated from `#/components/schemas/RateLimitedResponse`.
+        public struct RateLimitedResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RateLimitedResponse/code`.
+            @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case request_rateLimited = "request.rate_limited"
+            }
+            /// - Remark: Generated from `#/components/schemas/RateLimitedResponse/code`.
+            public var code: Components.Schemas.RateLimitedResponse.CodePayload
+            /// - Remark: Generated from `#/components/schemas/RateLimitedResponse/error`.
+            public var error: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RateLimitedResponse/message`.
+            public var message: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RateLimitedResponse/retryAfterMs`.
+            public var retryAfterMs: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RateLimitedResponse/statusCode`.
+            public var statusCode: Swift.Int
+            /// Creates a new `RateLimitedResponse`.
+            ///
+            /// - Parameters:
+            ///   - code:
+            ///   - error:
+            ///   - message:
+            ///   - retryAfterMs:
+            ///   - statusCode:
+            public init(
+                code: Components.Schemas.RateLimitedResponse.CodePayload,
+                error: Swift.String,
+                message: Swift.String,
+                retryAfterMs: Swift.Int,
+                statusCode: Swift.Int
+            ) {
+                self.code = code
+                self.error = error
+                self.message = message
+                self.retryAfterMs = retryAfterMs
+                self.statusCode = statusCode
+            }
+            public enum CodingKeys: String, CodingKey {
+                case code
+                case error
+                case message
+                case retryAfterMs
+                case statusCode
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.code = try container.decode(
+                    Components.Schemas.RateLimitedResponse.CodePayload.self,
+                    forKey: .code
+                )
+                self.error = try container.decode(
+                    Swift.String.self,
+                    forKey: .error
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                self.retryAfterMs = try container.decode(
+                    Swift.Int.self,
+                    forKey: .retryAfterMs
+                )
+                self.statusCode = try container.decode(
+                    Swift.Int.self,
+                    forKey: .statusCode
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "code",
+                    "error",
+                    "message",
+                    "retryAfterMs",
+                    "statusCode"
                 ])
             }
         }

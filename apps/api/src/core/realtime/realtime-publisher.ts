@@ -17,6 +17,16 @@ export abstract class RealtimePublisher {
   ): void;
 
   /**
+   * Emits once to the `user:{id}` rooms of these users: a socket of several of them gets one copy.
+   * For events whose audience is read at emit time by the caller (presence, UL-237).
+   */
+  abstract publishToUsers<E extends keyof ServerToClientEvents>(
+    userIds: readonly string[],
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void;
+
+  /**
    * Emits a channel event to the live sessions of the users who may read the channel at this
    * moment (ADR-0006 and its amendment): reads them once, by the same ACL rule as every channel
    * read, and emits to their `session:{id}` rooms. Call it after the commit; the caller waits for
@@ -25,6 +35,18 @@ export abstract class RealtimePublisher {
    */
   abstract publishToChannel<E extends keyof ServerToClientEvents>(
     channelId: string,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void>;
+
+  /**
+   * Emits a task event (UL-285) to the live sessions of the users who may read the tasks of
+   * `projectId` — and, when `channelId` is given, also read that channel: an event about a message
+   * reaches only those who see both the message and the task. Same rules as `publishToChannel`:
+   * recipients read once after the caller's commit (ADR-0006, no project rooms), never throws.
+   */
+  abstract publishToTaskReaders<E extends keyof ServerToClientEvents>(
+    scope: { projectId: string; channelId?: string },
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): Promise<void>;

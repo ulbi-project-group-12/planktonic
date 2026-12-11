@@ -17,7 +17,31 @@ export default defineConfig([
     // The dialog opens from the message menu of the channel feed only, but the same menu row is
     // rendered in the thread view (UL-246) and later feeds — the feature stays separate from the
     // channel page rather than being copied per consumer.
-    files: ['./src/features/create-task-from-message/**'],
+    files: ['./src/features/create-task-from-message/**', './src/features/save-decision/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // The decisions tab and the save-decision window use it today; the thread view (UL-378), the
+    // replacement flow (UL-379) and the task card links (UL-380) join next.
+    files: ['./src/entities/decision/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // "Do not disturb" (UL-351) lives in the header today; the notification settings page (UL-350)
+    // and the mobile menu will offer the same switch, so it stays a feature of its own.
+    files: ['./src/features/dnd-switch/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // Forwarding opens from the same message menu as create-task: the channel feed today, the
+    // thread view (UL-246) and later feeds next — kept as a feature rather than copied per page.
+    files: ['./src/features/forward-message/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // Pin and unpin (UL-248): the menu and the panel live on the channel page today; the thread
+    // view (UL-242) and live updates (UL-249) plug into the same slice.
+    files: ['./src/features/pin-message/**'],
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {

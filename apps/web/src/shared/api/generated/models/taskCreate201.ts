@@ -4,9 +4,13 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { TaskCreate201Assignee } from './taskCreate201Assignee';
 import type { TaskCreate201Author } from './taskCreate201Author';
+import type { TaskCreate201Column } from './taskCreate201Column';
+import type { TaskCreate201Priority } from './taskCreate201Priority';
 import type { TaskCreate201SourceMessage } from './taskCreate201SourceMessage';
 import type { TaskCreate201Status } from './taskCreate201Status';
+import type { TaskCreate201Thread } from './taskCreate201Thread';
 
 export type TaskCreate201 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -21,7 +25,10 @@ export type TaskCreate201 = {
   title: string;
   description: string;
   status: TaskCreate201Status;
+  column: TaskCreate201Column;
   author: TaskCreate201Author;
+  /** @nullable */
+  assignee: TaskCreate201Assignee;
   /**
    * @maximum 9007199254740991
    * @exclusiveMinimum 0
@@ -29,6 +36,13 @@ export type TaskCreate201 = {
   version: number;
   /** @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$ */
   createdAt: string;
+  priority: TaskCreate201Priority;
+  /**
+   * @nullable
+   * @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+   */
+  dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskCreate201SourceMessage;
+  thread?: TaskCreate201Thread;
 };

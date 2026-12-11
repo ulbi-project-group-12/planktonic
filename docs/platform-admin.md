@@ -1,0 +1,93 @@
+# Platform admin: the server CLI (UL-543)
+
+The platform admin role (`users.platform_role = PLATFORM_ADMIN`, [ADR-0007](adr/0007-platform-admin.md))
+is granted and revoked **only** from the command line of the api image, by someone with shell
+access to the server. There is no "first registered user is the admin", no env variable and no
+button in the interface: those are a race on an open instance or a secret in the environment.
+
+```bash
+docker compose exec api node dist/cli.js platform-admin <command>
+```
+
+Run it in the stack's clone (`/opt/app/prod` or `/opt/app/staging`, see
+[server-setup.md](server-setup.md)), where `COMPOSE_FILE` in `.env` already names the stack's
+files. The command uses the container's own environment, so it reaches the same database as the
+api. It opens no port and needs no Redis.
+
+## A separate account
+
+A platform admin is a **separate account** with no other role: no workspace, project or channel
+membership. It does not create workspaces, accept invites or write messages; the person keeps
+their working account for that. So, to make someone an admin:
+
+1. They register a **new** account in the app with an address used only for administration.
+2. They confirm the address from the letter.
+3. They turn on two-factor authentication in the account settings.
+4. You run `grant` with that address.
+
+## Commands
+
+| Command                                              | What it does                                                                                                                                                                                       |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform-admin grant <email> [--reason <text>]`     | Gives the role. Refused unless the account is active, the address is confirmed, 2FA is on and it has no membership anywhere.                                                                       |
+| `platform-admin revoke <email> [--reason <text>]`    | Takes the role away. The next request of that user is checked without it.                                                                                                                          |
+| `platform-admin reset-2fa <email> [--reason <text>]` | Turns 2FA off for a platform admin who lost the authenticator (secret, recovery codes and pending sign-in challenges go). The role stays; the admin area stays closed until they set up 2FA again. |
+| `platform-admin list`                                | Prints every platform admin: email, name, 2FA, deactivation date, id.                                                                                                                              |
+| `help`                                               | Prints the usage.                                                                                                                                                                                  |
+
+The email is matched case-insensitively. `--reason` is free text kept in the audit record; give
+one (a ticket, who asked).
+
+```bash
+docker compose exec api node dist/cli.js platform-admin grant ops-admin@example.com --reason "UL-600: on-call admin"
+docker compose exec api node dist/cli.js platform-admin list
+```
+
+`reset-2fa` works on platform admins only: per ADR-0007 §4 an admin's 2FA is turned off from the
+CLI and nowhere else, and an ordinary user's 2FA is reset from the admin area.
+
+## Exit codes and errors
+
+| Code | Meaning                                                                    |
+| ---- | -------------------------------------------------------------------------- |
+| `0`  | Done.                                                                      |
+| `1`  | Refused (the reason and what to do are on stderr) or failed (no database). |
+| `2`  | Wrong usage: unknown command, missing or extra email, unknown option.      |
+
+A refusal prints `error [<code>]: <sentence>` and, when there is one, a hint on the next line:
+
+| Code                                    | Why                                                        |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `platform.user_not_found`               | No account with that email: they register first.           |
+| `platform.user_deactivated`             | The account is deactivated.                                |
+| `platform.email_not_verified`           | The address is not confirmed.                              |
+| `platform.two_factor_required`          | 2FA is off.                                                |
+| `platform.admin_has_no_workspace_roles` | The account is a member somewhere: use a separate account. |
+| `platform.already_admin`                | `grant` on an admin.                                       |
+| `platform.not_admin`                    | `revoke` or `reset-2fa` on a user who is not an admin.     |
+| `platform.two_factor_not_enabled`       | `reset-2fa` on an admin whose 2FA is already off.          |
+
+Nothing is written when a command is refused.
+
+## Audit
+
+Every command, `list` included, writes one row to `audit_log` in the same transaction as its
+change: `actor_kind = CLI`, the container's host name and OS user in `meta.host` and
+`meta.osUser`, the user in `subject_user_id` and `target_id`, the role or 2FA state in `before`
+and `after`, and `--reason` in `reason`. Actions: `platform_role.grant`, `platform_role.revoke`,
+`two_factor.reset`, `platform_role.list`. If the record cannot be written, the change rolls
+back. Refusals are not recorded.
+
+## Concurrency
+
+`grant` locks the user row (`SELECT … FOR UPDATE`) before it checks memberships and 2FA, the same
+lock that accepting an invite and creating a workspace take (ADR-0007 decision 1.3). A `grant` and an invite accepted at the same moment run one after the other: either the
+membership exists and `grant` refuses, or the role is set and the invite is refused.
+
+## Locally
+
+With `pnpm services:up` and the root `.env`, after `pnpm --filter @app/api build`:
+
+```bash
+pnpm --filter @app/api cli platform-admin list
+```

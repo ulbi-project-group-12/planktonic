@@ -4,13 +4,35 @@
 import { APP_VERSION_PATTERN } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
+import { parseTrustedProxies } from '../http/trusted-proxies.js';
 import { productNameFromFile } from '../mail/product-name.js';
+import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-key.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
 /** Admin Mode lasts one hour unless ADMIN_MODE_TTL_MINUTES says otherwise (ADR-0007 §4). */
 export const DEFAULT_ADMIN_MODE_TTL_MINUTES = 60;
 
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
+
+/**
+ * The native GitHub redirect (UL-495): `https:` for a universal / app link, or an app's own scheme
+ * (`app.example:/oauth/github`). Plain `http:` and the script-capable schemes are refused, and so
+ * is a fragment, which OAuth forbids in a redirect URI (RFC 6749 §3.1.2).
+ */
+export function isNativeRedirectUri(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.hash !== '' || value.includes('#')) return false;
+  if (url.protocol === 'https:') return url.hostname !== '';
+  if (['http:', 'javascript:', 'data:', 'file:', 'blob:', 'about:'].includes(url.protocol)) {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol);
+}
 
 /**
  * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
@@ -63,8 +85,33 @@ export const envSchema = z.object({
     z.coerce.number().int().min(1).max(65535).default(9464),
   ),
   API_METRICS_HOST: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('127.0.0.1')),
-  // Enable only when the API is reachable through exactly one trusted reverse proxy.
+  // The worker's own metrics listener (UL-258): same switch and host as the api's, its own port,
+  // so an api and a worker started together on one host (`pnpm dev`) do not collide.
+  WORKER_METRICS_PORT: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(65535).default(9465),
+  ),
+  // The api runs behind Traefik: X-Forwarded-Host is never taken from the local dev rewrite, and
+  // without API_TRUSTED_PROXIES one Docker-network proxy is trusted (core/http/trusted-proxies.ts).
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
+  // Who may name the visitor in X-Forwarded-For (UL-476): comma-separated addresses, CIDR ranges
+  // and `loopback`, `linklocal`, `uniquelocal`. A hop counts only if it is on this list AND
+  // within the first API_TRUSTED_PROXY_HOPS hops (default 1); the server sets 3 with the
+  // Cloudflare ranges (compose.prod.server.yml).
+  API_TRUSTED_PROXIES: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => parseTrustedProxies(value) !== null, {
+        message:
+          'must be comma-separated IP addresses, CIDR ranges or loopback, linklocal, uniquelocal',
+      })
+      .optional(),
+  ),
+  API_TRUSTED_PROXY_HOPS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(10).optional(),
+  ),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
   DATABASE_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^postgres(ql)?$/ })),
   // Required: Socket.IO crosses replicas through the Redis Streams adapter, and BullMQ queues
@@ -98,6 +145,61 @@ export const envSchema = z.object({
   // OAuth app must name exactly `<APP_PUBLIC_URL>/api/auth/github/callback`.
   GITHUB_OAUTH_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // GitHub sign-in from the native apps (UL-495). The address GitHub returns the app to: the app's
+  // own scheme (`app.example:/oauth/github`) or a universal / app link (`https://…`). Unset
+  // disables `POST /api/auth/github/native/*` (503). An OAuth App has one callback URL and
+  // accepts only its subpaths as `redirect_uri`, so a custom scheme needs a second OAuth App:
+  // its pair goes into the NATIVE_ variables. Without them the web app's pair is used, and the
+  // redirect must then be a subpath of `<APP_PUBLIC_URL>/api/auth/github/callback`.
+  GITHUB_OAUTH_NATIVE_REDIRECT_URI: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine(isNativeRedirectUri, {
+        message: 'must be an https:// address or a custom scheme, without a fragment',
+      })
+      .optional(),
+  ),
+  GITHUB_OAUTH_NATIVE_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GITHUB_OAUTH_NATIVE_CLIENT_SECRET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().min(1).optional(),
+  ),
+  // GitHub App (UL-312, apps/api/README.md "GitHub App for development"): the integration's own
+  // identity, separate from the OAuth sign-in app above. All three or none (checked below); none
+  // disables the integration, which then answers 503.
+  // The numeric App ID from the App's settings page.
+  GITHUB_APP_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^\d{1,12}$/, { message: 'must be the numeric App ID' })
+      .optional(),
+  ),
+  // The App's private key, PEM, either multi-line or on one line with `\n` escapes; stored
+  // normalized to real line breaks. Never logged, never part of an error message.
+  GITHUB_APP_PRIVATE_KEY: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine(isGithubPrivateKey, {
+        message: 'must be the PEM RSA private key GitHub generated for the App',
+      })
+      .transform(canonicalGithubPrivateKey)
+      .optional(),
+  ),
+  // The secret every webhook delivery is signed with (X-Hub-Signature-256), as entered in the
+  // App's settings. Generate with: openssl rand -hex 32
+  GITHUB_APP_WEBHOOK_SECRET: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .min(32, { message: 'must be at least 32 characters (openssl rand -hex 32)' })
+      .optional(),
+  ),
   // Mail (UL-458, docs/mail.md). The transport that sends letters: `resend` (HTTP API, servers),
   // `smtp` (any SMTP server; Mailpit locally), `log` (writes one line per letter without its body
   // or recipient; development and tests only) or `disabled` (nothing is sent and email sign-in
@@ -222,6 +324,16 @@ export const envSchema = z.object({
       .default('false')
       .transform((value) => value === 'true'),
   ),
+  // How long the worker waits for its jobs in flight after SIGTERM before it exits anyway (UL-255).
+  // Below the container's stop_grace_period (30 s in compose), so the process ends on its own terms
+  // before Docker sends SIGKILL. A job cut off by it is retried after the restart as a stalled job.
+  WORKER_SHUTDOWN_TIMEOUT_MS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1000).max(600_000).default(25_000),
+  ),
+  // Worker only (UL-257): a file the worker rewrites every 10 s once it has started, for the
+  // container healthcheck (it has no HTTP port). Unset: no heartbeat (host development).
+  WORKER_HEARTBEAT_FILE: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
 });
 
 export type Env = z.output<typeof envSchema>;
@@ -332,6 +444,24 @@ const githubOAuthPaired = mailConfigured
       env.GITHUB_OAUTH_CLIENT_ID === undefined ||
       env.APP_PUBLIC_URL !== undefined,
     { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
+  )
+  .refine(
+    (env) =>
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined) ===
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_SECRET === undefined),
+    {
+      path: ['GITHUB_OAUTH_NATIVE_CLIENT_SECRET'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined ||
+      env.GITHUB_OAUTH_NATIVE_REDIRECT_URI !== undefined,
+    {
+      path: ['GITHUB_OAUTH_NATIVE_REDIRECT_URI'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
   );
 
 // Production has enrolled authenticators to decrypt: starting without the key would lock every
@@ -344,9 +474,31 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+const GITHUB_APP_VARIABLES = [
+  'GITHUB_APP_ID',
+  'GITHUB_APP_PRIVATE_KEY',
+  'GITHUB_APP_WEBHOOK_SECRET',
+] as const;
+
+// The integration needs all three: a partial set would start an api whose webhooks or
+// installation tokens fail on first use, so it is a startup error naming what is missing. None
+// at all is allowed for now, production included: the servers get their App with UL-321, which
+// then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
+const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
+  const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
+  if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;
+  for (const name of missing) {
+    context.addIssue({
+      code: 'custom',
+      path: [name],
+      message: 'is required together with the other GITHUB_APP_* variables',
+    });
+  }
+});
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = twoFactorKeyed.safeParse(raw);
+  const result = githubAppConfigured.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

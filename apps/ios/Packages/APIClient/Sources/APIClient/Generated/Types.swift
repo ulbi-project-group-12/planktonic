@@ -103,6 +103,20 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/github/link/complete`.
     /// - Remark: Generated from `#/paths//api/auth/github/link/complete/post(Auth_completeGithubLink)`.
     func authCompleteGithubLink(_ input: Operations.AuthCompleteGithubLink.Input) async throws -> Operations.AuthCompleteGithubLink.Output
+    /// Finish sign-in with GitHub in a native app
+    ///
+    /// Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/complete/post(Auth_completeGithubNative)`.
+    func authCompleteGithubNative(_ input: Operations.AuthCompleteGithubNative.Input) async throws -> Operations.AuthCompleteGithubNative.Output
+    /// Start sign-in with GitHub from a native app
+    ///
+    /// Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/start`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/start/post(Auth_startGithubNative)`.
+    func authStartGithubNative(_ input: Operations.AuthStartGithubNative.Input) async throws -> Operations.AuthStartGithubNative.Output
     /// The current impersonation session
     ///
     /// - Remark: HTTP `GET /api/auth/impersonation`.
@@ -228,6 +242,35 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/delete(Messages_delete)`.
     func messagesDelete(_ input: Operations.MessagesDelete.Input) async throws -> Operations.MessagesDelete.Output
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    func messagesForward(_ input: Operations.MessagesForward.Input) async throws -> Operations.MessagesForward.Output
+    /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
+    func threadsList(_ input: Operations.ThreadsList.Input) async throws -> Operations.ThreadsList.Output
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/post(Threads_create)`.
+    func threadsCreate(_ input: Operations.ThreadsCreate.Input) async throws -> Operations.ThreadsCreate.Output
+    /// - Remark: HTTP `PATCH /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/patch(Threads_update)`.
+    func threadsUpdate(_ input: Operations.ThreadsUpdate.Input) async throws -> Operations.ThreadsUpdate.Output
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
+    func threadsDelete(_ input: Operations.ThreadsDelete.Input) async throws -> Operations.ThreadsDelete.Output
+    /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
+    func pinsList(_ input: Operations.PinsList.Input) async throws -> Operations.PinsList.Output
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/put(Pins_pin)`.
+    func pinsPin(_ input: Operations.PinsPin.Input) async throws -> Operations.PinsPin.Output
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/delete(Pins_unpin)`.
+    func pinsUnpin(_ input: Operations.PinsUnpin.Input) async throws -> Operations.PinsUnpin.Output
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -239,26 +282,55 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/health/ready`.
     /// - Remark: Generated from `#/paths//api/health/ready/get(Health_ready)`.
     func healthReady(_ input: Operations.HealthReady.Input) async throws -> Operations.HealthReady.Output
+    /// Accept a workspace invitation
+    ///
+    /// - Remark: HTTP `POST /api/invites/accept`.
+    /// - Remark: Generated from `#/paths//api/invites/accept/post(Invite_accept)`.
+    func inviteAccept(_ input: Operations.InviteAccept.Input) async throws -> Operations.InviteAccept.Output
+    /// Preview a workspace invitation
+    ///
+    /// - Remark: HTTP `POST /api/invites/preview`.
+    /// - Remark: Generated from `#/paths//api/invites/preview/post(Invite_preview)`.
+    func invitePreview(_ input: Operations.InvitePreview.Input) async throws -> Operations.InvitePreview.Output
     /// Revoke a workspace invitation
     ///
     /// - Remark: HTTP `POST /api/invites/{inviteId}/revoke`.
     /// - Remark: Generated from `#/paths//api/invites/{inviteId}/revoke/post(Invite_revoke)`.
     func inviteRevoke(_ input: Operations.InviteRevoke.Input) async throws -> Operations.InviteRevoke.Output
-    /// Preview a workspace invitation
-    ///
-    /// - Remark: HTTP `GET /api/invites/{token}`.
-    /// - Remark: Generated from `#/paths//api/invites/{token}/get(Invite_get)`.
-    func inviteGet(_ input: Operations.InviteGet.Input) async throws -> Operations.InviteGet.Output
-    /// Accept a workspace invitation
-    ///
-    /// - Remark: HTTP `POST /api/invites/{token}/accept`.
-    /// - Remark: Generated from `#/paths//api/invites/{token}/accept/post(Invite_accept)`.
-    func inviteAccept(_ input: Operations.InviteAccept.Input) async throws -> Operations.InviteAccept.Output
     /// Update the current user profile
     ///
     /// - Remark: HTTP `PATCH /api/users/me`.
     /// - Remark: Generated from `#/paths//api/users/me/patch(Users_updateMe)`.
     func usersUpdateMe(_ input: Operations.UsersUpdateMe.Input) async throws -> Operations.UsersUpdateMe.Output
+    /// Read "do not disturb" of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/get(Dnd_get)`.
+    func dndGet(_ input: Operations.DndGet.Input) async throws -> Operations.DndGet.Output
+    /// Switch "do not disturb" on for a period
+    ///
+    /// Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/put(Dnd_set)`.
+    func dndSet(_ input: Operations.DndSet.Input) async throws -> Operations.DndSet.Output
+    /// Switch "do not disturb" off
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
+    func dndClear(_ input: Operations.DndClear.Input) async throws -> Operations.DndClear.Output
+    /// Read the working hours of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/get(WorkHours_get)`.
+    func workHoursGet(_ input: Operations.WorkHoursGet.Input) async throws -> Operations.WorkHoursGet.Output
+    /// Set or clear the working hours of the current user
+    ///
+    /// Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/put(WorkHours_set)`.
+    func workHoursSet(_ input: Operations.WorkHoursSet.Input) async throws -> Operations.WorkHoursSet.Output
     /// List the current user’s workspaces
     ///
     /// - Remark: HTTP `GET /api/workspaces`.
@@ -369,6 +441,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/members/{userId}/role`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/members/{userId}/role/patch(Workspace_changeMemberRole)`.
     func workspaceChangeMemberRole(_ input: Operations.WorkspaceChangeMemberRole.Input) async throws -> Operations.WorkspaceChangeMemberRole.Output
+    /// List the workspace members who are online now
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/presence`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/presence/get(Workspace_getPresence)`.
+    func workspaceGetPresence(_ input: Operations.WorkspaceGetPresence.Input) async throws -> Operations.WorkspaceGetPresence.Output
     /// List accessible workspace projects
     ///
     /// Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
@@ -391,6 +468,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/patch(Project_update)`.
     func projectUpdate(_ input: Operations.ProjectUpdate.Input) async throws -> Operations.ProjectUpdate.Output
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    func taskListAssignees(_ input: Operations.TaskListAssignees.Input) async throws -> Operations.TaskListAssignees.Output
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -401,6 +485,26 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/channels`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/channels/post(Channel_create)`.
     func channelCreate(_ input: Operations.ChannelCreate.Input) async throws -> Operations.ChannelCreate.Output
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    func boardColumnList(_ input: Operations.BoardColumnList.Input) async throws -> Operations.BoardColumnList.Output
+    /// List the decisions of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/get(Decision_list)`.
+    func decisionList(_ input: Operations.DecisionList.Input) async throws -> Operations.DecisionList.Output
+    /// Save a message as a decision of the project
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/post(Decision_create)`.
+    func decisionCreate(_ input: Operations.DecisionCreate.Input) async throws -> Operations.DecisionCreate.Output
+    /// Get a decision by its id
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
+    func decisionGetById(_ input: Operations.DecisionGetById.Input) async throws -> Operations.DecisionGetById.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -411,6 +515,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/tasks`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/post(Task_create)`.
     func taskCreate(_ input: Operations.TaskCreate.Input) async throws -> Operations.TaskCreate.Output
+    /// Key, title and status of the tasks among the given keys (task mentions)
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/mentions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/mentions/get(Task_mentions)`.
+    func taskMentions(_ input: Operations.TaskMentions.Input) async throws -> Operations.TaskMentions.Output
     /// Get a task by its project key
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
@@ -426,6 +535,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events/get(Task_listEvents)`.
     func taskListEvents(_ input: Operations.TaskListEvents.Input) async throws -> Operations.TaskListEvents.Output
+    /// Search messages
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/search/messages/get(Search_messages)`.
+    func searchMessages(_ input: Operations.SearchMessages.Input) async throws -> Operations.SearchMessages.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -614,6 +728,36 @@ extension APIProtocol {
         body: Operations.AuthCompleteGithubLink.Input.Body
     ) async throws -> Operations.AuthCompleteGithubLink.Output {
         try await authCompleteGithubLink(Operations.AuthCompleteGithubLink.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Finish sign-in with GitHub in a native app
+    ///
+    /// Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/complete/post(Auth_completeGithubNative)`.
+    public func authCompleteGithubNative(
+        headers: Operations.AuthCompleteGithubNative.Input.Headers = .init(),
+        body: Operations.AuthCompleteGithubNative.Input.Body
+    ) async throws -> Operations.AuthCompleteGithubNative.Output {
+        try await authCompleteGithubNative(Operations.AuthCompleteGithubNative.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start sign-in with GitHub from a native app
+    ///
+    /// Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+    ///
+    /// - Remark: HTTP `POST /api/auth/github/native/start`.
+    /// - Remark: Generated from `#/paths//api/auth/github/native/start/post(Auth_startGithubNative)`.
+    public func authStartGithubNative(
+        headers: Operations.AuthStartGithubNative.Input.Headers = .init(),
+        body: Operations.AuthStartGithubNative.Input.Body
+    ) async throws -> Operations.AuthStartGithubNative.Output {
+        try await authStartGithubNative(Operations.AuthStartGithubNative.Input(
             headers: headers,
             body: body
         ))
@@ -889,6 +1033,117 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    public func messagesForward(
+        path: Operations.MessagesForward.Input.Path,
+        headers: Operations.MessagesForward.Input.Headers = .init(),
+        body: Operations.MessagesForward.Input.Body
+    ) async throws -> Operations.MessagesForward.Output {
+        try await messagesForward(Operations.MessagesForward.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
+    public func threadsList(
+        path: Operations.ThreadsList.Input.Path,
+        query: Operations.ThreadsList.Input.Query = .init(),
+        headers: Operations.ThreadsList.Input.Headers = .init()
+    ) async throws -> Operations.ThreadsList.Output {
+        try await threadsList(Operations.ThreadsList.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/replies`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/post(Threads_create)`.
+    public func threadsCreate(
+        path: Operations.ThreadsCreate.Input.Path,
+        headers: Operations.ThreadsCreate.Input.Headers = .init(),
+        body: Operations.ThreadsCreate.Input.Body
+    ) async throws -> Operations.ThreadsCreate.Output {
+        try await threadsCreate(Operations.ThreadsCreate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `PATCH /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/patch(Threads_update)`.
+    public func threadsUpdate(
+        path: Operations.ThreadsUpdate.Input.Path,
+        headers: Operations.ThreadsUpdate.Input.Headers = .init(),
+        body: Operations.ThreadsUpdate.Input.Body
+    ) async throws -> Operations.ThreadsUpdate.Output {
+        try await threadsUpdate(Operations.ThreadsUpdate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
+    public func threadsDelete(
+        path: Operations.ThreadsDelete.Input.Path,
+        headers: Operations.ThreadsDelete.Input.Headers = .init()
+    ) async throws -> Operations.ThreadsDelete.Output {
+        try await threadsDelete(Operations.ThreadsDelete.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
+    public func pinsList(
+        path: Operations.PinsList.Input.Path,
+        headers: Operations.PinsList.Input.Headers = .init()
+    ) async throws -> Operations.PinsList.Output {
+        try await pinsList(Operations.PinsList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/put(Pins_pin)`.
+    public func pinsPin(
+        path: Operations.PinsPin.Input.Path,
+        headers: Operations.PinsPin.Input.Headers = .init()
+    ) async throws -> Operations.PinsPin.Output {
+        try await pinsPin(Operations.PinsPin.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/delete(Pins_unpin)`.
+    public func pinsUnpin(
+        path: Operations.PinsUnpin.Input.Path,
+        headers: Operations.PinsUnpin.Input.Headers = .init()
+    ) async throws -> Operations.PinsUnpin.Output {
+        try await pinsUnpin(Operations.PinsUnpin.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    public func channelMarkRead(
+        path: Operations.ChannelMarkRead.Input.Path,
+        headers: Operations.ChannelMarkRead.Input.Headers = .init(),
+        body: Operations.ChannelMarkRead.Input.Body
+    ) async throws -> Operations.ChannelMarkRead.Output {
+        try await channelMarkRead(Operations.ChannelMarkRead.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -906,6 +1161,32 @@ extension APIProtocol {
     public func healthReady(headers: Operations.HealthReady.Input.Headers = .init()) async throws -> Operations.HealthReady.Output {
         try await healthReady(Operations.HealthReady.Input(headers: headers))
     }
+    /// Accept a workspace invitation
+    ///
+    /// - Remark: HTTP `POST /api/invites/accept`.
+    /// - Remark: Generated from `#/paths//api/invites/accept/post(Invite_accept)`.
+    public func inviteAccept(
+        headers: Operations.InviteAccept.Input.Headers = .init(),
+        body: Operations.InviteAccept.Input.Body
+    ) async throws -> Operations.InviteAccept.Output {
+        try await inviteAccept(Operations.InviteAccept.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Preview a workspace invitation
+    ///
+    /// - Remark: HTTP `POST /api/invites/preview`.
+    /// - Remark: Generated from `#/paths//api/invites/preview/post(Invite_preview)`.
+    public func invitePreview(
+        headers: Operations.InvitePreview.Input.Headers = .init(),
+        body: Operations.InvitePreview.Input.Body
+    ) async throws -> Operations.InvitePreview.Output {
+        try await invitePreview(Operations.InvitePreview.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// Revoke a workspace invitation
     ///
     /// - Remark: HTTP `POST /api/invites/{inviteId}/revoke`.
@@ -919,32 +1200,6 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// Preview a workspace invitation
-    ///
-    /// - Remark: HTTP `GET /api/invites/{token}`.
-    /// - Remark: Generated from `#/paths//api/invites/{token}/get(Invite_get)`.
-    public func inviteGet(
-        path: Operations.InviteGet.Input.Path,
-        headers: Operations.InviteGet.Input.Headers = .init()
-    ) async throws -> Operations.InviteGet.Output {
-        try await inviteGet(Operations.InviteGet.Input(
-            path: path,
-            headers: headers
-        ))
-    }
-    /// Accept a workspace invitation
-    ///
-    /// - Remark: HTTP `POST /api/invites/{token}/accept`.
-    /// - Remark: Generated from `#/paths//api/invites/{token}/accept/post(Invite_accept)`.
-    public func inviteAccept(
-        path: Operations.InviteAccept.Input.Path,
-        headers: Operations.InviteAccept.Input.Headers = .init()
-    ) async throws -> Operations.InviteAccept.Output {
-        try await inviteAccept(Operations.InviteAccept.Input(
-            path: path,
-            headers: headers
-        ))
-    }
     /// Update the current user profile
     ///
     /// - Remark: HTTP `PATCH /api/users/me`.
@@ -954,6 +1209,57 @@ extension APIProtocol {
         body: Operations.UsersUpdateMe.Input.Body
     ) async throws -> Operations.UsersUpdateMe.Output {
         try await usersUpdateMe(Operations.UsersUpdateMe.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Read "do not disturb" of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/get(Dnd_get)`.
+    public func dndGet(headers: Operations.DndGet.Input.Headers = .init()) async throws -> Operations.DndGet.Output {
+        try await dndGet(Operations.DndGet.Input(headers: headers))
+    }
+    /// Switch "do not disturb" on for a period
+    ///
+    /// Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/put(Dnd_set)`.
+    public func dndSet(
+        headers: Operations.DndSet.Input.Headers = .init(),
+        body: Operations.DndSet.Input.Body
+    ) async throws -> Operations.DndSet.Output {
+        try await dndSet(Operations.DndSet.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Switch "do not disturb" off
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/dnd`.
+    /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
+    public func dndClear(headers: Operations.DndClear.Input.Headers = .init()) async throws -> Operations.DndClear.Output {
+        try await dndClear(Operations.DndClear.Input(headers: headers))
+    }
+    /// Read the working hours of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/get(WorkHours_get)`.
+    public func workHoursGet(headers: Operations.WorkHoursGet.Input.Headers = .init()) async throws -> Operations.WorkHoursGet.Output {
+        try await workHoursGet(Operations.WorkHoursGet.Input(headers: headers))
+    }
+    /// Set or clear the working hours of the current user
+    ///
+    /// Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/put(WorkHours_set)`.
+    public func workHoursSet(
+        headers: Operations.WorkHoursSet.Input.Headers = .init(),
+        body: Operations.WorkHoursSet.Input.Body
+    ) async throws -> Operations.WorkHoursSet.Output {
+        try await workHoursSet(Operations.WorkHoursSet.Input(
             headers: headers,
             body: body
         ))
@@ -1252,6 +1558,19 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// List the workspace members who are online now
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/presence`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/presence/get(Workspace_getPresence)`.
+    public func workspaceGetPresence(
+        path: Operations.WorkspaceGetPresence.Input.Path,
+        headers: Operations.WorkspaceGetPresence.Input.Headers = .init()
+    ) async throws -> Operations.WorkspaceGetPresence.Output {
+        try await workspaceGetPresence(Operations.WorkspaceGetPresence.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List accessible workspace projects
     ///
     /// Ordered by name, case-insensitively in the Russian collation (Cyrillic before Latin), then by key.
@@ -1310,6 +1629,21 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// List the people a task of the project may be assigned to
+    ///
+    /// Active project members, ordered by name.
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
+    public func taskListAssignees(
+        path: Operations.TaskListAssignees.Input.Path,
+        headers: Operations.TaskListAssignees.Input.Headers = .init()
+    ) async throws -> Operations.TaskListAssignees.Output {
+        try await taskListAssignees(Operations.TaskListAssignees.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -1338,6 +1672,60 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// List the board columns a task of the project can be in
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
+    public func boardColumnList(
+        path: Operations.BoardColumnList.Input.Path,
+        headers: Operations.BoardColumnList.Input.Headers = .init()
+    ) async throws -> Operations.BoardColumnList.Output {
+        try await boardColumnList(Operations.BoardColumnList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List the decisions of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/get(Decision_list)`.
+    public func decisionList(
+        path: Operations.DecisionList.Input.Path,
+        headers: Operations.DecisionList.Input.Headers = .init()
+    ) async throws -> Operations.DecisionList.Output {
+        try await decisionList(Operations.DecisionList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Save a message as a decision of the project
+    ///
+    /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/decisions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/post(Decision_create)`.
+    public func decisionCreate(
+        path: Operations.DecisionCreate.Input.Path,
+        headers: Operations.DecisionCreate.Input.Headers = .init(),
+        body: Operations.DecisionCreate.Input.Body
+    ) async throws -> Operations.DecisionCreate.Output {
+        try await decisionCreate(Operations.DecisionCreate.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get a decision by its id
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
+    public func decisionGetById(
+        path: Operations.DecisionGetById.Input.Path,
+        headers: Operations.DecisionGetById.Input.Headers = .init()
+    ) async throws -> Operations.DecisionGetById.Output {
+        try await decisionGetById(Operations.DecisionGetById.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -1364,6 +1752,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Key, title and status of the tasks among the given keys (task mentions)
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/mentions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/mentions/get(Task_mentions)`.
+    public func taskMentions(
+        path: Operations.TaskMentions.Input.Path,
+        query: Operations.TaskMentions.Input.Query,
+        headers: Operations.TaskMentions.Input.Headers = .init()
+    ) async throws -> Operations.TaskMentions.Output {
+        try await taskMentions(Operations.TaskMentions.Input(
+            path: path,
+            query: query,
+            headers: headers
         ))
     }
     /// Get a task by its project key
@@ -1404,6 +1807,21 @@ extension APIProtocol {
         headers: Operations.TaskListEvents.Input.Headers = .init()
     ) async throws -> Operations.TaskListEvents.Output {
         try await taskListEvents(Operations.TaskListEvents.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Search messages
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/search/messages/get(Search_messages)`.
+    public func searchMessages(
+        path: Operations.SearchMessages.Input.Path,
+        query: Operations.SearchMessages.Input.Query,
+        headers: Operations.SearchMessages.Input.Headers = .init()
+    ) async throws -> Operations.SearchMessages.Output {
+        try await searchMessages(Operations.SearchMessages.Input(
             path: path,
             query: query,
             headers: headers

@@ -8,10 +8,13 @@ import {
 } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { markOwnMessageRead } from '../read-state/read-state.repository.js';
+import { messagePlainText } from './message-plain-text.js';
 
 export interface MessageRow {
   id: string;
-  seq: bigint;
+  /** Null for a thread reply (UL-242): replies take no channel `seq`. */
+  seq: bigint | null;
   channelId: string;
   authorId: string;
   clientMsgId: string;
@@ -21,6 +24,29 @@ export interface MessageRow {
   deletedAt: Date | null;
   deletedById: string | null;
   version: number;
+  /** Thread fields (UL-242): `parentId`/`threadSeq` on a reply, `replyCount`/`lastReplyAt` on a root. */
+  parentId: string | null;
+  threadSeq: number | null;
+  replyCount: number;
+  lastReplyAt: Date | null;
+  forwardedFromId: string | null;
+  forwardedChannelId: string | null;
+  forwardedBody: string | null;
+  forwardedCreatedAt: Date | null;
+}
+
+/** The newest distinct repliers of one thread root, newest first (UL-242). */
+export interface RecentRepliersRow {
+  parent_id: string;
+  author_id: string;
+}
+
+/** The snapshot a forwarded copy stores (UL-200). */
+export interface ForwardSnapshot {
+  fromId: string;
+  channelId: string;
+  body: string;
+  createdAt: Date;
 }
 
 /**
@@ -30,6 +56,18 @@ export interface MessageRow {
 export interface CreateMessageRowResult {
   row: MessageRow;
   created: boolean;
+  /** Who got a `mentions` row in this insert (UL-234); empty or absent for a retry. */
+  mentionedUserIds?: string[];
+}
+
+/**
+ * The mentions of a new message (UL-234): the candidate ids read from its body, without the
+ * author, and the access rule that keeps only those who may read the channel, decided inside the
+ * insert transaction with its client.
+ */
+export interface MessageMentions {
+  userIds: readonly string[];
+  filterReaders: (tx: Prisma.TransactionClient, userIds: readonly string[]) => Promise<string[]>;
 }
 
 export type CreateMessageRepositoryResult = CreateMessageRowResult | 'forbidden' | null;
@@ -88,7 +126,9 @@ interface ChannelRoleRow {
 }
 
 type CreateTxResult =
-  { status: 'missing' } | { status: 'forbidden' } | { status: 'created'; row: MessageRow };
+  | { status: 'missing' }
+  | { status: 'forbidden' }
+  | { status: 'created'; row: MessageRow; mentionedUserIds: string[] };
 
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
@@ -101,7 +141,9 @@ export class MessagesRepository {
    */
   async findLatest(channelId: string, take: number): Promise<MessageRow[]> {
     const rows = await this.prisma.message.findMany({
-      where: { channelId },
+      // Thread replies have no `seq` (UL-242) and would sort first in a descending read: the
+      // condition keeps them out and matches the partial `(channel_id, seq)` index.
+      where: { channelId, seq: { not: null } },
       orderBy: { seq: 'desc' },
       take,
     });
@@ -151,6 +193,9 @@ export class MessagesRepository {
    * evaluated, so removing the author from the workspace, project, or channel cannot slip between
    * the controller-time check and the insert. Returns null when the channel does not exist and
    * `'forbidden'` when the locked facts deny the send.
+   *
+   * `mentions` (UL-234): a `mentions` row for each candidate who may read the channel, in the same
+   * transaction, so a message never commits without its mentions or the other way round.
    */
   async create(
     channelId: string,
@@ -158,11 +203,15 @@ export class MessagesRepository {
     clientMsgId: string,
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
+    mentions?: MessageMentions,
+    forward?: ForwardSnapshot,
   ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
       return { row: earlier, created: false };
     }
+    // Projected before the transaction: the channel row lock below should not wait on text work.
+    const bodyText = messagePlainText(body);
     try {
       const outcome = await this.prisma.$transaction(async (tx): Promise<CreateTxResult> => {
         const facts = await this.readSendFacts(tx, channelId, authorId);
@@ -184,14 +233,43 @@ export class MessagesRepository {
           throw new Error(`Channel ${channelId} vanished under its row lock`);
         }
         const row = await tx.message.create({
-          // Until Markdown rendering exists, the stored plain text is the message body itself.
-          data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
+          data: {
+            channelId,
+            authorId,
+            clientMsgId,
+            body,
+            bodyText,
+            seq,
+            ...(forward && {
+              forwardedFromId: forward.fromId,
+              forwardedChannelId: forward.channelId,
+              forwardedBody: forward.body,
+              forwardedCreatedAt: forward.createdAt,
+            }),
+          },
         });
-        return { status: 'created', row };
+        // A person's own message is never unread to them (UL-229).
+        await markOwnMessageRead(tx, authorId, channelId, seq);
+        const mentionedUserIds =
+          mentions === undefined || mentions.userIds.length === 0
+            ? []
+            : await mentions.filterReaders(tx, mentions.userIds);
+        if (mentionedUserIds.length > 0) {
+          await tx.mention.createMany({
+            data: mentionedUserIds.map((userId) => ({
+              userId,
+              messageId: row.id,
+              channelId: row.channelId,
+              seq,
+              kind: 'USER' as const,
+            })),
+          });
+        }
+        return { status: 'created', row, mentionedUserIds };
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
-      return { row: outcome.row, created: true };
+      return { row: outcome.row, created: true, mentionedUserIds: outcome.mentionedUserIds };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;
@@ -209,8 +287,9 @@ export class MessagesRepository {
    * Reads every access fact needed for a send while holding rows stable. The channel is locked
    * first because the sequence UPDATE would lock it anyway; taking that lock before the membership
    * locks means concurrent sends serialize at one point instead of interleaving their lock order.
+   * Public for the thread reply transaction (UL-242), which takes the same locks in the same order.
    */
-  private async readSendFacts(
+  async readSendFacts(
     tx: Prisma.TransactionClient,
     channelId: string,
     authorId: string,
@@ -337,7 +416,10 @@ export class MessagesRepository {
     body: string,
     version: number,
     access: UpdateMessageAccess,
+    parentId: string | null = null,
   ): Promise<UpdateMessageRepositoryResult> {
+    // Projected before the transaction, as on send: not under the channel row lock.
+    const bodyText = messagePlainText(body);
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readSendFacts(tx, channelId, authorId);
       if (facts === null || !access.canRead(facts)) {
@@ -350,13 +432,17 @@ export class MessagesRepository {
         where: {
           id: messageId,
           channelId,
+          // The channel routes edit channel messages only (`parentId` null); the thread routes
+          // edit replies of their root only (UL-242). Anything else is not found.
+          parentId,
           authorId: authorId.toLowerCase(),
           version,
           deletedAt: null,
         },
         data: {
           body,
-          bodyText: body,
+          // The search vector is generated from `body_text`, so it follows the edit in this UPDATE.
+          bodyText,
           editedAt: new Date(),
           version: { increment: 1 },
         },
@@ -369,7 +455,11 @@ export class MessagesRepository {
         return row;
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
-      if (current?.channelId !== channelId.toLowerCase() || current.deletedAt !== null)
+      if (
+        current?.channelId !== channelId.toLowerCase() ||
+        current.parentId !== (parentId?.toLowerCase() ?? null) ||
+        current.deletedAt !== null
+      )
         return 'not_found';
       if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
       return 'conflict';
@@ -388,6 +478,7 @@ export class MessagesRepository {
     messageId: string,
     userId: string,
     access: DeleteMessageAccess,
+    parentId: string | null = null,
   ): Promise<DeleteMessageRepositoryResult> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readSendFacts(tx, channelId, userId);
@@ -403,6 +494,8 @@ export class MessagesRepository {
         where: {
           id: messageId,
           channelId,
+          // Channel routes: channel messages only; thread routes: replies of their root (UL-242).
+          parentId,
           // A moderator may delete any message of the channel; anyone else only their own.
           ...(moderator ? {} : { authorId: caller }),
           deletedAt: null,
@@ -412,12 +505,16 @@ export class MessagesRepository {
           deletedById: caller,
           body: '',
           bodyText: '',
+          // A forwarded copy's snapshot is text too: the tombstone keeps none of it (UL-200).
+          forwardedBody: null,
           // A tombstone is a newer state than the live row: clients keep the higher version, so a
           // stale read of the live row cannot replace it (`isStaleCopy` in @app/contracts).
           version: { increment: 1 },
         },
       });
       if (count === 1) {
+        // A deleted message leaves the channel's pins with it (UL-248), in the same transaction.
+        await tx.pin.deleteMany({ where: { messageId } });
         const row = await tx.message.findUnique({ where: { id: messageId } });
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful soft delete`);
@@ -425,7 +522,11 @@ export class MessagesRepository {
         return row;
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
-      if (current?.channelId !== channelId.toLowerCase()) return 'not_found';
+      if (
+        current?.channelId !== channelId.toLowerCase() ||
+        current.parentId !== (parentId?.toLowerCase() ?? null)
+      )
+        return 'not_found';
       if (!moderator && current.authorId !== caller) return 'forbidden';
       return current;
     });
@@ -450,10 +551,48 @@ export class MessagesRepository {
     return { ...facts, channelRole: rows[0]?.role ?? null };
   }
 
+  /**
+   * The newest distinct authors of live replies under each root, newest first, at most `limit` per
+   * root (UL-242, ADR-0003 decision 9: a query by `parent_id`, no denormalized array). One query for
+   * a whole page of roots, served by the `(parent_id, thread_seq)` index.
+   */
+  findRecentRepliers(rootIds: readonly string[], limit: number): Promise<RecentRepliersRow[]> {
+    if (rootIds.length === 0) return Promise.resolve([]);
+    return this.prisma.$queryRaw<RecentRepliersRow[]>`
+      SELECT parent_id::text AS parent_id, author_id::text AS author_id
+      FROM (
+        SELECT parent_id, author_id,
+          row_number() OVER (PARTITION BY parent_id ORDER BY max(thread_seq) DESC) AS rank
+        FROM messages
+        WHERE parent_id = ANY(${rootIds}::uuid[]) AND deleted_at IS NULL
+        GROUP BY parent_id, author_id
+      ) AS repliers
+      WHERE rank <= ${limit}
+      ORDER BY parent_id, rank`;
+  }
+
   /** The author's message stored under this idempotency key, in any channel, or null. */
   findByKey(authorId: string, clientMsgId: string): Promise<MessageRow | null> {
     return this.prisma.message.findUnique({
       where: { authorId_clientMsgId: { authorId, clientMsgId } },
+    });
+  }
+
+  /**
+   * One channel message, tombstones included (UL-200: the forward source). A thread reply is not
+   * one: the channel routes see roots only (UL-242), and its link would have no `seq` to open at.
+   */
+  findInChannel(channelId: string, messageId: string): Promise<MessageRow | null> {
+    return this.prisma.message.findFirst({ where: { id: messageId, channelId, parentId: null } });
+  }
+
+  /** The type of a channel, or null when it no longer exists. */
+  findChannelScope(
+    channelId: string,
+  ): Promise<{ type: ChannelType; projectId: string | null } | null> {
+    return this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { type: true, projectId: true },
     });
   }
 }

@@ -1,10 +1,14 @@
 import type { ReactNode } from 'react';
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
-import { MoreHorizontal } from 'lucide-react';
+import { CornerUpRight, MoreHorizontal } from 'lucide-react';
+import Link from 'next/link';
 import type { MessageResponse } from '@app/contracts';
+import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
+import { TaskMentionLink } from '@/entities/task/@x/message';
 import { MessageTasks } from './message-tasks';
+import { MessageThreadLine } from './message-thread-line';
 import {
   Avatar,
   Button,
@@ -13,6 +17,7 @@ import {
   DropdownItem,
   DropdownTrigger,
   Markdown,
+  type TaskMentions,
   Typography,
 } from '@/shared/ui';
 
@@ -22,6 +27,10 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   deletedByModerator?: MessageResponse['deletedByModerator'];
   /** Plaques of the tasks created from this message (UL-284); only the history carries them. */
   tasks?: MessageResponse['tasks'];
+  /** The thread under this message (UL-242), when it has replies. */
+  thread?: MessageResponse['thread'];
+  /** The original's snapshot of a forwarded copy (UL-200); the row's body is then the note. */
+  forwarded?: MessageResponse['forwarded'];
 };
 
 interface MessageActionContext {
@@ -45,6 +54,11 @@ interface MessageRowProps {
   authorName: string;
   /** Workspace of the feed: the plaque links key on it. Required for the plaques to show. */
   workspaceSlug?: string;
+  /**
+   * Key of the project the channel belongs to, `null` for a DM or a group: with `workspaceSlug`
+   * it turns this project's task keys in the text into links to the task card (UL-290).
+   */
+  projectKey?: string | null;
   authorAvatarUrl?: string;
   isOwnMessage?: boolean;
   permissions?: Readonly<Record<string, unknown>>;
@@ -53,6 +67,13 @@ interface MessageRowProps {
   children?: ReactNode;
   className?: string;
   tabIndex?: number;
+  /**
+   * Opens the thread under this message (UL-244). With it, a message that has replies shows its
+   * thread line. Pass a stable function: the row is memoized.
+   */
+  onOpenThread?: (messageId: string) => void;
+  /** Names for the thread line's avatars; a stable map, for the same reason. */
+  authorNames?: ReadonlyMap<string, string>;
 }
 
 function actionIsVisible(action: MessageRowAction, context: MessageActionContext): boolean {
@@ -70,6 +91,7 @@ const MessageRow = memo(function MessageRow({
   message,
   authorName,
   workspaceSlug,
+  projectKey = null,
   authorAvatarUrl,
   isOwnMessage = false,
   permissions = {},
@@ -78,10 +100,33 @@ const MessageRow = memo(function MessageRow({
   children,
   className,
   tabIndex,
+  onOpenThread,
+  authorNames,
 }: MessageRowProps) {
   const t = useTranslations('chat.feed');
   const format = useFormatter();
   const isDeleted = message.deletedAt != null;
+  const taskMentions = useMemo<TaskMentions | undefined>(
+    () =>
+      workspaceSlug !== undefined && projectKey !== null
+        ? {
+            projectKey,
+            taskHref: (taskKey) => routes.task(workspaceSlug, projectKey, taskKey),
+            // The title and current status next to the key (UL-291), one request per screen.
+            render: ({ taskKey, href, children }) => (
+              <TaskMentionLink
+                workspaceSlug={workspaceSlug}
+                projectKey={projectKey}
+                taskKey={taskKey}
+                href={href}
+              >
+                {children}
+              </TaskMentionLink>
+            ),
+          }
+        : undefined,
+    [workspaceSlug, projectKey],
+  );
   const actionContext: MessageActionContext = { message, isOwnMessage, permissions };
   const visibleActions = isDeleted
     ? []
@@ -116,12 +161,64 @@ const MessageRow = memo(function MessageRow({
             {t(message.deletedByModerator ? 'deletedByAdmin' : 'deleted')}
           </Typography>
         ) : (
-          /* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
-             them as line breaks in paragraphs and list items alike. */
-          <Markdown content={message.body} softBreaks mentions className="mt-0.5 wrap-anywhere" />
+          <>
+            {/* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
+                them as line breaks in paragraphs and list items alike. A forwarded copy without a
+                note has an empty body: only the card below shows. */}
+            {message.body !== '' || !message.forwarded ? (
+              <Markdown
+                content={message.body}
+                softBreaks
+                mentions
+                taskMentions={taskMentions}
+                className="mt-0.5 wrap-anywhere"
+              />
+            ) : null}
+            {message.forwarded ? (
+              <div
+                className="mt-1 flex flex-col gap-0.5 border-l-2 border-line pl-3"
+                data-testid="forwarded-message"
+              >
+                <div className="flex flex-wrap items-center gap-x-2 text-caption text-fg-muted">
+                  <CornerUpRight className="size-3.5" aria-hidden />
+                  <span>{t('forwarded')}</span>
+                  <time dateTime={message.forwarded.createdAt}>
+                    {format.dateTime(new Date(message.forwarded.createdAt), 'dateTime')}
+                  </time>
+                  {workspaceSlug !== undefined ? (
+                    /* An ordinary channel page: it answers "not found" to anyone who cannot read
+                       the source channel, so the link opens only for its readers (UL-200). */
+                    <Link
+                      href={routes.channel(workspaceSlug, message.forwarded.channelId, {
+                        message: message.forwarded.messageId,
+                      })}
+                      className="text-brand-text hover:underline"
+                    >
+                      {t('forwardedOpen')}
+                    </Link>
+                  ) : null}
+                </div>
+                <Markdown
+                  content={message.forwarded.body}
+                  softBreaks
+                  mentions
+                  className="wrap-anywhere"
+                />
+              </div>
+            ) : null}
+          </>
         )}
         {message.tasks !== undefined && workspaceSlug !== undefined ? (
           <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
+        ) : null}
+        {message.thread !== undefined && onOpenThread !== undefined ? (
+          <MessageThreadLine
+            thread={message.thread}
+            authorNames={authorNames}
+            onOpen={() => {
+              onOpenThread(message.id);
+            }}
+          />
         ) : null}
         {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
       </div>

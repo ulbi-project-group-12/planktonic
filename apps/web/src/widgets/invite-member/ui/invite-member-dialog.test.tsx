@@ -57,11 +57,11 @@ describe('InviteMemberDialog', () => {
 
     const linkInput = await screen.findByLabelText('Invite-ссылка');
     await waitFor(() => {
-      expect(linkInput).toHaveValue('http://localhost:3000/invite/tok42');
+      expect(linkInput).toHaveValue('http://localhost:3000/invite#tok42');
     });
 
     await user.click(screen.getByRole('button', { name: 'Копировать' }));
-    expect(await navigator.clipboard.readText()).toBe('http://localhost:3000/invite/tok42');
+    expect(await navigator.clipboard.readText()).toBe('http://localhost:3000/invite#tok42');
     expect(screen.getByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
   });
 
@@ -86,7 +86,7 @@ describe('InviteMemberDialog', () => {
 
     const linkInput = await screen.findByLabelText('Invite-ссылка');
     await waitFor(() => {
-      expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-MEMBER');
+      expect(linkInput).toHaveValue('http://localhost:3000/invite#tok-MEMBER');
     });
     await user.click(screen.getByRole('button', { name: 'Копировать' }));
     expect(screen.getByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
@@ -97,7 +97,7 @@ describe('InviteMemberDialog', () => {
     await user.click(screen.getByRole('button', { name: /участник/i }));
     await user.click(screen.getByRole('option', { name: 'Админ' }));
     await waitFor(() => {
-      expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-ADMIN');
+      expect(linkInput).toHaveValue('http://localhost:3000/invite#tok-ADMIN');
     });
     await user.click(screen.getByRole('button', { name: 'Копировать' }));
 
@@ -129,7 +129,7 @@ describe('InviteMemberDialog', () => {
 
     const linkInput = await screen.findByLabelText('Invite-ссылка');
     await waitFor(() => {
-      expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-strict');
+      expect(linkInput).toHaveValue('http://localhost:3000/invite#tok-strict');
     });
     expect(posts).toBe(1);
   });
@@ -157,7 +157,7 @@ describe('InviteMemberDialog', () => {
 
       const linkInput = await screen.findByLabelText('Invite-ссылка');
       await waitFor(() => {
-        expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-fallback');
+        expect(linkInput).toHaveValue('http://localhost:3000/invite#tok-fallback');
       });
       await user.click(screen.getByRole('button', { name: 'Копировать' }));
 
@@ -202,7 +202,7 @@ describe('InviteMemberDialog — in English', () => {
     expect(screen.getByText('The link works only once')).toBeVisible();
     const linkInput = await screen.findByLabelText('Invite link');
     await waitFor(() => {
-      expect(linkInput).toHaveValue('http://localhost:3000/invite/tok-en');
+      expect(linkInput).toHaveValue('http://localhost:3000/invite#tok-en');
     });
     await user.click(screen.getByRole('button', { name: 'Copy' }));
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeVisible();

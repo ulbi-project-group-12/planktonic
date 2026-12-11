@@ -101,6 +101,8 @@ async function api(
 }
 
 const LIST = '/workspaces/team/projects/WEB/channels';
+/** The unread state of a channel nobody has written in yet (UL-229). */
+const NOTHING_UNREAD = { lastReadSeq: '0', unreadCount: 0, mentionCount: 0 };
 const byId = (channelId: string, slug = 'team') => `/workspaces/${slug}/channels/${channelId}`;
 const directMessages = '/workspaces/team/direct-messages';
 
@@ -178,7 +180,7 @@ describe('workspace group creation (UL-182)', () => {
     const { token } = CreateInviteResponseSchema.parse(await invite.json());
     const publish = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publishToChannel');
     try {
-      const accepted = await api(member.id, `/invites/${token}/accept`, { body: {} });
+      const accepted = await api(member.id, '/invites/accept', { body: { token } });
       expect(accepted.status).toBe(200);
       expect(publish).toHaveBeenCalledWith(channelId, 'direct-messages:changed', {
         workspaceSlug: 'team',
@@ -526,7 +528,7 @@ describe('workspace direct messages (UL-181)', () => {
       const list = await api(actor!, directMessages);
       expect(list.status).toBe(200);
       expect(ListDirectMessagesResponseSchema.parse(await list.json())).toEqual([
-        { channelId, peer },
+        { channelId, peer, ...NOTHING_UNREAD },
       ]);
       const details = await api(actor!, byId(channelId));
       expect(details.status).toBe(200);
@@ -1013,7 +1015,9 @@ describe('POST /api/workspaces/:slug/channels/:channelId/invites/:inviteId/accep
 
     const listed = await api(member.id, LIST);
     expect(listed.status).toBe(200);
-    expect(ListChannelsResponseSchema.parse(await listed.json())).toEqual([channel]);
+    expect(ListChannelsResponseSchema.parse(await listed.json())).toEqual([
+      { ...channel, ...NOTHING_UNREAD },
+    ]);
     expect((await api(member.id, byId(channel.id))).status).toBe(200);
   });
 
@@ -2478,7 +2482,7 @@ describe('channel visibility', () => {
     const projectMemberList = await api(member.id, LIST);
     expect(projectMemberList.status).toBe(200);
     expect(ListChannelsResponseSchema.parse(await projectMemberList.json())).toEqual([
-      publicChannel,
+      { ...publicChannel, ...NOTHING_UNREAD },
     ]);
     expect((await api(member.id, byId(privateChannel.id))).status).toBe(404);
 
@@ -2505,7 +2509,9 @@ describe('channel visibility', () => {
 
     const listed = await api(DEFAULT_AUTHOR_ID, LIST);
     expect(listed.status).toBe(200);
-    expect(ListChannelsResponseSchema.parse(await listed.json())).toEqual([channel]);
+    expect(ListChannelsResponseSchema.parse(await listed.json())).toEqual([
+      { ...channel, ...NOTHING_UNREAD },
+    ]);
 
     const opened = await api(member.id, byId(channel.id));
     expect(opened.status).toBe(200);

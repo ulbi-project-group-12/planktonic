@@ -44,9 +44,9 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
 import { accessToken, authorization, createChannel, postMessage } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 
 interface Listener {
@@ -348,7 +348,7 @@ describe('message:new after commit, across instances', () => {
     });
     expect(invited.status).toBe(201);
     const { token } = CreateInviteResponseSchema.parse(await invited.json());
-    const accepted = await request(member.id, `/invites/${token}/accept`, { body: {} });
+    const accepted = await request(member.id, '/invites/accept', { body: { token } });
     expect(accepted.status).toBe(200);
     await authorChanges.waitForCount(2);
     expect(authorChanges.events).toEqual([changed, changed]);

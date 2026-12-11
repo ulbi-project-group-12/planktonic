@@ -14,6 +14,8 @@ export const ERROR_MESSAGES = {
   'request.invalid': 'Bad request',
   'request.conflict': 'Conflict',
   'request.too_many': 'Too many requests',
+  // A per-user rate limit (UL-417): the body carries `retryAfterMs`, see `RateLimitedResponse`.
+  'request.rate_limited': 'Too many requests, retry later',
   'request.too_large': 'Payload too large',
   'request.failed': 'Request failed',
   'resource.not_found': 'Not found',
@@ -94,6 +96,13 @@ export const ERROR_MESSAGES = {
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
+  // "Do not disturb" for a period (UL-351).
+  'dnd.until_in_past': 'Must be in the future',
+  'dnd.until_too_far': 'Must be at most 7 days ahead',
+  'dnd.until_not_allowed': 'Only allowed with preset "until"',
+  // Working hours (UL-352).
+  'work_hours.days_repeated': 'Days must not repeat',
+  'work_hours.end_before_start': 'The end must be after the start',
   // Platform admin (ADR-0007).
   'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
   'platform.admin_has_no_workspace_roles':
@@ -136,6 +145,13 @@ export const ERROR_MESSAGES = {
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
+  'task.column_not_in_project': 'The column does not belong to the project of the task',
+  'task.assignee_not_member': 'The assignee must be a member of the project',
+
+  'decision.not_found': 'Decision not found',
+  'decision.read_forbidden': 'Decision read forbidden',
+  'decision.write_forbidden': 'Decision write forbidden',
+  'decision.source_message_forbidden': 'A decision cannot be saved from this message',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
@@ -158,6 +174,10 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'message.forward_forbidden': 'Forwarding this message there is forbidden',
+  'pin.forbidden': 'Pinning messages in this channel is forbidden',
+
+  'thread.nested_reply': 'A thread reply cannot have replies of its own',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

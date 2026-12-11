@@ -1,28 +1,33 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
+import { PinnedMessages } from '@/features/pin-message';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
-import { ChannelMessages } from './channel-messages';
+import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
+import { closeThread, useOpenThread } from '../model/thread';
 import { MessageComposer, type MentionSource } from './message-composer';
+import { ThreadPanel } from './thread-panel';
 
 interface ChannelViewProps {
   workspaceSlug: string;
   channelId: string;
+  /** A message to open the channel on, highlighted (`?aroundSeq=`, UL-366). */
+  jumpToSeq?: string | null;
 }
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 const chatColumnClass =
-  'mx-auto flex h-full w-full max-w-3xl flex-col gap-3 px-4 py-4 desktop-s:px-8';
+  'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-3 px-4 py-4 desktop-s:px-8';
 
 /**
  * Channel page (UL-178/UL-180/UL-183/UL-192): the channel header, its newest messages, the
@@ -30,7 +35,7 @@ const chatColumnClass =
  * channel and for one the caller may not read — the page shows a single "not found or no access"
  * state, so it does not leak which of the two it was. Other failures offer a retry.
  */
-export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
+export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
@@ -39,6 +44,18 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const [sendCount, setSendCount] = useState(0);
   // The feed returns focus here after Retry or Hide/Delete of a failed row.
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  const openRootId = useOpenThread(channelId);
+  // A thread belongs to its channel: leaving the channel closes it (UL-243), so coming back
+  // later does not reopen a thread from long ago.
+  useEffect(
+    () => () => {
+      closeThread();
+    },
+    [channelId],
+  );
+  // A pin chosen in the "Pinned" panel (UL-248): the feed scrolls to that message. The counter
+  // makes choosing the same pin twice a new request.
+  const [jumpRequest, setJumpRequest] = useState<JumpRequest | null>(null);
 
   if (channel.isPending) {
     return (
@@ -96,6 +113,26 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   }
   const channelDisplayName = isConversation ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;
+  // Who may delete others' replies: the same rule as in the feed (UL-478, ADR-0002 §7).
+  const canModerate = isConversation
+    ? workspace.data?.role === 'OWNER' || workspace.data?.role === 'ADMIN'
+    : channel.data.canManageChannel;
+  const pinnedMessages = (
+    <PinnedMessages
+      key={`pins-${channelId}`}
+      workspaceSlug={workspaceSlug}
+      channelId={channelId}
+      canChange={!isArchived}
+      onJump={(messageId) => {
+        setJumpRequest((previous) => ({
+          channelId,
+          messageId,
+          nonce: (previous?.nonce ?? 0) + 1,
+        }));
+      }}
+    />
+  );
+
   // A DM or group offers its active participants; a project channel loads its roster (UL-253).
   const mentionSource: MentionSource = isConversation
     ? {
@@ -108,105 +145,125 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
     : { kind: 'channel', workspaceSlug };
 
   return (
-    <main className={chatColumnClass}>
-      <header className="flex shrink-0 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
-          {/* Name and description are free text: a long word must wrap, not widen the page. */}
-          <Typography as="h1" size="h3" className="wrap-anywhere">
-            {title}
-          </Typography>
-          {isPrivate || channel.data.type === 'PUBLIC' ? (
-            <div className="ml-auto flex flex-wrap justify-end gap-2">
-              <ChannelMembers
-                key={channelId}
-                workspaceSlug={workspaceSlug}
-                channelId={channelId}
-                canManagePublicChannel={
-                  channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
-                }
-              />
-              {isPrivate ? (
+    <div className="flex h-full min-h-0">
+      <main className={chatColumnClass}>
+        <header className="flex shrink-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
+            {/* Name and description are free text: a long word must wrap, not widen the page. */}
+            <Typography as="h1" size="h3" className="wrap-anywhere">
+              {title}
+            </Typography>
+            {isPrivate || channel.data.type === 'PUBLIC' ? (
+              <div className="ml-auto flex flex-wrap justify-end gap-2">
+                {pinnedMessages}
+                <ChannelMembers
+                  key={channelId}
+                  workspaceSlug={workspaceSlug}
+                  channelId={channelId}
+                  canManagePublicChannel={
+                    channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
+                  }
+                />
+                {isPrivate ? (
+                  <ChannelLeaveDialog
+                    key={`leave-${channelId}`}
+                    workspaceSlug={workspaceSlug}
+                    channelId={channelId}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            {isDirectMessage ? (
+              <div className="ml-auto flex flex-wrap justify-end gap-2">{pinnedMessages}</div>
+            ) : null}
+            {isGroup ? (
+              <div className="ml-auto flex flex-wrap justify-end gap-2">
+                {pinnedMessages}
                 <ChannelLeaveDialog
                   key={`leave-${channelId}`}
                   workspaceSlug={workspaceSlug}
                   channelId={channelId}
+                  kind="group"
                 />
-              ) : null}
-            </div>
-          ) : null}
-          {isGroup ? (
-            <div className="ml-auto flex flex-wrap justify-end gap-2">
-              <ChannelLeaveDialog
-                key={`leave-${channelId}`}
+              </div>
+            ) : null}
+            {isArchived ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
+                <Archive className="size-3.5" aria-hidden />
+                {t('archived')}
+              </span>
+            ) : null}
+            {channel.data.canManageChannel && !isArchived ? (
+              <ChannelSettingsDialog
                 workspaceSlug={workspaceSlug}
                 channelId={channelId}
-                kind="group"
+                initialValues={{
+                  name: channel.data.name,
+                  description: channel.data.description,
+                }}
               />
-            </div>
-          ) : null}
-          {isArchived ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
-              <Archive className="size-3.5" aria-hidden />
-              {t('archived')}
-            </span>
-          ) : null}
-          {channel.data.canManageChannel && !isArchived ? (
-            <ChannelSettingsDialog
-              workspaceSlug={workspaceSlug}
-              channelId={channelId}
-              initialValues={{
-                name: channel.data.name,
-                description: channel.data.description,
-              }}
-            />
-          ) : null}
-        </div>
-        <Typography size="caption" color="text-secondary">
-          {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
-        </Typography>
-        {channel.data.description ? (
-          <Typography
-            as="p"
-            size="caption"
-            color="text-secondary"
-            className="wrap-anywhere line-clamp-2"
-          >
-            {channel.data.description}
+            ) : null}
+          </div>
+          <Typography size="caption" color="text-secondary">
+            {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
           </Typography>
-        ) : null}
-      </header>
-      <ChannelMessages
-        workspaceSlug={workspaceSlug}
-        channelId={channelId}
-        channelProjectKey={channel.data.projectKey}
-        sendCount={sendCount}
-        isArchived={isArchived}
-        canManageChannel={channel.data.canManageChannel}
-        isConversation={isDirectMessage || isGroup}
-        onFocusComposer={() => {
-          const input = composerInputRef.current;
-          if (!input || input.disabled) return false;
-          input.focus();
-          return document.activeElement === input;
-        }}
-      />
-      {isDirectMessage && peer?.active !== true ? (
-        <Typography color="text-secondary" role="status">
-          {t('directMessageUnavailable')}
-        </Typography>
-      ) : (
-        <MessageComposer
+          {channel.data.description ? (
+            <Typography
+              as="p"
+              size="caption"
+              color="text-secondary"
+              className="wrap-anywhere line-clamp-2"
+            >
+              {channel.data.description}
+            </Typography>
+          ) : null}
+        </header>
+        <ChannelMessages
+          workspaceSlug={workspaceSlug}
           channelId={channelId}
-          channelName={channelDisplayName}
+          channelProjectKey={channel.data.projectKey}
+          jumpToSeq={jumpToSeq}
+          channelType={channel.data.type}
+          sendCount={sendCount}
           isArchived={isArchived}
-          inputRef={composerInputRef}
-          mentionSource={mentionSource}
-          onSend={() => {
-            setSendCount((count) => count + 1);
+          canManageChannel={channel.data.canManageChannel}
+          isConversation={isDirectMessage || isGroup}
+          jumpRequest={jumpRequest}
+          onFocusComposer={() => {
+            const input = composerInputRef.current;
+            if (!input || input.disabled) return false;
+            input.focus();
+            return document.activeElement === input;
           }}
         />
-      )}
-    </main>
+        {isDirectMessage && peer?.active !== true ? (
+          <Typography color="text-secondary" role="status">
+            {t('directMessageUnavailable')}
+          </Typography>
+        ) : (
+          <MessageComposer
+            channelId={channelId}
+            channelName={channelDisplayName}
+            isArchived={isArchived}
+            inputRef={composerInputRef}
+            mentionSource={mentionSource}
+            onSend={() => {
+              setSendCount((count) => count + 1);
+            }}
+          />
+        )}
+      </main>
+      {openRootId !== null ? (
+        <ThreadPanel
+          key={openRootId}
+          workspaceSlug={workspaceSlug}
+          channelId={channelId}
+          rootId={openRootId}
+          isArchived={isArchived}
+          canModerate={canModerate}
+        />
+      ) : null}
+    </div>
   );
 }

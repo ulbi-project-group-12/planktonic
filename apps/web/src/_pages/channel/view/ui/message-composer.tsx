@@ -62,6 +62,15 @@ interface MessageComposerProps {
   onSend?: () => void;
   /** Receives the message textarea, so the feed can return focus to it. */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /**
+   * Where the draft and the unconfirmed sends live; the channel id by default. The thread panel
+   * (UL-243) passes the thread's own key, so a reply draft and the channel draft never mix.
+   */
+  draftKey?: string;
+  /** Sends the message instead of the channel send, for example as a thread reply (UL-243). */
+  onSubmitMessage?: (clientMsgId: string, body: string) => void;
+  /** Placeholder instead of "Message #channel". */
+  placeholder?: string;
   /** Where the `@` suggestions come from; without it only `@here` is offered. */
   mentionSource?: MentionSource;
 }
@@ -76,22 +85,25 @@ export function MessageComposer({
   isArchived,
   onSend,
   inputRef,
+  draftKey = channelId,
+  onSubmitMessage,
+  placeholder,
   mentionSource,
 }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
-  const draft = useComposerDraft(channelId);
+  const draft = useComposerDraft(draftKey);
   const send = useSendMessage();
-  const pendingSends = usePendingChannelSends(channelId);
+  const pendingSends = usePendingChannelSends(draftKey);
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
-  const mentionPicks = useComposerMentions(channelId);
-  // The caret as of the last change or selection, per channel: the composer is not remounted
+  const mentionPicks = useComposerMentions(draftKey);
+  // The caret as of the last change or selection, per draft: the composer is not remounted
   // when the channel changes.
-  const [caret, setCaret] = useState<{ channelId: string; position: number } | null>(null);
+  const [caret, setCaret] = useState<{ key: string; position: number } | null>(null);
   // The `@` whose list was closed with Escape: it stays closed until another `@` is typed.
   const [dismissed, setDismissed] = useState<{ channelId: string; start: number } | null>(null);
   const dismissedAt = dismissed?.channelId === channelId ? dismissed.start : null;
@@ -99,7 +111,7 @@ export function MessageComposer({
   const listId = `${textareaId}-mentions`;
 
   const trigger =
-    focused && !isArchived && caret?.channelId === channelId
+    focused && !isArchived && caret?.key === draftKey
       ? findMentionTrigger(draft, caret.position)
       : null;
   const fromChannel = mentionSource?.kind === 'channel';
@@ -150,7 +162,7 @@ export function MessageComposer({
 
   useLayoutEffect(() => {
     adjustHeight();
-  }, [draft, channelId]);
+  }, [draft, draftKey]);
 
   useLayoutEffect(() => {
     const pending = pendingSelectionRef.current;
@@ -163,26 +175,26 @@ export function MessageComposer({
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = event.target.value;
-    setChannelDraft(channelId, next);
+    setChannelDraft(draftKey, next);
     setActiveFormat(null);
-    setCaret({ channelId, position: event.target.selectionStart });
+    setCaret({ key: draftKey, position: event.target.selectionStart });
     setActiveIndex(0);
     const nextTrigger = findMentionTrigger(next, event.target.selectionStart);
     if (nextTrigger?.start !== dismissedAt) setDismissed(null);
     const kept = keepPresentPicks(next, mentionPicks);
-    if (kept.length !== mentionPicks.length) setChannelMentions(channelId, kept);
+    if (kept.length !== mentionPicks.length) setChannelMentions(draftKey, kept);
   };
 
   const pickMention = (option: MentionCandidate) => {
     if (!trigger || caret === null) return;
     const label = option.userId === HERE_PICK_ID ? HERE_PICK_ID : (option.label ?? option.name);
     const result = insertMention(draft, trigger, caret.position, label);
-    setChannelDraft(channelId, result.value);
-    setChannelMentions(channelId, [
+    setChannelDraft(draftKey, result.value);
+    setChannelMentions(draftKey, [
       ...mentionPicks.filter((pick) => pick.label !== label),
       { label, userId: option.userId },
     ]);
-    setCaret({ channelId, position: result.caret });
+    setCaret({ key: draftKey, position: result.caret });
     setActiveIndex(0);
     pendingSelectionRef.current = { start: result.caret, end: result.caret };
   };
@@ -194,15 +206,16 @@ export function MessageComposer({
     const clientMsgId = uuidv7();
     // Not redundant with the mutation's `onMutate`: that one runs a microtask later, and the
     // optimistic row must appear in the same commit that clears the draft.
-    addPendingChannelSend(channelId, {
+    addPendingChannelSend(draftKey, {
       clientMsgId,
       body,
       createdAt: Date.now(),
       status: 'pending',
     });
-    send.mutate({ channelId, data: { clientMsgId, body } });
-    setChannelDraft(channelId, '');
-    setChannelMentions(channelId, []);
+    if (onSubmitMessage) onSubmitMessage(clientMsgId, body);
+    else send.mutate({ channelId, data: { clientMsgId, body } });
+    setChannelDraft(draftKey, '');
+    setChannelMentions(draftKey, []);
     onSend?.();
   };
 
@@ -268,7 +281,7 @@ export function MessageComposer({
       format,
     );
     if (result.value !== draft) {
-      setChannelDraft(channelId, result.value);
+      setChannelDraft(draftKey, result.value);
       setActiveFormat(result.unwrapped ? null : format);
       const kept = keepPresentPicks(result.value, mentionPicks);
       if (kept.length !== mentionPicks.length) setChannelMentions(channelId, kept);
@@ -325,7 +338,7 @@ export function MessageComposer({
             onChange={handleChange}
             onKeyDown={handleKeyDown}
             onSelect={(event) => {
-              setCaret({ channelId, position: event.currentTarget.selectionStart });
+              setCaret({ key: draftKey, position: event.currentTarget.selectionStart });
             }}
             onFocus={() => {
               setFocused(true);
@@ -334,7 +347,9 @@ export function MessageComposer({
               setFocused(false);
             }}
             disabled={inputDisabled}
-            placeholder={isArchived ? '' : t('placeholderInChannel', { channel: channelName })}
+            placeholder={
+              isArchived ? '' : (placeholder ?? t('placeholderInChannel', { channel: channelName }))
+            }
             autoComplete="off"
             className="w-full min-h-[60px] max-h-[160px] resize-none bg-transparent px-3 py-2.5 text-body-s leading-5 text-fg-primary outline-none placeholder:text-fg-muted disabled:cursor-not-allowed"
           />

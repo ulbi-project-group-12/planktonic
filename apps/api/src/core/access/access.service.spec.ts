@@ -332,6 +332,27 @@ describe('AccessService', () => {
     },
   );
 
+  it.each([
+    [OWNER, null, false],
+    [ADMIN, null, false],
+    [MEMBER, 'ADMIN', true],
+    [MEMBER, 'MEMBER', true],
+    [MEMBER, null, false],
+    [null, 'ADMIN', false],
+  ] as const)(
+    'project.decision.read/write for workspace role %s and project role %s: allowed %s',
+    async (role, projectRole, allowed) => {
+      repository.findWorkspaceRole.mockResolvedValue(role);
+      repository.findProjectRole.mockResolvedValue(projectRole);
+      const projectScope = { ...scope, projectId: 'project' };
+      await expect(service.can(user, 'project.decision.read', projectScope)).resolves.toBe(allowed);
+      await expect(service.can(user, 'project.decision.write', projectScope)).resolves.toBe(
+        allowed,
+      );
+      await expect(service.can(user, 'project.decision.read', scope)).resolves.toBe(false);
+    },
+  );
+
   it('decides task access from facts alone, for the check under the row lock', () => {
     expect(service.canReadTaskFacts(MEMBER, 'MEMBER')).toBe(true);
     expect(service.canWriteTaskFacts(MEMBER, 'ADMIN')).toBe(true);
@@ -459,6 +480,32 @@ describe('AccessService', () => {
     await expect(
       service.can(user, 'channel.message.send', { channel: { ...channel, type: 'PUBLIC' } }),
     ).resolves.toBe(false);
+  });
+
+  it('channel.message.pin is channel.read plus an unarchived channel, also in a DM whose peer left (UL-248)', async () => {
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.findProjectRole.mockResolvedValue('MEMBER');
+    const row = { ...channel, type: 'PUBLIC' as const, archivedAt: null };
+
+    await expect(service.can(user, 'channel.message.pin', { channel: row })).resolves.toBe(true);
+    await expect(
+      service.can(user, 'channel.message.pin', {
+        channel: { ...row, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      service.can(user, 'channel.message.pin', { channel: { ...channel, type: 'PUBLIC' } }),
+    ).resolves.toBe(false);
+
+    // Unlike sending, pinning does not look for an active DM peer (the mock has no such lookup:
+    // calling it would throw).
+    repository.findChannelRole.mockResolvedValue('MEMBER');
+    const dm = { ...channel, type: 'DM' as const, projectId: null, archivedAt: null };
+    await expect(service.can(user, 'channel.message.pin', { channel: dm })).resolves.toBe(true);
+
+    // Without read access there is nothing to pin.
+    repository.findProjectRole.mockResolvedValue(null);
+    await expect(service.can(user, 'channel.message.pin', { channel: row })).resolves.toBe(false);
   });
 
   it('decides message sending from locked facts alone', () => {

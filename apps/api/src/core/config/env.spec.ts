@@ -1,5 +1,6 @@
+import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { appPublicUrl, resolveMailTransport, validateEnv } from './env.js';
+import { appPublicUrl, isNativeRedirectUri, resolveMailTransport, validateEnv } from './env.js';
 
 /** The message validateEnv throws for `raw`; fails the test if it does not throw. */
 function errorOf(raw: Record<string, unknown>): string {
@@ -28,6 +29,7 @@ describe('validateEnv', () => {
       API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
+      WORKER_METRICS_PORT: 9465,
       DATABASE_URL,
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
@@ -38,6 +40,7 @@ describe('validateEnv', () => {
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -60,6 +63,7 @@ describe('validateEnv', () => {
       API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
+      WORKER_METRICS_PORT: 9465,
       DATABASE_URL,
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
@@ -70,6 +74,7 @@ describe('validateEnv', () => {
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -513,6 +518,52 @@ describe('validateEnv GitHub OAuth pairing', () => {
   });
 });
 
+describe('native GitHub sign-in settings (UL-495)', () => {
+  it.each([
+    ['app.example:/oauth/github', true],
+    ['com.example.app://oauth/github', true],
+    ['https://app.example.com/api/auth/github/callback/native', true],
+    ['http://app.example.com/callback', false],
+    ['javascript:alert(1)', false],
+    ['https://app.example.com/callback#x', false],
+    ['not a url', false],
+  ])('%s is a native redirect: %s', (value, expected) => {
+    expect(isNativeRedirectUri(value)).toBe(expected);
+  });
+
+  it('takes the redirect alone or with its own OAuth App pair', () => {
+    const redirect = { GITHUB_OAUTH_NATIVE_REDIRECT_URI: 'app.example:/oauth/github' };
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...redirect }).GITHUB_OAUTH_NATIVE_REDIRECT_URI,
+    ).toBe('app.example:/oauth/github');
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      ...redirect,
+      GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native',
+      GITHUB_OAUTH_NATIVE_CLIENT_SECRET: 'secret',
+    });
+    expect(env.GITHUB_OAUTH_NATIVE_CLIENT_ID).toBe('Ov23.native');
+  });
+
+  it('rejects a half pair, a pair without a redirect and a bad redirect', () => {
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native' }),
+    ).toContain('GITHUB_OAUTH_NATIVE_CLIENT_SECRET');
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native',
+        GITHUB_OAUTH_NATIVE_CLIENT_SECRET: 'secret',
+      }),
+    ).toContain('GITHUB_OAUTH_NATIVE_REDIRECT_URI');
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, GITHUB_OAUTH_NATIVE_REDIRECT_URI: 'http://x.example/cb' }),
+    ).toContain('GITHUB_OAUTH_NATIVE_REDIRECT_URI');
+  });
+});
+
 describe('native app settings (UL-493)', () => {
   it('takes a minimum version and a store page per platform', () => {
     expect(
@@ -566,5 +617,159 @@ describe('native app settings (UL-493)', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
+});
+
+describe('trusted proxy settings (UL-476)', () => {
+  it('leaves both unset by default and treats empty values as unset', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: '',
+      API_TRUSTED_PROXY_HOPS: '',
+    });
+    expect(env.API_TRUSTED_PROXIES).toBeUndefined();
+    expect(env.API_TRUSTED_PROXY_HOPS).toBeUndefined();
+  });
+
+  it('accepts addresses, ranges and names, and coerces the hop count', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: 'loopback, uniquelocal,173.245.48.0/20,2400:cb00::/32,10.1.2.3',
+      API_TRUSTED_PROXY_HOPS: '3',
+    });
+    expect(env.API_TRUSTED_PROXY_HOPS).toBe(3);
+  });
+
+  it.each([['true'], ['10.0.0.0/33'], ['10.0.0.0/8/1'], ['example.test'], [' , ']])(
+    'stops at startup on the list %s',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXIES: value })).toContain(
+        'API_TRUSTED_PROXIES',
+      );
+    },
+  );
+
+  it.each([['0'], ['11'], ['1.5'], ['all']])('stops at startup on %s hops', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXY_HOPS: value })).toContain(
+      'API_TRUSTED_PROXY_HOPS',
+    );
+  });
+});
+
+describe('GitHub App (UL-312)', () => {
+  // Generated per run: never a real App key.
+  const pair = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  });
+  const app = {
+    GITHUB_APP_ID: '424242',
+    GITHUB_APP_PRIVATE_KEY: pair.privateKey,
+    GITHUB_APP_WEBHOOK_SECRET: 'unit-webhook-secret-5e18-0123456789abcdef',
+  };
+  const keyBody = pair.privateKey.split('\n')[1] ?? '';
+
+  it('accepts the three variables and keeps the key as a PEM with real line breaks', () => {
+    const env = validateEnv({ DATABASE_URL, REDIS_URL, ...app });
+    expect(env.GITHUB_APP_ID).toBe('424242');
+    expect(env.GITHUB_APP_PRIVATE_KEY).toBe(pair.privateKey.trim());
+    expect(env.GITHUB_APP_WEBHOOK_SECRET).toBe(app.GITHUB_APP_WEBHOOK_SECRET);
+  });
+
+  it.each([
+    ['\\n escapes on one line', pair.privateKey.trim().replace(/\n/g, '\\n')],
+    ['CRLF line breaks', pair.privateKey.replace(/\n/g, '\r\n')],
+    ['surrounding space', `\n  ${pair.privateKey}  \n`],
+  ])('normalizes a key with %s', (_label, value) => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: value })
+        .GITHUB_APP_PRIVATE_KEY,
+    ).toBe(pair.privateKey.trim());
+  });
+
+  it('accepts a PKCS#8 key too, as its PKCS#1 form', () => {
+    const pkcs8 = createPrivateKey(pair.privateKey).export({ type: 'pkcs8', format: 'pem' });
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: pkcs8 })
+        .GITHUB_APP_PRIVATE_KEY,
+    ).toBe(pair.privateKey.trim());
+  });
+
+  it.each([
+    ['double quotes', `"${pair.privateKey.trim().replace(/\n/g, '\\n')}"`],
+    ['single quotes', `'${pair.privateKey.trim()}'`],
+    [
+      'an openssl Bag Attributes header',
+      `Bag Attributes\n    friendlyName: dev\n${createPrivateKey(pair.privateKey).export({
+        type: 'pkcs8',
+        format: 'pem',
+      })}`,
+    ],
+  ])('hands the App the bare PKCS#1 PEM of a key in %s', (_label, value) => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: value })
+        .GITHUB_APP_PRIVATE_KEY,
+    ).toBe(pair.privateKey.trim());
+  });
+
+  it.each(['', undefined])('leaves the integration off when none is set (%j)', (value) => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      GITHUB_APP_ID: value,
+      GITHUB_APP_PRIVATE_KEY: value,
+      GITHUB_APP_WEBHOOK_SECRET: value,
+    });
+    expect(env.GITHUB_APP_ID).toBeUndefined();
+    expect(env.GITHUB_APP_PRIVATE_KEY).toBeUndefined();
+    expect(env.GITHUB_APP_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it.each(Object.keys(app))('refuses to start without %s when the others are set', (name) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, [name]: '' });
+    expect(message).toContain(`${name}: is required together with the other GITHUB_APP_*`);
+    expect(message).not.toContain(keyBody);
+    expect(message).not.toContain(app.GITHUB_APP_WEBHOOK_SECRET);
+  });
+
+  it.each([
+    ['not a key', 'unit-not-a-pem-5e18'],
+    ['the public key', pair.publicKey],
+    ['a truncated key', pair.privateKey.slice(0, 400)],
+    [
+      'an EC key',
+      generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+      }),
+    ],
+  ])('rejects %s, naming the variable and never echoing the value', (_label, value) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_PRIVATE_KEY: value });
+    expect(message).toContain(
+      'GITHUB_APP_PRIVATE_KEY: must be the PEM RSA private key GitHub generated for the App',
+    );
+    expect(message).not.toContain('PRIVATE KEY-----');
+    expect(message).not.toContain('PUBLIC KEY-----');
+    expect(message).not.toContain(keyBody);
+    expect(message).not.toContain(value);
+  });
+
+  it.each(['Iv23unitClientId', '12.5', '-424242'])(
+    'rejects GITHUB_APP_ID %s, naming the variable but not the value',
+    (value) => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_ID: value });
+      expect(message).toContain('GITHUB_APP_ID: must be the numeric App ID');
+      expect(message).not.toContain(value);
+    },
+  );
+
+  it('rejects a short webhook secret without printing it', () => {
+    const value = 'unit-short-secret-5e18';
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_WEBHOOK_SECRET: value });
+    expect(message).toContain('GITHUB_APP_WEBHOOK_SECRET: must be at least 32 characters');
+    expect(message).not.toContain(value);
   });
 });
