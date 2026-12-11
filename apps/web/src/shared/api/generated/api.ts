@@ -446,6 +446,13 @@ import type {
   ProjectUpdateBody,
   PushConfig401,
   PushConfigResponse,
+  PushDevice,
+  PushDevicesRegister400,
+  PushDevicesRegister401,
+  PushDevicesRegister403,
+  PushDevicesRemove400,
+  PushDevicesRemove401,
+  PushDevicesRemove404,
   PushSubscribe400,
   PushSubscribe401,
   PushSubscribe503,
@@ -457,6 +464,7 @@ import type {
   PushUnsubscribe401,
   PushUnsubscribeRequest,
   RateLimitedResponse,
+  RegisterPushDeviceRequest,
   SavedMessageList200,
   SavedMessageList400,
   SavedMessageList404,
@@ -10873,6 +10881,211 @@ export const usePinsUnpin = <
   TContext
 > => {
   return useMutation(getPinsUnpinMutationOptions(options), queryClient);
+};
+
+export const getPushDevicesRegisterUrl = () => {
+  return `/api/me/push-devices`;
+};
+
+/**
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * @summary Register this device for push notifications
+ */
+export const pushDevicesRegister = async (
+  registerPushDeviceRequest: RegisterPushDeviceRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PushDevice> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<PushDevice>(getPushDevicesRegisterUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(registerPushDeviceRequest),
+  });
+};
+
+export const getPushDevicesRegisterMutationKey = () => ['pushDevicesRegister'] as const;
+
+export const getPushDevicesRegisterMutationOptions = <
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushDevicesRegister>>,
+    TError,
+    PushDevicesRegisterMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushDevicesRegister>>,
+  TError,
+  PushDevicesRegisterMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushDevicesRegisterMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushDevicesRegister>>,
+    PushDevicesRegisterMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return pushDevicesRegister(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushDevicesRegisterMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pushDevicesRegister>>
+>;
+export type PushDevicesRegisterMutationBody = RegisterPushDeviceRequest;
+export type PushDevicesRegisterMutationError = ErrorType<
+  PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403
+>;
+export type PushDevicesRegisterMutationVariables = { data: RegisterPushDeviceRequest };
+
+/**
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * @summary Register this device for push notifications
+ */
+export const usePushDevicesRegister = <
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushDevicesRegister>>,
+      TError,
+      PushDevicesRegisterMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushDevicesRegister>>,
+  TError,
+  PushDevicesRegisterMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushDevicesRegisterMutationOptions(options), queryClient);
+};
+
+export const getPushDevicesRemoveUrl = (id: string) => {
+  return `/api/me/push-devices/${encodeURIComponent(String(id))}`;
+};
+
+/**
+ * For when the user turns notifications off in the app without signing out.
+ * @summary Stop push notifications to a device
+ */
+export const pushDevicesRemove = async (
+  id: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getPushDevicesRemoveUrl(id), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getPushDevicesRemoveMutationKey = () => ['pushDevicesRemove'] as const;
+
+export const getPushDevicesRemoveMutationOptions = <
+  TError = ErrorType<PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushDevicesRemove>>,
+    TError,
+    PushDevicesRemoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushDevicesRemove>>,
+  TError,
+  PushDevicesRemoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushDevicesRemoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushDevicesRemove>>,
+    PushDevicesRemoveMutationVariables
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return pushDevicesRemove(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushDevicesRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pushDevicesRemove>>
+>;
+
+export type PushDevicesRemoveMutationError = ErrorType<
+  PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404
+>;
+export type PushDevicesRemoveMutationVariables = { id: string };
+
+/**
+ * For when the user turns notifications off in the app without signing out.
+ * @summary Stop push notifications to a device
+ */
+export const usePushDevicesRemove = <
+  TError = ErrorType<PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushDevicesRemove>>,
+      TError,
+      PushDevicesRemoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushDevicesRemove>>,
+  TError,
+  PushDevicesRemoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushDevicesRemoveMutationOptions(options), queryClient);
 };
 
 export const getPushConfigUrl = () => {
