@@ -115,6 +115,8 @@ export const ErrorCode = {
   taskwrite_forbidden: 'task.write_forbidden',
   taskversion_conflict: 'task.version_conflict',
   tasksource_message_forbidden: 'task.source_message_forbidden',
+  taskcolumn_not_in_project: 'task.column_not_in_project',
+  taskassignee_not_member: 'task.assignee_not_member',
   decisionnot_found: 'decision.not_found',
   decisionread_forbidden: 'decision.read_forbidden',
   decisionwrite_forbidden: 'decision.write_forbidden',

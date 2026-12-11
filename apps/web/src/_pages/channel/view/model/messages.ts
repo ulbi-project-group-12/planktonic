@@ -24,6 +24,10 @@ import {
   MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
+  TASK_CREATED_EVENT,
+  TASK_UPDATED_EVENT,
+  TaskCreatedEvent,
+  TaskUpdatedEvent,
 } from '@app/contracts';
 import {
   registerCatchUp,
@@ -31,6 +35,7 @@ import {
   syncWith,
   type AppSocket,
   getApiErrorCode,
+  getChannelGetByIdQueryKey,
   getMessagesListQueryKey,
   getSocket,
   type MessagesList200,
@@ -754,6 +759,12 @@ export function subscribeToChannelMessages(
   const onMessageDeleted = (payload: unknown) => {
     applyMessageDeletedEvent(queryClient, channelId, payload);
   };
+  const onTaskCreated = (payload: unknown) => {
+    void applyTaskCreatedEvent(queryClient, channelId, payload);
+  };
+  const onTaskUpdated = (payload: unknown) => {
+    applyTaskUpdatedEvent(queryClient, channelId, payload);
+  };
   const unregisterCatchUp = registerCatchUp(() =>
     catchUpChannelMessages(queryClient, channelId, 'restart'),
   );
@@ -761,6 +772,8 @@ export function subscribeToChannelMessages(
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
   socket.on(MESSAGE_DELETED_EVENT, onMessageDeleted);
+  socket.on(TASK_CREATED_EVENT, onTaskCreated);
+  socket.on(TASK_UPDATED_EVENT, onTaskUpdated);
 
   const queryKey = messagesQueryKey(channelId);
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
@@ -776,6 +789,8 @@ export function subscribeToChannelMessages(
     socket.off(MESSAGE_NEW_EVENT, onMessage);
     socket.off(MESSAGE_UPDATED_EVENT, onMessageUpdated);
     socket.off(MESSAGE_DELETED_EVENT, onMessageDeleted);
+    socket.off(TASK_CREATED_EVENT, onTaskCreated);
+    socket.off(TASK_UPDATED_EVENT, onTaskUpdated);
   };
 }
 
@@ -1163,6 +1178,119 @@ export async function appendTaskToMessage(
       return messages.every((row, index) => row === page.messages[index])
         ? page
         : { ...page, messages };
+    });
+    return pages.some((page, index) => page !== current.pages[index])
+      ? { ...current, pages }
+      : current;
+  });
+}
+
+/**
+ * The newest plaque seen per task in live task events (UL-285), per query client, keyed by
+ * `workspaceSlug/taskKey`. Events of one task may arrive out of order (two requests answered by
+ * two replicas); the task's `version` says which one is newer, so an older event never overwrites
+ * a newer plaque, and a `task:created` that arrives after an update of the same task shows the
+ * updated plaque.
+ */
+const latestTaskPlaques = new WeakMap<
+  QueryClient,
+  Map<string, { version: number; task: MessageTask }>
+>();
+
+/**
+ * Records a plaque seen in a task event. `fresh` is false when the event is not newer than one
+ * already seen (a stale or repeated event); `task` is the newest plaque known for the task.
+ */
+function recordTaskPlaque(
+  queryClient: QueryClient,
+  workspaceSlug: string,
+  task: MessageTask,
+  version: number,
+): { fresh: boolean; task: MessageTask } {
+  let plaques = latestTaskPlaques.get(queryClient);
+  if (!plaques) {
+    plaques = new Map();
+    latestTaskPlaques.set(queryClient, plaques);
+  }
+  const id = `${workspaceSlug}/${task.key}`;
+  const known = plaques.get(id);
+  if (known && known.version >= version) return { fresh: false, task: known.task };
+  plaques.set(id, { version, task });
+  return { fresh: true, task };
+}
+
+function samePlaque(a: MessageTask, b: MessageTask): boolean {
+  return (
+    a.key === b.key && a.projectKey === b.projectKey && a.title === b.title && a.status === b.status
+  );
+}
+
+/**
+ * `task:created` (UL-285): a task was created from a message of this channel; the message gets
+ * its plaque at once, as it does for the author from the create answer. If an update of the same
+ * task already arrived, the plaque shows the updated values. Invalid payloads and other channels
+ * are ignored.
+ */
+export function applyTaskCreatedEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+): Promise<void> {
+  const parsed = TaskCreatedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('task:created: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, channelId: eventChannelId, messageId, task, version } = parsed.data;
+  if (eventChannelId.toLowerCase() !== channelId.toLowerCase()) return Promise.resolve();
+  const newest = recordTaskPlaque(queryClient, workspaceSlug, task, version).task;
+  return appendTaskToMessage(queryClient, channelId, messageId, newest);
+}
+
+/**
+ * `task:updated` (UL-285): the title or status of a task changed. Every plaque of that task in
+ * the loaded feed of this channel shows the new values without a reload. A task key is unique in
+ * its workspace only, so the feed is patched only when this channel's details are cached under
+ * the event's workspace — the channel page always loads them. An event older than one already
+ * applied is dropped. No read in flight is cancelled: cancelling one would lose the page it was
+ * loading, and a read that started before the change is healed by the next refetch (ADR-0006).
+ * Invalid payloads are ignored.
+ */
+export function applyTaskUpdatedEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+): void {
+  const parsed = TaskUpdatedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('task:updated: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { workspaceSlug, task, version } = parsed.data;
+  if (!recordTaskPlaque(queryClient, workspaceSlug, task, version).fresh) return;
+  if (queryClient.getQueryData(getChannelGetByIdQueryKey(workspaceSlug, channelId)) === undefined) {
+    return;
+  }
+  const queryKey = messagesQueryKey(channelId);
+  const isStale = (message: MessageResponse) =>
+    message.tasks?.some((plaque) => plaque.key === task.key && !samePlaque(plaque, task)) ?? false;
+  const loaded = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  if (!loaded?.pages.some((page) => page.messages.some(isStale))) return;
+  queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
+    if (!current) return current;
+    const pages = current.pages.map((page) => {
+      if (!page.messages.some(isStale)) return page;
+      return {
+        ...page,
+        messages: page.messages.map((message) =>
+          isStale(message)
+            ? {
+                ...message,
+                tasks: message.tasks?.map((plaque) => (plaque.key === task.key ? task : plaque)),
+              }
+            : message,
+        ),
+      };
     });
     return pages.some((page, index) => page !== current.pages[index])
       ? { ...current, pages }
