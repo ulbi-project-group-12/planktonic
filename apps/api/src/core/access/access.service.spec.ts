@@ -363,6 +363,27 @@ describe('AccessService', () => {
     },
   );
 
+  it.each([
+    [OWNER, null, false],
+    [ADMIN, null, false],
+    [MEMBER, 'ADMIN', true],
+    [MEMBER, 'MEMBER', true],
+    [MEMBER, null, false],
+    [null, 'ADMIN', false],
+  ] as const)(
+    'project.decision.read/write for workspace role %s and project role %s: allowed %s',
+    async (role, projectRole, allowed) => {
+      repository.findWorkspaceRole.mockResolvedValue(role);
+      repository.findProjectRole.mockResolvedValue(projectRole);
+      const projectScope = { ...scope, projectId: 'project' };
+      await expect(service.can(user, 'project.decision.read', projectScope)).resolves.toBe(allowed);
+      await expect(service.can(user, 'project.decision.write', projectScope)).resolves.toBe(
+        allowed,
+      );
+      await expect(service.can(user, 'project.decision.read', scope)).resolves.toBe(false);
+    },
+  );
+
   it('decides task access from facts alone, for the check under the row lock', () => {
     expect(service.canReadTaskFacts(MEMBER, 'MEMBER')).toBe(true);
     expect(service.canWriteTaskFacts(MEMBER, 'ADMIN')).toBe(true);

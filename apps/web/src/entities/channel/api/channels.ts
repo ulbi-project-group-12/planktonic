@@ -127,8 +127,17 @@ export function useUpdateChannel(slug: string, channelId: string) {
   });
 }
 
-export function useChannelMembers(slug: string, channelId: string, enabled: boolean) {
-  return useChannelListMembers(slug, channelId, { query: { enabled, staleTime: 0 } });
+/**
+ * The channel roster. Fresh on every read by default (the members window); the `@` suggestions
+ * (UL-253) pass a longer `staleTime`, so each new `@` does not fetch it again.
+ */
+export function useChannelMembers(
+  slug: string,
+  channelId: string,
+  enabled: boolean,
+  staleTime = 0,
+) {
+  return useChannelListMembers(slug, channelId, { query: { enabled, staleTime } });
 }
 
 export function useUpdateChannelMemberRole(slug: string, channelId: string) {

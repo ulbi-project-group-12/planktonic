@@ -539,9 +539,13 @@ it('preserves existing roles and consumes an invite for only one concurrent join
     tokenHash: createHash('sha256').update(token).digest('hex'),
   });
   const accept = async (userId: string) =>
-    fetch(`${base}/invites/${token}/accept`, {
+    fetch(`${base}/invites/accept`, {
       method: 'POST',
-      headers: { authorization: await authorization(app, userId) },
+      headers: {
+        'content-type': 'application/json',
+        authorization: await authorization(app, userId),
+      },
+      body: JSON.stringify({ token }),
     });
 
   const alreadyMember = await accept(DEFAULT_AUTHOR_ID);
@@ -561,8 +565,13 @@ it('preserves existing roles and consumes an invite for only one concurrent join
     })),
   });
   const preview = async () =>
-    fetch(`${base}/invites/${token}`, {
-      headers: { authorization: await authorization(app, users[0]!.id) },
+    fetch(`${base}/invites/preview`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: await authorization(app, users[0]!.id),
+      },
+      body: JSON.stringify({ token }),
     });
   const details = await preview();
   expect(details.status).toBe(200);
@@ -1245,9 +1254,10 @@ describe('workspace members', () => {
       });
       expect(invite.status).toBe(201);
       const { token } = CreateInviteResponseSchema.parse(await invite.json());
-      const accepted = await fetch(`${api}/invites/${token}/accept`, {
+      const accepted = await fetch(`${api}/invites/accept`, {
         method: 'POST',
-        headers: { authorization: await authorization(app, users('Admin')) },
+        headers: { ...json, authorization: await authorization(app, users('Admin')) },
+        body: JSON.stringify({ token }),
       });
       expect(accepted.status).toBeLessThan(300);
 
@@ -1299,10 +1309,16 @@ it('lets a guest register, sign in and join through the link, which then reads a
     body: JSON.stringify({ role: 'MEMBER' }),
   });
   const { token } = CreateInviteResponseSchema.parse(await created.json());
-  const inviteUrl = `${base}/invites/${token}`;
+  // UL-477: the token travels in the body, never in the path a proxy logs.
+  const inviteCall = (route: 'preview' | 'accept', headers: Record<string, string> = {}) =>
+    fetch(`${base}/invites/${route}`, {
+      method: 'POST',
+      headers: { ...json, ...headers },
+      body: JSON.stringify({ token }),
+    });
 
   // The guest sees nothing about the invitation until they have an account and a session.
-  expect((await fetch(inviteUrl)).status).toBe(401);
+  expect((await inviteCall('preview')).status).toBe(401);
   const credentials = { email: 'guest@example.com', password: 'example-passphrase' };
   const registration = await fetch(`${base}/auth/register`, {
     method: 'POST',
@@ -1330,14 +1346,14 @@ it('lets a guest register, sign in and join through the link, which then reads a
     data: { emailVerifiedAt: new Date() },
   });
 
-  const preview = await fetch(inviteUrl, { headers });
+  const preview = await inviteCall('preview', headers);
   expect(preview.status).toBe(200);
   expect(await preview.json()).toEqual({
     workspaceName: workspace.name,
     workspaceSlug: workspace.slug,
     role: 'MEMBER',
   });
-  const accept = () => fetch(`${inviteUrl}/accept`, { method: 'POST', headers });
+  const accept = () => inviteCall('accept', headers);
   const joined = await accept();
   expect(joined.status).toBe(200);
   expect(await joined.json()).toEqual({ workspaceSlug: workspace.slug, outcome: 'joined' });
@@ -1348,7 +1364,7 @@ it('lets a guest register, sign in and join through the link, which then reads a
   ).toMatchObject({ role: WsRole.MEMBER });
 
   // The same person reopening the spent link is told it was used, not let in a second time.
-  for (const response of [await fetch(inviteUrl, { headers }), await accept()]) {
+  for (const response of [await inviteCall('preview', headers), await accept()]) {
     expect(response.status).toBe(410);
     expect(await response.json()).toMatchObject({ code: 'invite.consumed' });
   }
@@ -1383,14 +1399,24 @@ describe('invite refusals', () => {
       },
     });
     const headers = { authorization: await authorization(app, joiner.id) };
+    // UL-477: the token travels in the body, never in the path a proxy logs.
+    const call = (
+      route: 'preview' | 'accept',
+      inviteToken: string,
+      auth: Record<string, string> = headers,
+    ) =>
+      fetch(`${base}/invites/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...auth },
+        body: JSON.stringify({ token: inviteToken }),
+      });
     return {
       workspace,
       joiner,
       create,
-      inviteUrl: `${base}/invites/${token}`,
-      preview: (inviteToken = token) => fetch(`${base}/invites/${inviteToken}`, { headers }),
-      accept: (inviteToken = token) =>
-        fetch(`${base}/invites/${inviteToken}/accept`, { method: 'POST', headers }),
+      anonymous: (route: 'preview' | 'accept') => call(route, token, {}),
+      preview: (inviteToken = token) => call('preview', inviteToken),
+      accept: (inviteToken = token) => call('accept', inviteToken),
     };
   }
 
@@ -1421,10 +1447,10 @@ describe('invite refusals', () => {
   });
 
   it('requires authentication for preview and acceptance without changing the invite', async () => {
-    const { workspace, inviteUrl, preview } = await setupInvite();
+    const { workspace, anonymous, preview } = await setupInvite();
 
-    expect((await fetch(inviteUrl)).status).toBe(401);
-    expect((await fetch(`${inviteUrl}/accept`, { method: 'POST' })).status).toBe(401);
+    expect((await anonymous('preview')).status).toBe(401);
+    expect((await anonymous('accept')).status).toBe(401);
     expect((await preview()).status).toBe(200);
     expect(await stand.prisma.invite.findFirstOrThrow()).toMatchObject({ consumedAt: null });
     expect(await stand.prisma.workspaceMember.count({ where: { workspaceId: workspace.id } })).toBe(

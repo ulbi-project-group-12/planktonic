@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MentionKind } from './mention.js';
-import { MessageResponse, MessageSeq, MessageTaskSchema } from './message.js';
+import { MessageResponse, MessageSeq, MessageTaskSchema, ThreadSummarySchema } from './message.js';
+import { PresenceStatus } from './presence.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
+import { ThreadReplyResponse } from './thread.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -110,6 +112,11 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const FILE_READY_EVENT = 'file:ready';
+export const PRESENCE_CHANGED_EVENT = 'presence:changed';
+export const THREAD_REPLY_NEW_EVENT = 'thread:reply:new';
+export const THREAD_REPLY_UPDATED_EVENT = 'thread:reply:updated';
+export const THREAD_REPLY_DELETED_EVENT = 'thread:reply:deleted';
 export const PIN_ADDED_EVENT = 'pin:added';
 export const PIN_REMOVED_EVENT = 'pin:removed';
 export const READ_UPDATED_EVENT = 'read:updated';
@@ -217,6 +224,82 @@ export const ChannelUpdatedEvent = z.object({
 });
 
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
+
+/**
+ * `file:ready`: the worker settled an image attached to one of the channel's messages (UL-268):
+ * `READY` once its previews exist, with its upright size, or `REJECTED` when it cannot be decoded.
+ * Sent by the worker through `publishToChannel` after that commit, so it reaches the live sessions
+ * of the channel's readers only (ADR-0006). On `READY` the client sets the attachment READY with
+ * its size in the cached feed and asks for its links (`POST /files/sign`); on `REJECTED` it shows
+ * the image as unavailable. At most once, like every event, though the worker sends it again when
+ * a repeated job finds the image already settled: a client that missed it gets the status with the
+ * message on its next read. An image settled before its message is sent gets no event.
+ */
+export const FileReadyEvent = z.discriminatedUnion('status', [
+  z.object({
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    fileId: z.uuid(),
+    status: z.literal('READY'),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }),
+  z.object({
+    channelId: z.uuid(),
+    messageId: z.uuid(),
+    fileId: z.uuid(),
+    status: z.literal('REJECTED'),
+  }),
+]);
+
+export type FileReadyEvent = z.infer<typeof FileReadyEvent>;
+
+/**
+ * `presence:changed`: a user went online (their first socket opened) or offline (their last socket
+ * closed and the grace period passed without a new one) (UL-237, STACK §4.5). Sent to the
+ * `user:{id}` rooms of everyone who shares a workspace with that user at the moment of sending,
+ * the user included, so it follows workspace membership without rooms that would have to change
+ * while a socket lives (ADR-0006). One event per change, whatever the number of shared
+ * workspaces. Never sent for a second tab or a reconnect within the grace period.
+ *
+ * At most once: after every `connect` the client reloads the snapshot
+ * (`GET /workspaces/:slug/presence`, presence.ts) instead of trusting the events it may have missed.
+ */
+export const PresenceChangedEvent = z.object({
+  userId: z.uuid(),
+  status: PresenceStatus,
+});
+
+export type PresenceChangedEvent = z.infer<typeof PresenceChangedEvent>;
+
+/**
+ * `thread:reply:new`: a reply was committed in a thread of a channel the user may read (UL-245).
+ * Sent like `message:new`: after the commit, through `publishToChannel`, to the live sessions of
+ * the channel's readers, the sender's other sockets included. It carries the full reply the `POST`
+ * returns and the root's thread summary as of that commit, so a client patches the open thread and
+ * the root's thread line in the feed without a request. Summaries of concurrent replies may arrive
+ * out of order: a client keeps the one with the greater `replyCount` (it never goes down). The
+ * root is `reply.parentId`. A retried `POST` publishes nothing.
+ */
+export const ThreadReplyNewEvent = z.object({
+  reply: ThreadReplyResponse,
+  thread: ThreadSummarySchema,
+});
+
+export type ThreadReplyNewEvent = z.infer<typeof ThreadReplyNewEvent>;
+
+/**
+ * `thread:reply:updated` / `thread:reply:deleted`: a reply was edited or soft-deleted and committed
+ * (UL-245). Sent like `message:updated` / `message:deleted`, with the full reply the `PATCH` or
+ * `DELETE` returns (a tombstone for a delete). The root's summary does not change: `replyCount`
+ * counts issued numbers, tombstones included, and the recent repliers are refreshed with the feed.
+ * A client replaces the cached reply in place unless it holds a newer `version`.
+ */
+export const ThreadReplyChangedEvent = z.object({
+  reply: ThreadReplyResponse,
+});
+
+export type ThreadReplyChangedEvent = z.infer<typeof ThreadReplyChangedEvent>;
 
 /**
  * `pin:added`: a message of the channel was pinned and the pin committed (UL-249). Sent after the
@@ -352,6 +435,11 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
+  [PRESENCE_CHANGED_EVENT]: (event: PresenceChangedEvent) => void;
+  [THREAD_REPLY_NEW_EVENT]: (event: ThreadReplyNewEvent) => void;
+  [THREAD_REPLY_UPDATED_EVENT]: (event: ThreadReplyChangedEvent) => void;
+  [THREAD_REPLY_DELETED_EVENT]: (event: ThreadReplyChangedEvent) => void;
   [PIN_ADDED_EVENT]: (event: PinAddedEvent) => void;
   [PIN_REMOVED_EVENT]: (event: PinRemovedEvent) => void;
   [READ_UPDATED_EVENT]: (event: ReadUpdatedEvent) => void;
@@ -376,6 +464,10 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [DIRECT_MESSAGES_CHANGED_EVENT]: DirectMessagesChangedEvent,
   [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
   [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
+  [FILE_READY_EVENT]: FileReadyEvent,
+  [THREAD_REPLY_NEW_EVENT]: ThreadReplyNewEvent,
+  [THREAD_REPLY_UPDATED_EVENT]: ThreadReplyChangedEvent,
+  [THREAD_REPLY_DELETED_EVENT]: ThreadReplyChangedEvent,
   [PIN_ADDED_EVENT]: PinAddedEvent,
   [PIN_REMOVED_EVENT]: PinRemovedEvent,
   [READ_UPDATED_EVENT]: ReadUpdatedEvent,
@@ -383,6 +475,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
+  [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

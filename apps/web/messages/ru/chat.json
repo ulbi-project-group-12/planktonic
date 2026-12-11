@@ -16,6 +16,7 @@
     "newMessages": "{count, plural, one {# новое} few {# новых} many {# новых} other {# новых}}",
     "newDivider": "Новые",
     "messageActions": "Действия сообщения",
+    "replyInThreadAction": "Ответить в ветке",
     "editAction": "Редактировать",
     "edited": "изменено",
     "deleteAction": "Удалить",
@@ -55,6 +56,20 @@
       "tooLarge": "сообщение слишком большое",
       "rejected": "сервер отклонил сообщение",
       "invalidResponse": "сервер прислал неожиданный ответ"
+    },
+    "attachments": "Файлы",
+    "download": "Скачать {name}",
+    "openImage": "Открыть изображение {name}",
+    "imageProcessing": "Готовим превью…",
+    "imageUnavailable": "Изображение {name} недоступно",
+    "downloadOriginal": "Скачать оригинал",
+    "closeImage": "Закрыть",
+    "imageLoadFailed": "Не удалось загрузить изображение. Оригинал можно скачать.",
+    "threadLine": {
+      "replies": "{count, plural, one {# ответ} few {# ответа} many {# ответов} other {# ответа}}",
+      "lastReply": "Последний ответ {ago}",
+      "open": "{replies}, последний ответ {ago}. Открыть ветку",
+      "unknownReplier": "Участник"
     },
     "forwardAction": "Переслать",
     "forwarded": "Переслано",
@@ -96,6 +111,23 @@
     "codeTooltip": "Код · Ctrl+E",
     "keyboardHint": "Enter — отправить · Shift+Enter — новая строка",
     "tooLong": "Сократите сообщение до {max} символов",
+    "attach": "Прикрепить файл",
+    "attachTooltip": "Прикрепить файл · до 25 МБ",
+    "attachments": "Прикреплённые файлы",
+    "uploadingPercent": "Загрузка {percent}%",
+    "uploadProgress": "Загрузка {name}",
+    "uploaded": "Загружен",
+    "removeFile": "Убрать {name}",
+    "dropFiles": "Отпустите файлы, чтобы прикрепить их",
+    "retry": "Повторить",
+    "retryUpload": "Повторить загрузку {name}",
+    "uploadErrors": {
+      "network": "Нет соединения. Проверьте сеть и повторите.",
+      "expired": "Ссылка для загрузки истекла. Повторите, чтобы получить новую.",
+      "rateLimited": "Слишком много загрузок. Повторить можно через {seconds} с.",
+      "rateLimitedOver": "Слишком много загрузок. Теперь можно повторить.",
+      "failed": "Не удалось загрузить файл. Повторите."
+    },
     "mentions": {
       "list": "Кого упомянуть",
       "here": "Все в этом канале"
@@ -183,6 +215,17 @@
     "failed": "Не удалось загрузить состояние API.",
     "status": "Статус",
     "instance": "Экземпляр"
+  },
+  "thread": {
+    "label": "Ветка",
+    "title": "Ветка",
+    "close": "Закрыть ветку",
+    "loading": "Загружаем ветку",
+    "loadFailed": "Не удалось загрузить ветку.",
+    "notFound": "Это сообщение недоступно.",
+    "loadMore": "Показать ещё ответы",
+    "placeholder": "Ответить…",
+    "replyCount": "{count, plural, =0 {Ответов пока нет} one {# ответ} few {# ответа} many {# ответов} other {# ответа}}"
   },
   "forward": {
     "title": "Переслать сообщение",

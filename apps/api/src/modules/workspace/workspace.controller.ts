@@ -40,6 +40,8 @@ import {
   type WorkspaceMemberParams,
   WorkspaceMemberParamsSchema,
   WorkspaceMemberSchema,
+  type WorkspacePresenceResponse,
+  WorkspacePresenceResponseSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
   WorkspaceSlugConflictResponseSchema,
@@ -104,6 +106,28 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListWorkspaceMembersResponse> {
     return this.workspaceService.listMembers(slug, user.id);
+  }
+
+  @Get(':slug/presence')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List the workspace members who are online now',
+    operationId: 'Workspace_getPresence',
+  })
+  @ApiZodResponse(200, 'Online members', WorkspacePresenceResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  @ApiZodResponse(503, 'Presence is unavailable', HttpErrorResponse)
+  getPresence(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<WorkspacePresenceResponse> {
+    return this.workspaceService.presenceSnapshot(slug, user.id);
   }
 
   @Delete(':slug/members/:userId')

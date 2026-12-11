@@ -79,7 +79,8 @@ test.describe('demo 1 on two api instances', () => {
 
     const workspaceSlug = `demo-${id}`;
     const inviteField = owner.getByRole('textbox', { name: t('members.invite.link') });
-    await expect(inviteField).toHaveValue(/\/invite\/./);
+    // UL-477: the token rides in the fragment, which never reaches a server or a proxy log.
+    await expect(inviteField).toHaveValue(/\/invite#./);
     const inviteLink = await inviteField.inputValue();
 
     await test.step('the member accepts the invitation', async () => {
