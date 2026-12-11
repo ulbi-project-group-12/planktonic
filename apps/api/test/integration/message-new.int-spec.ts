@@ -44,9 +44,9 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
 import { accessToken, authorization, createChannel, postMessage } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 
 interface Listener {

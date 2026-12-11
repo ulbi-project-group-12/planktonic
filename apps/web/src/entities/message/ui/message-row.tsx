@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { memo } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
-import { MoreHorizontal } from 'lucide-react';
+import { CornerUpRight, MoreHorizontal } from 'lucide-react';
+import Link from 'next/link';
 import type { MessageResponse } from '@app/contracts';
+import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { MessageTasks } from './message-tasks';
 import {
@@ -22,6 +24,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   deletedByModerator?: MessageResponse['deletedByModerator'];
   /** Plaques of the tasks created from this message (UL-284); only the history carries them. */
   tasks?: MessageResponse['tasks'];
+  /** The original's snapshot of a forwarded copy (UL-200); the row's body is then the note. */
+  forwarded?: MessageResponse['forwarded'];
 };
 
 interface MessageActionContext {
@@ -116,9 +120,51 @@ const MessageRow = memo(function MessageRow({
             {t(message.deletedByModerator ? 'deletedByAdmin' : 'deleted')}
           </Typography>
         ) : (
-          /* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
-             them as line breaks in paragraphs and list items alike. */
-          <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
+          <>
+            {/* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
+                them as line breaks in paragraphs and list items alike. A forwarded copy without a
+                note has an empty body: only the card below shows. */}
+            {message.body !== '' || !message.forwarded ? (
+              <Markdown
+                content={message.body}
+                softBreaks
+                mentions
+                className="mt-0.5 wrap-anywhere"
+              />
+            ) : null}
+            {message.forwarded ? (
+              <div
+                className="mt-1 flex flex-col gap-0.5 border-l-2 border-line pl-3"
+                data-testid="forwarded-message"
+              >
+                <div className="flex flex-wrap items-center gap-x-2 text-caption text-fg-muted">
+                  <CornerUpRight className="size-3.5" aria-hidden />
+                  <span>{t('forwarded')}</span>
+                  <time dateTime={message.forwarded.createdAt}>
+                    {format.dateTime(new Date(message.forwarded.createdAt), 'dateTime')}
+                  </time>
+                  {workspaceSlug !== undefined ? (
+                    /* An ordinary channel page: it answers "not found" to anyone who cannot read
+                       the source channel, so the link opens only for its readers (UL-200). */
+                    <Link
+                      href={routes.channel(workspaceSlug, message.forwarded.channelId, {
+                        message: message.forwarded.messageId,
+                      })}
+                      className="text-brand-text hover:underline"
+                    >
+                      {t('forwardedOpen')}
+                    </Link>
+                  ) : null}
+                </div>
+                <Markdown
+                  content={message.forwarded.body}
+                  softBreaks
+                  mentions
+                  className="wrap-anywhere"
+                />
+              </div>
+            ) : null}
+          </>
         )}
         {message.tasks !== undefined && workspaceSlug !== undefined ? (
           <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
