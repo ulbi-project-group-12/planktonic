@@ -377,32 +377,12 @@ export class WorkspaceService {
 
   async getProject(slug: string, key: string, userId: string): Promise<ProjectDetailsResponse> {
     const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
-    const scope = { workspaceId, projectId: project.id };
-    const user = { id: userId };
-    const [
-      canEditProject,
-      canCreateChannel,
-      memberRole,
-      canManageMembers,
-      canReadTasks,
-      canLeaveProject,
-    ] = await Promise.all([
-      this.access.can(user, 'project.update', scope),
-      this.access.can(user, 'channel.create', scope),
-      this.access.getProjectRole(user, workspaceId, project.id),
-      this.access.can(user, 'project.member.add', scope),
-      this.access.can(user, 'project.task.read', scope),
-      this.access.can(user, 'project.leave', scope),
-    ]);
-    return ProjectDetailsResponseSchema.parse({
-      ...project,
-      canEditProject,
-      canCreateChannel,
-      memberRole,
-      canManageMembers,
-      canReadTasks,
-      canLeaveProject,
-    });
+    const capabilities = await this.access.projectCapabilities(
+      { id: userId },
+      workspaceId,
+      project.id,
+    );
+    return ProjectDetailsResponseSchema.parse({ ...project, ...capabilities });
   }
 
   async listProjectMembers(
@@ -411,6 +391,7 @@ export class WorkspaceService {
     userId: string,
   ): Promise<ListProjectMembersResponse> {
     const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
+    // Today `project.member.list` equals `project.read`; this 403 keeps the list closed if they diverge.
     if (
       !(await this.access.can({ id: userId }, 'project.member.list', {
         workspaceId,

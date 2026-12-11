@@ -399,6 +399,76 @@ describe('AccessService', () => {
     expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
   });
 
+  it('gives no project role without an active workspace membership (UL-569)', async () => {
+    repository.findProjectRole.mockResolvedValue('ADMIN');
+    await expect(service.getProjectRole(user, workspaceId, 'project')).resolves.toBeNull();
+    expect(repository.findProjectRole).not.toHaveBeenCalled();
+
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    await expect(service.getProjectRole(user, workspaceId, 'project')).resolves.toBe('ADMIN');
+    expect(repository.findProjectRole).toHaveBeenCalledWith(user.id, workspaceId, 'project');
+  });
+
+  describe('projectCapabilities (UL-569)', () => {
+    const projectScope = { ...scope, projectId: 'project' };
+    const viaCan = async () => ({
+      canEditProject: await service.can(user, 'project.update', projectScope),
+      canManageMembers: await service.can(user, 'project.member.add', projectScope),
+      canCreateChannel: await service.can(user, 'channel.create', projectScope),
+      canLeaveProject: await service.can(user, 'project.leave', projectScope),
+      canReadTasks: await service.can(user, 'project.task.read', projectScope),
+    });
+    const roles = [
+      [OWNER, null],
+      [OWNER, 'MEMBER'],
+      [ADMIN, null],
+      [MEMBER, 'ADMIN'],
+      [MEMBER, 'MEMBER'],
+      [MEMBER, null],
+      [null, 'ADMIN'],
+    ] as const;
+
+    it.each(roles)(
+      'answers as can() does for workspace role %s and project role %s',
+      async (role, projectRole) => {
+        repository.findWorkspaceRole.mockResolvedValue(role);
+        repository.findProjectRole.mockResolvedValue(projectRole);
+        const capabilities = await service.projectCapabilities(user, workspaceId, 'project');
+        expect(capabilities).toEqual({
+          ...(await viaCan()),
+          memberRole: role === null ? null : projectRole,
+        });
+      },
+    );
+
+    it.each(roles)(
+      'keeps only the reads under impersonation for workspace role %s and project role %s',
+      async (role, projectRole) => {
+        repository.findWorkspaceRole.mockResolvedValue(role);
+        repository.findProjectRole.mockResolvedValue(projectRole);
+        const impersonation = { id: 'imp', adminUserId: 'admin', parentSessionId: 'parent' };
+        await ActorContext.run(async () => {
+          const capabilities = await service.projectCapabilities(user, workspaceId, 'project');
+          expect(capabilities).toMatchObject(await viaCan());
+          expect(capabilities).toMatchObject({
+            canEditProject: false,
+            canManageMembers: false,
+            canCreateChannel: false,
+            canLeaveProject: false,
+          });
+        }, impersonation);
+      },
+    );
+
+    it('reads each role once', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+      repository.findProjectRole.mockResolvedValue('MEMBER');
+      await service.projectCapabilities(user, workspaceId, 'project');
+      expect(repository.findWorkspaceRole).toHaveBeenCalledTimes(1);
+      expect(repository.findProjectRole).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('allows active users to create a workspace before joining one', async () => {
     await expect(service.can(user, 'workspace.create')).resolves.toBe(true);
     repository.isActiveUser.mockResolvedValue(false);
