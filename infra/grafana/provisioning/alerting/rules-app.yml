@@ -106,3 +106,171 @@ groups:
           __dashboardUid__: app-by-instance
           __panelId__: '8'
         isPaused: false
+
+      # A queue nobody processes: jobs wait for more than 10 minutes (UL-430).
+      #
+      # - `bullmq_queue_jobs{queue, state}` comes from the worker's metrics listener (UL-258),
+      #   scraped as job="worker" (UL-257). It counts the queue in Redis, so `max by (queue)`
+      #   rather than `sum`: two worker replicas would report the same jobs twice.
+      # - Stuck, either way, per queue:
+      #   1. jobs wait and none is active: nobody takes them (processor not running for that
+      #      queue, worker lost its Redis connection);
+      #   2. the backlog has not been empty once in 10 minutes and does not shrink: a job that
+      #      hangs while others wait, or jobs taken slower than they come. This branch fires
+      #      after about 20 minutes: 10 minutes of window, then the 10 minutes of `for`.
+      #   Delayed jobs (retries with backoff, scheduled ones) are not waiting and do not count.
+      #   Nor do `paused` and `prioritized` jobs: UL-258 does not export those states.
+      # - Paused until the worker runs on the server with its metrics (UL-257, UL-258): without
+      #   them the query is empty and the rule would fire as No Data. Set `isPaused: false` then.
+      # - The value is the number of waiting jobs of a stuck queue; `or ... * 0` keeps every
+      #   other queue at 0, so the query is empty only when there is no queue metric at all.
+      # - No queue metric means the worker is down, not scraped, or cannot read Redis on any
+      #   scrape: then no queue is processed either. No Data fires after the same 10 minutes.
+      - uid: queue-stuck
+        title: Queue not processed for 10 minutes
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 1200
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 60000
+              maxDataPoints: 43200
+              expr: >-
+                (
+                  (
+                    max by (queue) (bullmq_queue_jobs{job="worker", state="waiting"}) > 0
+                    and on (queue)
+                    max by (queue) (bullmq_queue_jobs{job="worker", state="active"}) == 0
+                  )
+                  or
+                  (
+                    max by (queue) (bullmq_queue_jobs{job="worker", state="waiting"})
+                    and on (queue)
+                    (max by (queue) (min_over_time(bullmq_queue_jobs{job="worker", state="waiting"}[10m])) > 0)
+                    and on (queue)
+                    (max by (queue) (deriv(bullmq_queue_jobs{job="worker", state="waiting"}[10m])) >= 0)
+                  )
+                )
+                or on (queue)
+                0 * max by (queue) (bullmq_queue_jobs{job="worker", state="waiting"})
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        # Stuck on 10 evaluations in a row: a worker restart or a burst of jobs does not fire.
+        for: 10m
+        # No queue metric at all: the worker is down or not scraped, so nothing is processed.
+        noDataState: Alerting
+        execErrState: Error
+        labels:
+          severity: critical
+          service: worker
+        annotations:
+          summary: A queue is not processed
+          description: >-
+            {{ if .Labels.queue }}Queue {{ .Labels.queue }}: {{ printf "%.0f" .Values.A.Value }} jobs
+            waiting, none active or the backlog not shrinking.{{ else }}No queue
+            metrics from the worker for 10 minutes: the worker is down, not scraped, or cannot
+            reach Redis.{{ end }} Check the worker logs and Redis.
+          runbook_url: docs/prod-compose.md#queue-not-processed
+          # The panel "Waiting jobs per queue" of "App by instance".
+          __dashboardUid__: app-by-instance
+          __panelId__: '13'
+        isPaused: true
+
+      # One api instance holds no WebSocket connection while the others hold some (UL-430): it
+      # answers HTTP but its Socket.IO does not take connections (adapter or upgrade broken), so
+      # the users Traefik sends there get no live updates.
+      #
+      # - `ws_connections` is a gauge per api replica. A dead replica fails its scrape and its
+      #   series goes stale: `up == 1` keeps it out, that is a job for a target-down alert.
+      # - `+ on () group_left () (sum(...) >= 10)`: the value is the connections on all instances;
+      #   the empty one adds 0, so it is what the others hold. Traefik's sticky cookie keeps all
+      #   tabs of one browser on one replica, so with a few people online one replica holding
+      #   them all is normal (with k browsers on 2 replicas, a chance of 1 in 2^(k-1)). At 10
+      #   connections and more it is unlikely. Below 10 the query is empty: No Data, OK.
+      # - Only instances up for more than 15 minutes. Traefik's sticky cookie keeps clients on
+      #   the replica they first reached: a replica that restarted alone gets only new sessions,
+      #   and with a small team that can take a while.
+      - uid: api-ws-zero-instance
+        title: API instance without WebSocket connections
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              instant: true
+              range: false
+              intervalMs: 60000
+              maxDataPoints: 43200
+              expr: >-
+                (
+                  max by (instance) (ws_connections{job="api"}) == 0
+                  and on (instance) (max by (instance) (up{job="api"}) == 1)
+                  and on (instance) (max by (instance) (time() - process_start_time_seconds{job="api"}) > 900)
+                )
+                + on () group_left ()
+                (sum(ws_connections{job="api"}) >= 10)
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              datasource:
+                type: __expr__
+                uid: __expr__
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: An api instance takes no WebSocket connections
+          description: >-
+            {{ .Labels.instance }} has had no WebSocket connection for 10 minutes while the other
+            instances hold {{ printf "%.0f" .Values.A.Value }}. Check its logs for Socket.IO and
+            Redis adapter errors, then restart it.
+          runbook_url: docs/prod-compose.md#api-instance-without-websocket-connections
+          # The panel "Open connections per instance" of "App by instance".
+          __dashboardUid__: app-by-instance
+          __panelId__: '4'
+        isPaused: false
