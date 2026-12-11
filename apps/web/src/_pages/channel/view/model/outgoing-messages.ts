@@ -39,6 +39,8 @@ export type OutgoingMessage =
   | {
       readonly clientMsgId: string;
       readonly body: string;
+      /** Files sent with the message (UL-263); a retry resends them under the same key. */
+      readonly attachmentIds?: readonly string[];
       readonly createdAt: number;
       readonly status: 'pending';
       /**
@@ -50,6 +52,7 @@ export type OutgoingMessage =
   | {
       readonly clientMsgId: string;
       readonly body: string;
+      readonly attachmentIds?: readonly string[];
       readonly createdAt: number;
       readonly status: 'failed';
       readonly failure: OutgoingMessageFailure;

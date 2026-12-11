@@ -64,6 +64,17 @@ instead of overwriting it. A missing or inaccessible message is `404`; editing a
 did not author is `403 message.edit_forbidden`. A successful edit increments `version`, fills
 `editedAt` and updates `body`/`bodyText` without touching `seq` or `channels.last_seq`.
 
+`GET /api/workspaces/:slug/search/messages?q=` searches the messages of the channels the caller
+may read in the workspace (UL-363, STACK §6). `bodyText` is the body without Markdown markup and
+link addresses (`messagePlainText`, written on send and edit, cleared on delete); Postgres
+generates `search_tsv` from it (`to_tsvector('russian', …)`, which stems Russian words with the
+Russian stemmer and Latin ones with the English stemmer) and indexes it with GIN. The query in
+`search.repository.ts` filters by `channel_id = ANY(readable channels)` and `deleted_at IS NULL`
+first, then matches `websearch_to_tsquery('russian', q)` and ranks by `ts_rank_cd`. Pages go by an
+opaque `cursor` (the rank and id of the previous page's last hit). Messages sent before UL-363 are
+searchable right after the migration; `pnpm --filter @app/api db:backfill:body-text` re-projects
+their `bodyText` (idempotent, safe next to a running app).
+
 Rows that existed before the migration got their own `id` as the key.
 
 Two compiled replicas behind Traefik start only with the compose profile `realtime`:
@@ -133,37 +144,41 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable                     | Rule                                                              | Default                                                  |
-| ---------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
-| `NODE_ENV`                   | `development`, `test` or `production`                             | `development`                                            |
-| `API_PORT`                   | integer 1–65535                                                   | `3001`                                                   |
-| `API_HOST`                   | interface to bind; image: `0.0.0.0`                               | `127.0.0.1`                                              |
-| `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`                | `false`                                                  |
-| `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on              | `9464`                                                   |
-| `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                       | `127.0.0.1`                                              |
-| `WORKER_METRICS_PORT`        | worker's metrics port (UL-258); same switch and host as above     | `9465`                                                   |
-| `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)                | `info`                                                   |
-| `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`            | `false`                                                  |
-| `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors))    | off                                                      |
-| `SENTRY_ENVIRONMENT`         | environment the events are filed under                            | `NODE_ENV`                                               |
-| `DATABASE_URL`               | `postgres://` or `postgresql://` URL                              | required                                                 |
-| `REDIS_URL`                  | Redis connection URL (`redis://` or `rediss://`)                  | required                                                 |
-| `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                       | required                                                 |
-| `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                     | required                                                 |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key       | required in production; unset elsewhere: 2FA answers 503 |
-| `GITHUB_APP_ID`              | numeric App ID ([GitHub App](#github-app-for-development))        | all three or none; none: GitHub answers 503              |
-| `GITHUB_APP_PRIVATE_KEY`     | the App's PEM RSA key, multi-line or one line with `\n`           | all three or none                                        |
-| `GITHUB_APP_WEBHOOK_SECRET`  | at least 32 characters: `openssl rand -hex 32`                    | all three or none                                        |
-| `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint              | `false`                                                  |
-| `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check)    | `false`                                                  |
-| `WORKER_SHUTDOWN_TIMEOUT_MS` | worker: ms to wait for active jobs after SIGTERM (1000–600000)    | `25000`                                                  |
-| `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426      | `0.0.0` (no minimum)                                     |
-| `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served            | `0.0.0` (no minimum)                                     |
-| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                       | none                                                     |
-| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the 426                     | none                                                     |
-| `VAPID_PUBLIC_KEY`           | base64url P-256 public key (`npx web-push generate-vapid-keys`)   | none: web push off (all three VAPID variables or none)   |
-| `VAPID_PRIVATE_KEY`          | the matching base64url private key; a secret                      | none                                                     |
-| `VAPID_SUBJECT`              | `mailto:` address or `https://` URL the push services may contact | none                                                     |
+| Variable                                                                      | Rule                                                                                                                                                                                                                                | Default                                                   |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `NODE_ENV`                                                                    | `development`, `test` or `production`                                                                                                                                                                                               | `development`                                             |
+| `API_PORT`                                                                    | integer 1–65535                                                                                                                                                                                                                     | `3001`                                                    |
+| `API_HOST`                                                                    | interface to bind; image: `0.0.0.0`                                                                                                                                                                                                 | `127.0.0.1`                                               |
+| `API_METRICS_ENABLED`                                                         | `true` or `false`: metrics listener; image: `true`                                                                                                                                                                                  | `false`                                                   |
+| `API_METRICS_PORT`                                                            | integer 1–65535; not `API_PORT` while metrics are on                                                                                                                                                                                | `9464`                                                    |
+| `API_METRICS_HOST`                                                            | metrics interface to bind; image: `0.0.0.0`                                                                                                                                                                                         | `127.0.0.1`                                               |
+| `WORKER_METRICS_PORT`                                                         | worker's metrics port (UL-258); same switch and host as above                                                                                                                                                                       | `9465`                                                    |
+| `API_LOG_LEVEL`                                                               | pino level name or `silent` (the default in tests)                                                                                                                                                                                  | `info`                                                    |
+| `API_BEHIND_TRAEFIK`                                                          | `true`: behind Traefik; alone, trusts one Docker-network proxy                                                                                                                                                                      | `false`                                                   |
+| `API_TRUSTED_PROXIES`                                                         | proxies that may name the visitor: IPs, CIDRs, `uniquelocal`…                                                                                                                                                                       | unset (`loopback,uniquelocal` behind Traefik)             |
+| `API_TRUSTED_PROXY_HOPS`                                                      | integer 1–10: at most this many trusted proxies                                                                                                                                                                                     | `1`; the server sets `3`                                  |
+| `SENTRY_DSN`                                                                  | http(s) DSN of the GlitchTip `api` project ([Errors](#errors))                                                                                                                                                                      | off                                                       |
+| `SENTRY_ENVIRONMENT`                                                          | environment the events are filed under                                                                                                                                                                                              | `NODE_ENV`                                                |
+| `DATABASE_URL`                                                                | `postgres://` or `postgresql://` URL                                                                                                                                                                                                | required                                                  |
+| `REDIS_URL`                                                                   | Redis connection URL (`redis://` or `rediss://`)                                                                                                                                                                                    | required                                                  |
+| `JWT_ACCESS_SECRET`                                                           | at least 32 characters, signs access tokens                                                                                                                                                                                         | required                                                  |
+| `JWT_REFRESH_SECRET`                                                          | at least 32 characters, not the access secret                                                                                                                                                                                       | required                                                  |
+| `TWO_FACTOR_ENCRYPTION_KEY`                                                   | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`), the key pair that signs join tokens (secret ≥ 32 chars) and the environment prefix of room names (`staging` → `staging:ch_<id>`; lowercase letters, digits, `-`, up to 32) | all four or none; unset: `POST …/voice/token` answers 503 |
+| `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
+| `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
+| `GITHUB_APP_WEBHOOK_SECRET`                                                   | at least 32 characters: `openssl rand -hex 32`                                                                                                                                                                                      | all three or none                                         |
+| `FILE_DOWNLOAD_URL_TTL_SECONDS`                                               | Lifetime of a file download link, 1–300 s (the e2e stand uses 5)                                                                                                                                                                    | `120`                                                     |
+| `REALTIME_DEBUG`                                                              | `true` or `false`: diagnostic room and ping endpoint                                                                                                                                                                                | `false`                                                   |
+| `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
+| `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
+| `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
+| `MOBILE_MIN_VERSION_ANDROID`                                                  | `major.minor.patch`: lowest Android app version served                                                                                                                                                                              | `0.0.0` (no minimum)                                      |
+| `MOBILE_STORE_URL_IOS`                                                        | `https://` App Store page sent with the 426                                                                                                                                                                                         | none                                                      |
+| `MOBILE_STORE_URL_ANDROID`                                                    | `https://` Google Play page sent with the 426                                                                                                                                                                                       | none                                                      |
+| `VAPID_PUBLIC_KEY`                                                            | base64url P-256 public key (`npx web-push generate-vapid-keys`)                                                                                                                                                                     | none: web push off (all three VAPID variables or none)    |
+| `VAPID_PRIVATE_KEY`                                                           | the matching base64url private key; a secret                                                                                                                                                                                        | none                                                      |
+| `VAPID_SUBJECT`                                                               | `mailto:` address or `https://` URL the push services may contact                                                                                                                                                                   | none                                                      |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
@@ -510,7 +525,7 @@ service writes an event inside its transaction, and the worker relays it:
 ```ts
 await this.prisma.$transaction(async (tx) => {
   // …the change, through repositories that take tx…
-  await this.outbox.add(tx, 'debug.ping', { requestedBy, requestedAt }); // OutboxService
+  await this.outbox.add(tx, 'file.uploaded', { fileId }); // OutboxService
 });
 ```
 
@@ -520,6 +535,16 @@ The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their 
 workers never relay the same row. One row gives one job; the job itself can still run twice
 (UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
 effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
+
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
 
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
@@ -533,6 +558,102 @@ curl -X POST http://127.0.0.1:3001/api/debug/queue/ping
 curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
 docker compose --profile realtime logs worker
 ```
+
+## Files (object storage)
+
+`core/storage` (UL-260) is the one module that talks to S3; uploads, downloads, previews and the
+worker all use `StorageService`. It is global and registered in both `AppModule` and
+`WorkerModule`. Nothing connects at startup, but the api and the worker refuse to start without
+the whole `S3_*` set (`core/config/env.ts`).
+
+| Method                                                           | What it does                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `presignPut({ key, contentType, contentLength })`                | Link the browser PUTs the file to; another length or type gets `403`                 |
+| `presignGet({ key, downloadName?, disposition?, contentType? })` | Link the browser GETs the object from; `inline` or `attachment` (default) when named |
+| `head(key)`                                                      | `{ size, contentType }`, or `null` when there is no object                           |
+| `read(key)` / `write(key, body, contentType)`                    | The whole object in memory, for the worker (previews)                                |
+| `copy(from, to)` / `remove(key)`                                 | Server-side CopyObject (`false` when `from` is missing) / DeleteObject               |
+
+Links live 900 s unless `expiresIn` (seconds, under a week) says otherwise.
+
+**Download (UL-264).** `GET /files/:fileId/download` checks, on every call, that the caller may
+read the channel of the file's message (403 `file.download_forbidden` otherwise) and answers
+`{ url, expiresAt }`: a presigned GET for `FILE_DOWNLOAD_URL_TTL_SECONDS` (120 s unless the environment sets it). It is JSON,
+not a redirect, because the web client sends its token in `Authorization`, which a plain link
+would not carry. A link cannot be revoked, hence the short life. Raster images (`INLINE_FILE_TYPES`)
+come back `inline`; everything else, SVG included, as `attachment`, with the type the api checked.
+`?as=attachment` forces `attachment` for an image too: the lightbox's "Download original" (UL-269),
+since browsers ignore `<a download>` on another origin.
+A file not attached to a live message is 404, even to its uploader.
+
+**Batch links (UL-265).** `POST /files/sign { ids }` (at most `FILE_SIGN_MAX_IDS` = 100) answers one
+entry per distinct id, in order: `signed` with `url`, and for a raster image `thumbUrl` and
+`previewUrl` (the worker's webp previews once it recorded the size, the original until then), or
+`unavailable`, which is the same for a missing, foreign, unattached or not READY file. The links
+live `FILE_SIGN_URL_TTL_SECONDS` (600 s). The same rule as a download, without N+1: one query for
+the files with their messages and one for the channels the caller may read.
+
+**Two addresses.** `S3_ENDPOINT` is what the api and the worker call: on a server
+`http://seaweedfs:8333` inside the `data` network. `S3_PUBLIC_ENDPOINT` is what the browser calls,
+and every link is signed for it: a SigV4 signature covers the `Host` header, so a link signed for
+the internal address and rewritten afterwards is refused (`storage.int-spec.ts` checks it).
+Locally both are `http://127.0.0.1:58333`; how the public one reaches the gateway in production
+is UL-274.
+
+**What is signed.** The object key, the method, the lifetime, and for a PUT the `Content-Type`
+and `Content-Length` headers. The browser must send exactly the signed type, and the body
+length is fixed, so a client cannot store a bigger or differently typed object than the api
+allowed. The SDK's default CRC32 checksum on uploads is switched off
+(`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
+
+**Upload key and served key.** The PUT link stays valid for `FILE_UPLOAD_URL_TTL_SECONDS` (300 s)
+after `complete`, and a same-length, same-type body passes its signature, so it never points at a
+key a file is served from. It writes `uploads/<storage key>` (`uploadKeyOf`, from the key the row
+holds when the link is made). Each `complete` attempt copies that object inside the store
+(CopyObject) to a key of its own (`storageKeyOf`, a fresh random tail in the file's folder), runs
+the size and magic-byte checks on that copy, and its settle writes it as `storage_key`. The upload
+object is deleted, best effort, only after the settle, so a retry still finds it. Bytes PUT again
+later land in the upload key only and are never signed for a GET.
+
+One attempt at a time: `complete` first claims a lease on the row (`completing_until`,
+`COMPLETE_LEASE_SECONDS` = 60 s, by the database clock) with one conditional `UPDATE`, and the
+settle, which writes `status` and `storage_key` together, applies only while that lease is still
+its own. Another call meanwhile gets 409 `file.completing`, which a client retries; a call whose
+lease ran out settles nothing and answers the same, never READY. No connection is held during the
+S3 calls, which share an abort budget of half the lease. Since every attempt copies to its own
+key, a copy that finishes in the store after its call gave up (an aborted CopyObject is cancelled
+on the client only) lands on an orphan key, never on the served one. A check that refuses the file
+frees the lease at once; a storage failure or an abort keeps it until it runs out.
+
+Leftovers: uploads a failed delete leaves expire, since `s3-init` sets a 1-day TTL on `uploads/`
+(`docs/prod-compose.md`). An attempt that loses its lease or is rejected deletes its copy, best
+effort; the copy of an attempt that never returned stays as an orphan in the file's folder until a
+cleanup job removes it (not built yet).
+
+**Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
+GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and
+the same transaction writes a `file.uploaded` outbox event. The worker's `files.process` job
+(`modules/files/file-preview.processor.ts`, 3 attempts, exponential backoff) reads the original,
+renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
+(`ws/{ws}/ch/{ch}/{fileId}/thumb_320.webp`), records the upright `width`/`height` and sets READY.
+
+- `.rotate()` applies the EXIF orientation; the output keeps no EXIF, XMP or ICC (GPS stays out).
+- `limitInputPixels` (40 MP) refuses a "pixel bomb" from its header, before decoding.
+- An image sharp cannot decode, one over the limit, or one of another format than `complete`
+  detected (the object may have been replaced since) is set REJECTED and the job fails without
+  retries. Any other error (S3, Postgres, a worker out of memory) throws and is retried; after the
+  last attempt the file stays PENDING with `completed_at` set and the job stays in the failed set,
+  where it can be retried by hand. There is no automatic recovery yet.
+- Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
+  set only from a completed PENDING row, so a second run finds the file settled and does nothing.
+  A repeated `complete` returns the PENDING file and writes no second event.
+- A completed image may be sent with a message while still PENDING (UL-268): the feed shows a
+  placeholder. Once READY (or REJECTED) is stored, the job sends `file:ready` (`publishToChannel`,
+  through `rt:relay`) to the readers of that message's channel, and the client updates the
+  attachment in its cached feed. A repeated job that finds the image settled sends it again. An
+  image settled before its message is sent gets no event; a client that missed the event reads
+  the status with the message. Known gap: after three failed attempts (S3 or Postgres down) the
+  image stays PENDING, so its placeholder stays until someone retries the job.
 
 ## Prisma 7
 
@@ -700,23 +821,24 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script                 | What it does                                                    |
-| ---------------------- | --------------------------------------------------------------- |
-| `dev`                  | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`           | the worker in watch mode, built into `dist-worker/`             |
-| `build`                | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`                | `node dist/main.js`                                             |
-| `start:worker`         | `node dist/worker.js`                                           |
-| `generate`             | `prisma generate`                                               |
-| `db:migrate`           | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`       | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`              | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `db:seed:long-history` | the `long-history` channel, 5000 messages (UL-188)              |
-| `db:seed:load`         | the same channel with 10 000 messages and 50 users (UL-425)     |
-| `typecheck`            | `tsc --noEmit`                                                  |
-| `lint`                 | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`                 | `vitest run`                                                    |
-| `test:integration`     | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                  | What it does                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| `dev`                   | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`            | the worker in watch mode, built into `dist-worker/`             |
+| `build`                 | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                 | `node dist/main.js`                                             |
+| `start:worker`          | `node dist/worker.js`                                           |
+| `generate`              | `prisma generate`                                               |
+| `db:migrate`            | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`        | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
+| `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
+| `typecheck`             | `tsc --noEmit`                                                  |
+| `lint`                  | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                  | `vitest run`                                                    |
+| `test:integration`      | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.
@@ -742,9 +864,9 @@ pnpm --filter @app/api exec vitest run test/health.e2e-spec.ts
 
 ### Integration tests (real services)
 
-Specs in `test/integration/` as `*.int-spec.ts` run against real Postgres and Redis.
-`vitest.integration.config.ts` runs them one file at a time; `pnpm test` never does and needs no
-services. Both URLs must be set: under `NODE_ENV` `test` nothing reads `.env`, and a missing
+Specs in `test/integration/` as `*.int-spec.ts` run against real Postgres, Redis and S3
+(SeaweedFS). `vitest.integration.config.ts` runs them one file at a time; `pnpm test` never does
+and needs no services. The three URLs must be set: under `NODE_ENV` `test` nothing reads `.env`, and a missing
 URL fails the run rather than skipping it.
 
 The stand wipes both stores before every test, so it only accepts a database whose name ends with
@@ -757,8 +879,14 @@ pnpm --filter @app/contracts build
 pnpm --filter @app/api generate
 DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test pnpm db:migrate
 DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test \
-REDIS_URL=redis://127.0.0.1:56379/1 pnpm --filter @app/api test:integration
+REDIS_URL=redis://127.0.0.1:56379/1 S3_ENDPOINT=http://127.0.0.1:58333 \
+pnpm --filter @app/api test:integration
 ```
+
+The S3 specs use their own bucket, `app-test` (`S3_TEST_BUCKET`), and create it if it is missing;
+the keys default to the dev stand's. The signed links name the gateway as `localhost` while the
+api calls `127.0.0.1` (`S3_PUBLIC_ENDPOINT` overrides it), so a test proves that a link carries
+the public address and not the internal one.
 
 The URLs are set per command, not exported, so a later `pnpm dev` or `pnpm db:migrate` in the
 same shell still uses the dev database.
@@ -766,7 +894,7 @@ same shell still uses the dev database.
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
 The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers.
+same commands against Postgres and Redis service containers and a SeaweedFS container.
 
 #### The stand (`test/integration/support/`)
 

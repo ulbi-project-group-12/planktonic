@@ -4,7 +4,32 @@
   },
   "notifications": {
     "title": "Notifications",
-    "subtitle": "Where and how you get notified. Channel levels, Do Not Disturb and working hours are coming soon.",
+    "subtitle": "When {product} may reach you outside the app",
+    "workHours": {
+      "title": "Working hours",
+      "hint": "Outside these hours Telegram and push wait until the next working morning; the notification center keeps everything. Times are in your time zone, {tz}.",
+      "enabled": "Limit notifications to working hours",
+      "days": "Working days",
+      "start": "Start",
+      "end": "End",
+      "save": "Save",
+      "saved": "Working hours saved",
+      "saveFailed": "Couldn’t save working hours",
+      "loading": "Loading working hours",
+      "loadFailed": "Couldn’t load working hours",
+      "daysRequired": "Choose at least one day",
+      "timeRequired": "Enter both times",
+      "endBeforeStart": "The end must be after the start",
+      "weekday": {
+        "1": "Mon",
+        "2": "Tue",
+        "3": "Wed",
+        "4": "Thu",
+        "5": "Fri",
+        "6": "Sat",
+        "7": "Sun"
+      }
+    },
     "push": {
       "title": "Push notifications",
       "description": "System notifications on this device, even with the tab closed.",

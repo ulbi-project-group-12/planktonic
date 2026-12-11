@@ -1,0 +1,158 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+import type { SearchMessagesResponse } from '@app/contracts';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { SearchResults } from './search-results';
+
+const SLUG = 'acme';
+const URL_PATTERN = `*/api/workspaces/${SLUG}/search/messages`;
+
+function hit(index: number, text = `deploy note ${String(index)}`) {
+  return {
+    id: `0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a${String(index).padStart(2, '0')}`,
+    seq: String(index),
+    channel: {
+      id: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00',
+      name: 'general',
+      type: 'PUBLIC' as const,
+      projectKey: 'WEB',
+    },
+    author: { id: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4c00', name: 'Ada' },
+    createdAt: '2026-12-10T10:00:00.000Z',
+    editedAt: null,
+    text,
+    fragments: [{ text, match: false }],
+  };
+}
+
+function page(body: Partial<SearchMessagesResponse>): SearchMessagesResponse {
+  return { items: [], nextCursor: null, approximate: false, ...body };
+}
+
+describe('SearchResults', () => {
+  it('asks for a query before searching and sends no request', () => {
+    const request = vi.fn();
+    server.use(
+      http.get(URL_PATTERN, () => {
+        request();
+        return HttpResponse.json(page({}));
+      }),
+    );
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="" />);
+    expect(screen.getByText(/Type a query/)).toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('shows author, channel and text of each hit, the text as plain text', async () => {
+    const script = '<script>alert(1)</script> <img src=x onerror=alert(2)>';
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(1, script)] }))));
+    const { container } = renderWithApi(<SearchResults workspaceSlug={SLUG} q="alert" />);
+
+    expect(await screen.findByText(script)).toBeInTheDocument();
+    expect(container.querySelector('script, img')).toBeNull();
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '#general' })).toHaveAttribute(
+      'href',
+      '/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00',
+    );
+  });
+
+  it('highlights the matched words in <mark>, keeping markup in the text as text (UL-365)', async () => {
+    const fragments = [
+      { text: '<script>alert(1)</script> ', match: false },
+      { text: 'deploy', match: true },
+      { text: ' <b>now</b>', match: false },
+    ];
+    const text = fragments.map((fragment) => fragment.text).join('');
+    server.use(
+      http.get(URL_PATTERN, () =>
+        HttpResponse.json(page({ items: [{ ...hit(1, text), fragments }] })),
+      ),
+    );
+    const { container } = renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+
+    const mark = await screen.findByText('deploy');
+    expect(mark.tagName).toBe('MARK');
+    expect(container.querySelectorAll('mark')).toHaveLength(1);
+    expect(container.querySelector('script, b')).toBeNull();
+    expect(mark.parentElement).toHaveTextContent(text);
+  });
+
+  it('links each hit to the message in its channel (UL-366)', async () => {
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(7)] }))));
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+    expect(await screen.findByRole('link', { name: 'Open in channel' })).toHaveAttribute(
+      'href',
+      '/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00?aroundSeq=7',
+    );
+  });
+
+  it('sends the query as it was typed', async () => {
+    let q: string | null = null;
+    server.use(
+      http.get(URL_PATTERN, ({ request }) => {
+        q = new URL(request.url).searchParams.get('q');
+        return HttpResponse.json(page({}));
+      }),
+    );
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q={'"deploy" -staging & co'} />);
+    await waitFor(() => {
+      expect(q).toBe('"deploy" -staging & co');
+    });
+  });
+
+  it('says nothing was found for an empty answer', async () => {
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({}))));
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="и the" />);
+    expect(await screen.findByText(/Nothing found for “и the”/)).toBeInTheDocument();
+  });
+
+  it('says the hits are approximate when the server says so', async () => {
+    server.use(
+      http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(1)], approximate: true }))),
+    );
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="deplo" />);
+    expect(await screen.findByText(/Showing similar messages/)).toBeInTheDocument();
+  });
+
+  it('shows an error with a retry', async () => {
+    server.use(
+      http.get(URL_PATTERN, () =>
+        HttpResponse.json(
+          { statusCode: 500, code: 'server.internal', message: 'Internal server error' },
+          { status: 500 },
+        ),
+      ),
+    );
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('loads the next page with the cursor of the previous one', async () => {
+    const cursors: (string | null)[] = [];
+    server.use(
+      http.get(URL_PATTERN, ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor');
+        cursors.push(cursor);
+        return HttpResponse.json(
+          cursor === null
+            ? page({ items: [hit(1)], nextCursor: 'next-1' })
+            : page({ items: [hit(2)] }),
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+
+    await user.click(await screen.findByRole('button', { name: 'Show more' }));
+
+    expect(await screen.findByText('deploy note 2')).toBeInTheDocument();
+    expect(screen.getByText('deploy note 1')).toBeInTheDocument();
+    expect(cursors).toEqual([null, 'next-1']);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+});

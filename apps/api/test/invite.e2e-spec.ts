@@ -5,11 +5,13 @@ import { Test } from '@nestjs/testing';
 import { expect, it, vi } from 'vitest';
 import { AccessRepository } from '../src/core/access/access.repository.js';
 import { AccessService } from '../src/core/access/access.service.js';
+import { PresenceService } from '../src/core/realtime/presence/presence.service.js';
 import { RealtimePublisher } from '../src/core/realtime/realtime-publisher.js';
 import { InviteController } from '../src/modules/workspace/invite.controller.js';
 import { WorkspaceController } from '../src/modules/workspace/workspace.controller.js';
 import { WorkspaceRepository } from '../src/modules/workspace/workspace.repository.js';
 import { WorkspaceService } from '../src/modules/workspace/workspace.service.js';
+import { VoiceRoomsService } from '../src/modules/voice/voice-rooms.service.js';
 import { SettingsService } from '../src/core/settings/settings.service.js';
 import { settingsStub } from '../src/core/settings/settings.testing.js';
 
@@ -28,6 +30,8 @@ it('rejects member creation and lets an owner create a link that can be previewe
       { provide: SettingsService, useValue: settingsStub() },
       WorkspaceService,
       { provide: RealtimePublisher, useValue: { publish: vi.fn(), publishToChannel: vi.fn() } },
+      { provide: VoiceRoomsService, useValue: { removeFromRooms: vi.fn() } },
+      { provide: PresenceService, useValue: { online: vi.fn() } },
       { provide: AccessRepository, useValue: { findWorkspaceRole } },
       {
         provide: WorkspaceRepository,

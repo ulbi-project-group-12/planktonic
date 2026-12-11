@@ -7,6 +7,13 @@ describe('routes', () => {
     expect(routes.workspaceCreate()).toBe('/workspaces/create');
   });
 
+  it('keeps the search query in the address', () => {
+    expect(routes.workspaceSearch('my-team')).toBe('/workspaces/my-team/search');
+    const address = routes.workspaceSearch('my-team', 'деплой "v2" & co');
+    expect(address.startsWith('/workspaces/my-team/search?')).toBe(true);
+    expect(new URL(address, 'https://x.invalid').searchParams.get('q')).toBe('деплой "v2" & co');
+  });
+
   it('builds project addresses by key', () => {
     expect(routes.project('my-team', 'WEB')).toBe('/workspaces/my-team/projects/WEB');
     expect(routes.projectMembers('my-team', 'WEB')).toBe(
@@ -48,6 +55,7 @@ describe('routes', () => {
     const base = '/workspaces/my-team/channels/c1';
     expect(routes.channel('my-team', 'c1')).toBe(base);
     expect(routes.channel('my-team', 'c1', { message: 'm1' })).toBe(`${base}?message=m1`);
+    expect(routes.channel('my-team', 'c1', { aroundSeq: '42' })).toBe(`${base}?aroundSeq=42`);
     expect(routes.channel('my-team', 'c1', { thread: 't1' })).toBe(`${base}?thread=t1`);
     expect(routes.channel('my-team', 'c1', { message: 'm1', thread: 't1' })).toBe(
       `${base}?message=m1&thread=t1`,

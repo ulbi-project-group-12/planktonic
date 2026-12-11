@@ -66,6 +66,9 @@ services:
       # upgraded WebSocket is not subject to it. On shutdown, in-flight requests get 30 s.
       - --entrypoints.web.transport.respondingtimeouts.idletimeout=180s
       - --entrypoints.web.transport.lifecycle.gracetimeout=30s
+      # A request body may take 5 minutes to arrive (Traefik's default is 60 s): a 25 MiB upload to
+      # the S3 route over a slow line (UL-274). Keep in sync with compose.prod.server.yml.
+      - --entrypoints.web.transport.respondingtimeouts.readtimeout=300s
       # Internal entrypoint, never published: /ping for the healthcheck and /metrics for
       # Prometheus (UL-171).
       - --entrypoints.internal.address=:8082
@@ -85,6 +88,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - edge
+      # Only Traefik and SeaweedFS: Traefik reaches the S3 gateway there (UL-274).
+      - s3
     healthcheck:
       # busybox wget ships in the image.
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8082/ping']
@@ -157,6 +162,8 @@ services:
     environment: &api-environment
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
+      # Behind this stack's Traefik: one proxy on the Docker network names the visitor. On the
+      # server compose.prod.server.yml adds the edge and Cloudflare (UL-476).
       API_BEHIND_TRAEFIK: 'true'
       # Prometheus scrapes this listener inside the `metrics` network; the port is not published.
       # Explicitly on: the api itself defaults to off, and the observability overlay needs it.
@@ -178,6 +185,11 @@ services:
       # Production needs APP_PUBLIC_URL set for the flow to start (validated at boot).
       GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
       GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      # GitHub sign-in from the native apps (UL-495): the app's redirect (custom scheme or
+      # universal link). A custom scheme needs its own OAuth App pair in the NATIVE_ variables.
+      GITHUB_OAUTH_NATIVE_REDIRECT_URI: ${GITHUB_OAUTH_NATIVE_REDIRECT_URI:-}
+      GITHUB_OAUTH_NATIVE_CLIENT_ID: ${GITHUB_OAUTH_NATIVE_CLIENT_ID:-}
+      GITHUB_OAUTH_NATIVE_CLIENT_SECRET: ${GITHUB_OAUTH_NATIVE_CLIENT_SECRET:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`
@@ -195,7 +207,24 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
-      # S3_* (endpoint http://seaweedfs:8333) join here with the files feature in Phase 7.
+      # Voice rooms (UL-441): the LiveKit server the clients connect to, the key pair that signs
+      # join tokens and the room prefix (one per stack on a shared server). All four or none;
+      # empty turns voice off (POST …/voice/token answers 503).
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-}
+      # Object storage (UL-260): the api calls the gateway on `data`; the browser uploads and
+      # downloads through S3_PUBLIC_ENDPOINT, which every presigned link is signed for. It is
+      # the S3 route below, https://<S3_HOST> (UL-274): the same scheme and host the browser
+      # uses, or every signature fails.
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?set S3_PUBLIC_ENDPOINT}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      S3_FORCE_PATH_STYLE: 'true'
     depends_on:
       postgres:
         condition: service_healthy
@@ -373,12 +402,22 @@ services:
           memory: 384M
 
   # S3-compatible object storage: SeaweedFS runs master, volume, filer and the S3 gateway in one
-  # container (`server -s3`), same image as compose.yaml. Nothing reads it before Phase 7; that
-  # phase also decides how browsers reach presigned URLs (a Traefik route or a proxy in the api).
+  # container (`server -s3`), same image as compose.yaml.
+  #
+  # Browsers reach presigned URLs through a Traefik route on its own host, S3_HOST, to the S3
+  # gateway's port 8333 only (UL-274). A host, not a path prefix: SigV4 signs the Host and the
+  # path, so nothing on the way may rewrite them. The master, filer and volume ports have no
+  # authentication, so seaweedfs is never on `edge`: Traefik reaches it on `s3`, a network of the
+  # two of them, and routes 8333 alone. Without a valid signature the gateway answers 403.
+  #
+  # CORS: only the app's origin, S3_ALLOWED_ORIGINS, may call the gateway from a page; a preflight
+  # from any other origin gets no Access-Control-Allow-Origin. Every method still needs a signed URL.
   seaweedfs:
     <<: *defaults
     image: chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8 # built 2026-10-26
-    command: server -s3 -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0
+    command: >-
+      server -s3 -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0
+      -s3.allowedOrigins=${S3_ALLOWED_ORIGINS:?set S3_ALLOWED_ORIGINS}
     environment:
       # The S3 admin identity: with it set, the gateway refuses anonymous requests.
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
@@ -387,6 +426,14 @@ services:
       - s3data:/data
     networks:
       - data
+      - s3
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.s3.rule=Host(`${S3_HOST:?set S3_HOST}`)
+      - traefik.http.routers.s3.entrypoints=web
+      - traefik.http.services.s3.loadbalancer.server.port=8333
+      # Traefik's default network is `edge`; seaweedfs is reachable only on `s3`.
+      - traefik.docker.network=${COMPOSE_PROJECT_NAME}_s3
     healthcheck:
       # busybox wget ships in the image.
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8333/healthz']
@@ -433,6 +480,17 @@ services:
           echo "s3-init: bucket $${S3_BUCKET} is missing after create" >&2
           exit 1
         fi
+        # Upload objects (uploads/, UL-261) are copied to the served key by `complete` and then
+        # deleted, best effort; whatever is left expires after a day. A server-side copy writes new
+        # chunks without the TTL, so served files never expire. Idempotent.
+        uploads="/buckets/$${S3_BUCKET}/uploads/"
+        echo "fs.configure -locationPrefix=$${uploads} -ttl=1d -apply" |
+          weed shell -master=seaweedfs:9333 >/dev/null
+        if ! echo fs.configure | weed shell -master=seaweedfs:9333 2>/dev/null |
+          grep -Fq -- "$${uploads}"; then
+          echo "s3-init: the TTL rule for $${uploads} is missing" >&2
+          exit 1
+        fi
         echo "s3-init: ready"
     restart: 'no'
 
@@ -442,6 +500,10 @@ networks:
   # Postgres, Redis, S3 and their clients. `internal`: no route to or from the outside, and
   # nothing on it publishes a port.
   data:
+    internal: true
+  # Traefik and SeaweedFS only (UL-274): the route to the S3 gateway. `internal` like `data`;
+  # the web and the api are not on it, so they never see SeaweedFS's unauthenticated ports.
+  s3:
     internal: true
 
 volumes:

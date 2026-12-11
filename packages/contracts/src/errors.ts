@@ -99,6 +99,13 @@ export const ERROR_MESSAGES = {
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
+  // "Do not disturb" for a period (UL-351).
+  'dnd.until_in_past': 'Must be in the future',
+  'dnd.until_too_far': 'Must be at most 7 days ahead',
+  'dnd.until_not_allowed': 'Only allowed with preset "until"',
+  // Working hours (UL-352).
+  'work_hours.days_repeated': 'Days must not repeat',
+  'work_hours.end_before_start': 'The end must be after the start',
   // Platform admin (ADR-0007).
   'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
   'platform.admin_has_no_workspace_roles':
@@ -144,6 +151,11 @@ export const ERROR_MESSAGES = {
   'task.column_not_in_project': 'The column does not belong to the project of the task',
   'task.assignee_not_member': 'The assignee must be a member of the project',
 
+  'decision.not_found': 'Decision not found',
+  'decision.read_forbidden': 'Decision read forbidden',
+  'decision.write_forbidden': 'Decision write forbidden',
+  'decision.source_message_forbidden': 'A decision cannot be saved from this message',
+
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
   'channel.not_found': 'Channel not found',
@@ -165,8 +177,21 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'message.attachment_invalid':
+    'A file cannot be attached: it is not yours, not uploaded, from another channel or already sent',
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
+
+  'file.not_found': 'File not found',
+  'file.too_large': 'Files may be at most {maximum} bytes',
+  'file.upload_forbidden': 'File upload to this channel is forbidden',
+  'file.not_uploaded': 'The file has not been uploaded yet',
+  'file.size_mismatch': 'The uploaded file does not match its declared size',
+  'file.rejected': 'The file was rejected',
+  'file.download_forbidden': 'You may not download this file',
+  'file.type_not_allowed': 'Files of this type cannot be uploaded',
+  'file.type_mismatch': 'The file content does not match its type',
+  'file.completing': 'The file is being checked by another request; try again shortly',
 
   'thread.nested_reply': 'A thread reply cannot have replies of its own',
 
@@ -178,6 +203,9 @@ export const ERROR_MESSAGES = {
   'invite.list_forbidden': 'Invitation list forbidden',
   'invite.revoke_forbidden': 'Invitation revocation forbidden',
   'invite.accept_forbidden': 'Invitation acceptance forbidden',
+
+  'voice.unavailable': 'Voice rooms are unavailable',
+  'voice.channel_archived': 'The channel is archived: its voice room is closed',
 } as const satisfies Record<string, string>;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
