@@ -4,11 +4,15 @@ import { ConfigService } from '@nestjs/config';
 import {
   type CreateUploadUrlBody,
   FILE_MAX_SIZE_BYTES,
+  FILE_SIGN_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
+  type FileDownloadQuery,
   type FileDownloadResponse,
   type FileResponse,
-  isInlineFileType,
   isAllowedFileType,
+  isInlineFileType,
+  type SignedFile,
+  type SignFilesResponse,
   type UploadUrlResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -17,8 +21,8 @@ import { apiError } from '../../core/errors/api-error.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { StorageService } from '../../core/storage/storage.service.js';
 import { canonicalType, SNIFF_BYTES, sniffFileType } from './file-sniffer.js';
-import { isImage } from './image-previews.js';
-import { type FileRow, FilesRepository } from './files.repository.js';
+import { isImage, previewKeyOf } from './image-previews.js';
+import { type DownloadTargetRow, type FileRow, FilesRepository } from './files.repository.js';
 
 function toResponse(row: FileRow): FileResponse {
   return {
@@ -39,6 +43,16 @@ function toResponse(row: FileRow): FileResponse {
  */
 export function storageKeyOf(workspaceId: string, channelId: string, fileId: string): string {
   return `ws/${workspaceId}/ch/${channelId}/${fileId}/${randomBytes(16).toString('base64url')}`;
+}
+
+// Where the preview worker stores a preview (UL-266); the feed signs the same keys (UL-265).
+export { previewKeyOf };
+
+/** An attached, READY file of a live message: the only kind a download or a batch link serves. */
+function isServable(
+  file: DownloadTargetRow | null | undefined,
+): file is DownloadTargetRow & { message: { channelId: string; deletedAt: null } } {
+  return file?.message != null && file.status === 'READY' && file.message.deletedAt === null;
 }
 
 function tooLarge() {
@@ -176,27 +190,95 @@ export class FilesService {
    * attachments come with phase 8. Raster images may open inline, anything else (SVG included)
    * is sent as an attachment, with the type the api checked.
    */
-  async download(userId: string, fileId: string): Promise<FileDownloadResponse> {
+  async download(
+    userId: string,
+    fileId: string,
+    as?: FileDownloadQuery['as'],
+  ): Promise<FileDownloadResponse> {
     const file = await this.repository.findDownloadTarget(fileId);
     if (file?.message == null) throw apiError(404, 'file.not_found');
     const channelId = file.message.channelId;
     if (!(await this.access.can({ id: userId }, 'channel.read', { channelId }))) {
       throw apiError(403, 'file.download_forbidden');
     }
-    if (file.status !== 'READY' || file.message.deletedAt !== null) {
-      throw apiError(404, 'file.not_found');
-    }
+    if (!isServable(file)) throw apiError(404, 'file.not_found');
 
-    // FILE_DOWNLOAD_URL_TTL_SECONDS: the contracts' 120 s unless the environment shortens it.
+    // FILE_DOWNLOAD_URL_TTL_SECONDS: the contracts' 120 s unless the environment shortens it (UL-273).
     const ttl = this.config.get('FILE_DOWNLOAD_URL_TTL_SECONDS', { infer: true });
     const expiresAt = new Date(Date.now() + ttl * 1000);
-    const url = await this.storage.presignGet({
+    const url = await this.signOriginal(file, ttl, as === 'attachment');
+    return { url, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * Links for many files at once (UL-265, architecture §9 "Files"), for the images of a feed page.
+   * The same rule as `download`, applied to the batch without N+1: one query for the files with
+   * their messages, one look-up of the channels the caller may read (ADR-0002 §4), then signing,
+   * which is local. A file the caller may not have is `unavailable`, like a missing one: the
+   * answer never tells whether a foreign id exists, and one bad id does not fail the others.
+   */
+  async sign(userId: string, ids: readonly string[]): Promise<SignFilesResponse> {
+    const unique = [...new Set(ids)];
+    const files = new Map(
+      (await this.repository.findDownloadTargets(unique)).map((file) => [file.id, file]),
+    );
+    const servable = [...files.values()].filter(isServable);
+    const readable =
+      servable.length === 0
+        ? new Set<string>()
+        : new Set(await this.access.listAllReadableChannelIds({ id: userId }));
+
+    const expiresAt = new Date(Date.now() + FILE_SIGN_URL_TTL_SECONDS * 1000);
+    const signed = await Promise.all(
+      unique.map(async (id): Promise<SignedFile> => {
+        const file = files.get(id);
+        if (!isServable(file) || !readable.has(file.message.channelId)) {
+          return { id, status: 'unavailable' };
+        }
+        return { id, status: 'signed', ...(await this.signWithPreviews(file)) };
+      }),
+    );
+    return { files: signed, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * The original: inline for a raster image unless `forceAttachment` (UL-269), an attachment
+   * otherwise, with the checked type.
+   */
+  private signOriginal(file: FileRow, expiresIn: number, forceAttachment = false): Promise<string> {
+    return this.storage.presignGet({
       key: file.storageKey,
-      expiresIn: ttl,
+      expiresIn,
       downloadName: file.name,
-      disposition: isInlineFileType(file.mime) ? 'inline' : 'attachment',
+      disposition: !forceAttachment && isInlineFileType(file.mime) ? 'inline' : 'attachment',
       contentType: file.mime,
     });
-    return { url, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * The original and, for a raster image, its two previews: the worker's webp files once it
+   * recorded the image's size (UL-266), the original itself until then.
+   */
+  private async signWithPreviews(
+    file: DownloadTargetRow,
+  ): Promise<{ url: string; thumbUrl: string | null; previewUrl: string | null }> {
+    const expiresIn = FILE_SIGN_URL_TTL_SECONDS;
+    const url = await this.signOriginal(file, expiresIn);
+    if (!isInlineFileType(file.mime)) return { url, thumbUrl: null, previewUrl: null };
+    if (file.width === null) return { url, thumbUrl: url, previewUrl: url };
+
+    const preview = (variant: 'thumb_320' | 'preview_1280') =>
+      this.storage.presignGet({
+        key: previewKeyOf(file.storageKey, variant),
+        expiresIn,
+        downloadName: file.name.replace(/\.[^.]*$/, '') + '.webp',
+        disposition: 'inline',
+        contentType: 'image/webp',
+      });
+    const [thumbUrl, previewUrl] = await Promise.all([
+      preview('thumb_320'),
+      preview('preview_1280'),
+    ]);
+    return { url, thumbUrl, previewUrl };
   }
 }

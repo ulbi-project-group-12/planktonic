@@ -15,6 +15,9 @@ export interface FileRow {
   createdAt: Date;
   /** Set by `complete`; for an image still PENDING it means "waiting for its previews". */
   completedAt: Date | null;
+  /** An image's upright size, set by the preview worker with READY (UL-266); null otherwise. */
+  width: number | null;
+  height: number | null;
 }
 
 const fileSelect = {
@@ -29,12 +32,19 @@ const fileSelect = {
   status: true,
   createdAt: true,
   completedAt: true,
+  width: true,
+  height: true,
 } as const;
 
 /** A file with the message it is attached to: what a download checks (UL-264). */
 export interface DownloadTargetRow extends FileRow {
   message: { channelId: string; deletedAt: Date | null } | null;
 }
+
+const downloadTargetSelect = {
+  ...fileSelect,
+  attachment: { select: { message: { select: { channelId: true, deletedAt: true } } } },
+} as const;
 
 export interface NewFile {
   id: string;
@@ -71,16 +81,25 @@ export class FilesRepository {
 
   /** The file and the message that owns it; `message` is null for a file not attached to one. */
   async findDownloadTarget(id: string): Promise<DownloadTargetRow | null> {
-    const row = await this.prisma.file.findUnique({
-      where: { id },
-      select: {
-        ...fileSelect,
-        attachment: { select: { message: { select: { channelId: true, deletedAt: true } } } },
-      },
-    });
+    const row = await this.prisma.file.findUnique({ where: { id }, select: downloadTargetSelect });
     if (row === null) return null;
     const { attachment, ...file } = row;
     return { ...file, message: attachment?.message ?? null };
+  }
+
+  /**
+   * The same for many files in one query (UL-265): the number of queries does not grow with the
+   * number of ids. Missing ids are simply absent from the result.
+   */
+  async findDownloadTargets(ids: readonly string[]): Promise<DownloadTargetRow[]> {
+    const rows = await this.prisma.file.findMany({
+      where: { id: { in: [...ids] } },
+      select: downloadTargetSelect,
+    });
+    return rows.map(({ attachment, ...file }) => ({
+      ...file,
+      message: attachment?.message ?? null,
+    }));
   }
 
   /**
@@ -134,6 +153,22 @@ export class FilesRepository {
       data: { status: 'READY', width, height },
     });
     return count === 1;
+  }
+
+  /**
+   * The live message a file is attached to (UL-268), or null: not attached yet, attached to a
+   * task, or its message deleted. The worker announces a ready image to that message's channel.
+   */
+  async findLiveMessageOf(
+    fileId: string,
+  ): Promise<{ messageId: string; channelId: string } | null> {
+    const attachment = await this.prisma.attachment.findUnique({
+      where: { fileId },
+      select: { message: { select: { id: true, channelId: true, deletedAt: true } } },
+    });
+    const message = attachment?.message;
+    if (message?.deletedAt !== null) return null;
+    return { messageId: message.id, channelId: message.channelId };
   }
 
   /** An image the worker cannot decode, or one with too many pixels (UL-266). */

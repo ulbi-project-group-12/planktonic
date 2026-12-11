@@ -34,9 +34,9 @@ async function ready(): Promise<INestApplication> {
   return api;
 }
 
-async function download(fileId: string, userId?: string): Promise<Response> {
+async function download(fileId: string, userId?: string, query = ''): Promise<Response> {
   const api = app();
-  return fetch(`${await api.getUrl()}/api/files/${fileId}/download`, {
+  return fetch(`${await api.getUrl()}/api/files/${fileId}/download${query}`, {
     headers: { authorization: await authorization(api, userId) },
   });
 }
@@ -164,6 +164,22 @@ describe('GET /files/:fileId/download', () => {
     expect(object.status).toBe(200);
     expect(object.headers.get('content-disposition')).toMatch(/^inline;/);
     expect(object.headers.get('content-type')).toBe('image/png');
+  });
+
+  it('sends a raster image as an attachment with ?as=attachment (UL-269)', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const file = await storedFile(channelId, {
+      name: 'cat.png',
+      mime: 'image/png',
+      body: '\u0089PNG',
+    });
+
+    const link = await linkOf(await download(file.id, undefined, '?as=attachment'));
+    const object = await fetch(link.url);
+    expect(object.status).toBe(200);
+    expect(object.headers.get('content-disposition')).toMatch(/^attachment;/);
+
+    expect((await download(file.id, undefined, '?as=inline')).status).toBe(400);
   });
 
   it('sends an SVG as an attachment, never inline', async () => {

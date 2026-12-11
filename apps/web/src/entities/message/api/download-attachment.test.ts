@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type DownloadEnvironment, downloadAttachment } from './download-attachment';
+import {
+  type DownloadEnvironment,
+  downloadAttachment,
+  downloadOriginal,
+} from './download-attachment';
 
 const FILE = '019a8f00-0000-7000-8000-000000000401';
 
@@ -58,5 +62,15 @@ describe('downloadAttachment (UL-264)', () => {
     );
     expect(tab.close).toHaveBeenCalled();
     expect(env.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('downloadOriginal (UL-269)', () => {
+  it('asks for an attachment link even for an image and follows it in place', async () => {
+    const env = environment();
+    await downloadOriginal(FILE, env);
+    expect(env.fetchLink).toHaveBeenCalledWith(FILE, 'attachment');
+    expect(env.navigate).toHaveBeenCalledWith('https://files.example.test/signed');
+    expect(env.openTab).not.toHaveBeenCalled();
   });
 });

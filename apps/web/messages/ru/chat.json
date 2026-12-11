@@ -54,7 +54,13 @@
       "invalidResponse": "сервер прислал неожиданный ответ"
     },
     "attachments": "Файлы",
-    "download": "Скачать {name}"
+    "download": "Скачать {name}",
+    "openImage": "Открыть изображение {name}",
+    "imageProcessing": "Готовим превью…",
+    "imageUnavailable": "Изображение {name} недоступно",
+    "downloadOriginal": "Скачать оригинал",
+    "closeImage": "Закрыть",
+    "imageLoadFailed": "Не удалось загрузить изображение. Оригинал можно скачать."
   },
   "composer": {
     "form": "Отправить сообщение",
