@@ -13,6 +13,7 @@ import {
   updateMessageReactions,
   useToggleReaction,
 } from './reactions';
+import { unreadWindowKey } from './unread-window';
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
 const ROUTE = '*/api/channels/:channelId/messages/:messageId/reactions/:emoji';
@@ -77,6 +78,27 @@ describe('updateMessageReactions', () => {
     expect(data?.pages[0]?.messages[0]).toBe(other);
     expect(data?.pages[1]?.messages[0]?.reactions).toEqual([{ emoji: '👍', count: 1, mine: true }]);
     expect(data?.pageParams).toEqual([null, { beforeSeq: '2' }]);
+  });
+});
+
+describe('updateMessageReactions in an unread window (UL-229)', () => {
+  it('rewrites the copy the unread window shows as well', () => {
+    const queryClient = seed([]);
+    const windowKey = unreadWindowKey(CHANNEL, '1');
+    queryClient.setQueryData(windowKey, {
+      pages: [{ messages: [msg(1)], hasMore: false }],
+      pageParams: [{ aroundSeq: '1' }],
+    });
+
+    updateMessageReactions(queryClient, CHANNEL, msg(1).id, () => [
+      { emoji: '👍', count: 1, mine: true },
+    ]);
+
+    const window = queryClient.getQueryData<Feed>(windowKey);
+    expect(window?.pages[0]?.messages[0]?.reactions).toEqual([
+      { emoji: '👍', count: 1, mine: true },
+    ]);
+    expect(window?.pageParams).toEqual([{ aroundSeq: '1' }]);
   });
 });
 
@@ -195,6 +217,53 @@ describe('useToggleReaction (UL-246)', () => {
     expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '🚀', count: 1, mine: true }]);
   });
 
+  it('ends where it began when a quick put and take-back both fail', async () => {
+    const before = [{ emoji: '🎉', count: 1, mine: false }];
+    const message = msg(1, before);
+    const queryClient = seed([message]);
+    const fail = () =>
+      HttpResponse.json({ statusCode: 500, code: 'internal', message: 'x' }, { status: 500 });
+    server.use(http.put(ROUTE, fail), http.delete(ROUTE, fail));
+    const { result } = renderToggle(queryClient);
+
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: false });
+    });
+
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(chipsOf(queryClient, message.id)).toEqual(before);
+  });
+
+  it('keeps a put that went through when the take-back after it fails', async () => {
+    const message = msg(1);
+    const queryClient = seed([message]);
+    server.use(
+      http.put(ROUTE, () =>
+        HttpResponse.json({
+          messageId: message.id,
+          reactions: [{ emoji: '👍', count: 1, mine: true }],
+        }),
+      ),
+      http.delete(ROUTE, () =>
+        HttpResponse.json({ statusCode: 500, code: 'internal', message: 'x' }, { status: 500 }),
+      ),
+    );
+    const { result } = renderToggle(queryClient);
+
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: false });
+    });
+
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 1, mine: true }]);
+  });
+
   it('sends a quick put and take-back in that order, ending where the chip shows', async () => {
     const message = msg(1);
     const queryClient = seed([message]);
@@ -238,10 +307,17 @@ function changed(
     actorId?: string;
     emoji: string;
     added: boolean;
+    actorReacted?: boolean;
     reactions: { emoji: string; count: number }[];
   },
 ) {
-  return { channelId: CHANNEL, messageId, actorId: OTHER, ...fields };
+  return {
+    channelId: CHANNEL,
+    messageId,
+    actorId: OTHER,
+    actorReacted: fields.added,
+    ...fields,
+  };
 }
 
 describe('applyReactionChangedEvent (UL-247)', () => {
@@ -308,6 +384,27 @@ describe('applyReactionChangedEvent (UL-247)', () => {
     );
 
     expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+  });
+
+  it('takes the reader’s own mark from actorReacted, not from the operation', () => {
+    // Another tab of the reader took 👍 back and someone else put it before the counts were read.
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const queryClient = seed([message]);
+
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      changed(message.id, {
+        actorId: ME,
+        emoji: '👍',
+        added: true,
+        actorReacted: false,
+        reactions: [{ emoji: '👍', count: 1 }],
+      }),
+      ME,
+    );
+
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 1, mine: false }]);
   });
 
   it('ignores a malformed payload and another channel’s event', () => {
@@ -441,6 +538,41 @@ describe('a reaction:changed during the reader’s own toggle', () => {
       queryClient,
       CHANNEL,
       changed(message.id, { emoji: '👍', added: true, reactions: [{ emoji: '👍', count: 3 }] }),
+      ME,
+    );
+    release(undefined);
+
+    await waitFor(() => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: messagesQueryKey(CHANNEL) });
+    });
+  });
+
+  it('reads the feed again when the toggle then fails', async () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const queryClient = seed([message]);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { promise: answer, resolve: release } = Promise.withResolvers<undefined>();
+    server.use(
+      http.put(ROUTE, async () => {
+        await answer;
+        return HttpResponse.json(
+          { statusCode: 500, code: 'internal', message: 'x' },
+          { status: 500 },
+        );
+      }),
+    );
+    const { result } = renderToggle(queryClient);
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+    });
+    await waitFor(() => {
+      expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+    });
+
+    applyReactionChangedEvent(
+      queryClient,
+      CHANNEL,
+      changed(message.id, { emoji: '👍', added: true, reactions: [{ emoji: '👍', count: 2 }] }),
       ME,
     );
     release(undefined);

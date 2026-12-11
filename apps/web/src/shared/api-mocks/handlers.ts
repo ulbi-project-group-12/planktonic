@@ -2284,6 +2284,16 @@ function createMessageHandlers(
           const { channelId, messageId, emoji } = parsedParams.data;
           const channel = channels.get(channelId);
           if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+          // A PRIVATE channel is read by its members only, as the server's ACL says. A channel with
+          // no roster yet has only its creator, the current user.
+          const roster = rosters.get(channelId);
+          if (
+            channel.type === 'PRIVATE' &&
+            roster !== undefined &&
+            !roster.some(({ userId }) => userId === currentUser.id)
+          ) {
+            return channelNotFound();
+          }
           const message = (messagesByChannel.get(channelId) ?? []).find(
             (item) => item.id === messageId,
           );

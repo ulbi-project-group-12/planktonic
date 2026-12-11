@@ -983,7 +983,7 @@ export function ChannelMessages({
       <ReactionPicker
         isShown={reactingTo !== null}
         mine={
-          confirmed
+          (inUnreadWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed)
             .find((message) => message.id === reactingTo)
             ?.reactions?.filter((chip) => chip.mine)
             .map((chip) => chip.emoji) ?? []

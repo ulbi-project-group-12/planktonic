@@ -22,7 +22,16 @@ function isSingleEmoji(value: string): boolean {
       rgiEmoji = null;
     }
   }
-  return rgiEmoji === null ? !/[\p{L}\p{N}\s]/u.test(value) : rgiEmoji.test(value);
+  return rgiEmoji === null ? looksLikeEmoji(value) : rgiEmoji.test(value);
+}
+
+/**
+ * The check without the `v` flag: a keycap (`1️⃣`, `#️⃣`) is an emoji built on a digit or a symbol,
+ * so it is let through before the ban on letters, digits and spaces. Exported for its tests only.
+ */
+export function looksLikeEmoji(value: string): boolean {
+  if (/^[0-9#*]\uFE0F\u20E3$/u.test(value)) return true;
+  return !/[\p{L}\p{N}\s]/u.test(value);
 }
 
 /** Longest emoji string accepted, in UTF-16 units: the longest ZWJ family sequences fit with room. */

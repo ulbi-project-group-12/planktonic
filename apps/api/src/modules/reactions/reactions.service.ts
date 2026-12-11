@@ -80,6 +80,9 @@ export class ReactionsService {
       actorId: actorId.toLowerCase(),
       emoji,
       added,
+      // From the same read as the counts, not from `added`: a later take-back by another tab of
+      // the actor may already be in it, and a client sets its own `mine` from this.
+      actorReacted: summary.reactions.some((chip) => chip.emoji === emoji && chip.mine),
       reactions: summary.reactions.map(({ emoji: chip, count }) => ({ emoji: chip, count })),
     });
   }

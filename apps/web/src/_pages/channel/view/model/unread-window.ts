@@ -180,6 +180,17 @@ export function useUnreadWindowTarget(
   };
 }
 
+function keepWindowExtras(cached: MessageResponse, message: MessageResponse): MessageResponse {
+  let next = message;
+  if (next.tasks === undefined && cached.tasks !== undefined) {
+    next = { ...next, tasks: cached.tasks };
+  }
+  if (next.reactions === undefined && cached.reactions !== undefined && next.deletedAt === null) {
+    next = { ...next, reactions: cached.reactions };
+  }
+  return next;
+}
+
 /** Replaces `message` in a window page set; `keep` says whether a cached copy wins over it. */
 function patchPages(
   data: UnreadWindowData,
@@ -191,13 +202,10 @@ function patchPages(
     if (cached === undefined || keep(cached, message)) return page;
     return {
       ...page,
-      // A mutation answer carries no task plaques (UL-284): the cached ones stay.
+      // A mutation answer carries no task plaques (UL-284) or reaction chips (UL-246): the cached
+      // ones stay, except chips on a tombstone.
       messages: page.messages.map((item) =>
-        item.id === message.id
-          ? message.tasks === undefined && item.tasks !== undefined
-            ? { ...message, tasks: item.tasks }
-            : message
-          : item,
+        item.id === message.id ? keepWindowExtras(item, message) : item,
       ),
     };
   });

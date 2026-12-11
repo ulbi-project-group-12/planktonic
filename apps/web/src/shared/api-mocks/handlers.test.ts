@@ -1274,6 +1274,38 @@ it('lets the mock user leave a private channel once, like the api, but not a pub
   expect((await leave(general.id)).status).toBe(404);
 });
 
+it('answers 404 to reactions in a private channel the mock user has left (UL-246)', async () => {
+  await postWorkspace({ name: 'React Private Team', slug: 'react-private-team' });
+  await postProject('react-private-team', { name: 'Web', key: 'WEB' });
+  const base = 'http://api.example.invalid/api/workspaces/react-private-team';
+  const created = await fetch(`${base}/projects/WEB/channels`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'react-secret', type: 'PRIVATE' }),
+  });
+  const secret = ChannelResponseSchema.parse(await created.json());
+  const posted = await fetch(`http://api.example.invalid/api/channels/${secret.id}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientMsgId: uuidv7(), body: 'before leaving' }),
+  });
+  const message = (await posted.json()) as { id: string };
+  const react = (method: 'PUT' | 'DELETE') =>
+    fetch(
+      `http://api.example.invalid/api/channels/${secret.id}/messages/${message.id}/reactions/${encodeURIComponent('👍')}`,
+      { method },
+    );
+  expect((await react('PUT')).status).toBe(200);
+
+  expect((await fetch(`${base}/channels/${secret.id}/leave`, { method: 'POST' })).status).toBe(204);
+
+  for (const method of ['PUT', 'DELETE'] as const) {
+    const response = await react(method);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'channel.not_found' });
+  }
+});
+
 it('lets channel managers delete others’ messages only in channels they can read (UL-478)', async () => {
   await postWorkspace({ name: 'Moderation Team', slug: 'moderation-team' });
   await postProject('moderation-team', { name: 'Web', key: 'WEB' });

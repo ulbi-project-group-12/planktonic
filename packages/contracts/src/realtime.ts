@@ -230,8 +230,8 @@ export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
  *
  * It carries the message's full summary as counts, not a "+1": a client that missed an event is
  * corrected by the next one for that message. The summary has no `mine`, since the event goes to
- * every reader alike: a client keeps its own `mine` per chip and sets it for `emoji` only when
- * `actorId` is the reader (a change from another tab of theirs). A repeated put or a take-back of
+ * every reader alike: a client keeps its own `mine` per chip and sets it for `emoji` from
+ * `actorReacted` only when `actorId` is the reader (a change from another tab of theirs). A repeated put or a take-back of
  * a reaction that is not there changes nothing and sends nothing.
  */
 export const ReactionChangedEvent = z.object({
@@ -241,6 +241,12 @@ export const ReactionChangedEvent = z.object({
   emoji: ReactionEmoji,
   /** `true` for a put, `false` for a take-back. */
   added: z.boolean(),
+  /**
+   * Whether the actor has `emoji` on the message in `reactions`, read with the counts. A client
+   * sets its own `mine` for `emoji` from this, not from `added`: the actor's other tab may have
+   * changed it again before the counts were read.
+   */
+  actorReacted: z.boolean(),
   /** Every chip of the message after the change, in display order. */
   reactions: z.array(z.object({ emoji: ReactionEmoji, count: z.number().int().min(1) })),
 });

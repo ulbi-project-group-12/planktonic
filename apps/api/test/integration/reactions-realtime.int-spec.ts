@@ -48,8 +48,8 @@ describe('reaction:changed after commit, across instances', () => {
     await thereEvents.waitForCount(2);
     const base = { channelId, messageId: message.id, actorId: DEFAULT_AUTHOR_ID, emoji: '👍' };
     const expected = [
-      { ...base, added: true, reactions: [{ emoji: '👍', count: 1 }] },
-      { ...base, added: false, reactions: [] },
+      { ...base, added: true, actorReacted: true, reactions: [{ emoji: '👍', count: 1 }] },
+      { ...base, added: false, actorReacted: false, reactions: [] },
     ];
     expect(hereEvents.events).toEqual(expected);
     expect(thereEvents.events).toEqual(expected);

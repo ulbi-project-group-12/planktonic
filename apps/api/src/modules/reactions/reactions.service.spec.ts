@@ -141,8 +141,24 @@ describe('ReactionsService', () => {
         actorId: USER,
         emoji: '👍',
         added: true,
+        actorReacted: true,
         reactions: [{ emoji: '👍', count: 1 }],
       });
+    });
+
+    it("takes actorReacted from the counts' read, not from the operation", async () => {
+      // Another tab of the actor took 👍 back and someone else put it before the counts were read.
+      repository.summarize.mockResolvedValue(
+        new Map([[MESSAGE, [{ emoji: '👍', count: 1, mine: false }]]]),
+      );
+
+      await service.add(CHANNEL, MESSAGE, USER, '👍');
+
+      expect(publishToChannel).toHaveBeenCalledWith(
+        CHANNEL,
+        'reaction:changed',
+        expect.objectContaining({ added: true, actorReacted: false }),
+      );
     });
 
     it('announces a take-back', async () => {
@@ -156,6 +172,7 @@ describe('ReactionsService', () => {
         actorId: USER,
         emoji: '👍',
         added: false,
+        actorReacted: false,
         reactions: [],
       });
     });

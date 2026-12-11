@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MessageResponse } from './message.js';
-import { MessageReactionParams, MessageReactionsResponse, ReactionEmoji } from './reaction.js';
+import {
+  looksLikeEmoji,
+  MessageReactionParams,
+  MessageReactionsResponse,
+  ReactionEmoji,
+} from './reaction.js';
 import { REACTION_CHANGED_EVENT, ReactionChangedEvent } from './realtime.js';
 
 describe('ReactionEmoji', () => {
@@ -10,6 +15,20 @@ describe('ReactionEmoji', () => {
 
   it.each(['', 'a', ':+1:', '👍👍', '👍 ', ' 👍', '1', '<script>', 7])('rejects %j', (value) => {
     expect(ReactionEmoji.safeParse(value).success).toBe(false);
+  });
+
+  it.each(['1️⃣', '#️⃣', '*️⃣'])('accepts the keycap %s', (value) => {
+    expect(ReactionEmoji.safeParse(value).success).toBe(true);
+  });
+});
+
+describe('looksLikeEmoji (the check without the v flag)', () => {
+  it.each(['👍', '👍🏽', '❤️', '👩‍💻', '1️⃣', '#️⃣', '*️⃣'])('accepts %s', (value) => {
+    expect(looksLikeEmoji(value)).toBe(true);
+  });
+
+  it.each(['a', '1', '1️⃣1', '11️⃣', ':+1:', '👍 '])('rejects %j', (value) => {
+    expect(looksLikeEmoji(value)).toBe(false);
   });
 });
 
@@ -87,6 +106,7 @@ describe('ReactionChangedEvent (UL-247)', () => {
     actorId: '00000000-0000-7000-8000-000000000002',
     emoji: '👍',
     added: true,
+    actorReacted: true,
     reactions: [
       { emoji: '👍', count: 2 },
       { emoji: '🎉', count: 1 },
@@ -99,9 +119,10 @@ describe('ReactionChangedEvent (UL-247)', () => {
 
   it('carries the actor, the change and the full counts', () => {
     expect(ReactionChangedEvent.parse(event)).toEqual(event);
-    expect(ReactionChangedEvent.parse({ ...event, added: false, reactions: [] }).reactions).toEqual(
-      [],
-    );
+    expect(
+      ReactionChangedEvent.parse({ ...event, added: false, actorReacted: false, reactions: [] })
+        .reactions,
+    ).toEqual([]);
   });
 
   it('has no per-reader mine and rejects an empty chip', () => {
