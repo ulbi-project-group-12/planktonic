@@ -464,6 +464,14 @@ import type {
   PushUnsubscribe401,
   PushUnsubscribeRequest,
   RateLimitedResponse,
+  ReactionsAdd200,
+  ReactionsAdd400,
+  ReactionsAdd403,
+  ReactionsAdd404,
+  ReactionsRemove200,
+  ReactionsRemove400,
+  ReactionsRemove403,
+  ReactionsRemove404,
   RegisterPushDeviceRequest,
   SavedMessageList200,
   SavedMessageList400,
@@ -8998,6 +9006,180 @@ export const useMessagesDelete = <
   TContext
 > => {
   return useMutation(getMessagesDeleteMutationOptions(options), queryClient);
+};
+
+export const getReactionsAddUrl = (channelId: string, messageId: string, emoji: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/reactions/${encodeURIComponent(String(emoji))}`;
+};
+
+export const reactionsAdd = async (
+  channelId: string,
+  messageId: string,
+  emoji: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReactionsAdd200> => {
+  return apiFetch<ReactionsAdd200>(getReactionsAddUrl(channelId, messageId, emoji), {
+    ...options,
+    method: 'PUT',
+  });
+};
+
+export const getReactionsAddMutationKey = () => ['reactionsAdd'] as const;
+
+export const getReactionsAddMutationOptions = <
+  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reactionsAdd>>,
+    TError,
+    ReactionsAddMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reactionsAdd>>,
+  TError,
+  ReactionsAddMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReactionsAddMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reactionsAdd>>,
+    ReactionsAddMutationVariables
+  > = (props) => {
+    const { channelId, messageId, emoji } = props ?? {};
+
+    return reactionsAdd(channelId, messageId, emoji, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReactionsAddMutationResult = NonNullable<Awaited<ReturnType<typeof reactionsAdd>>>;
+
+export type ReactionsAddMutationError = ErrorType<
+  ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404
+>;
+export type ReactionsAddMutationVariables = { channelId: string; messageId: string; emoji: string };
+
+export const useReactionsAdd = <
+  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof reactionsAdd>>,
+      TError,
+      ReactionsAddMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof reactionsAdd>>,
+  TError,
+  ReactionsAddMutationVariables,
+  TContext
+> => {
+  return useMutation(getReactionsAddMutationOptions(options), queryClient);
+};
+
+export const getReactionsRemoveUrl = (channelId: string, messageId: string, emoji: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/reactions/${encodeURIComponent(String(emoji))}`;
+};
+
+export const reactionsRemove = async (
+  channelId: string,
+  messageId: string,
+  emoji: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ReactionsRemove200> => {
+  return apiFetch<ReactionsRemove200>(getReactionsRemoveUrl(channelId, messageId, emoji), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getReactionsRemoveMutationKey = () => ['reactionsRemove'] as const;
+
+export const getReactionsRemoveMutationOptions = <
+  TError = ErrorType<ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reactionsRemove>>,
+    TError,
+    ReactionsRemoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reactionsRemove>>,
+  TError,
+  ReactionsRemoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReactionsRemoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reactionsRemove>>,
+    ReactionsRemoveMutationVariables
+  > = (props) => {
+    const { channelId, messageId, emoji } = props ?? {};
+
+    return reactionsRemove(channelId, messageId, emoji, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReactionsRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reactionsRemove>>
+>;
+
+export type ReactionsRemoveMutationError = ErrorType<
+  ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404
+>;
+export type ReactionsRemoveMutationVariables = {
+  channelId: string;
+  messageId: string;
+  emoji: string;
+};
+
+export const useReactionsRemove = <
+  TError = ErrorType<ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof reactionsRemove>>,
+      TError,
+      ReactionsRemoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof reactionsRemove>>,
+  TError,
+  ReactionsRemoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getReactionsRemoveMutationOptions(options), queryClient);
 };
 
 export const getTaskCreateUrl = (slug: string, key: string) => {
