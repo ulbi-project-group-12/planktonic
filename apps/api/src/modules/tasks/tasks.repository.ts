@@ -18,6 +18,9 @@ export interface TaskRow {
   version: number;
   createdAt: Date;
   sourceMessageId: string | null;
+  threadRootId: string | null;
+  threadRoot: { channelId: string } | null;
+  sourceMessage: { id: string; parentId: string | null; channelId: string } | null;
   project: { key: string };
   author: { id: string; name: string };
   column: { category: ColumnCategory };
@@ -27,6 +30,9 @@ const taskInclude = {
   project: { select: { key: true } },
   author: { select: { id: true, name: true } },
   column: { select: { category: true } },
+  threadRoot: { select: { channelId: true } },
+  // The thread root of a task created before its root was stored (UL-288, rolling deploys).
+  sourceMessage: { select: { id: true, parentId: true, channelId: true } },
 } as const;
 
 export type UpdateTaskRepositoryResult =
@@ -91,6 +97,8 @@ export class TasksRepository {
       select: {
         id: true,
         channelId: true,
+        // A reply's thread is its root's: the task joins that thread, not a nested one (UL-288).
+        parentId: true,
         deletedAt: true,
         bodyText: true,
         author: { select: { id: true, name: true } },
@@ -178,6 +186,8 @@ export class TasksRepository {
     { title, description, sourceMessageId }: CreateTaskRequest,
     userId: string,
     canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
+    /** The discussion thread the task joins (UL-288): the source message's thread root. */
+    threadRootId?: string,
   ): Promise<TaskRow | undefined | 'forbidden'> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readMembershipFacts(tx, workspaceId, projectId, userId);
@@ -235,6 +245,7 @@ export class TasksRepository {
           authorId: userId,
           columnId: todo.id,
           ...(sourceMessageId === undefined ? {} : { sourceMessageId }),
+          ...(threadRootId === undefined ? {} : { threadRootId }),
         },
         include: taskInclude,
       });

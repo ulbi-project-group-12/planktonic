@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ListTodo, MessageSquareReply, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
@@ -38,6 +38,7 @@ import {
   type OutgoingHistory,
 } from '../model/outgoing-messages';
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
+import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
@@ -152,6 +153,7 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  useLiveThreads(channelId);
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
@@ -222,6 +224,15 @@ export function ChannelMessages({
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
+        // The thread panel (UL-243); a deleted root opens from its thread line (UL-244).
+        id: 'reply-in-thread',
+        label: t('replyInThreadAction'),
+        icon: <MessageSquareReply className="size-3.5 text-fg-muted" />,
+        onSelect: ({ message }) => {
+          openThread(channelId, message.id);
+        },
+      },
+      {
         id: 'edit',
         label: t('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
@@ -257,7 +268,14 @@ export function ChannelMessages({
         },
       },
     ],
-    [t, tTask, editingId, isArchived, canModerate],
+    [t, tTask, editingId, isArchived, canModerate, channelId],
+  );
+  // Stable for the memoized rows: the thread line opens the panel of its own message (UL-244).
+  const openThreadOf = useCallback(
+    (messageId: string) => {
+      openThread(channelId, messageId);
+    },
+    [channelId],
   );
   const editedBadge = useMemo(
     () => (
@@ -534,6 +552,8 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
+          onOpenThread={openThreadOf}
+          authorNames={memberNames}
           timeAccessories={
             message.deletedAt === null && message.editedAt !== null ? editedBadge : null
           }

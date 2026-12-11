@@ -14,6 +14,7 @@
     "backToLatest": "К последним сообщениям",
     "newMessages": "{count, plural, one {# новое} few {# новых} many {# новых} other {# новых}}",
     "messageActions": "Действия сообщения",
+    "replyInThreadAction": "Ответить в ветке",
     "editAction": "Редактировать",
     "edited": "изменено",
     "deleteAction": "Удалить",
@@ -52,6 +53,12 @@
       "tooLarge": "сообщение слишком большое",
       "rejected": "сервер отклонил сообщение",
       "invalidResponse": "сервер прислал неожиданный ответ"
+    },
+    "threadLine": {
+      "replies": "{count, plural, one {# ответ} few {# ответа} many {# ответов} other {# ответа}}",
+      "lastReply": "Последний ответ {ago}",
+      "open": "{replies}, последний ответ {ago}. Открыть ветку",
+      "unknownReplier": "Участник"
     }
   },
   "composer": {
@@ -157,5 +164,16 @@
     "failed": "Не удалось загрузить состояние API.",
     "status": "Статус",
     "instance": "Экземпляр"
+  },
+  "thread": {
+    "label": "Ветка",
+    "title": "Ветка",
+    "close": "Закрыть ветку",
+    "loading": "Загружаем ветку",
+    "loadFailed": "Не удалось загрузить ветку.",
+    "notFound": "Это сообщение недоступно.",
+    "loadMore": "Показать ещё ответы",
+    "placeholder": "Ответить…",
+    "replyCount": "{count, plural, =0 {Ответов пока нет} one {# ответ} few {# ответа} many {# ответов} other {# ответа}}"
   }
 }
