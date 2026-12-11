@@ -40,6 +40,7 @@ function message(overrides: { deletedAt?: Date | null; workspaceId?: string } = 
     id: MESSAGE,
     channelId: CHANNEL,
     deletedAt: overrides.deletedAt ?? null,
+    parentId: null,
     bodyText: 'We agreed on the API shape',
     author: { id: USER, name: 'Ann' },
     channel: { workspaceId: overrides.workspaceId ?? WORKSPACE },

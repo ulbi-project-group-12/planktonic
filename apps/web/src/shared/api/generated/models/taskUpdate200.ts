@@ -10,6 +10,7 @@ import type { TaskUpdate200Column } from './taskUpdate200Column';
 import type { TaskUpdate200Priority } from './taskUpdate200Priority';
 import type { TaskUpdate200SourceMessage } from './taskUpdate200SourceMessage';
 import type { TaskUpdate200Status } from './taskUpdate200Status';
+import type { TaskUpdate200Thread } from './taskUpdate200Thread';
 
 export type TaskUpdate200 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -43,4 +44,5 @@ export type TaskUpdate200 = {
   dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskUpdate200SourceMessage;
+  thread?: TaskUpdate200Thread;
 };
