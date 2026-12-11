@@ -645,6 +645,17 @@ export {
   UserName,
 } from './user.js';
 export {
+  ChannelSavedMessageIdsResponse,
+  ListSavedMessagesQuery,
+  type ListSavedMessagesQueryInput,
+  ListSavedMessagesResponse,
+  parseSavedCursor,
+  SAVED_MESSAGES_PAGE_LIMIT,
+  savedCursor,
+  SavedMessageChannel,
+  SavedMessageItem,
+} from './saved.js';
+export {
   VOICE_CHANNEL_ROOM_PREFIX,
   VOICE_ROOM_ENV_PATTERN,
   VOICE_TOKEN_TTL_SECONDS,
