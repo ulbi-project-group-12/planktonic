@@ -4,6 +4,8 @@ import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessTokenVerifier } from './access-token.verifier.js';
 import { SessionRepository } from './session/session.repository.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
+import { settingsStub } from '../../core/settings/settings.testing.js';
 
 const secret = 'test-only-access-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000004';
@@ -41,9 +43,10 @@ const session = {
   createdAt: new Date(),
   lastUsedAt: new Date(),
   revokedAt: null,
+  impersonation: null,
 };
 
-async function setup(configured: string | undefined = secret) {
+async function setup(configured: string | undefined = secret, impersonationEnabled = true) {
   const jwt = new JwtService({ secret });
   const findSession = vi
     .fn<SessionRepository['findActiveByIdWithUser']>()
@@ -53,6 +56,10 @@ async function setup(configured: string | undefined = secret) {
       AccessTokenVerifier,
       { provide: JwtService, useValue: jwt },
       { provide: ConfigService, useValue: { get: () => configured } },
+      {
+        provide: SettingsService,
+        useValue: settingsStub({ 'impersonation.enabled': impersonationEnabled }),
+      },
       { provide: SessionRepository, useValue: { findActiveByIdWithUser: findSession } },
     ],
   }).compile();
@@ -65,7 +72,11 @@ describe('AccessTokenVerifier.verify', () => {
   it('returns the user and the session of a valid token', async () => {
     const { verifier, token, findSession } = await setup();
 
-    await expect(verifier.verify(await token())).resolves.toEqual({ user: profile, sessionId });
+    await expect(verifier.verify(await token())).resolves.toEqual({
+      user: profile,
+      sessionId,
+      impersonation: null,
+    });
     expect(findSession).toHaveBeenCalledExactlyOnceWith(sessionId);
   });
 
@@ -143,5 +154,67 @@ describe('AccessTokenVerifier.verify', () => {
     findSession.mockRejectedValue(new Error('db down'));
 
     await expect(verifier.verify(await token())).rejects.toThrow('db down');
+  });
+
+  describe('an impersonation session (UL-550, ADR-0007 §7.9)', () => {
+    const impersonation = {
+      id: '019a8f00-0000-7000-8000-0000000000a1',
+      adminUserId: '019a8f00-0000-7000-8000-0000000000a2',
+      parentSessionId: '019a8f00-0000-7000-8000-0000000000a3',
+    };
+
+    it('returns who really acts while everything it hangs on holds', async () => {
+      const { verifier, token, findSession } = await setup();
+      findSession.mockResolvedValue({
+        ...session,
+        refreshTokenHash: null,
+        impersonation: { ...impersonation, live: true },
+        user: row,
+      });
+
+      await expect(verifier.verify(await token())).resolves.toEqual({
+        user: profile,
+        sessionId,
+        impersonation,
+      });
+    });
+
+    it('rejects it once the parent session, Admin Mode or the role no longer holds', async () => {
+      const { verifier, token, findSession } = await setup();
+      findSession.mockResolvedValue({
+        ...session,
+        refreshTokenHash: null,
+        impersonation: { ...impersonation, live: false },
+        user: row,
+      });
+
+      await expect(verifier.verify(await token())).resolves.toBeNull();
+    });
+
+    it('rejects it once the impersonations row is gone', async () => {
+      const { verifier, token, findSession } = await setup();
+      findSession.mockResolvedValue({
+        ...session,
+        refreshTokenHash: null,
+        impersonation: { ...impersonation, id: null, live: true },
+        user: row,
+      });
+
+      await expect(verifier.verify(await token())).resolves.toBeNull();
+    });
+
+    it('rejects it while the switch is off, and leaves ordinary sessions alone', async () => {
+      const { verifier, token, findSession } = await setup(secret, false);
+      findSession.mockResolvedValue({
+        ...session,
+        refreshTokenHash: null,
+        impersonation: { ...impersonation, live: true },
+        user: row,
+      });
+      await expect(verifier.verify(await token())).resolves.toBeNull();
+
+      findSession.mockResolvedValue({ ...session, user: row });
+      await expect(verifier.verify(await token())).resolves.not.toBeNull();
+    });
   });
 });

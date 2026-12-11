@@ -7,6 +7,8 @@ import { EmailVerificationService } from '../email-verification/email-verificati
 import { PasswordBreachService } from './password-breach.service.js';
 import { RegisterRepository } from './register.repository.js';
 import { RegisterService } from './register.service.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const request: RegisterRequest = {
   name: 'Ada',
@@ -22,7 +24,10 @@ const user = {
 
 type VerificationMock = Pick<EmailVerificationService, 'mailEnabled' | 'issueFirstLetter'>;
 
-async function setup(verification: Partial<VerificationMock> = {}) {
+async function setup(
+  verification: Partial<VerificationMock> = {},
+  settings: Parameters<typeof settingsStub>[0] = {},
+) {
   const create = vi.fn<RegisterRepository['create']>();
   const isBlocked = vi.fn<PasswordBreachService['isBlocked']>().mockResolvedValue(false);
   const issueFirstLetter = vi
@@ -35,6 +40,7 @@ async function setup(verification: Partial<VerificationMock> = {}) {
   };
   const moduleRef = await Test.createTestingModule({
     providers: [
+      { provide: SettingsService, useValue: settingsStub(settings) },
       RegisterService,
       { provide: RegisterRepository, useValue: { create } },
       { provide: PasswordBreachService, useValue: { isBlocked } },
@@ -50,6 +56,36 @@ async function setup(verification: Partial<VerificationMock> = {}) {
 }
 
 describe('RegisterService.register', () => {
+  it('enforces a raised password minimum from the settings, counting code points', async () => {
+    const { service, create, isBlocked } = await setup({}, { 'security.password_min_length': 40 });
+    const error: unknown = await service.register(request).catch((cause: unknown) => cause);
+    if (!(error instanceof BadRequestException)) throw error;
+    expect(error.getResponse()).toMatchObject({
+      issues: [{ path: 'password', code: 'auth.password_too_short', params: { minimum: 40 } }],
+    });
+    expect(isBlocked).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+
+    const astral = '😀'.repeat(39);
+    const again: unknown = await service
+      .register({ ...request, password: astral, confirmPassword: astral })
+      .catch((cause: unknown) => cause);
+    expect(again).toBeInstanceOf(BadRequestException);
+  });
+
+  it('skips the breach check when the setting turns it off', async () => {
+    const { service, create, isBlocked } = await setup(
+      {},
+      { 'security.password_breach_check': false },
+    );
+    isBlocked.mockResolvedValue(true);
+    create.mockImplementation((_name, _email, passwordHash) =>
+      Promise.resolve({ ...user, password: request.password, passwordHash }),
+    );
+    await expect(service.register(request)).resolves.toEqual(user);
+    expect(isBlocked).not.toHaveBeenCalled();
+  });
+
   it('rejects a blocked password on its field before creating the user', async () => {
     const { service, create, isBlocked } = await setup();
     isBlocked.mockResolvedValue(true);

@@ -199,7 +199,9 @@ it('keeps only the hash of the refresh token and sends it in a closed cookie', a
   expect(JSON.stringify(row)).not.toContain(signedIn.refreshToken);
   expect(row.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000);
 
-  for (const flag of ['HttpOnly', 'SameSite=Strict', 'Path=/api/auth', 'Max-Age=604800']) {
+  // UL-545: the cookie lasts the longest refresh TTL the setting allows (90 days); the session row
+  // decides the real end, so a shorter `session.refresh_ttl_days` needs no new cookie.
+  for (const flag of ['HttpOnly', 'SameSite=Strict', 'Path=/api/auth', 'Max-Age=7776000']) {
     expect(signedIn.setCookie).toContain(flag);
   }
 
@@ -208,7 +210,9 @@ it('keeps only the hash of the refresh token and sends it in a closed cookie', a
   const body: unknown = await rotated.json();
   expect(body).toEqual(RefreshResponseSchema.parse(body));
   const rotatedCookie = rotated.headers.get('set-cookie') ?? '';
-  for (const flag of ['HttpOnly', 'SameSite=Strict', 'Path=/api/auth', 'Max-Age=604800']) {
+  // UL-545: the cookie lasts the longest refresh TTL the setting allows (90 days); the session row
+  // decides the real end, so a shorter `session.refresh_ttl_days` needs no new cookie.
+  for (const flag of ['HttpOnly', 'SameSite=Strict', 'Path=/api/auth', 'Max-Age=7776000']) {
     expect(rotatedCookie).toContain(flag);
   }
   const next = refreshTokenOf(rotated);
