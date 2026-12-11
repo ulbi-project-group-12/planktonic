@@ -222,6 +222,7 @@ extension Components {
             case auth_reauthRequired = "auth.reauth_required"
             case auth_reauthInvalid = "auth.reauth_invalid"
             case auth_reauthMethodUnavailable = "auth.reauth_method_unavailable"
+            case auth_reauthCodeUnavailable = "auth.reauth_code_unavailable"
             case auth_tooManyReauthAttempts = "auth.too_many_reauth_attempts"
             case auth_tooManyReauthCodes = "auth.too_many_reauth_codes"
             case user_timeZoneInvalid = "user.time_zone_invalid"

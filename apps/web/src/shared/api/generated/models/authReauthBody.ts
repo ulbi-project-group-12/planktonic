@@ -9,8 +9,12 @@ export type AuthReauthBody = {
   /**
    * @minLength 1
    * @maxLength 128
+   * @nullable
    */
-  password?: string;
-  /** @pattern ^\d{6}$ */
-  code?: string;
+  password?: string | null;
+  /**
+   * @nullable
+   * @pattern ^\d{6}$
+   */
+  code?: string | null;
 };

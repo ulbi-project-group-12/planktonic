@@ -44,6 +44,7 @@ interface ReauthApi {
      *  - 401: Authentication required
      *  - 409: The account re-authenticates with its password
      *  - 429: A code was sent less than a minute ago
+     *  - 503: Mail is not configured on this server
      *
      * @return [AuthReauthSendCode200Response]
      */

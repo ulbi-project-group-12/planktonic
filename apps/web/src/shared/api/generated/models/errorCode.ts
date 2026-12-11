@@ -93,6 +93,7 @@ export const ErrorCode = {
   authreauth_required: 'auth.reauth_required',
   authreauth_invalid: 'auth.reauth_invalid',
   authreauth_method_unavailable: 'auth.reauth_method_unavailable',
+  authreauth_code_unavailable: 'auth.reauth_code_unavailable',
   authtoo_many_reauth_attempts: 'auth.too_many_reauth_attempts',
   authtoo_many_reauth_codes: 'auth.too_many_reauth_codes',
   usertime_zone_invalid: 'user.time_zone_invalid',

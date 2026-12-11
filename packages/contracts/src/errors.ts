@@ -110,6 +110,7 @@ export const ERROR_MESSAGES = {
   'auth.reauth_required': 'Confirm it is you to continue',
   'auth.reauth_invalid': 'Incorrect password or code',
   'auth.reauth_method_unavailable': 'This account confirms it is you another way',
+  'auth.reauth_code_unavailable': 'Confirmation codes by email are unavailable',
   'auth.too_many_reauth_attempts': 'Too many confirmation attempts',
   'auth.too_many_reauth_codes': 'Too many confirmation codes requested',
 

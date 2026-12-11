@@ -13,6 +13,7 @@ import {
   type ReauthStatusResponse,
 } from '@app/contracts';
 import { verify } from 'argon2';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { AuditService } from '../../../core/audit/audit.service.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
@@ -79,6 +80,12 @@ export function reauthMethodOf(account: Pick<ReauthAccount, 'passwordHash'>): Re
   return account.passwordHash.startsWith('$argon2id$') ? 'password' : 'email_code';
 }
 
+/**
+ * What became of a proof: `throttled` was refused by the failure limit before any check,
+ * `session_gone` was right but the session ended meanwhile, so no window opened.
+ */
+type ReauthOutcome = 'success' | 'failure' | 'throttled' | 'session_gone';
+
 const DB_METHOD = { password: 'PASSWORD', email_code: 'EMAIL_CODE' } as const;
 
 /**
@@ -129,6 +136,8 @@ export class ReauthService {
     if (reauthMethodOf(account) !== 'email_code') {
       throw apiError(409, 'auth.reauth_method_unavailable');
     }
+    // No transport, no letter: refused before a send is counted, as the email sign-in does.
+    if (!this.mail.enabled) throw apiError(503, 'auth.reauth_code_unavailable');
     const decision = await this.limiter.consume(buckets(SEND_LIMITS, userId));
     if (!decision.allowed) throw tooMany('auth.too_many_reauth_codes', decision.retryAfterMs);
 
@@ -173,12 +182,14 @@ export class ReauthService {
     const { userId, sessionId } = caller;
     const account = await this.requireAccount(userId);
     const method = reauthMethodOf(account);
-    const proof = method === 'password' ? body.password : body.code;
+    const proof = (method === 'password' ? body.password : body.code) ?? undefined;
     if (proof === undefined) throw apiError(409, 'auth.reauth_method_unavailable');
 
-    const failureBuckets = buckets(FAILURE_LIMITS, userId);
-    const decision = await this.limiter.consume(failureBuckets);
-    if (!decision.allowed) throw tooMany('auth.too_many_reauth_attempts', decision.retryAfterMs);
+    const decision = await this.limiter.consumeAttempt(buckets(FAILURE_LIMITS, userId));
+    if (!decision.allowed) {
+      await this.repository.transaction((tx) => this.journal(tx, caller, method, 'throttled'));
+      throw tooMany('auth.too_many_reauth_attempts', decision.retryAfterMs);
+    }
 
     const at = new Date();
     // A password is checked before the transaction (argon2 is slow); a code under the row lock.
@@ -198,20 +209,13 @@ export class ReauthService {
           : (await this.repository.checkCode(tx, userId, sessionId, (hash) =>
               digestsEqual(expectedCode, hash),
             )) === 'accepted';
-      if (
-        valid &&
-        !(await this.repository.markReauthenticated(tx, userId, sessionId, DB_METHOD[method], at))
-      ) {
-        return 'session_gone' as const;
-      }
-      await this.requireAudit().record(tx, {
-        actor: { kind: 'user', userId, sessionId },
-        action: 'auth.reauth',
-        target: { type: 'session', id: sessionId },
-        meta: { outcome: valid ? 'success' : 'failure', method },
-        request: caller.request,
-      });
-      return valid ? ('success' as const) : ('failure' as const);
+      const result: ReauthOutcome = !valid
+        ? 'failure'
+        : (await this.repository.markReauthenticated(tx, userId, sessionId, DB_METHOD[method], at))
+          ? 'success'
+          : 'session_gone';
+      await this.journal(tx, caller, method, result);
+      return result;
     });
 
     if (outcome === 'session_gone') throw apiError(401, 'auth.unauthorized');
@@ -219,8 +223,24 @@ export class ReauthService {
       this.logger.log(`Re-authentication failed user=${userId} method=${method}`);
       throw apiError(403, 'auth.reauth_invalid');
     }
-    await this.limiter.release(failureBuckets);
+    await this.limiter.release(decision.receipt);
     return { method, expiresAt: new Date(at.getTime() + REAUTH_WINDOW_MS).toISOString() };
+  }
+
+  /** One `auth.reauth` journal row per proof, whatever became of it. Never the proof itself. */
+  private journal(
+    tx: Prisma.TransactionClient,
+    { userId, sessionId, request }: ReauthCaller,
+    method: ReauthMethod,
+    outcome: ReauthOutcome,
+  ): Promise<unknown> {
+    return this.requireAudit().record(tx, {
+      actor: { kind: 'user', userId, sessionId },
+      action: 'auth.reauth',
+      target: { type: 'session', id: sessionId },
+      meta: { outcome, method },
+      request,
+    });
   }
 
   private requireAudit(): AuditService {

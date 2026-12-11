@@ -274,6 +274,7 @@ export * from './authReauthSendCode409';
 export * from './authReauthSendCode429';
 export * from './authReauthSendCode429Code';
 export * from './authReauthSendCode429StatusCode';
+export * from './authReauthSendCode503';
 export * from './authReauthStatus200';
 export * from './authReauthStatus401';
 export * from './authReauthStatus401Error';

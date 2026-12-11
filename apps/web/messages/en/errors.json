@@ -116,7 +116,8 @@
       "reauth_required": "Confirm it’s you to continue.",
       "reauth_invalid": "Incorrect password or code.",
       "reauth_method_unavailable": "Your account confirms it’s you another way. Reload the page and try again.",
-      "too_many_reauth_attempts": "Too many failed attempts. Try again in 15 minutes.",
+      "reauth_code_unavailable": "Confirmation codes by email are unavailable right now. Try again later.",
+      "too_many_reauth_attempts": "Too many failed attempts. Try again later.",
       "too_many_reauth_codes": "A code was sent a moment ago. Wait a minute before asking for another."
     },
     "dnd": {

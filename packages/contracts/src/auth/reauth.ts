@@ -30,13 +30,16 @@ export const ReauthStatusResponseSchema = z.object({
 
 export type ReauthStatusResponse = z.infer<typeof ReauthStatusResponseSchema>;
 
-/** Exactly one of `password` (accounts with a password) or `code` (passwordless accounts). */
+/**
+ * Exactly one of `password` (accounts with a password) or `code` (passwordless accounts). A null
+ * field counts as absent: generated clients that encode defaults (Kotlin) send `"code": null`.
+ */
 export const ReauthRequestSchema = z
   .object({
-    password: z.string().min(1).max(PASSWORD_MAX_LENGTH).optional(),
-    code: z.string().trim().regex(EMAIL_LINK_CODE_PATTERN).optional(),
+    password: z.string().min(1).max(PASSWORD_MAX_LENGTH).nullish(),
+    code: z.string().trim().regex(EMAIL_LINK_CODE_PATTERN).nullish(),
   })
-  .refine((body) => (body.password === undefined) !== (body.code === undefined), {
+  .refine((body) => (body.password == null) !== (body.code == null), {
     message: 'Send either password or code',
   });
 

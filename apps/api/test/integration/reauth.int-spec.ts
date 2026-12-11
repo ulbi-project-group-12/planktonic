@@ -8,6 +8,7 @@ import {
 } from '@app/contracts';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
+import { bucketKey, RateLimitStore } from '../../src/core/rate-limit/rate-limit.store.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
@@ -354,6 +355,66 @@ describe('re-authentication before enabling 2FA (UL-484)', () => {
       );
     }
     expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(200);
+  });
+
+  it('spends a code once when it is submitted twice in parallel', async () => {
+    const user = await signedIn({ passwordless: true });
+    expect((await post('/api/auth/reauth/code', {}, user.accessToken)).status).toBe(200);
+    const code = mailedCode(user.email);
+
+    const answers = await Promise.all([
+      post('/api/auth/reauth', { code }, user.accessToken),
+      post('/api/auth/reauth', { code }, user.accessToken),
+    ]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 403]);
+    expect(
+      (await reauthRows(user.id)).map((row) => (row.meta as { outcome: string }).outcome).sort(),
+    ).toEqual(['failure', 'success']);
+  });
+
+  it('journals a throttled attempt too', async () => {
+    const user = await signedIn();
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      expect((await post('/api/auth/reauth', { password: 'wrong' }, user.accessToken)).status).toBe(
+        403,
+      );
+    }
+    expect((await post('/api/auth/reauth', { password }, user.accessToken)).status).toBe(429);
+    const outcomes = (await reauthRows(user.id)).map(
+      (row) => (row.meta as { outcome: string }).outcome,
+    );
+    expect(outcomes).toEqual([...Array<string>(5).fill('failure'), 'throttled']);
+  });
+
+  it('accepts the other field as null, as clients that encode defaults send it', async () => {
+    const user = await signedIn();
+    const answer = await post('/api/auth/reauth', { password, code: null }, user.accessToken);
+    expect(answer.status).toBe(200);
+  });
+
+  it('gives a success back only to the window it was counted in', async () => {
+    const store = new RateLimitStore(stand.redis);
+    const bucket = {
+      scope: 'reauth-spec',
+      subject: crypto.randomUUID(),
+      limit: 5,
+      windowMs: 60_000,
+    };
+    const key = bucketKey(bucket);
+
+    const first = await store.consumeAttempt([bucket]);
+    if (!first.allowed) throw new Error('expected the first attempt to pass');
+    // The window expires; a failure opens the next one.
+    await stand.redis.del([key, `${key}:gen`]);
+    expect((await store.consumeAttempt([bucket])).allowed).toBe(true);
+    await store.release(first.receipt);
+    expect(await stand.redis.get(key)).toBe('1');
+
+    const current = await store.consumeAttempt([bucket]);
+    if (!current.allowed) throw new Error('expected the attempt to pass');
+    expect(await stand.redis.get(key)).toBe('2');
+    await store.release(current.receipt);
+    expect(await stand.redis.get(key)).toBe('1');
   });
 
   it('validates the body: exactly one of password or a 6-digit code', async () => {

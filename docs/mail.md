@@ -216,9 +216,10 @@ and does not slide.
   password. The letter names what was asked and carries a "this was not me" link to the security
   settings. One live code per session: `sessions.reauth_code_hash` is an HMAC of
   `<session id>:<code>` under a key derived from `JWT_REFRESH_SECRET`, never the code. Single use,
-  10 minutes, dead after 5 wrong guesses. At most one letter a minute and 10 a day per account.
+  10 minutes, dead after 5 wrong guesses. At most one letter a minute and 10 a day per account. Without a mail transport the route answers `503 auth.reauth_code_unavailable`.
 - `POST /api/auth/reauth {password}` or `{code}` opens the window. A wrong proof is
   `403 auth.reauth_invalid`; 5 failures per 15 minutes per account, then `429
-auth.too_many_reauth_attempts` with `Retry-After`. Successes do not count against the limit.
-- Every proof, right or wrong, is journaled as `auth.reauth` (`meta: {outcome, method}`, IP,
+auth.too_many_reauth_attempts` with `Retry-After`. Successes are given back to the window they were counted in (a generation per window), so only failures count.
+- Every proof, right or wrong, is journaled as `auth.reauth` (`meta: {outcome, method}`, outcome `success`, `failure`,
+  `throttled` or `session_gone`; IP,
   session); enabling 2FA as `two_factor.enable`. The UL-485 notice still follows the enable.

@@ -156,6 +156,7 @@ import type {
   AuthReauthSendCode401,
   AuthReauthSendCode409,
   AuthReauthSendCode429,
+  AuthReauthSendCode503,
   AuthReauthStatus200,
   AuthReauthStatus401,
   AuthRefresh200,
@@ -2927,7 +2928,9 @@ export const authReauthSendCode = async (
 export const getAuthReauthSendCodeMutationKey = () => ['authReauthSendCode'] as const;
 
 export const getAuthReauthSendCodeMutationOptions = <
-  TError = ErrorType<AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429>,
+  TError = ErrorType<
+    AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429 | AuthReauthSendCode503
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2957,12 +2960,14 @@ export type AuthReauthSendCodeMutationResult = NonNullable<
 >;
 
 export type AuthReauthSendCodeMutationError = ErrorType<
-  AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429
+  AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429 | AuthReauthSendCode503
 >;
 
 /** @summary Email a re-authentication code to a passwordless account */
 export const useAuthReauthSendCode = <
-  TError = ErrorType<AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429>,
+  TError = ErrorType<
+    AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429 | AuthReauthSendCode503
+  >,
   TContext = unknown,
 >(
   options?: {

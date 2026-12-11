@@ -119,38 +119,28 @@ describe('SecuritySettingsPage', () => {
     expect(screen.queryByRole('dialog', { name: 'Confirm it’s you' })).not.toBeInTheDocument();
   });
 
-  it('mails a code to a passwordless account and confirms with it (UL-484)', async () => {
-    let reauthenticated = false;
-    let reauthBody: unknown;
-    let codesSent = 0;
+  it('tells a passwordless account to set a password without asking it to re-authenticate (UL-484)', async () => {
+    let reauthCalls = 0;
     server.use(
       http.get('*/api/auth/two-factor', () =>
         HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
       ),
-      http.get('*/api/auth/reauth', () =>
-        HttpResponse.json({ method: 'email_code', expiresAt: null }),
-      ),
-      http.post('*/api/auth/reauth/code', () => {
-        codesSent += 1;
-        return HttpResponse.json({ expiresAt: '2026-12-11T12:10:00.000Z', resendAfterSeconds: 60 });
+      http.get('*/api/auth/reauth', () => {
+        reauthCalls += 1;
+        return HttpResponse.json({ method: 'email_code', expiresAt: null });
       }),
-      http.post('*/api/auth/reauth', async ({ request }) => {
-        reauthBody = await request.json();
-        reauthenticated = true;
-        return HttpResponse.json({ method: 'email_code', expiresAt: '2026-12-11T12:10:00.000Z' });
-      }),
+      // The api checks the setup preconditions before the re-authentication guard, so an account
+      // without a password gets this 409 at once, never `auth.reauth_required`.
       http.post('*/api/auth/two-factor/setup', () =>
-        reauthenticated
-          ? HttpResponse.json({ secret, otpauthUrl })
-          : HttpResponse.json(
-              {
-                statusCode: 403,
-                code: 'auth.reauth_required',
-                message: 'Confirm it is you to continue',
-                error: 'Forbidden',
-              },
-              { status: 403 },
-            ),
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'auth.two_factor_password_required',
+            message: 'Set a password before enabling two-factor authentication',
+            error: 'Conflict',
+          },
+          { status: 409 },
+        ),
       ),
     );
     const user = userEvent.setup();
@@ -160,15 +150,12 @@ describe('SecuritySettingsPage', () => {
       await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
     );
     await user.click(screen.getByRole('button', { name: 'I have an app' }));
-    await user.click(await screen.findByRole('button', { name: 'Email me a code' }));
-    expect(codesSent).toBe(1);
-    await user.type(await screen.findByLabelText('Code from the email'), '654321');
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
-    expect(reauthBody).toEqual({ code: '654321' });
     expect(
-      await screen.findByRole('img', { name: 'QR code for an authenticator app' }),
-    ).toBeInTheDocument();
+      await screen.findByText('Set a password before enabling two-factor authentication.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Confirm it’s you' })).not.toBeInTheDocument();
+    expect(reauthCalls).toBe(0);
   });
 
   it('keeps the wizard open while the confirmation is pending so the recovery codes are not lost', async () => {

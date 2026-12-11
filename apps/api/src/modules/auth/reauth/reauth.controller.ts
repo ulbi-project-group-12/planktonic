@@ -122,6 +122,7 @@ export class ReauthController {
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
   @ApiZodResponse(409, 'The account re-authenticates with its password', HttpErrorResponse)
   @ApiZodResponse(429, 'A code was sent less than a minute ago', ReauthRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Mail is not configured on this server', HttpErrorResponse)
   sendCode(
     @CurrentUser() user: AuthenticatedUser,
     @CurrentSessionId() sessionId: string,

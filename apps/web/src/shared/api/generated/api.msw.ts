@@ -145,6 +145,7 @@ import type {
   AuthReauthSendCode401,
   AuthReauthSendCode409,
   AuthReauthSendCode429,
+  AuthReauthSendCode503,
   AuthReauthStatus200,
   AuthReauthStatus401,
   AuthRefresh200,
@@ -1988,6 +1989,27 @@ export const getAuthReauthSendCodeResponseMock429 = (
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode503, object>> = {},
+): AuthReauthSendCode503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -15298,6 +15320,30 @@ export const getAuthReauthSendCodeMockHandler429 = (
             : overrideResponse
           : getAuthReauthSendCodeResponseMock429(),
         { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler503 = (
+  overrideResponse?:
+    | AuthReauthSendCode503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode503> | AuthReauthSendCode503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock503(),
+        { status: 503 },
       );
     },
     options,

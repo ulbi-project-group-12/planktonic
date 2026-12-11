@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Mail } from 'lucide-react';
 import { isApiError, useApiErrorText } from '@/shared/api';
@@ -34,11 +34,15 @@ export function ReauthModal({
   const [code, setCode] = useState('');
   const [codeSent, setCodeSent] = useState(false);
   const [error, setError] = useState<string>();
+  // Bumped on close: an answer that arrives after Cancel belongs to an abandoned attempt and must
+  // neither repeat the refused step nor touch the closed form.
+  const attemptRef = useRef(0);
 
   const method = status.data?.method;
   const apiText = (cause: unknown, fallback: string) =>
     isApiError(cause) ? apiErrorText(cause, fallback) : tCommon('errors.network');
   const close = () => {
+    attemptRef.current += 1;
     setPassword('');
     setCode('');
     setCodeSent(false);
@@ -50,27 +54,30 @@ export function ReauthModal({
     (method === 'password' ? password.length > 0 : codeSent && CODE_PATTERN.test(code.trim()));
 
   const requestCode = async () => {
+    const current = attemptRef.current;
     setError(undefined);
     try {
       await sendCode.mutateAsync();
-      setCodeSent(true);
+      if (current === attemptRef.current) setCodeSent(true);
     } catch (cause) {
-      setError(apiText(cause, 'auth.too_many_reauth_codes'));
+      if (current === attemptRef.current) setError(apiText(cause, 'auth.too_many_reauth_codes'));
     }
   };
   const submit = async () => {
     if (!canSubmit) return;
+    const current = attemptRef.current;
     setError(undefined);
     try {
       await reauthenticate.mutateAsync(
         method === 'password' ? { password } : { code: code.trim() },
       );
+      if (current !== attemptRef.current) return;
       setPassword('');
       setCode('');
       setCodeSent(false);
       onConfirmed();
     } catch (cause) {
-      setError(apiText(cause, 'auth.reauth_invalid'));
+      if (current === attemptRef.current) setError(apiText(cause, 'auth.reauth_invalid'));
     }
   };
 
