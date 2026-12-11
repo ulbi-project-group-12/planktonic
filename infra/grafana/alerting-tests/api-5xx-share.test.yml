@@ -1,0 +1,130 @@
+# Unit tests of the query of the rule `api-5xx-share` (infra/grafana/provisioning/alerting/
+# rules-app.yml), run by `pnpm check:alerts` with promtool. The query is the recording rule
+# grafana_rule:api_5xx_share of the generated rules.yml; its value is the 5xx share in percent,
+# which Grafana compares with the threshold (above 2 fires after 5 minutes). No sample means
+# No Data, which the rule treats as OK.
+#
+# Series are scraped every 15 s, so `0+15x40` is one request a second for 10 minutes.
+# promtool compares values exactly, and rate() leaves float noise (50.000000000000001), so the
+# cases with a value round the share to 0.001 first; round() drops the metric name, hence `{}`.
+rule_files:
+  - rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Healthy: only 200s, from users and from the liveness probes.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '0+15x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/health", status="200"}'
+        values: '0+9x40'
+    promql_expr_test:
+      - expr: round(grafana_rule:api_5xx_share, 0.001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  # Half the user requests fail: 50 %.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '0+15x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="500"}'
+        values: '0+15x40'
+    promql_expr_test:
+      - expr: round(grafana_rule:api_5xx_share, 0.001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 50
+
+  # One error in a hundred: 1 %, below the threshold.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '0+99x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="503"}'
+        values: '0+1x40'
+    promql_expr_test:
+      - expr: round(grafana_rule:api_5xx_share, 0.001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # Every replica together: one replica failing half its requests, the other healthy.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '0+30x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-2", route="/api/channels/:id", status="200"}'
+        values: '0+10x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-2", route="/api/channels/:id", status="500"}'
+        values: '0+10x40'
+    promql_expr_test:
+      - expr: round(grafana_rule:api_5xx_share, 0.001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 20
+
+  # The liveness probes do not dilute the share: 120 user requests in 5 minutes, half of them
+  # 500, against 3000 probes. /api/health/ready is a user route like any other.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/health/ready", status="503"}'
+        values: '0+3x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '0+3x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/health", status="200"}'
+        values: '0+150x40'
+    promql_expr_test:
+      - expr: round(grafana_rule:api_5xx_share, 0.001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 50
+
+  # Too little traffic: 40 user requests in 5 minutes (below 50), half of them failing. No Data,
+  # not 50 %: a single error on a quiet night must not page anybody. The probes do not count.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '0+1x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="500"}'
+        values: '0+1x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/health", status="200"}'
+        values: '0+150x40'
+    promql_expr_test:
+      - expr: grafana_rule:api_5xx_share
+        eval_time: 10m
+        exp_samples: []
+
+  # Zero requests (the share would be 0/0 = NaN): No Data.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '120x40'
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="500"}'
+        values: '7x40'
+    promql_expr_test:
+      - expr: grafana_rule:api_5xx_share
+        eval_time: 10m
+        exp_samples: []
+
+  # Other jobs are not the api: their 5xx do not count.
+  - interval: 15s
+    input_series:
+      - series: 'http_request_duration_seconds_count{job="api", instance="api-1", route="/api/channels/:id", status="200"}'
+        values: '0+15x40'
+      - series: 'http_request_duration_seconds_count{job="other", instance="x-1", route="/x", status="500"}'
+        values: '0+15x40'
+    promql_expr_test:
+      - expr: round(grafana_rule:api_5xx_share, 0.001)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0

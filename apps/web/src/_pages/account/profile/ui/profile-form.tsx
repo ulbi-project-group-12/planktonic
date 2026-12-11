@@ -7,11 +7,17 @@ import { Controller, useForm, type FieldError } from 'react-hook-form';
 import { z } from 'zod';
 import { useApplyProfileLocale } from '@/features/locale-switch';
 import { getApiIssues, getSessionGeneration, isApiError, useApiErrorText } from '@/shared/api';
-import { DEFAULT_LOCALE, isLocale, localeName, LOCALES } from '@/shared/i18n';
+import {
+  DEFAULT_LOCALE,
+  getBrowserTimeZone,
+  isLocale,
+  localeName,
+  LOCALES,
+  TIMEZONE_OPTIONS,
+} from '@/shared/i18n';
 import { Alert, Avatar, Button, Field, Input, Select } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useUpdateProfile, type ProfileMe } from '../api/profile';
-import { TIMEZONE_OPTIONS, getBrowserTimeZone } from '../model/timezones';
 
 type ValidationKey = 'nameRequired' | 'nameLength' | 'nameTooLong' | 'timeZoneRequired';
 
