@@ -299,6 +299,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
     func threadsDelete(_ input: Operations.ThreadsDelete.Input) async throws -> Operations.ThreadsDelete.Output
+    /// Save a message for yourself
+    ///
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/put(SavedMessage_save)`.
+    func savedMessageSave(_ input: Operations.SavedMessageSave.Input) async throws -> Operations.SavedMessageSave.Output
+    /// Remove a message from your saved
+    ///
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/delete(SavedMessage_remove)`.
+    func savedMessageRemove(_ input: Operations.SavedMessageRemove.Input) async throws -> Operations.SavedMessageRemove.Output
     /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
     func pinsList(_ input: Operations.PinsList.Input) async throws -> Operations.PinsList.Output
@@ -313,6 +323,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
     func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
+    /// Which messages of the channel you saved
+    ///
+    /// - Remark: HTTP `GET /api/channels/{channelId}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/saved-messages/get(SavedMessage_listInChannel)`.
+    func savedMessageListInChannel(_ input: Operations.SavedMessageListInChannel.Input) async throws -> Operations.SavedMessageListInChannel.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -600,6 +615,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
     func decisionGetById(_ input: Operations.DecisionGetById.Input) async throws -> Operations.DecisionGetById.Output
+    /// Get the standup settings of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/get(Standup_getSettings)`.
+    func standupGetSettings(_ input: Operations.StandupGetSettings.Input) async throws -> Operations.StandupGetSettings.Output
+    /// Create or replace the standup settings of a project
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/put(Standup_updateSettings)`.
+    func standupUpdateSettings(_ input: Operations.StandupUpdateSettings.Input) async throws -> Operations.StandupUpdateSettings.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -645,6 +670,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)`.
     func taskLinkedMessagesUnlink(_ input: Operations.TaskLinkedMessagesUnlink.Input) async throws -> Operations.TaskLinkedMessagesUnlink.Output
+    /// Your saved messages in the workspace, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/saved-messages/get(SavedMessage_list)`.
+    func savedMessageList(_ input: Operations.SavedMessageList.Input) async throws -> Operations.SavedMessageList.Output
     /// Search messages
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
@@ -1284,6 +1314,32 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Save a message for yourself
+    ///
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/put(SavedMessage_save)`.
+    public func savedMessageSave(
+        path: Operations.SavedMessageSave.Input.Path,
+        headers: Operations.SavedMessageSave.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageSave.Output {
+        try await savedMessageSave(Operations.SavedMessageSave.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Remove a message from your saved
+    ///
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/delete(SavedMessage_remove)`.
+    public func savedMessageRemove(
+        path: Operations.SavedMessageRemove.Input.Path,
+        headers: Operations.SavedMessageRemove.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageRemove.Output {
+        try await savedMessageRemove(Operations.SavedMessageRemove.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
     public func pinsList(
@@ -1330,6 +1386,19 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Which messages of the channel you saved
+    ///
+    /// - Remark: HTTP `GET /api/channels/{channelId}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/saved-messages/get(SavedMessage_listInChannel)`.
+    public func savedMessageListInChannel(
+        path: Operations.SavedMessageListInChannel.Input.Path,
+        headers: Operations.SavedMessageListInChannel.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageListInChannel.Output {
+        try await savedMessageListInChannel(Operations.SavedMessageListInChannel.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// Minimum version and store page of each native app
@@ -2045,6 +2114,34 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Get the standup settings of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/get(Standup_getSettings)`.
+    public func standupGetSettings(
+        path: Operations.StandupGetSettings.Input.Path,
+        headers: Operations.StandupGetSettings.Input.Headers = .init()
+    ) async throws -> Operations.StandupGetSettings.Output {
+        try await standupGetSettings(Operations.StandupGetSettings.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Create or replace the standup settings of a project
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/put(Standup_updateSettings)`.
+    public func standupUpdateSettings(
+        path: Operations.StandupUpdateSettings.Input.Path,
+        headers: Operations.StandupUpdateSettings.Input.Headers = .init(),
+        body: Operations.StandupUpdateSettings.Input.Body
+    ) async throws -> Operations.StandupUpdateSettings.Output {
+        try await standupUpdateSettings(Operations.StandupUpdateSettings.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -2167,6 +2264,21 @@ extension APIProtocol {
     ) async throws -> Operations.TaskLinkedMessagesUnlink.Output {
         try await taskLinkedMessagesUnlink(Operations.TaskLinkedMessagesUnlink.Input(
             path: path,
+            headers: headers
+        ))
+    }
+    /// Your saved messages in the workspace, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/saved-messages/get(SavedMessage_list)`.
+    public func savedMessageList(
+        path: Operations.SavedMessageList.Input.Path,
+        query: Operations.SavedMessageList.Input.Query = .init(),
+        headers: Operations.SavedMessageList.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageList.Output {
+        try await savedMessageList(Operations.SavedMessageList.Input(
+            path: path,
+            query: query,
             headers: headers
         ))
     }

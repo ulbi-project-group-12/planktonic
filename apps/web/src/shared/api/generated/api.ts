@@ -465,11 +465,31 @@ import type {
   PushUnsubscribeRequest,
   RateLimitedResponse,
   RegisterPushDeviceRequest,
+  SavedMessageList200,
+  SavedMessageList400,
+  SavedMessageList404,
+  SavedMessageListInChannel200,
+  SavedMessageListInChannel400,
+  SavedMessageListInChannel404,
+  SavedMessageListParams,
+  SavedMessageRemove400,
+  SavedMessageSave400,
+  SavedMessageSave404,
   SearchMessages200,
   SearchMessages400,
   SearchMessages401,
   SearchMessages404,
   SearchMessagesParams,
+  StandupGetSettings200,
+  StandupGetSettings400,
+  StandupGetSettings401,
+  StandupGetSettings404,
+  StandupUpdateSettings200,
+  StandupUpdateSettings400,
+  StandupUpdateSettings401,
+  StandupUpdateSettings403,
+  StandupUpdateSettings404,
+  StandupUpdateSettingsBody,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -11891,6 +11911,461 @@ export const usePushTest = <TError = ErrorType<PushTest401 | PushTest503>, TCont
   return useMutation(getPushTestMutationOptions(options), queryClient);
 };
 
+export const getSavedMessageSaveUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/saved`;
+};
+
+/**
+ * @summary Save a message for yourself
+ */
+export const savedMessageSave = async (
+  channelId: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getSavedMessageSaveUrl(channelId, messageId), {
+    ...options,
+    method: 'PUT',
+  });
+};
+
+export const getSavedMessageSaveMutationKey = () => ['savedMessageSave'] as const;
+
+export const getSavedMessageSaveMutationOptions = <
+  TError = ErrorType<SavedMessageSave400 | SavedMessageSave404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof savedMessageSave>>,
+    TError,
+    SavedMessageSaveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof savedMessageSave>>,
+  TError,
+  SavedMessageSaveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSavedMessageSaveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof savedMessageSave>>,
+    SavedMessageSaveMutationVariables
+  > = (props) => {
+    const { channelId, messageId } = props ?? {};
+
+    return savedMessageSave(channelId, messageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SavedMessageSaveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof savedMessageSave>>
+>;
+
+export type SavedMessageSaveMutationError = ErrorType<SavedMessageSave400 | SavedMessageSave404>;
+export type SavedMessageSaveMutationVariables = { channelId: string; messageId: string };
+
+/** @summary Save a message for yourself */
+export const useSavedMessageSave = <
+  TError = ErrorType<SavedMessageSave400 | SavedMessageSave404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof savedMessageSave>>,
+      TError,
+      SavedMessageSaveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof savedMessageSave>>,
+  TError,
+  SavedMessageSaveMutationVariables,
+  TContext
+> => {
+  return useMutation(getSavedMessageSaveMutationOptions(options), queryClient);
+};
+
+export const getSavedMessageRemoveUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/saved`;
+};
+
+/**
+ * @summary Remove a message from your saved
+ */
+export const savedMessageRemove = async (
+  channelId: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getSavedMessageRemoveUrl(channelId, messageId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getSavedMessageRemoveMutationKey = () => ['savedMessageRemove'] as const;
+
+export const getSavedMessageRemoveMutationOptions = <
+  TError = ErrorType<SavedMessageRemove400>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof savedMessageRemove>>,
+    TError,
+    SavedMessageRemoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof savedMessageRemove>>,
+  TError,
+  SavedMessageRemoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSavedMessageRemoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof savedMessageRemove>>,
+    SavedMessageRemoveMutationVariables
+  > = (props) => {
+    const { channelId, messageId } = props ?? {};
+
+    return savedMessageRemove(channelId, messageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SavedMessageRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof savedMessageRemove>>
+>;
+
+export type SavedMessageRemoveMutationError = ErrorType<SavedMessageRemove400>;
+export type SavedMessageRemoveMutationVariables = { channelId: string; messageId: string };
+
+/** @summary Remove a message from your saved */
+export const useSavedMessageRemove = <
+  TError = ErrorType<SavedMessageRemove400>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof savedMessageRemove>>,
+      TError,
+      SavedMessageRemoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof savedMessageRemove>>,
+  TError,
+  SavedMessageRemoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getSavedMessageRemoveMutationOptions(options), queryClient);
+};
+
+export const getSavedMessageListInChannelUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/saved-messages`;
+};
+
+/**
+ * @summary Which messages of the channel you saved
+ */
+export const savedMessageListInChannel = async (
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SavedMessageListInChannel200> => {
+  return apiFetch<SavedMessageListInChannel200>(getSavedMessageListInChannelUrl(channelId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getSavedMessageListInChannelQueryKey = (channelId: string) => {
+  return [`/api/channels/${channelId}/saved-messages`] as const;
+};
+
+export const getSavedMessageListInChannelQueryOptions = <
+  TData = Awaited<ReturnType<typeof savedMessageListInChannel>>,
+  TError = ErrorType<SavedMessageListInChannel400 | SavedMessageListInChannel404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof savedMessageListInChannel>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getSavedMessageListInChannelQueryKey(channelId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof savedMessageListInChannel>>> = ({
+    signal,
+  }) => savedMessageListInChannel(channelId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof savedMessageListInChannel>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type SavedMessageListInChannelQueryResult = NonNullable<
+  Awaited<ReturnType<typeof savedMessageListInChannel>>
+>;
+export type SavedMessageListInChannelQueryError = ErrorType<
+  SavedMessageListInChannel400 | SavedMessageListInChannel404
+>;
+
+/** @summary Which messages of the channel you saved */
+export function useSavedMessageListInChannel<
+  TData = Awaited<ReturnType<typeof savedMessageListInChannel>>,
+  TError = ErrorType<SavedMessageListInChannel400 | SavedMessageListInChannel404>,
+>(
+  channelId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof savedMessageListInChannel>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof savedMessageListInChannel>>,
+          TError,
+          Awaited<ReturnType<typeof savedMessageListInChannel>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Which messages of the channel you saved */
+export function useSavedMessageListInChannel<
+  TData = Awaited<ReturnType<typeof savedMessageListInChannel>>,
+  TError = ErrorType<SavedMessageListInChannel400 | SavedMessageListInChannel404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof savedMessageListInChannel>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof savedMessageListInChannel>>,
+          TError,
+          Awaited<ReturnType<typeof savedMessageListInChannel>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Which messages of the channel you saved */
+export function useSavedMessageListInChannel<
+  TData = Awaited<ReturnType<typeof savedMessageListInChannel>>,
+  TError = ErrorType<SavedMessageListInChannel400 | SavedMessageListInChannel404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof savedMessageListInChannel>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Which messages of the channel you saved */
+export function useSavedMessageListInChannel<
+  TData = Awaited<ReturnType<typeof savedMessageListInChannel>>,
+  TError = ErrorType<SavedMessageListInChannel400 | SavedMessageListInChannel404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof savedMessageListInChannel>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getSavedMessageListInChannelQueryOptions(channelId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSavedMessageListUrl = (slug: string, params?: SavedMessageListParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/saved-messages?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/saved-messages`;
+};
+
+/**
+ * @summary Your saved messages in the workspace, newest first
+ */
+export const savedMessageList = async (
+  slug: string,
+  params?: SavedMessageListParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SavedMessageList200> => {
+  return apiFetch<SavedMessageList200>(getSavedMessageListUrl(slug, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getSavedMessageListQueryKey = (slug: string, params?: SavedMessageListParams) => {
+  return [`/api/workspaces/${slug}/saved-messages`, ...(params ? [params] : [])] as const;
+};
+
+export const getSavedMessageListQueryOptions = <
+  TData = Awaited<ReturnType<typeof savedMessageList>>,
+  TError = ErrorType<SavedMessageList400 | SavedMessageList404>,
+>(
+  slug: string,
+  params?: SavedMessageListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof savedMessageList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getSavedMessageListQueryKey(slug, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof savedMessageList>>> = ({ signal }) =>
+    savedMessageList(slug, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof savedMessageList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type SavedMessageListQueryResult = NonNullable<Awaited<ReturnType<typeof savedMessageList>>>;
+export type SavedMessageListQueryError = ErrorType<SavedMessageList400 | SavedMessageList404>;
+
+/** @summary Your saved messages in the workspace, newest first */
+export function useSavedMessageList<
+  TData = Awaited<ReturnType<typeof savedMessageList>>,
+  TError = ErrorType<SavedMessageList400 | SavedMessageList404>,
+>(
+  slug: string,
+  params: undefined | SavedMessageListParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof savedMessageList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof savedMessageList>>,
+          TError,
+          Awaited<ReturnType<typeof savedMessageList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Your saved messages in the workspace, newest first */
+export function useSavedMessageList<
+  TData = Awaited<ReturnType<typeof savedMessageList>>,
+  TError = ErrorType<SavedMessageList400 | SavedMessageList404>,
+>(
+  slug: string,
+  params?: SavedMessageListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof savedMessageList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof savedMessageList>>,
+          TError,
+          Awaited<ReturnType<typeof savedMessageList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Your saved messages in the workspace, newest first */
+export function useSavedMessageList<
+  TData = Awaited<ReturnType<typeof savedMessageList>>,
+  TError = ErrorType<SavedMessageList400 | SavedMessageList404>,
+>(
+  slug: string,
+  params?: SavedMessageListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof savedMessageList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Your saved messages in the workspace, newest first */
+export function useSavedMessageList<
+  TData = Awaited<ReturnType<typeof savedMessageList>>,
+  TError = ErrorType<SavedMessageList400 | SavedMessageList404>,
+>(
+  slug: string,
+  params?: SavedMessageListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof savedMessageList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getSavedMessageListQueryOptions(slug, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getChannelMarkReadUrl = (channelId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/read`;
 };
@@ -11997,6 +12472,270 @@ export const useChannelMarkRead = <
   TContext
 > => {
   return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
+};
+
+export const getStandupGetSettingsUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup`;
+};
+
+/**
+ * @summary Get the standup settings of a project
+ */
+export const standupGetSettings = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupGetSettings200> => {
+  return apiFetch<StandupGetSettings200>(getStandupGetSettingsUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getStandupGetSettingsQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/standup`] as const;
+};
+
+export const getStandupGetSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getStandupGetSettingsQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof standupGetSettings>>> = ({ signal }) =>
+    standupGetSettings(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type StandupGetSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof standupGetSettings>>
+>;
+export type StandupGetSettingsQueryError = ErrorType<
+  StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404
+>;
+
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetSettings>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetSettings>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getStandupGetSettingsQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getStandupUpdateSettingsUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup`;
+};
+
+/**
+ * @summary Create or replace the standup settings of a project
+ */
+export const standupUpdateSettings = async (
+  slug: string,
+  key: string,
+  standupUpdateSettingsBody: StandupUpdateSettingsBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupUpdateSettings200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<StandupUpdateSettings200>(getStandupUpdateSettingsUrl(slug, key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(standupUpdateSettingsBody),
+  });
+};
+
+export const getStandupUpdateSettingsMutationKey = () => ['standupUpdateSettings'] as const;
+
+export const getStandupUpdateSettingsMutationOptions = <
+  TError = ErrorType<
+    | StandupUpdateSettings400
+    | StandupUpdateSettings401
+    | StandupUpdateSettings403
+    | StandupUpdateSettings404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof standupUpdateSettings>>,
+    TError,
+    StandupUpdateSettingsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof standupUpdateSettings>>,
+  TError,
+  StandupUpdateSettingsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStandupUpdateSettingsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof standupUpdateSettings>>,
+    StandupUpdateSettingsMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return standupUpdateSettings(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StandupUpdateSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof standupUpdateSettings>>
+>;
+export type StandupUpdateSettingsMutationBody = StandupUpdateSettingsBody;
+export type StandupUpdateSettingsMutationError = ErrorType<
+  | StandupUpdateSettings400
+  | StandupUpdateSettings401
+  | StandupUpdateSettings403
+  | StandupUpdateSettings404
+>;
+export type StandupUpdateSettingsMutationVariables = {
+  slug: string;
+  key: string;
+  data: StandupUpdateSettingsBody;
+};
+
+/** @summary Create or replace the standup settings of a project */
+export const useStandupUpdateSettings = <
+  TError = ErrorType<
+    | StandupUpdateSettings400
+    | StandupUpdateSettings401
+    | StandupUpdateSettings403
+    | StandupUpdateSettings404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof standupUpdateSettings>>,
+      TError,
+      StandupUpdateSettingsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof standupUpdateSettings>>,
+  TError,
+  StandupUpdateSettingsMutationVariables,
+  TContext
+> => {
+  return useMutation(getStandupUpdateSettingsMutationOptions(options), queryClient);
 };
 
 export const getSearchMessagesUrl = (slug: string, params: SearchMessagesParams) => {

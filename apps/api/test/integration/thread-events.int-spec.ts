@@ -18,9 +18,10 @@ import {
 } from '@app/contracts';
 import { createChannel, deleteReply, patchReply, postMessage, postReply } from './support/http.js';
 import { recordEvents } from './support/events.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+// Concurrent reply races send faster than a user may (the UL-417 send limit covers replies too).
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 
 async function rootIn(channelId: string): Promise<MessageResponse> {
