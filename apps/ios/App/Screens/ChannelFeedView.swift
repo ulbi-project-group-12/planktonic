@@ -312,7 +312,8 @@ struct ConnectionBanner: View {
         case .connecting: return "Connecting\u{2026}"
         case .syncing: return "Updating\u{2026}"
         case .reconnecting: return "Reconnecting\u{2026}"
-        case .offline: return "Waiting for network\u{2026}"
+        // Offline after failed attempts: the network, the api or a timeout; the cause is not known.
+        case .offline: return "No connection. Trying again\u{2026}"
         }
     }
 }

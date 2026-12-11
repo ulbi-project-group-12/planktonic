@@ -88,6 +88,10 @@ public final class MessageFeed {
     private var namesRequested = false
     /// Bumped when the shown history is replaced: an older page asked for before is dropped.
     private var historyGeneration = 0
+    /// Live edits and deletions of messages not shown yet, kept so a page on its way (read
+    /// before the change) cannot bring the old copy back. Applied when that id arrives.
+    private var pendingChanges: [String: FeedMessage] = [:]
+    private static let pendingChangesLimit = 500
 
     public init(
         client: Client, workspaceSlug: String, channelID: String, authorID: String,
@@ -105,8 +109,10 @@ public final class MessageFeed {
     public var timeline: [FeedMessage] { messages + outbox }
 
     /// The newest page (on open, and again on return). Keeps older pages already loaded when the
-    /// new page overlaps them.
-    public func loadLatest() async {
+    /// new page overlaps them. False when the page could not be fetched.
+    @discardableResult
+    public func loadLatest() async -> Bool {
+        var fetched = false
         do {
             let page = try await client.messagesList(path: .init(channelId: channelID)).ok.body.json
             let latest = page.messages.compactMap(Self.message)
@@ -123,6 +129,7 @@ public final class MessageFeed {
             }
             loadedOnce = true
             loadFailure = nil
+            fetched = true
         } catch {
             if !Self.isCancellation(error) { loadFailure = WorkspaceFailure(error) }
         }
@@ -130,8 +137,9 @@ public final class MessageFeed {
         // A live message that came while the first page was on its way.
         if loadedOnce, missedWhileLoading {
             missedWhileLoading = false
-            await catchUp()
+            if !(await catchUp()) { missedWhileLoading = true }
         }
+        return fetched
     }
 
     /// A `message:new` arrived before the first page: caught up once that page is in.
@@ -156,47 +164,56 @@ public final class MessageFeed {
     }
 
     /// A message that arrived live (UL-506, `message:new`). One that does not join what is shown
-    /// (messages were missed) triggers a catch-up instead of leaving a hole.
-    public func receive(_ message: FeedMessage) async {
-        guard let seq = message.seq else { return }
+    /// (messages were missed) triggers a catch-up instead of leaving a hole. False when that
+    /// catch-up failed: the message is shown anyway and the caller tries the catch-up again.
+    @discardableResult
+    public func receive(_ message: FeedMessage) async -> Bool {
+        guard let seq = message.seq else { return true }
         guard loadedOnce else {
             // The page on its way may have been taken before this message.
             missedWhileLoading = true
-            return
+            return true
         }
         if let end = catchUpEnd, seq > end + 1 {
-            await catchUp()
-            return
+            if await catchUp() { return true }
+            merge([message])
+            return false
         }
         merge([message])
+        return true
     }
 
     /// An edit or a deletion that arrived live (`message:updated`, `message:deleted`): the shown
     /// copy is replaced in place; a message not loaded is left to its page.
     public func replace(_ message: FeedMessage) {
-        guard messages.contains(where: { $0.id == message.id }) else { return }
+        guard messages.contains(where: { $0.id == message.id }) else {
+            if let kept = pendingChanges[message.id], kept.version >= message.version { return }
+            if pendingChanges.count >= Self.pendingChangesLimit { pendingChanges.removeAll() }
+            pendingChanges[message.id] = message
+            return
+        }
         merge([message])
     }
 
     /// After a reconnect: what was posted while the socket was down, by `afterSeq` from the last
     /// message shown, then the newest page again, so edits and deletions made meanwhile show too
     /// (the version-aware merge keeps whichever copy is newer). Too far behind (`hasMore`), the
-    /// newest page replaces the feed.
-    public func catchUp() async {
+    /// newest page replaces the feed. False when a request failed: the caller tries again.
+    @discardableResult
+    public func catchUp() async -> Bool {
         guard loadedOnce, let end = catchUpEnd else {
-            await loadLatest()
-            return
+            return await loadLatest()
         }
         let started = historyGeneration
         do {
             let page = try await client.messagesList(
                 path: .init(channelId: channelID), query: .init(afterSeq: String(end))
             ).ok.body.json
-            guard started == historyGeneration else { return }
+            guard started == historyGeneration else { return true }
             if !page.hasMore { merge(page.messages.compactMap(Self.message)) }
-            await loadLatest()
+            return await loadLatest()
         } catch {
-            // The next reconnect or the next open tries again.
+            return Self.isCancellation(error)
         }
     }
 
@@ -302,7 +319,10 @@ public final class MessageFeed {
     private func merge(_ incoming: [FeedMessage]) {
         guard !incoming.isEmpty else { return }
         var byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
-        for message in incoming {
+        for var message in incoming {
+            if let change = pendingChanges.removeValue(forKey: message.id), change.version > message.version {
+                message = change
+            }
             if let shown = byID[message.id], shown.version > message.version { continue }
             byID[message.id] = message
         }

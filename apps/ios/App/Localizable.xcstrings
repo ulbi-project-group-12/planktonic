@@ -592,6 +592,16 @@
         }
       }
     },
+    "No connection. Trying again…": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет соединения. Пробуем снова…"
+          }
+        }
+      }
+    },
     "No messages yet": {
       "localizations": {
         "ru": {
@@ -1288,16 +1298,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Версия"
-          }
-        }
-      }
-    },
-    "Waiting for network…": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ожидание сети…"
           }
         }
       }

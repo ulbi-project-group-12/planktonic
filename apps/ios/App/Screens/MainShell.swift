@@ -62,6 +62,10 @@ struct MainShell: View {
             await realtime.start()
             realtime.watchNetwork(NetworkChanges.stream)
         }
+        // The address confirmed in the profile: the socket refused before can connect now.
+        .onChange(of: session.user?.emailVerified) { _, verified in
+            if verified == true, realtime.refused { Task { await realtime.start() } }
+        }
         .onChange(of: workspaces.currentSlug, initial: true) { old, new in
             navigation.canCompose = new != nil
             // Another workspace, not the first settling of the list at launch.

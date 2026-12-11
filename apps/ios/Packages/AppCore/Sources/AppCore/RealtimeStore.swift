@@ -61,6 +61,10 @@ public final class RealtimeStore {
     /// Between `start` and `stop`: a network change reconnects only a socket that should run.
     @ObservationIgnored private var running = false
     @ObservationIgnored private var networkWatch: Task<Void, Never>?
+    /// A catch-up that failed (the api answered 503, the request timed out) is tried again on a
+    /// backoff while the socket stays up, instead of waiting for the next CONNECT.
+    @ObservationIgnored private var catchUpRetry: Task<Void, Never>?
+    @ObservationIgnored private let timing: RealtimeSocket.Timing
     /// Bumped by `reset`: the hooks of an older socket check it and fall silent.
     @ObservationIgnored private var socketGeneration = 0
 
@@ -72,6 +76,7 @@ public final class RealtimeStore {
         token: @escaping @Sendable () async -> String?, refreshToken: @escaping @Sendable () async -> Void
     ) {
         self.directory = directory
+        self.timing = timing
         let url = RealtimeSocket.url(apiBaseURL: apiBaseURL)
         makeSocket = { partial in
             guard let url else { return nil }
@@ -112,6 +117,7 @@ public final class RealtimeStore {
     /// Signed out, or in the background: the socket closes (iOS would freeze it anyway).
     public func stop() async {
         running = false
+        cancelCatchUpRetry()
         await socket?.stop()
     }
 
@@ -129,16 +135,24 @@ public final class RealtimeStore {
         guard networkWatch == nil else { return }
         let stream = changes()
         networkWatch = Task { [weak self] in
+            // Debounced: one reconnect a second after the last change of a burst.
+            var pending: Task<Void, Never>?
             for await _ in stream {
-                try? await Task.sleep(for: .seconds(1))
-                await self?.reconnect()
+                pending?.cancel()
+                pending = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled else { return }
+                    await self?.reconnect()
+                }
             }
+            pending?.cancel()
         }
     }
 
     /// Signed out: the next sign-in starts from a fresh socket.
     public func reset() async {
         running = false
+        cancelCatchUpRetry()
         socketGeneration += 1
         let old = socket
         socket = nil
@@ -165,25 +179,57 @@ public final class RealtimeStore {
     /// feeds are fetched again.
     func connected() async {
         refused = false
+        cancelCatchUpRetry()
+        await catchUp(attempt: 1)
+    }
+
+    /// Lists and open feeds fetched again. Until every feed is complete the state stays
+    /// `.syncing` and a retry is scheduled.
+    private func catchUp(attempt: Int) async {
         catchUps += 1
         state = .syncing
-        defer {
-            catchUps -= 1
-            if catchUps == 0, state == .syncing { state = .connected }
-        }
         if let slug = directory.workspaceSlug { await directory.load(workspace: slug) }
-        await withTaskGroup(of: Void.self) { group in
+        let complete = await withTaskGroup(of: Bool.self) { group in
             for feed in directory.openFeeds {
                 group.addTask { await feed.catchUp() }
             }
+            var all = true
+            for await done in group where !done { all = false }
+            return all
         }
+        catchUps -= 1
+        guard catchUps == 0, state == .syncing else { return }
+        if complete {
+            state = .connected
+        } else {
+            scheduleCatchUpRetry(attempt: attempt)
+        }
+    }
+
+    private func scheduleCatchUpRetry(attempt: Int) {
+        guard running, catchUpRetry == nil else { return }
+        let timing = timing
+        let delay = RealtimeSocket.backoff(attempt: attempt, random: timing.random())
+        catchUpRetry = Task { [weak self] in
+            do { try await timing.sleep(delay) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.catchUpRetry = nil
+            await self.catchUp(attempt: attempt + 1)
+        }
+    }
+
+    private func cancelCatchUpRetry() {
+        catchUpRetry?.cancel()
+        catchUpRetry = nil
     }
 
     func handle(_ event: SocketEvent) async {
         switch event.name {
         case "message:new":
             guard let message = try? event.argument(MessageEvent.self).message, let feed = message.feedMessage else { return }
-            await directory.openFeed(message.channelId)?.receive(feed)
+            if let open = directory.openFeed(message.channelId), !(await open.receive(feed)) {
+                scheduleCatchUpRetry(attempt: 1)
+            }
         case "message:updated", "message:deleted":
             guard let message = try? event.argument(MessageEvent.self).message, let feed = message.feedMessage else { return }
             directory.openFeed(message.channelId)?.replace(feed)

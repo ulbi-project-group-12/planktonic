@@ -20,6 +20,19 @@ private func page(_ seqs: ClosedRange<Int>, hasMore: Bool) -> String {
     #"{"messages":[\#(seqs.map { wireMessage(seq: $0) }.joined(separator: ","))],"hasMore":\#(hasMore)}"#
 }
 
+/// Counts calls from a `@Sendable` server closure.
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func next() -> Int {
+        lock.withLock {
+            defer { count += 1 }
+            return count
+        }
+    }
+}
+
 /// What the server's newest page is now; a test changes it to "post" or "edit" meanwhile.
 private actor Latest {
     var page: String
@@ -217,6 +230,48 @@ struct RealtimeStoreTests {
         await store.handle(event("message:new", #"{"message":\#(wireMessage(seq: 11))}"#))
         await feed.loadLatest()
         #expect(feed.messages.last?.seq == 11)
+    }
+
+    @Test func aDeletionDuringTheFirstLoadSurvivesTheOlderPage() async {
+        let transport = server()
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let directory = ChannelDirectory(client: client(transport, tokens))
+        await directory.load(workspace: "team")
+        let feed = directory.feed(for: channel, authorID: ada)!
+        let store = RealtimeStore(
+            apiBaseURL: URL(string: "http://localhost:3001")!, directory: directory, connector: FakeConnector([]),
+            token: { "a1" }, refreshToken: {})
+        let deleted = wireMessage(seq: 6, body: "", deleted: true).replacingOccurrences(of: #""version":1"#, with: #""version":2"#)
+        // The first page was read before the deletion and arrives after it, with version 1.
+        await store.handle(event("message:deleted", #"{"message":\#(deleted)}"#))
+        await feed.loadLatest()
+        #expect(feed.messages[5].deletedAt != nil)
+        #expect(feed.messages.count == 10)
+    }
+
+    @Test func aFailedCatchUpIsTriedAgainWhileConnected() async {
+        let failures = Counter()
+        let transport = server { _ in
+            // The first catch-up meets a 503; the retry gets what was posted.
+            (failures.next() == 0) ? (503, #"{"code":"unavailable"}"#) : (200, page(11...12, hasMore: false))
+        }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let directory = ChannelDirectory(client: client(transport, tokens))
+        await directory.load(workspace: "team")
+        let feed = directory.feed(for: channel, authorID: ada)!
+        await feed.loadLatest()
+        let store = RealtimeStore(
+            apiBaseURL: URL(string: "http://localhost:3001")!, directory: directory,
+            connector: FakeConnector([acceptingSocket()]),
+            timing: .init(
+                sleep: { _ in try await Task.sleep(for: .milliseconds(1)) },
+                deadline: { _ in try await Task.sleep(for: .seconds(3600)) }, random: { 0.5 }),
+            token: { "a1" }, refreshToken: {})
+        await store.start()
+        #expect(await eventually { await feed.messages.last?.seq == 12 })
+        #expect(await eventually { await store.state == .connected })
+        #expect(failures.value >= 2)
+        await store.stop()
     }
 
     @Test func aRemovedChannelLosesItsFeed() async {

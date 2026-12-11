@@ -124,7 +124,7 @@ Live updates (UL-506) come over Socket.IO. The client is our own, in AppCore, ra
 - When the feed is too far behind, the newest page replaces it.
 - A live message that does not join the feed triggers the same catch-up.
 
-The banner above a feed shows the state: connecting, updating, reconnecting or waiting for network.
+The banner above a feed shows the state: connecting, updating, reconnecting, or no connection (retrying).
 
 ## Sign-in with GitHub
 

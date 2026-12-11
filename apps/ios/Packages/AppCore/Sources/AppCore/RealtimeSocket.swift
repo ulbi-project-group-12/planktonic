@@ -200,7 +200,9 @@ public actor RealtimeSocket {
     /// Drops the current socket and connects again at once, without backoff: back from the
     /// background, or the network changed under a socket that may be dead.
     public func reconnect() async {
-        await halt()
+        let mine = await halt()
+        // A `stop` or another `reconnect` ran while the old socket was closing: it decides.
+        guard mine == generation else { return }
         start()
     }
 
@@ -209,8 +211,11 @@ public actor RealtimeSocket {
         case event(SocketEvent)
     }
 
-    private func halt() async {
+    /// Returns the generation it moved to.
+    @discardableResult
+    private func halt() async -> Int {
         generation += 1
+        let mine = generation
         loop?.cancel()
         loop = nil
         deliveries?.finish()
@@ -221,6 +226,7 @@ public actor RealtimeSocket {
             current = nil
             await connection.close()
         }
+        return mine
     }
 
     private enum End: Equatable {
@@ -324,6 +330,8 @@ public actor RealtimeSocket {
                         everConnected = true
                         onConnect()
                         await publish(.connected, started)
+                        // A reconnect during the publish has its own stream: this CONNECT is stale.
+                        guard started == generation else { return .lost }
                         deliveries?.yield(.connected)
                     case .connectError(namespace: "/", let payload)?:
                         return .refused(SocketRefusal(payload: payload))
