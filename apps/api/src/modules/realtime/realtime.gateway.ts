@@ -12,6 +12,8 @@ import {
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { reportSocketError } from '../../core/errors/report-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { socketRateLimit } from '../../core/rate-limit/socket-rate-limit.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
@@ -55,6 +57,7 @@ export class RealtimeGateway implements OnGatewayInit {
     private readonly verifier: AccessTokenVerifier,
     private readonly metrics: MetricsService,
     private readonly typing: TypingHandlers,
+    private readonly limits: UserRateLimits,
   ) {}
 
   afterInit(server: Server): void {
@@ -87,6 +90,8 @@ export class RealtimeGateway implements OnGatewayInit {
     // up there. So the session is checked once more here, after registration: a revocation that
     // committed before this check is caught by it, one that commits later finds the socket.
     server.on('connection', (socket: AppSocket) => {
+      // Per-user limits on client events (UL-417), before any handler sees them.
+      socket.use(socketRateLimit(this.limits, socket.data.userId));
       this.countConnection(socket);
       // Client events are bound synchronously here, before the client can have seen `connect`,
       // so none of its events arrives unhandled. Each handler checks access on its own.

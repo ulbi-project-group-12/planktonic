@@ -10,7 +10,19 @@ import { createClient } from 'redis';
  * Only those counters are deleted, and only in the e2e Redis logical database that
  * scripts/e2e.mjs passes as REDIS_URL (the same one scripts/clear-rate-limits.mjs empties).
  */
-export async function resetVerificationLetterQuota(): Promise<void> {
+export function resetVerificationLetterQuota(): Promise<void> {
+  return deleteCounters('ratelimit:email-verification:letters:ip:*');
+}
+
+/**
+ * Resets every user's message-send limit (UL-417: 5 per 5 s, 60 per minute). For a test that
+ * fills a feed through the API faster than a person types; call it before each filler send.
+ */
+export function resetMessageSendQuota(): Promise<void> {
+  return deleteCounters('ratelimit:user:message.send:*');
+}
+
+async function deleteCounters(pattern: string): Promise<void> {
   const url = process.env.REDIS_URL;
   if (!url) throw new Error('REDIS_URL is not set: run the browser tests through `pnpm e2e`');
   const client = createClient({ url });
@@ -18,10 +30,7 @@ export async function resetVerificationLetterQuota(): Promise<void> {
   try {
     const keys: string[] = [];
     // scanIterator yields one batch of keys per iteration.
-    for await (const batch of client.scanIterator({
-      MATCH: 'ratelimit:email-verification:letters:ip:*',
-      COUNT: 200,
-    })) {
+    for await (const batch of client.scanIterator({ MATCH: pattern, COUNT: 200 })) {
       keys.push(...batch);
     }
     if (keys.length > 0) await client.del(keys);
