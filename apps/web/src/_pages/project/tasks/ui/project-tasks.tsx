@@ -3,7 +3,13 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { TaskAssignee, TaskStatusChip, useTasks } from '@/entities/task';
+import {
+  TaskAssignee,
+  TaskDueDate,
+  TaskPriorityChip,
+  TaskStatusChip,
+  useTasks,
+} from '@/entities/task';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Table, Typography } from '@/shared/ui';
@@ -152,6 +158,22 @@ export function ProjectTasks({ workspaceSlug, projectKey }: ProjectTasksProps) {
             header: t('columns.assignee'),
             accessor: (task) => task.assignee?.name ?? '',
             cell: (task) => <TaskAssignee assignee={task.assignee} />,
+            width: 180,
+          },
+          {
+            id: 'priority',
+            header: t('columns.priority'),
+            accessor: (task) => task.priority,
+            cell: (task) => <TaskPriorityChip priority={task.priority} />,
+            width: 120,
+            align: 'center',
+          },
+          {
+            id: 'due',
+            header: t('columns.due'),
+            accessor: (task) => task.dueAt ?? '',
+            cell: (task) => <TaskDueDate task={task} className="text-caption" />,
+            wrap: true,
             width: 180,
           },
           {

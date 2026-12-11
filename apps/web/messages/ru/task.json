@@ -44,14 +44,18 @@
     "created": "Создана",
     "description": "Описание",
     "noDescription": "Описания нет",
-    "assignee": "Исполнитель"
+    "assignee": "Исполнитель",
+    "priority": "Приоритет",
+    "due": "Срок"
   },
   "columns": {
     "key": "Ключ",
     "title": "Название",
     "status": "Статус",
     "author": "Автор",
-    "assignee": "Исполнитель"
+    "assignee": "Исполнитель",
+    "priority": "Приоритет",
+    "due": "Срок"
   },
   "status": {
     "todo": "Сделать",
@@ -95,12 +99,25 @@
     "fieldNames": {
       "title": "название",
       "description": "описание",
-      "assigneeId": "исполнителя"
+      "assigneeId": "исполнителя",
+      "priority": "приоритет",
+      "dueAt": "срок"
     }
   },
   "assignee": {
     "none": "Не назначен",
     "choose": "Выберите исполнителя",
     "membersFailed": "Не удалось загрузить участников проекта"
+  },
+  "priority": {
+    "low": "Низкий",
+    "medium": "Средний",
+    "high": "Высокий",
+    "urgent": "Срочный"
+  },
+  "due": {
+    "none": "Без срока",
+    "overdue": "Просрочено",
+    "clear": "Убрать"
   }
 }

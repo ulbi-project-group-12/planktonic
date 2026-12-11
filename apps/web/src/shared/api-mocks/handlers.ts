@@ -577,7 +577,9 @@ function createProjectHandlers(
   ];
 }
 
-type MockTask = TaskResponse & { workspaceSlug: string; projectKey: string };
+// `priority` and `dueAt` are optional: tasks persisted in localStorage before UL-279 lack them.
+type MockTask = Omit<TaskResponse, 'priority' | 'dueAt'> &
+  Partial<Pick<TaskResponse, 'priority' | 'dueAt'>> & { workspaceSlug: string; projectKey: string };
 
 /**
  * Stateful project tasks (UL-461): POST allocates the project-local number (`WEB-1`, `WEB-2`,
@@ -646,6 +648,9 @@ function createTaskHandlers(
     assignee: task.assignee ? { id: user.id, name: user.name } : null,
     version: task.version,
     createdAt: task.createdAt,
+    // Tasks persisted before UL-279 have neither field: they read as the api's defaults.
+    priority: task.priority ?? 'MEDIUM',
+    dueAt: task.dueAt ?? null,
   });
   // The detail representation (GET one, PATCH answers, the 409's task) resolves the source
   // block per requesting user; the mock links no messages, so it is always null there.
@@ -699,6 +704,8 @@ function createTaskHandlers(
           assignee: null,
           version: 1,
           createdAt: new Date().toISOString(),
+          priority: 'MEDIUM',
+          dueAt: null,
           workspaceSlug: slug,
           projectKey: key,
         };
@@ -799,12 +806,23 @@ function createTaskHandlers(
             { status: 400 },
           );
         }
+        const current = toTaskResponse(task);
+        const priority = parsed.data.priority ?? current.priority;
+        // Like the api: any offset in, canonical UTC milliseconds out; `null` clears.
+        const dueAt =
+          parsed.data.dueAt === undefined
+            ? current.dueAt
+            : parsed.data.dueAt === null
+              ? null
+              : new Date(parsed.data.dueAt).toISOString();
         // A no-op writes nothing and does not increment the version: it represents a state
         // change, and incrementing it would conflict other editors even though nothing changed.
         if (
           title === task.title &&
           description === task.description &&
-          assigneeId === currentAssigneeId
+          assigneeId === currentAssigneeId &&
+          priority === current.priority &&
+          dueAt === current.dueAt
         ) {
           return HttpResponse.json(toDetailedTaskResponse(task));
         }
@@ -813,6 +831,8 @@ function createTaskHandlers(
           title,
           description,
           assignee: assigneeId === null ? null : { id: user.id, name: user.name },
+          priority,
+          dueAt,
           version: task.version + 1,
         };
         tasksByProject.set(

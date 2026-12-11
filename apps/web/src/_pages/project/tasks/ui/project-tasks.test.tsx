@@ -37,6 +37,8 @@ function useTasksApi(tasks: unknown[]) {
         author: { id: AUTHOR_ID, name: 'Ann' },
         assignee: null,
         version: 1,
+        priority: 'MEDIUM',
+        dueAt: null,
       };
       tasks.push(task);
       return HttpResponse.json(task, { status: 201 });
@@ -60,6 +62,29 @@ describe('ProjectTasks', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it('shows priority and deadline, marking an overdue one with text (UL-279)', async () => {
+    useTasksApi([
+      {
+        id: TASK_ID,
+        key: 'WEB-12',
+        number: 12,
+        title: 'Overdue task',
+        description: '',
+        status: 'TODO',
+        author: { id: AUTHOR_ID, name: 'Ann' },
+        assignee: null,
+        version: 1,
+        priority: 'URGENT',
+        dueAt: '2020-01-01T09:00:00.000Z',
+      },
+    ]);
+
+    renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />);
+    expect(await screen.findByText('Urgent')).toBeInTheDocument();
+    expect(screen.getByText('Overdue')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Due' })).toBeInTheDocument();
+  });
+
   it('lists tasks with key, status and author', async () => {
     useTasksApi([
       {
@@ -72,6 +97,8 @@ describe('ProjectTasks', () => {
         author: { id: AUTHOR_ID, name: 'Анна' },
         assignee: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Борис Петров' },
         version: 1,
+        priority: 'MEDIUM',
+        dueAt: null,
       },
       {
         id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec4',
@@ -83,6 +110,8 @@ describe('ProjectTasks', () => {
         author: { id: AUTHOR_ID, name: 'Анна' },
         assignee: null,
         version: 1,
+        priority: 'MEDIUM',
+        dueAt: null,
       },
     ]);
 
@@ -180,6 +209,8 @@ describe('ProjectTasks', () => {
                 status: 'TODO',
                 author: { id: AUTHOR_ID, name: 'Ann' },
                 version: 1,
+                priority: 'MEDIUM',
+                dueAt: null,
               },
               { status: 201 },
             )

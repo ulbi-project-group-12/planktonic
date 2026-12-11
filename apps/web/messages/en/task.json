@@ -44,14 +44,18 @@
     "created": "Created",
     "description": "Description",
     "noDescription": "No description",
-    "assignee": "Assignee"
+    "assignee": "Assignee",
+    "priority": "Priority",
+    "due": "Due"
   },
   "columns": {
     "key": "Key",
     "title": "Title",
     "status": "Status",
     "author": "Author",
-    "assignee": "Assignee"
+    "assignee": "Assignee",
+    "priority": "Priority",
+    "due": "Due"
   },
   "status": {
     "todo": "To do",
@@ -95,12 +99,25 @@
     "fieldNames": {
       "title": "title",
       "description": "description",
-      "assigneeId": "assignee"
+      "assigneeId": "assignee",
+      "priority": "priority",
+      "dueAt": "due date"
     }
   },
   "assignee": {
     "none": "Unassigned",
     "choose": "Choose an assignee",
     "membersFailed": "Couldn’t load the project members"
+  },
+  "priority": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "urgent": "Urgent"
+  },
+  "due": {
+    "none": "No due date",
+    "overdue": "Overdue",
+    "clear": "Remove"
   }
 }

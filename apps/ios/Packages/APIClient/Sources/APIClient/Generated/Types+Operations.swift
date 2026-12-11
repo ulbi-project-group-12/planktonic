@@ -42775,12 +42775,23 @@ public enum Operations {
                         public var createdAt: Foundation.Date
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/description`.
                         public var description: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/dueAt`.
+                        public var dueAt: Foundation.Date?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/id`.
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/key`.
                         public var key: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/number`.
                         public var number: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/priority`.
+                        @frozen public enum PriorityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case low = "LOW"
+                            case medium = "MEDIUM"
+                            case high = "HIGH"
+                            case urgent = "URGENT"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/priority`.
+                        public var priority: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.PriorityPayload
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/sourceMessage`.
                         public struct SourceMessagePayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/sourceMessage/authorName`.
@@ -42885,9 +42896,11 @@ public enum Operations {
                         ///   - author:
                         ///   - createdAt:
                         ///   - description:
+                        ///   - dueAt:
                         ///   - id:
                         ///   - key:
                         ///   - number:
+                        ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
                         ///   - title:
@@ -42897,9 +42910,11 @@ public enum Operations {
                             author: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.AuthorPayload,
                             createdAt: Foundation.Date,
                             description: Swift.String,
+                            dueAt: Foundation.Date? = nil,
                             id: Swift.String,
                             key: Swift.String,
                             number: Swift.Int,
+                            priority: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.PriorityPayload,
                             sourceMessage: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.StatusPayload,
                             title: Swift.String,
@@ -42909,9 +42924,11 @@ public enum Operations {
                             self.author = author
                             self.createdAt = createdAt
                             self.description = description
+                            self.dueAt = dueAt
                             self.id = id
                             self.key = key
                             self.number = number
+                            self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
                             self.title = title
@@ -42922,9 +42939,11 @@ public enum Operations {
                             case author
                             case createdAt
                             case description
+                            case dueAt
                             case id
                             case key
                             case number
+                            case priority
                             case sourceMessage
                             case status
                             case title
@@ -42948,6 +42967,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .description
                             )
+                            self.dueAt = try container.decodeIfPresent(
+                                Foundation.Date.self,
+                                forKey: .dueAt
+                            )
                             self.id = try container.decode(
                                 Swift.String.self,
                                 forKey: .id
@@ -42959,6 +42982,10 @@ public enum Operations {
                             self.number = try container.decode(
                                 Swift.Int.self,
                                 forKey: .number
+                            )
+                            self.priority = try container.decode(
+                                Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.PriorityPayload.self,
+                                forKey: .priority
                             )
                             self.sourceMessage = try container.decodeIfPresent(
                                 Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.SourceMessagePayload.self,
@@ -42981,9 +43008,11 @@ public enum Operations {
                                 "author",
                                 "createdAt",
                                 "description",
+                                "dueAt",
                                 "id",
                                 "key",
                                 "number",
+                                "priority",
                                 "sourceMessage",
                                 "status",
                                 "title",
@@ -43827,12 +43856,23 @@ public enum Operations {
                         public var createdAt: Foundation.Date
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/description`.
                         public var description: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/dueAt`.
+                        public var dueAt: Foundation.Date?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/id`.
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/key`.
                         public var key: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/number`.
                         public var number: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/priority`.
+                        @frozen public enum PriorityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case low = "LOW"
+                            case medium = "MEDIUM"
+                            case high = "HIGH"
+                            case urgent = "URGENT"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/priority`.
+                        public var priority: Operations.TaskCreate.Output.Created.Body.JsonPayload.PriorityPayload
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/sourceMessage`.
                         public struct SourceMessagePayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/sourceMessage/authorName`.
@@ -43937,9 +43977,11 @@ public enum Operations {
                         ///   - author:
                         ///   - createdAt:
                         ///   - description:
+                        ///   - dueAt:
                         ///   - id:
                         ///   - key:
                         ///   - number:
+                        ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
                         ///   - title:
@@ -43949,9 +43991,11 @@ public enum Operations {
                             author: Operations.TaskCreate.Output.Created.Body.JsonPayload.AuthorPayload,
                             createdAt: Foundation.Date,
                             description: Swift.String,
+                            dueAt: Foundation.Date? = nil,
                             id: Swift.String,
                             key: Swift.String,
                             number: Swift.Int,
+                            priority: Operations.TaskCreate.Output.Created.Body.JsonPayload.PriorityPayload,
                             sourceMessage: Operations.TaskCreate.Output.Created.Body.JsonPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskCreate.Output.Created.Body.JsonPayload.StatusPayload,
                             title: Swift.String,
@@ -43961,9 +44005,11 @@ public enum Operations {
                             self.author = author
                             self.createdAt = createdAt
                             self.description = description
+                            self.dueAt = dueAt
                             self.id = id
                             self.key = key
                             self.number = number
+                            self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
                             self.title = title
@@ -43974,9 +44020,11 @@ public enum Operations {
                             case author
                             case createdAt
                             case description
+                            case dueAt
                             case id
                             case key
                             case number
+                            case priority
                             case sourceMessage
                             case status
                             case title
@@ -44000,6 +44048,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .description
                             )
+                            self.dueAt = try container.decodeIfPresent(
+                                Foundation.Date.self,
+                                forKey: .dueAt
+                            )
                             self.id = try container.decode(
                                 Swift.String.self,
                                 forKey: .id
@@ -44011,6 +44063,10 @@ public enum Operations {
                             self.number = try container.decode(
                                 Swift.Int.self,
                                 forKey: .number
+                            )
+                            self.priority = try container.decode(
+                                Operations.TaskCreate.Output.Created.Body.JsonPayload.PriorityPayload.self,
+                                forKey: .priority
                             )
                             self.sourceMessage = try container.decodeIfPresent(
                                 Operations.TaskCreate.Output.Created.Body.JsonPayload.SourceMessagePayload.self,
@@ -44033,9 +44089,11 @@ public enum Operations {
                                 "author",
                                 "createdAt",
                                 "description",
+                                "dueAt",
                                 "id",
                                 "key",
                                 "number",
+                                "priority",
                                 "sourceMessage",
                                 "status",
                                 "title",
@@ -44844,12 +44902,23 @@ public enum Operations {
                         public var createdAt: Foundation.Date
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/description`.
                         public var description: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/dueAt`.
+                        public var dueAt: Foundation.Date?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/id`.
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/key`.
                         public var key: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/number`.
                         public var number: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/priority`.
+                        @frozen public enum PriorityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case low = "LOW"
+                            case medium = "MEDIUM"
+                            case high = "HIGH"
+                            case urgent = "URGENT"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/priority`.
+                        public var priority: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.PriorityPayload
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/sourceMessage`.
                         public struct SourceMessagePayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/sourceMessage/authorName`.
@@ -44954,9 +45023,11 @@ public enum Operations {
                         ///   - author:
                         ///   - createdAt:
                         ///   - description:
+                        ///   - dueAt:
                         ///   - id:
                         ///   - key:
                         ///   - number:
+                        ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
                         ///   - title:
@@ -44966,9 +45037,11 @@ public enum Operations {
                             author: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.AuthorPayload,
                             createdAt: Foundation.Date,
                             description: Swift.String,
+                            dueAt: Foundation.Date? = nil,
                             id: Swift.String,
                             key: Swift.String,
                             number: Swift.Int,
+                            priority: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.PriorityPayload,
                             sourceMessage: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.StatusPayload,
                             title: Swift.String,
@@ -44978,9 +45051,11 @@ public enum Operations {
                             self.author = author
                             self.createdAt = createdAt
                             self.description = description
+                            self.dueAt = dueAt
                             self.id = id
                             self.key = key
                             self.number = number
+                            self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
                             self.title = title
@@ -44991,9 +45066,11 @@ public enum Operations {
                             case author
                             case createdAt
                             case description
+                            case dueAt
                             case id
                             case key
                             case number
+                            case priority
                             case sourceMessage
                             case status
                             case title
@@ -45017,6 +45094,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .description
                             )
+                            self.dueAt = try container.decodeIfPresent(
+                                Foundation.Date.self,
+                                forKey: .dueAt
+                            )
                             self.id = try container.decode(
                                 Swift.String.self,
                                 forKey: .id
@@ -45028,6 +45109,10 @@ public enum Operations {
                             self.number = try container.decode(
                                 Swift.Int.self,
                                 forKey: .number
+                            )
+                            self.priority = try container.decode(
+                                Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.PriorityPayload.self,
+                                forKey: .priority
                             )
                             self.sourceMessage = try container.decodeIfPresent(
                                 Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.SourceMessagePayload.self,
@@ -45050,9 +45135,11 @@ public enum Operations {
                                 "author",
                                 "createdAt",
                                 "description",
+                                "dueAt",
                                 "id",
                                 "key",
                                 "number",
+                                "priority",
                                 "sourceMessage",
                                 "status",
                                 "title",
@@ -45766,6 +45853,17 @@ public enum Operations {
                     public var assigneeId: Swift.String?
                     /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/requestBody/json/description`.
                     public var description: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/requestBody/json/dueAt`.
+                    public var dueAt: Foundation.Date?
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/requestBody/json/priority`.
+                    @frozen public enum PriorityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                        case low = "LOW"
+                        case medium = "MEDIUM"
+                        case high = "HIGH"
+                        case urgent = "URGENT"
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/requestBody/json/priority`.
+                    public var priority: Operations.TaskUpdate.Input.Body.JsonPayload.PriorityPayload?
                     /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/requestBody/json/title`.
                     public var title: Swift.String?
                     /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/requestBody/json/version`.
@@ -45775,22 +45873,30 @@ public enum Operations {
                     /// - Parameters:
                     ///   - assigneeId:
                     ///   - description:
+                    ///   - dueAt:
+                    ///   - priority:
                     ///   - title:
                     ///   - version:
                     public init(
                         assigneeId: Swift.String? = nil,
                         description: Swift.String? = nil,
+                        dueAt: Foundation.Date? = nil,
+                        priority: Operations.TaskUpdate.Input.Body.JsonPayload.PriorityPayload? = nil,
                         title: Swift.String? = nil,
                         version: Swift.Int
                     ) {
                         self.assigneeId = assigneeId
                         self.description = description
+                        self.dueAt = dueAt
+                        self.priority = priority
                         self.title = title
                         self.version = version
                     }
                     public enum CodingKeys: String, CodingKey {
                         case assigneeId
                         case description
+                        case dueAt
+                        case priority
                         case title
                         case version
                     }
@@ -45804,6 +45910,14 @@ public enum Operations {
                             Swift.String.self,
                             forKey: .description
                         )
+                        self.dueAt = try container.decodeIfPresent(
+                            Foundation.Date.self,
+                            forKey: .dueAt
+                        )
+                        self.priority = try container.decodeIfPresent(
+                            Operations.TaskUpdate.Input.Body.JsonPayload.PriorityPayload.self,
+                            forKey: .priority
+                        )
                         self.title = try container.decodeIfPresent(
                             Swift.String.self,
                             forKey: .title
@@ -45815,6 +45929,8 @@ public enum Operations {
                         try decoder.ensureNoAdditionalProperties(knownKeys: [
                             "assigneeId",
                             "description",
+                            "dueAt",
+                            "priority",
                             "title",
                             "version"
                         ])
@@ -45930,12 +46046,23 @@ public enum Operations {
                         public var createdAt: Foundation.Date
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/description`.
                         public var description: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/dueAt`.
+                        public var dueAt: Foundation.Date?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/id`.
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/key`.
                         public var key: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/number`.
                         public var number: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/priority`.
+                        @frozen public enum PriorityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case low = "LOW"
+                            case medium = "MEDIUM"
+                            case high = "HIGH"
+                            case urgent = "URGENT"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/priority`.
+                        public var priority: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.PriorityPayload
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/sourceMessage`.
                         public struct SourceMessagePayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/sourceMessage/authorName`.
@@ -46040,9 +46167,11 @@ public enum Operations {
                         ///   - author:
                         ///   - createdAt:
                         ///   - description:
+                        ///   - dueAt:
                         ///   - id:
                         ///   - key:
                         ///   - number:
+                        ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
                         ///   - title:
@@ -46052,9 +46181,11 @@ public enum Operations {
                             author: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.AuthorPayload,
                             createdAt: Foundation.Date,
                             description: Swift.String,
+                            dueAt: Foundation.Date? = nil,
                             id: Swift.String,
                             key: Swift.String,
                             number: Swift.Int,
+                            priority: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.PriorityPayload,
                             sourceMessage: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.StatusPayload,
                             title: Swift.String,
@@ -46064,9 +46195,11 @@ public enum Operations {
                             self.author = author
                             self.createdAt = createdAt
                             self.description = description
+                            self.dueAt = dueAt
                             self.id = id
                             self.key = key
                             self.number = number
+                            self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
                             self.title = title
@@ -46077,9 +46210,11 @@ public enum Operations {
                             case author
                             case createdAt
                             case description
+                            case dueAt
                             case id
                             case key
                             case number
+                            case priority
                             case sourceMessage
                             case status
                             case title
@@ -46103,6 +46238,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .description
                             )
+                            self.dueAt = try container.decodeIfPresent(
+                                Foundation.Date.self,
+                                forKey: .dueAt
+                            )
                             self.id = try container.decode(
                                 Swift.String.self,
                                 forKey: .id
@@ -46114,6 +46253,10 @@ public enum Operations {
                             self.number = try container.decode(
                                 Swift.Int.self,
                                 forKey: .number
+                            )
+                            self.priority = try container.decode(
+                                Operations.TaskUpdate.Output.Ok.Body.JsonPayload.PriorityPayload.self,
+                                forKey: .priority
                             )
                             self.sourceMessage = try container.decodeIfPresent(
                                 Operations.TaskUpdate.Output.Ok.Body.JsonPayload.SourceMessagePayload.self,
@@ -46136,9 +46279,11 @@ public enum Operations {
                                 "author",
                                 "createdAt",
                                 "description",
+                                "dueAt",
                                 "id",
                                 "key",
                                 "number",
+                                "priority",
                                 "sourceMessage",
                                 "status",
                                 "title",
@@ -46892,12 +47037,23 @@ public enum Operations {
                             public var createdAt: Foundation.Date
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/description`.
                             public var description: Swift.String
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/dueAt`.
+                            public var dueAt: Foundation.Date?
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/id`.
                             public var id: Swift.String
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/key`.
                             public var key: Swift.String
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/number`.
                             public var number: Swift.Int
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/priority`.
+                            @frozen public enum PriorityPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case low = "LOW"
+                                case medium = "MEDIUM"
+                                case high = "HIGH"
+                                case urgent = "URGENT"
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/priority`.
+                            public var priority: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.PriorityPayload
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/sourceMessage`.
                             public struct SourceMessagePayload: Codable, Hashable, Sendable {
                                 /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/sourceMessage/authorName`.
@@ -47002,9 +47158,11 @@ public enum Operations {
                             ///   - author:
                             ///   - createdAt:
                             ///   - description:
+                            ///   - dueAt:
                             ///   - id:
                             ///   - key:
                             ///   - number:
+                            ///   - priority:
                             ///   - sourceMessage:
                             ///   - status:
                             ///   - title:
@@ -47014,9 +47172,11 @@ public enum Operations {
                                 author: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.AuthorPayload,
                                 createdAt: Foundation.Date,
                                 description: Swift.String,
+                                dueAt: Foundation.Date? = nil,
                                 id: Swift.String,
                                 key: Swift.String,
                                 number: Swift.Int,
+                                priority: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.PriorityPayload,
                                 sourceMessage: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.SourceMessagePayload? = nil,
                                 status: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.StatusPayload,
                                 title: Swift.String,
@@ -47026,9 +47186,11 @@ public enum Operations {
                                 self.author = author
                                 self.createdAt = createdAt
                                 self.description = description
+                                self.dueAt = dueAt
                                 self.id = id
                                 self.key = key
                                 self.number = number
+                                self.priority = priority
                                 self.sourceMessage = sourceMessage
                                 self.status = status
                                 self.title = title
@@ -47039,9 +47201,11 @@ public enum Operations {
                                 case author
                                 case createdAt
                                 case description
+                                case dueAt
                                 case id
                                 case key
                                 case number
+                                case priority
                                 case sourceMessage
                                 case status
                                 case title
@@ -47065,6 +47229,10 @@ public enum Operations {
                                     Swift.String.self,
                                     forKey: .description
                                 )
+                                self.dueAt = try container.decodeIfPresent(
+                                    Foundation.Date.self,
+                                    forKey: .dueAt
+                                )
                                 self.id = try container.decode(
                                     Swift.String.self,
                                     forKey: .id
@@ -47076,6 +47244,10 @@ public enum Operations {
                                 self.number = try container.decode(
                                     Swift.Int.self,
                                     forKey: .number
+                                )
+                                self.priority = try container.decode(
+                                    Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.PriorityPayload.self,
+                                    forKey: .priority
                                 )
                                 self.sourceMessage = try container.decodeIfPresent(
                                     Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.SourceMessagePayload.self,
@@ -47098,9 +47270,11 @@ public enum Operations {
                                     "author",
                                     "createdAt",
                                     "description",
+                                    "dueAt",
                                     "id",
                                     "key",
                                     "number",
+                                    "priority",
                                     "sourceMessage",
                                     "status",
                                     "title",

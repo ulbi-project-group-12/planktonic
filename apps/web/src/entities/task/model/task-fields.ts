@@ -5,7 +5,8 @@ export type TaskPatchKey = Exclude<keyof UpdateTaskRequest, 'version'>;
 
 /**
  * The value one field of the `PATCH` body takes. `null` stays where the body allows it: it clears
- * a nullable field (the assignee, UL-278); only «absent» is not a value.
+ * a nullable field (the assignee, UL-278; `dueAt: null` removes the deadline, UL-279); only
+ * «absent» is not a value.
  */
 export type TaskPatchValue<K extends TaskPatchKey> = Exclude<UpdateTaskRequest[K], undefined>;
 
@@ -38,4 +39,22 @@ export const taskDescriptionField: TaskFieldConfig<'description'> = {
   key: 'description',
   read: (task) => task.description,
   apply: (task, description) => ({ ...task, description }),
+};
+
+/** UL-279: task urgency. */
+export const taskPriorityField: TaskFieldConfig<'priority'> = {
+  key: 'priority',
+  read: (task) => task.priority,
+  apply: (task, priority) => ({ ...task, priority }),
+};
+
+/**
+ * UL-279: the deadline, an ISO instant or `null`. The server answers in canonical UTC, so two
+ * spellings of one instant are the same edit, not a conflict.
+ */
+export const taskDueAtField: TaskFieldConfig<'dueAt'> = {
+  key: 'dueAt',
+  read: (task) => task.dueAt,
+  apply: (task, dueAt) => ({ ...task, dueAt }),
+  equals: (a, b) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b)),
 };
