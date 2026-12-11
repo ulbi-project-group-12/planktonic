@@ -1,0 +1,17 @@
+// Pinned messages (UL-248): shared state of a channel, one row per pinned message.
+model Pin {
+  channelId  String   @map("channel_id") @db.Uuid
+  channel    Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  /// Always a message of `channelId`: the api checks `message.channelId === channelId` on pin.
+  messageId  String   @map("message_id") @db.Uuid
+  message    Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  pinnedById String   @map("pinned_by") @db.Uuid
+  pinnedBy   User     @relation("PinPinnedBy", fields: [pinnedById], references: [id], onDelete: Restrict)
+  pinnedAt   DateTime @default(now()) @map("pinned_at") @db.Timestamptz(3)
+
+  // A second pin of the same message is no duplicate: the key makes it a no-op (UL-248).
+  @@id([channelId, messageId])
+  @@index([messageId])
+  @@index([pinnedById])
+  @@map("pins")
+}
