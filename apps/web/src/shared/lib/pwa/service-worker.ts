@@ -44,19 +44,3 @@ export async function activeAppServiceWorker(): Promise<ServiceWorkerRegistratio
   if (!ready || !scriptUrl || new URL(scriptUrl).pathname !== SERVICE_WORKER_URL) return undefined;
   return ready;
 }
-
-/**
- * Drops this browser's push subscription, without asking the api (sign-out, UL-361). The push
- * service invalidates the endpoint at once, so the next user of a shared browser gets none of
- * the previous user's notifications; the api deletes the row when its next push gets 410.
- * Never throws and gives up after a short wait: sign-out must not hang on it.
- */
-export async function dropBrowserPushSubscription(timeoutMs = 2_000): Promise<void> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-  const drop = (async () => {
-    const registration = await navigator.serviceWorker.getRegistration('/');
-    const subscription = await registration?.pushManager.getSubscription();
-    await subscription?.unsubscribe();
-  })().catch(() => undefined);
-  await Promise.race([drop, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
-}

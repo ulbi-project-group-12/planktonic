@@ -2,7 +2,6 @@
 export { isAppleMobile, isStandaloneDisplay } from './display-mode';
 export {
   activeAppServiceWorker,
-  dropBrowserPushSubscription,
   registerServiceWorker,
   SERVICE_WORKER_URL,
 } from './service-worker';

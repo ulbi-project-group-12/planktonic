@@ -43,6 +43,27 @@ it('keeps one row per browser: a second subscribe from it updates the keys and t
   expect(await push.listForUser(grace.id)).toHaveLength(1);
 });
 
+it("rebinds a browser to B after A's session expired silently, and B's sign-out removes it", async () => {
+  const ada = await createUser('ada');
+  const bea = await createUser('bea');
+  const endpoint = `https://push.example/${crypto.randomUUID()}`;
+  const push = repository();
+  await push.upsert(ada.id, subscription(endpoint), 'Safari');
+
+  // Ada's session ends without a sign-out, so nothing reaches the api. Bea signs in on the same
+  // browser, and the web client sends the browser's unchanged subscription again (UL-361).
+  await push.upsert(bea.id, subscription(endpoint), 'Safari');
+  expect(await push.listForUser(ada.id)).toEqual([]);
+  expect(await push.listForUser(bea.id)).toEqual([expect.objectContaining({ endpoint })]);
+  expect(await stand.prisma.pushSubscription.count({ where: { endpoint } })).toBe(1);
+
+  // A stale tab of Ada's cannot take it back by unsubscribing; Bea's sign-out removes it.
+  await push.deleteOwn(ada.id, endpoint);
+  expect(await push.listForUser(bea.id)).toHaveLength(1);
+  await push.deleteOwn(bea.id, endpoint);
+  expect(await stand.prisma.pushSubscription.count({ where: { endpoint } })).toBe(0);
+});
+
 it('lets a user remove only their own subscription', async () => {
   const ada = await createUser('ada');
   const grace = await createUser('grace');
