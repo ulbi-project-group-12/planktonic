@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { SavedMessageList200ItemsItemMessageForwarded } from './savedMessageList200ItemsItemMessageForwarded';
 import type { SavedMessageList200ItemsItemMessageTasksItem } from './savedMessageList200ItemsItemMessageTasksItem';
 
 export type SavedMessageList200ItemsItemMessage = {
@@ -37,4 +38,5 @@ export type SavedMessageList200ItemsItemMessage = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: SavedMessageList200ItemsItemMessageTasksItem[];
+  forwarded?: SavedMessageList200ItemsItemMessageForwarded;
 };

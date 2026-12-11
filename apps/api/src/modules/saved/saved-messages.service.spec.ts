@@ -24,6 +24,10 @@ function savedRow(messageId: string, savedAt: string, deleted = false): SavedMes
       deletedAt: deleted ? new Date('2026-12-02T10:00:00.000Z') : null,
       deletedById: deleted ? USER : null,
       version: deleted ? 2 : 1,
+      forwardedFromId: null,
+      forwardedChannelId: null,
+      forwardedBody: null,
+      forwardedCreatedAt: null,
       channel: { id: CHANNEL, type: 'PUBLIC', name: 'general', project: { key: 'WEB' } },
     },
   };

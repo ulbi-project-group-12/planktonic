@@ -112,6 +112,7 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/verify-email Auth_confirmEmailVerification',
       'post /api/auth/verify-email/resend Auth_resendEmailVerification',
       'post /api/channels/{channelId}/messages Messages_create',
+      'post /api/channels/{channelId}/messages/{messageId}/forward Messages_forward',
       'post /api/channels/{channelId}/read Channel_markRead',
       'post /api/invites/{inviteId}/revoke Invite_revoke',
       'post /api/invites/{token}/accept Invite_accept',

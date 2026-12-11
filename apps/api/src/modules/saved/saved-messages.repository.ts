@@ -14,6 +14,10 @@ const MESSAGE_FIELDS = {
   deletedAt: true,
   deletedById: true,
   version: true,
+  forwardedFromId: true,
+  forwardedChannelId: true,
+  forwardedBody: true,
+  forwardedCreatedAt: true,
 } as const;
 
 export interface SavedMessageRow {
