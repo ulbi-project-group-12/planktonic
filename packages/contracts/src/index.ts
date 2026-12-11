@@ -271,6 +271,12 @@ export {
   ValidationErrorResponse,
   ValidationIssue,
 } from './errors.js';
+export {
+  RATE_LIMITED_CODE,
+  RateLimitedAck,
+  RateLimitedResponse,
+  retryAfterSeconds,
+} from './rate-limit.js';
 export { toValidationIssue, zodIssueCode, type ZodIssueWithInput } from './validation-issue.js';
 export { HealthResponse } from './health.js';
 export {
