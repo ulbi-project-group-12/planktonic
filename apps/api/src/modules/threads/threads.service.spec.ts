@@ -99,7 +99,10 @@ async function setup(): Promise<ThreadsService> {
     ],
   })
     // MessagesService is used only for presenting rows: its other collaborators stay unused.
-    .useMocker(() => ({ findBySourceMessages: vi.fn().mockResolvedValue([]) }))
+    .useMocker(() => ({
+      findBySourceMessages: vi.fn().mockResolvedValue([]),
+      summarize: vi.fn().mockResolvedValue(new Map()),
+    }))
     .compile();
   return moduleRef.get(ThreadsService);
 }

@@ -8045,6 +8045,14 @@ export const getThreadsListResponseMock = (
       },
       undefined,
     ]),
+    reactions: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+        count: faker.number.int({ min: 1, max: 9007199254740991 }),
+        mine: faker.datatype.boolean(),
+      })),
+      undefined,
+    ]),
   },
   replies: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
@@ -8129,6 +8137,14 @@ export const getThreadsListResponseMock200 = (
         body: faker.string.alpha({ length: { min: 10, max: 20 } }),
         createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       },
+      undefined,
+    ]),
+    reactions: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+        count: faker.number.int({ min: 1, max: 9007199254740991 }),
+        mine: faker.datatype.boolean(),
+      })),
       undefined,
     ]),
   },

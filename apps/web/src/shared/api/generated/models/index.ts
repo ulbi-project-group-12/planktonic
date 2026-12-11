@@ -844,6 +844,7 @@ export * from './threadsList200RepliesItemTasksItem';
 export * from './threadsList200RepliesItemTasksItemStatus';
 export * from './threadsList200Root';
 export * from './threadsList200RootForwarded';
+export * from './threadsList200RootReactionsItem';
 export * from './threadsList200RootTasksItem';
 export * from './threadsList200RootTasksItemStatus';
 export * from './threadsList200RootThread';
