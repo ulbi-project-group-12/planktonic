@@ -422,6 +422,9 @@ cache (`FULL TURBO`).
 
 ## Repository layout
 
+How the parts work together (services, the path of a message, where access is checked):
+[docs/architecture.md](docs/architecture.md). Decisions: [docs/adr](docs/adr/README.md).
+
 | Path                      | Contents                                                                                           |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |
 | `apps/web`                | Next.js 16 App Router web app, FSD layers, shadcn UI kit, Storybook ([README](apps/web/README.md)) |
