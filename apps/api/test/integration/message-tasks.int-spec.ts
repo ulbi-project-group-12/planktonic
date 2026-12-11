@@ -11,9 +11,9 @@ import { GetMessagesResponse, TaskResponseSchema } from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({ instances: ['test-api-1'], realtime: false, rateLimits: NO_RATE_LIMITS });
 
 async function fixture() {
   const unique = randomUUID().replaceAll('-', '').slice(0, 12);

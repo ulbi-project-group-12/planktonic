@@ -212,6 +212,10 @@ pnpm --filter @app/e2e exec playwright install chromium   # once per machine
 pnpm e2e
 ```
 
+`pnpm e2e:multi` runs the multi-instance tests (UL-197): two users in two browsers, each bound
+to a different api replica behind Traefik, on a realtime compose stand of its own;
+`pnpm e2e:multi down` removes that stand.
+
 The harness never deletes the development database or volumes. Test users are generated with
 unique emails, so repeat runs are expected to pass. Rules for writing browser tests (accessible
 locators, no timer sleeps, per-test data, saved login state) and debugging instructions are in
@@ -421,6 +425,9 @@ CI's `lint`, `typecheck`, `test` and `build` jobs share, use
 cache (`FULL TURBO`).
 
 ## Repository layout
+
+How the parts work together (services, the path of a message, where access is checked):
+[docs/architecture.md](docs/architecture.md). Decisions: [docs/adr](docs/adr/README.md).
 
 | Path                      | Contents                                                                                           |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |

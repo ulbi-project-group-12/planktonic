@@ -208,6 +208,11 @@ import type {
   AuthVerifyEmailLink429,
   AuthVerifyEmailLink503,
   AuthVerifyEmailLinkBody,
+  BoardColumnList200Item,
+  BoardColumnList400,
+  BoardColumnList401,
+  BoardColumnList403,
+  BoardColumnList404,
   ChannelAcceptInvite200,
   ChannelAcceptInvite400,
   ChannelAcceptInvite401,
@@ -260,6 +265,10 @@ import type {
   ChannelListMembers400,
   ChannelListMembers401,
   ChannelListMembers404,
+  ChannelMarkRead200,
+  ChannelMarkRead400,
+  ChannelMarkRead404,
+  ChannelMarkReadBody,
   ChannelOpenDirectMessage200,
   ChannelOpenDirectMessage400,
   ChannelOpenDirectMessage401,
@@ -357,6 +366,7 @@ import type {
   ProjectUpdate403,
   ProjectUpdate404,
   ProjectUpdateBody,
+  RateLimitedResponse,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -373,6 +383,11 @@ import type {
   TaskList401,
   TaskList403,
   TaskList404,
+  TaskListAssignees200Item,
+  TaskListAssignees400,
+  TaskListAssignees401,
+  TaskListAssignees403,
+  TaskListAssignees404,
   TaskListEvents200,
   TaskListEvents400,
   TaskListEvents401,
@@ -7548,7 +7563,13 @@ export const messagesCreate = async (
 export const getMessagesCreateMutationKey = () => ['messagesCreate'] as const;
 
 export const getMessagesCreateMutationOptions = <
-  TError = ErrorType<MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409>,
+  TError = ErrorType<
+    | MessagesCreate400
+    | MessagesCreate403
+    | MessagesCreate404
+    | MessagesCreate409
+    | RateLimitedResponse
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -7586,12 +7607,22 @@ export const getMessagesCreateMutationOptions = <
 export type MessagesCreateMutationResult = NonNullable<Awaited<ReturnType<typeof messagesCreate>>>;
 export type MessagesCreateMutationBody = MessagesCreateBody;
 export type MessagesCreateMutationError = ErrorType<
-  MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409
+  | MessagesCreate400
+  | MessagesCreate403
+  | MessagesCreate404
+  | MessagesCreate409
+  | RateLimitedResponse
 >;
 export type MessagesCreateMutationVariables = { channelId: string; data: MessagesCreateBody };
 
 export const useMessagesCreate = <
-  TError = ErrorType<MessagesCreate400 | MessagesCreate403 | MessagesCreate404 | MessagesCreate409>,
+  TError = ErrorType<
+    | MessagesCreate400
+    | MessagesCreate403
+    | MessagesCreate404
+    | MessagesCreate409
+    | RateLimitedResponse
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -8438,6 +8469,305 @@ export function useTaskGetByKey<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getBoardColumnListUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/columns`;
+};
+
+/**
+ * @summary List the board columns a task of the project can be in
+ */
+export const boardColumnList = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<BoardColumnList200Item[]> => {
+  return apiFetch<BoardColumnList200Item[]>(getBoardColumnListUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getBoardColumnListQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/columns`] as const;
+};
+
+export const getBoardColumnListQueryOptions = <
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getBoardColumnListQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof boardColumnList>>> = ({ signal }) =>
+    boardColumnList(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type BoardColumnListQueryResult = NonNullable<Awaited<ReturnType<typeof boardColumnList>>>;
+export type BoardColumnListQueryError = ErrorType<
+  BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+>;
+
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardColumnList>>,
+          TError,
+          Awaited<ReturnType<typeof boardColumnList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardColumnList>>,
+          TError,
+          Awaited<ReturnType<typeof boardColumnList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getBoardColumnListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskListAssigneesUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/assignees`;
+};
+
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export const taskListAssignees = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskListAssignees200Item[]> => {
+  return apiFetch<TaskListAssignees200Item[]>(getTaskListAssigneesUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskListAssigneesQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/assignees`] as const;
+};
+
+export const getTaskListAssigneesQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskListAssigneesQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskListAssignees>>> = ({ signal }) =>
+    taskListAssignees(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskListAssigneesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof taskListAssignees>>
+>;
+export type TaskListAssigneesQueryError = ErrorType<
+  TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+>;
+
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListAssignees>>,
+          TError,
+          Awaited<ReturnType<typeof taskListAssignees>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListAssignees>>,
+          TError,
+          Awaited<ReturnType<typeof taskListAssignees>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskListAssigneesQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getTaskListEventsUrl = (
   slug: string,
   key: string,
@@ -8612,6 +8942,114 @@ export function useTaskListEvents<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getChannelMarkReadUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/read`;
+};
+
+/**
+ * @summary Mark a channel read up to a seq
+ */
+export const channelMarkRead = async (
+  channelId: string,
+  channelMarkReadBody: ChannelMarkReadBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ChannelMarkRead200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ChannelMarkRead200>(getChannelMarkReadUrl(channelId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(channelMarkReadBody),
+  });
+};
+
+export const getChannelMarkReadMutationKey = () => ['channelMarkRead'] as const;
+
+export const getChannelMarkReadMutationOptions = <
+  TError = ErrorType<ChannelMarkRead400 | ChannelMarkRead404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof channelMarkRead>>,
+    TError,
+    ChannelMarkReadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof channelMarkRead>>,
+  TError,
+  ChannelMarkReadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChannelMarkReadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof channelMarkRead>>,
+    ChannelMarkReadMutationVariables
+  > = (props) => {
+    const { channelId, data } = props ?? {};
+
+    return channelMarkRead(channelId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChannelMarkReadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof channelMarkRead>>
+>;
+export type ChannelMarkReadMutationBody = ChannelMarkReadBody;
+export type ChannelMarkReadMutationError = ErrorType<ChannelMarkRead400 | ChannelMarkRead404>;
+export type ChannelMarkReadMutationVariables = { channelId: string; data: ChannelMarkReadBody };
+
+/** @summary Mark a channel read up to a seq */
+export const useChannelMarkRead = <
+  TError = ErrorType<ChannelMarkRead400 | ChannelMarkRead404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof channelMarkRead>>,
+      TError,
+      ChannelMarkReadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof channelMarkRead>>,
+  TError,
+  ChannelMarkReadMutationVariables,
+  TContext
+> => {
+  return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
+};
 
 export const getUsersUpdateMeUrl = () => {
   return `/api/users/me`;
