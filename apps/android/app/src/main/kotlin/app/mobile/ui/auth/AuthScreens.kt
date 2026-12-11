@@ -559,8 +559,10 @@ private fun AddPasskeyCard(form: FormState, onAdd: (String, String) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(R.string.passkey_reauth_hint), style = MaterialTheme.typography.bodySmall)
-                ResultText(form.result)
-                Button(onClick = { onAdd(password, code) }, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+                // A 429 (too many re-authentication attempts) waits out its Retry-After like the other forms.
+                val retryIn = rememberRetryCountdown(form.result)
+                ResultText(form.result, retryIn)
+                Button(onClick = { onAdd(password, code) }, enabled = !form.busy && retryIn == 0, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.passkey_add))
                 }
             } else {
