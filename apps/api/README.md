@@ -141,6 +141,7 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
 | `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
 | `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
+| `WORKER_METRICS_PORT`        | worker's metrics port (UL-258); same switch and host as above  | `9465`                                                   |
 | `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
 | `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
 | `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
@@ -305,6 +306,24 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
+is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
+service writes an event inside its transaction, and the worker relays it:
+
+```ts
+await this.prisma.$transaction(async (tx) => {
+  // …the change, through repositories that take tx…
+  await this.outbox.add(tx, 'debug.ping', { requestedBy, requestedAt }); // OutboxService
+});
+```
+
+The event type, its queue, job name and payload schema live in `src/core/outbox/outbox-events.ts`.
+The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their queues with
+`jobId = outbox.id` and sets `processed_at`, taking rows with `FOR UPDATE SKIP LOCKED` so two
+workers never relay the same row. One row gives one job; the job itself can still run twice
+(UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
+effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
+
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
 `{ jobId, requestedBy }`; the worker logs `Processed debug.ping job <id> from <api> on <worker>`.
@@ -366,6 +385,14 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 `/api/workspaces/:slug`; unmatched URLs use the fixed value `unmatched`. Socket.IO transport
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
+
+**Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
+(`http://127.0.0.1:9465/metrics` in host development), switched by the same
+`API_METRICS_ENABLED`. Besides the Node.js defaults it serves `bullmq_queue_jobs{queue, state}`:
+the jobs of every queue in `QUEUES` in the states `waiting`, `active`, `failed` and `delayed`,
+read from Redis at each scrape (`Queue.getJobCounts`). Only the worker reports it: the counts
+belong to the queue, so two api replicas would count each job twice. If Redis does not answer
+within 3 s the scrape carries no queue series rather than stale counts.
 
 ## Logs
 
