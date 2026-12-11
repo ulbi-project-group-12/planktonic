@@ -256,6 +256,7 @@ services:
   #   image: ${IMAGE_PREFIX:-app}-api:${APP_VERSION:-local}
   #   command: ['node', 'dist/worker.js']
   #   environment: # same DATABASE_URL and REDIS_URL as the api
+  #     # plus the push keys APNS_* and FCM_* (UL-497, docs/push.md); the api does not need them
   #   depends_on: # postgres, redis (healthy) and migrate (completed), as the api
   #   networks: [edge, data]
 

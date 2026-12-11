@@ -2,6 +2,7 @@
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
 import { APP_VERSION_PATTERN } from '@app/contracts';
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
@@ -34,6 +35,55 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   const key = Buffer.from(trimmed, 'base64');
   return key.length === 32 ? key : null;
 }
+
+/**
+ * A PEM private key from the environment (UL-497). A `.env` line or a secret store often keeps it
+ * on one line with literal `\n`, so those are turned back into newlines. Null when it does not
+ * parse, so no caller echoes the value.
+ */
+export function parsePemPrivateKey(value: string): string | null {
+  const pem = value.trim().replaceAll('\\n', '\n');
+  try {
+    createPrivateKey(pem);
+    return pem;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A PEM private key variable of one kind: unset, or a key that parses and is of that kind (the
+ * message never has the value). APNs signs ES256, so its `.p8` is a P-256 EC key; an FCM service
+ * account signs RS256 with an RSA key. A wrong kind would pass startup and fail every send.
+ */
+const pemPrivateKey = (kind: 'p256' | 'rsa') =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .transform((value, context) => {
+        const pem = parsePemPrivateKey(value);
+        if (pem === null) {
+          context.addIssue({ code: 'custom', message: 'must be a PEM private key' });
+          return z.NEVER;
+        }
+        const key = createPrivateKey(pem);
+        const ok =
+          kind === 'rsa'
+            ? key.asymmetricKeyType === 'rsa'
+            : key.asymmetricKeyType === 'ec' &&
+              key.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+        if (!ok) {
+          context.addIssue({
+            code: 'custom',
+            message: kind === 'rsa' ? 'must be an RSA private key' : 'must be a P-256 (ES256) key',
+          });
+          return z.NEVER;
+        }
+        return pem;
+      })
+      .optional(),
+  );
 
 export const envSchema = z.object({
   NODE_ENV: z.preprocess(
@@ -165,6 +215,50 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Push notifications (UL-497, docs/push.md). APNs signs in with a token key (.p8): its Key ID, the
+  // Apple Team ID, the app's bundle id (the apns-topic) and the key itself, PEM, `\n` allowed for
+  // newlines. All four or none; none turns iOS push off. APNS_ENVIRONMENT picks the gateway:
+  // `production` (App Store and TestFlight builds) or `sandbox` (Xcode builds); unset means
+  // production under NODE_ENV=production and sandbox otherwise.
+  APNS_KEY_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/)
+      .optional(),
+  ),
+  APNS_TEAM_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Z0-9]{10}$/)
+      .optional(),
+  ),
+  APNS_BUNDLE_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/)
+      .optional(),
+  ),
+  APNS_PRIVATE_KEY: pemPrivateKey('p256'),
+  APNS_ENVIRONMENT: z.preprocess(emptyAsUnset, z.enum(['production', 'sandbox']).optional()),
+  // FCM HTTP v1 for Android: the Firebase project id and a service account's client email and
+  // private key (the `project_id`, `client_email` and `private_key` of its JSON key file). All three
+  // or none; none turns Android push off.
+  FCM_PROJECT_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9-]+$/)
+      .optional(),
+  ),
+  FCM_CLIENT_EMAIL: z.preprocess(emptyAsUnset, z.email().optional()),
+  FCM_PRIVATE_KEY: pemPrivateKey('rsa'),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
@@ -305,9 +399,32 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+const APNS_VARIABLES = [
+  'APNS_KEY_ID',
+  'APNS_TEAM_ID',
+  'APNS_BUNDLE_ID',
+  'APNS_PRIVATE_KEY',
+] as const;
+const FCM_VARIABLES = ['FCM_PROJECT_ID', 'FCM_CLIENT_EMAIL', 'FCM_PRIVATE_KEY'] as const;
+
+// A partial set would silently turn a platform's push off: name what is missing instead.
+const pushConfigured = twoFactorKeyed.superRefine((env, context) => {
+  for (const group of [APNS_VARIABLES, FCM_VARIABLES]) {
+    const set = group.filter((name) => env[name] !== undefined);
+    if (set.length === 0 || set.length === group.length) continue;
+    for (const name of group.filter((variable) => env[variable] === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `is required together with ${set.join(', ')}`,
+      });
+    }
+  }
+});
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = twoFactorKeyed.safeParse(raw);
+  const result = pushConfigured.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,
