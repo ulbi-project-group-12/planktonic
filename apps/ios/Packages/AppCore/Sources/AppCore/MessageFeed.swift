@@ -137,7 +137,10 @@ public final class MessageFeed {
         // A live message that came while the first page was on its way.
         if loadedOnce, missedWhileLoading {
             missedWhileLoading = false
-            if !(await catchUp()) { missedWhileLoading = true }
+            if !(await catchUp()) {
+                missedWhileLoading = true
+                fetched = false
+            }
         }
         return fetched
     }

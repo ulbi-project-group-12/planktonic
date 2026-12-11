@@ -65,6 +65,8 @@ public final class RealtimeStore {
     /// backoff while the socket stays up, instead of waiting for the next CONNECT.
     @ObservationIgnored private var catchUpRetry: Task<Void, Never>?
     @ObservationIgnored private let timing: RealtimeSocket.Timing
+    /// The socket's last status was `.connected`: only then may a catch-up end in `.connected`.
+    @ObservationIgnored private var socketUp = false
     /// Bumped by `reset`: the hooks of an older socket check it and fall silent.
     @ObservationIgnored private var socketGeneration = 0
 
@@ -162,6 +164,10 @@ public final class RealtimeStore {
     }
 
     func apply(_ status: RealtimeSocket.Status) {
+        socketUp = status == .connected
+        // The socket went down: its next CONNECT catches up anyway, and a retry now would show
+        // "Updating…" (or even "connected") over a socket that is not there.
+        if !socketUp { cancelCatchUpRetry() }
         switch status {
         case .connecting: state = .connecting
         // Every connect runs a catch-up, which ends in `.connected`: no connected→syncing blink.
@@ -186,6 +192,8 @@ public final class RealtimeStore {
     /// Lists and open feeds fetched again. Until every feed is complete the state stays
     /// `.syncing` and a retry is scheduled.
     private func catchUp(attempt: Int) async {
+        // A retry whose socket dropped meanwhile: the reconnect's own catch-up takes over.
+        guard attempt == 1 || socketUp else { return }
         catchUps += 1
         state = .syncing
         if let slug = directory.workspaceSlug { await directory.load(workspace: slug) }

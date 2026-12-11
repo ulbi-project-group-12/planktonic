@@ -274,6 +274,38 @@ struct RealtimeStoreTests {
         await store.stop()
     }
 
+    @Test func aDroppedSocketCancelsThePendingCatchUpRetry() async {
+        let attempts = Counter()
+        let transport = server { _ in
+            _ = attempts.next()
+            return (503, #"{"code":"unavailable"}"#)
+        }
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let directory = ChannelDirectory(client: client(transport, tokens))
+        await directory.load(workspace: "team")
+        let feed = directory.feed(for: channel, authorID: ada)!
+        await feed.loadLatest()
+        let sleeps = Counter()
+        let store = RealtimeStore(
+            apiBaseURL: URL(string: "http://localhost:3001")!, directory: directory,
+            connector: FakeConnector([acceptingSocket()]),
+            timing: .init(
+                sleep: { _ in
+                    _ = sleeps.next()
+                    try await Task.sleep(for: .milliseconds(100))
+                },
+                deadline: { _ in try await Task.sleep(for: .seconds(3600)) }, random: { 0.5 }),
+            token: { "a1" }, refreshToken: {})
+        await store.start()
+        // The catch-up failed and its retry is waiting; then the socket drops.
+        #expect(await eventually { sleeps.value == 1 })
+        store.apply(.reconnecting)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(store.state == .reconnecting)
+        #expect(attempts.value == 1)
+        await store.stop()
+    }
+
     @Test func aRemovedChannelLosesItsFeed() async {
         let (store, directory, _) = await openChannel(server())
         await store.handle(event("channel:removed", #"{"channelIds":["\#(channel)"]}"#))
