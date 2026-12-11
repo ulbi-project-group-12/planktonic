@@ -264,14 +264,6 @@ import type {
   ChannelUpdateMemberRole404,
   ChannelUpdateMemberRole409,
   ChannelUpdateMemberRoleBody,
-  DndClear200,
-  DndClear401,
-  DndGet200,
-  DndGet401,
-  DndSet200,
-  DndSet400,
-  DndSet401,
-  DndSetBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -326,6 +318,16 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  PinsList200,
+  PinsList400,
+  PinsList404,
+  PinsPin200,
+  PinsPin400,
+  PinsPin403,
+  PinsPin404,
+  PinsUnpin400,
+  PinsUnpin403,
+  PinsUnpin404,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -375,6 +377,10 @@ import type {
   TaskListEvents403,
   TaskListEvents404,
   TaskListEventsParams,
+  TaskMentions200Item,
+  TaskMentions400,
+  TaskMentions401,
+  TaskMentionsParams,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -386,12 +392,6 @@ import type {
   UsersUpdateMe400,
   UsersUpdateMe401,
   UsersUpdateMeBody,
-  WorkHoursGet200,
-  WorkHoursGet401,
-  WorkHoursSet200,
-  WorkHoursSet400,
-  WorkHoursSet401,
-  WorkHoursSetBody,
   WorkspaceChangeMemberRole200,
   WorkspaceChangeMemberRole400,
   WorkspaceChangeMemberRole401,
@@ -7604,6 +7604,157 @@ export function useTaskList<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getTaskMentionsUrl = (slug: string, key: string, params: TaskMentionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions`;
+};
+
+/**
+ * @summary Key, title and status of the tasks among the given keys (task mentions)
+ */
+export const taskMentions = async (
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskMentions200Item[]> => {
+  return apiFetch<TaskMentions200Item[]>(getTaskMentionsUrl(slug, key, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskMentionsQueryKey = (slug: string, key: string, params?: TaskMentionsParams) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/tasks/mentions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getTaskMentionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskMentionsQueryKey(slug, key, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskMentions>>> = ({ signal }) =>
+    taskMentions(slug, key, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskMentionsQueryResult = NonNullable<Awaited<ReturnType<typeof taskMentions>>>;
+export type TaskMentionsQueryError = ErrorType<TaskMentions400 | TaskMentions401>;
+
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskMentionsQueryOptions(slug, key, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getTaskUpdateUrl = (slug: string, key: string, taskKey: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}`;
 };
@@ -8337,60 +8488,66 @@ export function useTaskListEvents<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getDndGetUrl = () => {
-  return `/api/users/me/dnd`;
+export const getPinsListUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/pins`;
 };
 
-/**
- * @summary Read "do not disturb" of the current user
- */
-export const dndGet = async (options?: Parameters<typeof apiFetch>[1]): Promise<DndGet200> => {
-  return apiFetch<DndGet200>(getDndGetUrl(), {
+export const pinsList = async (
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PinsList200> => {
+  return apiFetch<PinsList200>(getPinsListUrl(channelId), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getDndGetQueryKey = () => {
-  return [`/api/users/me/dnd`] as const;
+export const getPinsListQueryKey = (channelId: string) => {
+  return [`/api/channels/${channelId}/pins`] as const;
 };
 
-export const getDndGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof dndGet>>,
-  TError = ErrorType<DndGet401>,
->(options?: {
-  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>>;
-  request?: SecondParameter<typeof apiFetch>;
-}) => {
+export const getPinsListQueryOptions = <
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getDndGetQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getPinsListQueryKey(channelId);
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof dndGet>>> = ({ signal }) =>
-    dndGet({ signal, ...requestOptions });
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof pinsList>>> = ({ signal }) =>
+    pinsList(channelId, { signal, ...requestOptions });
 
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof dndGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  return {
+    queryKey,
+    queryFn,
+    enabled: channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
 };
 
-export type DndGetQueryResult = NonNullable<Awaited<ReturnType<typeof dndGet>>>;
-export type DndGetQueryError = ErrorType<DndGet401>;
+export type PinsListQueryResult = NonNullable<Awaited<ReturnType<typeof pinsList>>>;
+export type PinsListQueryError = ErrorType<PinsList400 | PinsList404>;
 
-/** @summary Read "do not disturb" of the current user */
-export function useDndGet<
-  TData = Awaited<ReturnType<typeof dndGet>>,
-  TError = ErrorType<DndGet401>,
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
 >(
+  channelId: string,
   options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>> &
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>> &
       Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof dndGet>>,
+          Awaited<ReturnType<typeof pinsList>>,
           TError,
-          Awaited<ReturnType<typeof dndGet>>
+          Awaited<ReturnType<typeof pinsList>>
         >,
         'initialData'
       >;
@@ -8398,18 +8555,18 @@ export function useDndGet<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read "do not disturb" of the current user */
-export function useDndGet<
-  TData = Awaited<ReturnType<typeof dndGet>>,
-  TError = ErrorType<DndGet401>,
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
 >(
+  channelId: string,
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>> &
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>> &
       Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof dndGet>>,
+          Awaited<ReturnType<typeof pinsList>>,
           TError,
-          Awaited<ReturnType<typeof dndGet>>
+          Awaited<ReturnType<typeof pinsList>>
         >,
         'initialData'
       >;
@@ -8417,29 +8574,29 @@ export function useDndGet<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read "do not disturb" of the current user */
-export function useDndGet<
-  TData = Awaited<ReturnType<typeof dndGet>>,
-  TError = ErrorType<DndGet401>,
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
 >(
+  channelId: string,
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read "do not disturb" of the current user */
-export function useDndGet<
-  TData = Awaited<ReturnType<typeof dndGet>>,
-  TError = ErrorType<DndGet401>,
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
 >(
+  channelId: string,
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof dndGet>>, TError, TData>>;
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getDndGetQueryOptions(options);
+  const queryOptions = getPinsListQueryOptions(channelId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
@@ -8448,65 +8605,41 @@ export function useDndGet<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getDndSetUrl = () => {
-  return `/api/users/me/dnd`;
+export const getPinsPinUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/pins/${encodeURIComponent(String(messageId))}`;
 };
 
-/**
- * Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
- * @summary Switch "do not disturb" on for a period
- */
-export const dndSet = async (
-  dndSetBody: DndSetBody,
+export const pinsPin = async (
+  channelId: string,
+  messageId: string,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<DndSet200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<DndSet200>(getDndSetUrl(), {
+): Promise<PinsPin200> => {
+  return apiFetch<PinsPin200>(getPinsPinUrl(channelId, messageId), {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(dndSetBody),
   });
 };
 
-export const getDndSetMutationKey = () => ['dndSet'] as const;
+export const getPinsPinMutationKey = () => ['pinsPin'] as const;
 
-export const getDndSetMutationOptions = <
-  TError = ErrorType<DndSet400 | DndSet401>,
+export const getPinsPinMutationOptions = <
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof dndSet>>,
+    Awaited<ReturnType<typeof pinsPin>>,
     TError,
-    DndSetMutationVariables,
+    PinsPinMutationVariables,
     TContext
   >;
   request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof dndSet>>,
+  Awaited<ReturnType<typeof pinsPin>>,
   TError,
-  DndSetMutationVariables,
+  PinsPinMutationVariables,
   TContext
 > => {
-  const mutationKey = getDndSetMutationKey();
+  const mutationKey = getPinsPinMutationKey();
   const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -8514,270 +8647,80 @@ export const getDndSetMutationOptions = <
     : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof dndSet>>,
-    DndSetMutationVariables
+    Awaited<ReturnType<typeof pinsPin>>,
+    PinsPinMutationVariables
   > = (props) => {
-    const { data } = props ?? {};
+    const { channelId, messageId } = props ?? {};
 
-    return dndSet(data, requestOptions);
+    return pinsPin(channelId, messageId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
 };
 
-export type DndSetMutationResult = NonNullable<Awaited<ReturnType<typeof dndSet>>>;
-export type DndSetMutationBody = DndSetBody;
-export type DndSetMutationError = ErrorType<DndSet400 | DndSet401>;
-export type DndSetMutationVariables = { data: DndSetBody };
+export type PinsPinMutationResult = NonNullable<Awaited<ReturnType<typeof pinsPin>>>;
 
-/**
- * Telegram and push wait until the period ends; the in-app notification center fills as usual. "morning" is the next 09:00 in the user time zone. A new period replaces the current one.
- * @summary Switch "do not disturb" on for a period
- */
-export const useDndSet = <TError = ErrorType<DndSet400 | DndSet401>, TContext = unknown>(
+export type PinsPinMutationError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>;
+export type PinsPinMutationVariables = { channelId: string; messageId: string };
+
+export const usePinsPin = <
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>,
+  TContext = unknown,
+>(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof dndSet>>,
+      Awaited<ReturnType<typeof pinsPin>>,
       TError,
-      DndSetMutationVariables,
+      PinsPinMutationVariables,
       TContext
     >;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
-  Awaited<ReturnType<typeof dndSet>>,
+  Awaited<ReturnType<typeof pinsPin>>,
   TError,
-  DndSetMutationVariables,
+  PinsPinMutationVariables,
   TContext
 > => {
-  return useMutation(getDndSetMutationOptions(options), queryClient);
+  return useMutation(getPinsPinMutationOptions(options), queryClient);
 };
 
-export const getDndClearUrl = () => {
-  return `/api/users/me/dnd`;
+export const getPinsUnpinUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/pins/${encodeURIComponent(String(messageId))}`;
 };
 
-/**
- * @summary Switch "do not disturb" off
- */
-export const dndClear = async (options?: Parameters<typeof apiFetch>[1]): Promise<DndClear200> => {
-  return apiFetch<DndClear200>(getDndClearUrl(), {
+export const pinsUnpin = async (
+  channelId: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getPinsUnpinUrl(channelId, messageId), {
     ...options,
     method: 'DELETE',
   });
 };
 
-export const getDndClearMutationKey = () => ['dndClear'] as const;
+export const getPinsUnpinMutationKey = () => ['pinsUnpin'] as const;
 
-export const getDndClearMutationOptions = <
-  TError = ErrorType<DndClear401>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext>;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext> => {
-  const mutationKey = getDndClearMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<Awaited<ReturnType<typeof dndClear>>, void> = () => {
-    return dndClear(requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type DndClearMutationResult = NonNullable<Awaited<ReturnType<typeof dndClear>>>;
-
-export type DndClearMutationError = ErrorType<DndClear401>;
-
-/** @summary Switch "do not disturb" off */
-export const useDndClear = <TError = ErrorType<DndClear401>, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<Awaited<ReturnType<typeof dndClear>>, TError, void, TContext> => {
-  return useMutation(getDndClearMutationOptions(options), queryClient);
-};
-
-export const getWorkHoursGetUrl = () => {
-  return `/api/users/me/work-hours`;
-};
-
-/**
- * @summary Read the working hours of the current user
- */
-export const workHoursGet = async (
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<WorkHoursGet200> => {
-  return apiFetch<WorkHoursGet200>(getWorkHoursGetUrl(), {
-    ...options,
-    method: 'GET',
-  });
-};
-
-export const getWorkHoursGetQueryKey = () => {
-  return [`/api/users/me/work-hours`] as const;
-};
-
-export const getWorkHoursGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof workHoursGet>>,
-  TError = ErrorType<WorkHoursGet401>,
->(options?: {
-  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof workHoursGet>>, TError, TData>>;
-  request?: SecondParameter<typeof apiFetch>;
-}) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey = queryOptions?.queryKey ?? getWorkHoursGetQueryKey();
-
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof workHoursGet>>> = ({ signal }) =>
-    workHoursGet({ signal, ...requestOptions });
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof workHoursGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type WorkHoursGetQueryResult = NonNullable<Awaited<ReturnType<typeof workHoursGet>>>;
-export type WorkHoursGetQueryError = ErrorType<WorkHoursGet401>;
-
-/** @summary Read the working hours of the current user */
-export function useWorkHoursGet<
-  TData = Awaited<ReturnType<typeof workHoursGet>>,
-  TError = ErrorType<WorkHoursGet401>,
->(
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof workHoursGet>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof workHoursGet>>,
-          TError,
-          Awaited<ReturnType<typeof workHoursGet>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read the working hours of the current user */
-export function useWorkHoursGet<
-  TData = Awaited<ReturnType<typeof workHoursGet>>,
-  TError = ErrorType<WorkHoursGet401>,
->(
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof workHoursGet>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof workHoursGet>>,
-          TError,
-          Awaited<ReturnType<typeof workHoursGet>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read the working hours of the current user */
-export function useWorkHoursGet<
-  TData = Awaited<ReturnType<typeof workHoursGet>>,
-  TError = ErrorType<WorkHoursGet401>,
->(
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof workHoursGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Read the working hours of the current user */
-export function useWorkHoursGet<
-  TData = Awaited<ReturnType<typeof workHoursGet>>,
-  TError = ErrorType<WorkHoursGet401>,
->(
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof workHoursGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getWorkHoursGetQueryOptions(options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-export const getWorkHoursSetUrl = () => {
-  return `/api/users/me/work-hours`;
-};
-
-/**
- * Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
- * @summary Set or clear the working hours of the current user
- */
-export const workHoursSet = async (
-  workHoursSetBody: WorkHoursSetBody,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<WorkHoursSet200> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-  return apiFetch<WorkHoursSet200>(getWorkHoursSetUrl(), {
-    ...options,
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(workHoursSetBody),
-  });
-};
-
-export const getWorkHoursSetMutationKey = () => ['workHoursSet'] as const;
-
-export const getWorkHoursSetMutationOptions = <
-  TError = ErrorType<WorkHoursSet400 | WorkHoursSet401>,
+export const getPinsUnpinMutationOptions = <
+  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof workHoursSet>>,
+    Awaited<ReturnType<typeof pinsUnpin>>,
     TError,
-    WorkHoursSetMutationVariables,
+    PinsUnpinMutationVariables,
     TContext
   >;
   request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof workHoursSet>>,
+  Awaited<ReturnType<typeof pinsUnpin>>,
   TError,
-  WorkHoursSetMutationVariables,
+  PinsUnpinMutationVariables,
   TContext
 > => {
-  const mutationKey = getWorkHoursSetMutationKey();
+  const mutationKey = getPinsUnpinMutationKey();
   const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -8785,47 +8728,43 @@ export const getWorkHoursSetMutationOptions = <
     : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof workHoursSet>>,
-    WorkHoursSetMutationVariables
+    Awaited<ReturnType<typeof pinsUnpin>>,
+    PinsUnpinMutationVariables
   > = (props) => {
-    const { data } = props ?? {};
+    const { channelId, messageId } = props ?? {};
 
-    return workHoursSet(data, requestOptions);
+    return pinsUnpin(channelId, messageId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
 };
 
-export type WorkHoursSetMutationResult = NonNullable<Awaited<ReturnType<typeof workHoursSet>>>;
-export type WorkHoursSetMutationBody = WorkHoursSetBody;
-export type WorkHoursSetMutationError = ErrorType<WorkHoursSet400 | WorkHoursSet401>;
-export type WorkHoursSetMutationVariables = { data: WorkHoursSetBody };
+export type PinsUnpinMutationResult = NonNullable<Awaited<ReturnType<typeof pinsUnpin>>>;
 
-/**
- * Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
- * @summary Set or clear the working hours of the current user
- */
-export const useWorkHoursSet = <
-  TError = ErrorType<WorkHoursSet400 | WorkHoursSet401>,
+export type PinsUnpinMutationError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>;
+export type PinsUnpinMutationVariables = { channelId: string; messageId: string };
+
+export const usePinsUnpin = <
+  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof workHoursSet>>,
+      Awaited<ReturnType<typeof pinsUnpin>>,
       TError,
-      WorkHoursSetMutationVariables,
+      PinsUnpinMutationVariables,
       TContext
     >;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
-  Awaited<ReturnType<typeof workHoursSet>>,
+  Awaited<ReturnType<typeof pinsUnpin>>,
   TError,
-  WorkHoursSetMutationVariables,
+  PinsUnpinMutationVariables,
   TContext
 > => {
-  return useMutation(getWorkHoursSetMutationOptions(options), queryClient);
+  return useMutation(getPinsUnpinMutationOptions(options), queryClient);
 };
 
 export const getChannelMarkReadUrl = (channelId: string) => {

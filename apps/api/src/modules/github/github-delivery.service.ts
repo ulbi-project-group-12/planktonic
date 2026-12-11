@@ -1,0 +1,122 @@
+// Idempotent intake of GitHub webhook deliveries (UL-318, architecture §8 "Webhook"): record the
+// delivery, queue it, answer. The route does no other work, so GitHub gets its 2xx well inside
+// its 10-second limit; the worker does the rest (UL-319).
+//
+// Order: the signature is checked first (401 stores nothing), then the row, then the job. A
+// crash between the row and the job leaves a PENDING row without a job; GitHub then has no 2xx
+// and the delivery shows as failed, and its manual redelivery (same id) queues the job, since a
+// PENDING row is queued again. The job id is derived from the delivery id, so queueing again
+// never creates a second job while the first one is still in Redis.
+import { InjectQueue } from '@nestjs/bullmq';
+import { Injectable, Logger } from '@nestjs/common';
+import type { Queue } from 'bullmq';
+import { QUEUES } from '../../core/queue/queue-names.js';
+import { apiError } from '../../core/errors/api-error.js';
+import { GithubDeliveryRepository } from './github-delivery.repository.js';
+
+/** What the worker needs to find the delivery: the payload stays in `github_deliveries`. */
+export interface GithubWebhookJob {
+  deliveryId: string;
+  event: string;
+}
+
+export const GITHUB_WEBHOOK_JOB = 'delivery';
+
+/**
+ * The BullMQ job id of a delivery. Architecture §10 writes `gh:<deliveryId>`, but BullMQ 6 refuses
+ * a custom id with one `:` ("Custom Id cannot contain :"), so the separator is `-`.
+ */
+export function githubWebhookJobId(deliveryId: string): string {
+  return `gh-${deliveryId}`;
+}
+
+export interface IncomingDelivery {
+  deliveryId: string;
+  event: string;
+  /** The parsed JSON body. */
+  payload: unknown;
+}
+
+/** `queued`: new work (202). `duplicate`: a delivery already on its way or done (200). */
+export type DeliveryOutcome = 'queued' | 'duplicate';
+
+function payloadAction(payload: unknown): string | null {
+  const action = (payload as { action?: unknown } | null)?.action;
+  return typeof action === 'string' && action.length <= 64 ? action : null;
+}
+
+function payloadInstallationId(payload: unknown): bigint | null {
+  const id = (payload as { installation?: { id?: unknown } } | null)?.installation?.id;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? BigInt(id) : null;
+}
+
+@Injectable()
+export class GithubDeliveryService {
+  private readonly logger = new Logger(GithubDeliveryService.name);
+
+  constructor(
+    private readonly repository: GithubDeliveryRepository,
+    @InjectQueue(QUEUES.githubWebhook) private readonly queue: Queue<GithubWebhookJob>,
+  ) {}
+
+  async receive(delivery: IncomingDelivery): Promise<DeliveryOutcome> {
+    const { deliveryId, event, payload } = delivery;
+    const isNew = await this.repository.insertIfNew({
+      deliveryId,
+      event,
+      action: payloadAction(payload),
+      installationId: payloadInstallationId(payload),
+      payload: payload as object,
+    });
+    if (isNew) {
+      await this.enqueue(delivery);
+      return 'queued';
+    }
+
+    const status = await this.repository.status(deliveryId);
+    // Done already, or removed meanwhile: nothing to repeat.
+    if (status === null || status === 'DONE' || status === 'IGNORED') return 'duplicate';
+
+    // A manual redelivery of a delivery the worker gave up on: process it again rather than drop
+    // it as a duplicate. The guarded update keeps two concurrent redeliveries to one reset.
+    if (status === 'FAILED' && (await this.repository.reopenFailed(deliveryId))) {
+      await this.removeFailedJob(deliveryId);
+      await this.enqueue(delivery);
+      return 'queued';
+    }
+    // PENDING: queued already, or the job was lost before it reached Redis. Adding it with the
+    // same id is a no-op in the first case and the repair in the second.
+    await this.enqueue(delivery);
+    return 'duplicate';
+  }
+
+  private async enqueue({ deliveryId, event }: IncomingDelivery): Promise<void> {
+    try {
+      await this.queue.add(
+        GITHUB_WEBHOOK_JOB,
+        { deliveryId, event },
+        {
+          jobId: githubWebhookJobId(deliveryId),
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 5_000 },
+        },
+      );
+    } catch (error) {
+      // Redis unreachable: no 2xx, so GitHub records the delivery as failed and it can be
+      // redelivered; the PENDING row makes that redelivery queue it. GitHub does not retry by
+      // itself (architecture §8).
+      this.logger.error(
+        `GitHub delivery ${deliveryId} was stored but not queued: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw apiError(503, 'service.unavailable', { message: 'Webhook queue is unavailable' });
+    }
+  }
+
+  /** A job the worker gave up on keeps its id in Redis for 14 days and would block a new one. */
+  private async removeFailedJob(deliveryId: string): Promise<void> {
+    const job = await this.queue.getJob(githubWebhookJobId(deliveryId));
+    if (job && (await job.isFailed())) await job.remove();
+  }
+}

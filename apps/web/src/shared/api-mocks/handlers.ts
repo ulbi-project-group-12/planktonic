@@ -22,6 +22,7 @@ import {
   ProjectKeyParamsSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   TaskKeyParamsSchema,
+  TaskMentionsQuerySchema,
   type TaskResponse,
   type TaskStatus,
   UpdateChannelMemberRoleRequestSchema,
@@ -212,6 +213,7 @@ const PROJECTS_KEY = 'api-mocks.projects';
 const TASKS_KEY = 'api-mocks.tasks';
 const CHANNELS_KEY = 'api-mocks.channels';
 const MESSAGES_KEY = 'api-mocks.messages';
+const PINS_KEY = 'api-mocks.pins';
 const MEMBERS_KEY = 'api-mocks.members';
 const CHANNEL_ROSTERS_KEY = 'api-mocks.channel-rosters';
 const CHANNEL_INVITES_KEY = 'api-mocks.channel-invites';
@@ -810,6 +812,34 @@ function createTaskHandlers(
           // The list pays no per-row channel access check: sourceMessage stays out entirely.
           .map(toTaskResponse);
         return HttpResponse.json(items);
+      },
+    ),
+    // Before `tasks/:taskKey`, like the api route: `mentions` is not a task key (UL-291).
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+      ({ params, request }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsedQuery = TaskMentionsQuerySchema.safeParse({
+          keys: new URL(request.url).searchParams.get('keys') ?? undefined,
+        });
+        if (!parsedQuery.success) {
+          return validationFailed(parsedQuery.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        // Missing and hidden tasks are both just absent, and so is an unknown project.
+        if (!findProject(slug, key)) return HttpResponse.json([]);
+        const found = parsedQuery.data.keys
+          .map((taskKey) => findTask(slug, key, taskKey))
+          .filter((task) => task !== undefined)
+          .sort((a, b) => a.number - b.number)
+          .map((task) => {
+            const { key: taskKey, title, status } = toTaskResponse(task);
+            return { key: taskKey, title, status };
+          });
+        return HttpResponse.json(found);
       },
     ),
     http.get<{ slug: string; key: string; taskKey: string }>(
@@ -1886,8 +1916,97 @@ function createMessageHandlers(
       { status: 404 },
     );
   const allMessages = () => [...messagesByChannel.values()].flat();
+  // Pins per channel (UL-248), newest first, as `{ messageId, pinnedById, pinnedAt }`.
+  const pinsByChannel =
+    loadMap<{ messageId: string; pinnedById: string; pinnedAt: string }[]>(PINS_KEY);
+  const savePins = () => {
+    saveMap(PINS_KEY, pinsByChannel);
+  };
+  const pinForbidden = () =>
+    HttpResponse.json(
+      {
+        statusCode: 403,
+        code: 'pin.forbidden',
+        message: 'Pinning messages in this channel is forbidden',
+        error: 'Forbidden',
+      },
+      { status: 403 },
+    );
+  const pinResponse = (
+    channelId: string,
+    pin: { messageId: string; pinnedById: string; pinnedAt: string },
+    message: MockMessage,
+  ) => ({ channelId, ...pin, message: toMessageResponse(message) });
+  /** The channel the mock user may change pins in, or the error response (like the api). */
+  const pinChannel = (params: { channelId: string; messageId: string }) => {
+    const parsed = ChannelMessageParams.safeParse(params);
+    if (!parsed.success) return { error: validationFailed(parsed.error.issues) };
+    const channel = channels.get(parsed.data.channelId);
+    if (!channel || !canReadMockChannel(channel)) return { error: channelNotFound() };
+    if (channel.archivedAt !== null) return { error: pinForbidden() };
+    return { ...parsed.data };
+  };
 
   return [
+    http.get<{ channelId: string }>('*/api/channels/:channelId/pins', ({ params }) => {
+      const channel = channels.get(params.channelId);
+      if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+      const list = messagesByChannel.get(params.channelId) ?? [];
+      const pins = (pinsByChannel.get(params.channelId) ?? []).flatMap((pin) => {
+        const message = list.find((item) => item.id === pin.messageId);
+        return message?.deletedAt === null ? [pinResponse(params.channelId, pin, message)] : [];
+      });
+      return HttpResponse.json({ pins });
+    }),
+
+    http.put<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/pins/:messageId',
+      ({ params }) => {
+        const target = pinChannel(params);
+        if ('error' in target) return target.error;
+        const { channelId, messageId } = target;
+        const message = (messagesByChannel.get(channelId) ?? []).find(
+          (item) => item.id === messageId && item.deletedAt === null,
+        );
+        if (!message) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const pins = pinsByChannel.get(channelId) ?? [];
+        // Like the api: a second pin is no duplicate and keeps the first author and time.
+        let pin = pins.find((item) => item.messageId === messageId);
+        if (!pin) {
+          pin = { messageId, pinnedById: currentUser.id, pinnedAt: new Date().toISOString() };
+          pinsByChannel.set(channelId, [pin, ...pins]);
+          savePins();
+        }
+        return HttpResponse.json(pinResponse(channelId, pin, message));
+      },
+    ),
+
+    http.delete<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/pins/:messageId',
+      ({ params }) => {
+        const target = pinChannel(params);
+        if ('error' in target) return target.error;
+        const { channelId, messageId } = target;
+        const pins = pinsByChannel.get(channelId) ?? [];
+        pinsByChannel.set(
+          channelId,
+          pins.filter((item) => item.messageId !== messageId),
+        );
+        savePins();
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+
     http.get<{ channelId: string }>('*/api/channels/:channelId/messages', ({ params, request }) => {
       const channelId = params.channelId;
       if (!channels.has(channelId)) return channelNotFound();
@@ -2126,6 +2245,15 @@ function createMessageHandlers(
         const next = list.map((item) => (item.id === message.id ? deleted : item));
         messagesByChannel.set(channelId, next);
         saveMessages();
+        // Like the api (UL-248): a deleted message loses its pin.
+        const pins = pinsByChannel.get(channelId);
+        if (pins?.some((item) => item.messageId === message.id)) {
+          pinsByChannel.set(
+            channelId,
+            pins.filter((item) => item.messageId !== message.id),
+          );
+          savePins();
+        }
         return HttpResponse.json(toMessageResponse(deleted));
       },
     ),
