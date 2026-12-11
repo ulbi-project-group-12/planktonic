@@ -158,7 +158,7 @@ describe('ChannelView', () => {
     expect(screen.queryByRole('button', { name: /members|settings/i })).not.toBeInTheDocument();
     // A DM is fixed at creation (ADR-0002 §6): no leave, unlike a group.
     expect(screen.queryByRole('button', { name: /leave/i })).not.toBeInTheDocument();
-    const composer = screen.queryByRole('textbox');
+    const composer = screen.queryByRole('combobox', { name: 'Message' });
     const notice = screen.queryByText(/no longer active in this workspace/);
     if (active) {
       expect(composer).toBeInTheDocument();
@@ -195,7 +195,7 @@ describe('ChannelView', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Мария, Борис' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Message' })).toBeInTheDocument();
   });
 
   it('leaves a group conversation after confirmation and drops it from the group list', async () => {
@@ -266,7 +266,7 @@ describe('ChannelView', () => {
     };
     const notice = () => screen.queryByText(/no longer active in this workspace/);
 
-    expect(await screen.findByRole('textbox')).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Message' })).toBeInTheDocument();
     expect(notice()).not.toBeInTheDocument();
     expect(detailReads).toBe(1);
 
@@ -276,12 +276,12 @@ describe('ChannelView', () => {
     await waitFor(() => {
       expect(notice()).toHaveAttribute('role', 'status');
     });
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Message' })).not.toBeInTheDocument();
 
     // They joined back.
     active = true;
     changed();
-    expect(await screen.findByRole('textbox')).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Message' })).toBeInTheDocument();
     expect(notice()).not.toBeInTheDocument();
     expect(detailReads).toBe(3);
     unsubscribe();

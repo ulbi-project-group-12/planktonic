@@ -13,7 +13,7 @@ import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
-import { MessageComposer } from './message-composer';
+import { MessageComposer, type MentionSource } from './message-composer';
 
 interface ChannelViewProps {
   workspaceSlug: string;
@@ -96,6 +96,16 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   }
   const channelDisplayName = isConversation ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;
+  // A DM or group offers its active participants; a project channel loads its roster (UL-253).
+  const mentionSource: MentionSource = isConversation
+    ? {
+        kind: 'people',
+        people: (isDirectMessage ? (peer ? [peer] : []) : (channel.data.groupParticipants ?? []))
+          .filter((person) => person.active)
+          .map(({ userId, name }) => ({ userId, name })),
+        offerHere: isGroup,
+      }
+    : { kind: 'channel', workspaceSlug };
 
   return (
     <main className={chatColumnClass}>
@@ -192,6 +202,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           channelName={channelDisplayName}
           isArchived={isArchived}
           inputRef={composerInputRef}
+          mentionSource={mentionSource}
           onSend={() => {
             setSendCount((count) => count + 1);
           }}

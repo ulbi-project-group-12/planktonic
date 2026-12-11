@@ -125,7 +125,12 @@ const MessageRow = memo(function MessageRow({
                 them as line breaks in paragraphs and list items alike. A forwarded copy without a
                 note has an empty body: only the card below shows. */}
             {message.body !== '' || !message.forwarded ? (
-              <Markdown content={message.body} softBreaks className="mt-0.5 wrap-anywhere" />
+              <Markdown
+                content={message.body}
+                softBreaks
+                mentions
+                className="mt-0.5 wrap-anywhere"
+              />
             ) : null}
             {message.forwarded ? (
               <div
@@ -151,7 +156,12 @@ const MessageRow = memo(function MessageRow({
                     </Link>
                   ) : null}
                 </div>
-                <Markdown content={message.forwarded.body} softBreaks className="wrap-anywhere" />
+                <Markdown
+                  content={message.forwarded.body}
+                  softBreaks
+                  mentions
+                  className="wrap-anywhere"
+                />
               </div>
             ) : null}
           </>
