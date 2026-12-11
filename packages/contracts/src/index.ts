@@ -218,6 +218,7 @@ export {
   ForwardMessageBody,
   type ForwardMessageBodyInput,
 } from './message.js';
+export { GetPinsResponse, PinResponse } from './pin.js';
 export {
   MENTION_KINDS,
   MENTION_PATTERN,
@@ -267,6 +268,10 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  PIN_ADDED_EVENT,
+  PIN_REMOVED_EVENT,
+  PinAddedEvent,
+  PinRemovedEvent,
   type ServerToClientEvents,
   SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
