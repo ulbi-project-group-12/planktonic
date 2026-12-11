@@ -17,10 +17,14 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
 1. If the deployment still uses the legacy singular `TWO_FACTOR_ENCRYPTION_KEY`, first deploy the
    code that understands `TWO_FACTOR_ENCRYPTION_KEYS` while keeping the singular variable. The new
    code reads it as `v1`. Do not set both variables: the api refuses that ambiguous configuration.
-2. Choose the next version and generate a key. Put it first in the ring and keep the old key after
-   it, for example `v2:<new>,v1:<old>`. Remove the legacy singular variable in the same change.
-3. Restart every api (and worker, when present) with the new environment. Existing `v1`
+2. Choose the next version and generate a key. First add it after the current key, for example
+   `v1:<old>,v2:<new>`, and remove the legacy singular variable in the same change. Restart every
+   api (and worker, when present) and wait until the rolling deploy has replaced every replica.
+   Nothing is written as `v2` yet, but every replica can now read it.
+3. Then put the new key first, `v2:<new>,v1:<old>`, and restart every replica again. Existing `v1`
    authenticators keep working; new setup and newly generated recovery codes are written as `v2`.
+   Skipping step 2 breaks the rollout window: a replica still on the old ring cannot read the `v2`
+   recovery codes or secrets a new replica has just written for another session of the same user.
 4. Re-encrypt the stored TOTP secrets. Locally, with the same environment exported or in the root
    `.env`:
 

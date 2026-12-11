@@ -31,6 +31,21 @@ describe('resolveSetting (ADR-0007 §5: env → database → default)', () => {
     });
   });
 
+  it('reads the legacy singular 2FA key when the ring is unset (UL-482)', () => {
+    const key = Buffer.alloc(32, 7).toString('base64');
+    const legacy = validateEnv({
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      REDIS_URL: 'redis://localhost:6379',
+      TWO_FACTOR_ENCRYPTION_KEY: key,
+    });
+    expect(
+      resolveSetting('security.two_factor_encryption_key', legacy, {}, undefined).value,
+    ).toBe(key);
+    expect(resolveSetting('security.two_factor_encryption_key', env, {}, undefined).value).toBe(
+      null,
+    );
+  });
+
   it('lets env win over the database and lock the key', () => {
     const resolved = resolveSetting(
       'access.invite_ttl_hours',

@@ -166,9 +166,11 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
       # Versioned 2FA keys (UL-482): v<N>:<base64-of-32-bytes>, comma-separated, current first.
-      # During migration a legacy singular TWO_FACTOR_ENCRYPTION_KEY is mapped to v1 here, so the
-      # new image can boot before the stack env is rewritten. Rotation: docs/two-factor-key-rotation.md.
-      TWO_FACTOR_ENCRYPTION_KEYS: ${TWO_FACTOR_ENCRYPTION_KEYS:-v1:${TWO_FACTOR_ENCRYPTION_KEY:?set TWO_FACTOR_ENCRYPTION_KEYS or legacy TWO_FACTOR_ENCRYPTION_KEY}}
+      # A deployment not yet migrated keeps the legacy singular TWO_FACTOR_ENCRYPTION_KEY, which the
+      # api reads as v1. Both are passed as they are, so the api's startup check refuses a stack that
+      # sets both and, in production, one that sets neither. Rotation: docs/two-factor-key-rotation.md.
+      TWO_FACTOR_ENCRYPTION_KEYS: ${TWO_FACTOR_ENCRYPTION_KEYS:-}
+      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:-}
       # Mail (UL-458, docs/mail.md). Unset means disabled: email sign-in answers 503 until the
       # stack's .env sets MAIL_TRANSPORT=resend with the key, the sender and APP_PUBLIC_URL.
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-disabled}
