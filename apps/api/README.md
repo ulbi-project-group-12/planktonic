@@ -951,7 +951,9 @@ it('A on instance 1 sends, B on instance 2 receives message:new', async () => {
 - Every other wait has a deadline (UL-470): `vi.waitFor` and `expect.poll` give up after 1000 ms
   by default, which a loaded machine overshoots. Use `waitFor(callback)` or pass `WAIT`
   (`{ timeout: 10_000, interval: 50 }`) from `support/wait.ts`, or explicit options where a spec
-  bounds the time on purpose; ESLint refuses either call without options in `test/integration/`.
+  bounds the time on purpose; ESLint refuses either call without a `timeout` (no options, or an
+  options object without one) in `test/integration/`. A test whose waits may add up past the 15 s
+  `testTimeout` takes `caseTimeout(waits)` as its third argument.
   A transaction that holds a lock while the spec waits for a request to queue on it
   (`pg_stat_activity`) takes `{ timeout: LOCK_HOLD_TIMEOUT_MS }`, so the wait's own error wins.
 - Letters: `createMailbox()` from `support/mail.ts` stands in for `LogMailTransport.send`

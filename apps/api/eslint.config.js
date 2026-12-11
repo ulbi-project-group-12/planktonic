@@ -16,12 +16,21 @@ export default [
     rules: {
       'no-restricted-syntax': [
         'error',
-        ...['vi.waitFor', 'expect.poll'].map((call) => {
+        ...['vi.waitFor', 'expect.poll'].flatMap((call) => {
           const [object, property] = call.split('.');
-          return {
-            selector: `CallExpression[callee.object.name='${object}'][callee.property.name='${property}'][arguments.length<2]`,
-            message: `${call} without options waits only 1000 ms. ${WAIT_MESSAGE}`,
-          };
+          const callee = `CallExpression[callee.object.name='${object}'][callee.property.name='${property}']`;
+          return [
+            {
+              selector: `${callee}[arguments.length<2]`,
+              message: `${call} without options waits only 1000 ms. ${WAIT_MESSAGE}`,
+            },
+            {
+              // `{ interval: 25 }` or `{}` keeps the 1000 ms default; a spread (`...WAIT`) may
+              // carry the timeout, so it passes.
+              selector: `${callee} > ObjectExpression:not(:has(> Property[key.name='timeout'])):not(:has(> SpreadElement))`,
+              message: `${call} options without a timeout still wait only 1000 ms. ${WAIT_MESSAGE}`,
+            },
+          ];
         }),
       ],
     },

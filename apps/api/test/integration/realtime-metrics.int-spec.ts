@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import { createChannel, postMessage } from './support/http.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
-import { waitFor } from './support/wait.js';
+import { caseTimeout, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
@@ -25,32 +25,36 @@ async function observedSends(app: INestApplication): Promise<number> {
 }
 
 describe('realtime metrics', () => {
-  it('counts open sockets per instance and drops them on disconnect', async () => {
-    const [first, second] = [apps[0]!, apps[1]!];
-    // The apps live for the whole file: compare with what the earlier tests left.
-    const before = [await openConnections(first), await openConnections(second)];
+  it(
+    'counts open sockets per instance and drops them on disconnect',
+    async () => {
+      const [first, second] = [apps[0]!, apps[1]!];
+      // The apps live for the whole file: compare with what the earlier tests left.
+      const before = [await openConnections(first), await openConnections(second)];
 
-    const a = await stand.connect(first, 'A');
-    const b = await stand.connect(first, 'B');
-    const c = await stand.connect(second, 'C');
-    // `connect` resolves on the client's CONNECT; the server counted the socket before sending it.
-    await waitFor(async () => {
-      expect(await openConnections(first)).toBe(before[0]! + 2);
-      expect(await openConnections(second)).toBe(before[1]! + 1);
-    });
+      const a = await stand.connect(first, 'A');
+      const b = await stand.connect(first, 'B');
+      const c = await stand.connect(second, 'C');
+      // `connect` resolves on the client's CONNECT; the server counted the socket before sending it.
+      await waitFor(async () => {
+        expect(await openConnections(first)).toBe(before[0]! + 2);
+        expect(await openConnections(second)).toBe(before[1]! + 1);
+      });
 
-    stand.disconnect(a);
-    stand.disconnect(c);
-    await waitFor(async () => {
-      expect(await openConnections(first)).toBe(before[0]! + 1);
-      expect(await openConnections(second)).toBe(before[1]!);
-    });
+      stand.disconnect(a);
+      stand.disconnect(c);
+      await waitFor(async () => {
+        expect(await openConnections(first)).toBe(before[0]! + 1);
+        expect(await openConnections(second)).toBe(before[1]!);
+      });
 
-    stand.disconnect(b);
-    await waitFor(async () => {
-      expect(await openConnections(first)).toBe(before[0]!);
-    });
-  });
+      stand.disconnect(b);
+      await waitFor(async () => {
+        expect(await openConnections(first)).toBe(before[0]!);
+      });
+    },
+    caseTimeout(3),
+  );
 
   it('does not count a refused handshake', async () => {
     const before = await openConnections(apps[0]!);

@@ -50,6 +50,8 @@ export function createMailbox(timeoutMs: number = WAIT.timeout): Mailbox {
         waiter.drop();
         reject(new Error(`Timed out after ${String(timeoutMs)} ms waiting for ${describe()}`));
       }, timeoutMs);
+      // A pending wait never keeps the worker alive on its own.
+      timer.unref();
       waiters.add(waiter);
     });
     // A wait started before a request whose test then failed earlier is never awaited: its

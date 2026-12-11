@@ -14,6 +14,7 @@ import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { createMailbox } from './support/mail.js';
+import { caseTimeout } from './support/wait.js';
 import { useStand } from './support/stand.js';
 
 const passwordBreach = vi
@@ -539,66 +540,70 @@ describe('two-factor authentication API', () => {
     return LoginResponseSchema.parse(await login.json()).accessToken;
   }
 
-  it('mails the owner after enabling, reissuing recovery codes and disabling (UL-485)', async () => {
-    const email = `two-factor-notice-${crypto.randomUUID()}@example.com`;
-    await registerAndConfirm(email);
-    // The session the operations run from, with a browser the letter can name.
-    const accessToken = await loginWithUserAgent(
-      email,
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
-        'Chrome/120.0.0.0 Safari/537.36',
-    );
+  it(
+    'mails the owner after enabling, reissuing recovery codes and disabling (UL-485)',
+    async () => {
+      const email = `two-factor-notice-${crypto.randomUUID()}@example.com`;
+      await registerAndConfirm(email);
+      // The session the operations run from, with a browser the letter can name.
+      const accessToken = await loginWithUserAgent(
+        email,
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+          'Chrome/120.0.0.0 Safari/537.36',
+      );
 
-    const setup = TwoFactorSetupStartResponseSchema.parse(
-      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
-    );
-    const confirm = await post(
-      '/api/auth/two-factor/confirm',
-      { code: currentTotp(setup.secret) },
-      accessToken,
-    );
-    expect(confirm.status).toBe(200);
-    const confirmed = TwoFactorSetupConfirmResponseSchema.parse(await confirm.json());
+      const setup = TwoFactorSetupStartResponseSchema.parse(
+        await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+      );
+      const confirm = await post(
+        '/api/auth/two-factor/confirm',
+        { code: currentTotp(setup.secret) },
+        accessToken,
+      );
+      expect(confirm.status).toBe(200);
+      const confirmed = TwoFactorSetupConfirmResponseSchema.parse(await confirm.json());
 
-    const enabledLetter = await noticeLetter(email, 'enabled');
-    expect(enabledLetter.subject).toContain('Two-factor authentication enabled');
-    expect(enabledLetter.text).toContain('Chrome 120, Windows 10.0');
-    expect(enabledLetter.text).toContain('UTC');
-    expect(enabledLetter.text).toContain('/settings/security');
-    // Notices carry no secrets: neither the TOTP secret nor any recovery code.
-    expect(enabledLetter.text).not.toContain(setup.secret);
-    for (const code of confirmed.recoveryCodes) {
-      expect(enabledLetter.text).not.toContain(code);
-      expect(enabledLetter.html).not.toContain(code);
-    }
+      const enabledLetter = await noticeLetter(email, 'enabled');
+      expect(enabledLetter.subject).toContain('Two-factor authentication enabled');
+      expect(enabledLetter.text).toContain('Chrome 120, Windows 10.0');
+      expect(enabledLetter.text).toContain('UTC');
+      expect(enabledLetter.text).toContain('/settings/security');
+      // Notices carry no secrets: neither the TOTP secret nor any recovery code.
+      expect(enabledLetter.text).not.toContain(setup.secret);
+      for (const code of confirmed.recoveryCodes) {
+        expect(enabledLetter.text).not.toContain(code);
+        expect(enabledLetter.html).not.toContain(code);
+      }
 
-    const reissued = await post(
-      '/api/auth/two-factor/recovery-codes',
-      { password, code: confirmed.recoveryCodes[0] },
-      accessToken,
-    );
-    expect(reissued.status).toBe(200);
-    const regenerated = TwoFactorSetupConfirmResponseSchema.parse(await reissued.json());
+      const reissued = await post(
+        '/api/auth/two-factor/recovery-codes',
+        { password, code: confirmed.recoveryCodes[0] },
+        accessToken,
+      );
+      expect(reissued.status).toBe(200);
+      const regenerated = TwoFactorSetupConfirmResponseSchema.parse(await reissued.json());
 
-    const reissuedLetter = await noticeLetter(email, 'recovery-codes-reissued');
-    expect(reissuedLetter.subject).toContain('Recovery codes reissued');
-    expect(reissuedLetter.text).toContain('/settings/security');
-    for (const code of regenerated.recoveryCodes) {
-      expect(reissuedLetter.text).not.toContain(code);
-    }
+      const reissuedLetter = await noticeLetter(email, 'recovery-codes-reissued');
+      expect(reissuedLetter.subject).toContain('Recovery codes reissued');
+      expect(reissuedLetter.text).toContain('/settings/security');
+      for (const code of regenerated.recoveryCodes) {
+        expect(reissuedLetter.text).not.toContain(code);
+      }
 
-    const disabled = await post(
-      '/api/auth/two-factor/disable',
-      { password, code: regenerated.recoveryCodes[0] },
-      accessToken,
-    );
-    expect(disabled.status).toBe(200);
+      const disabled = await post(
+        '/api/auth/two-factor/disable',
+        { password, code: regenerated.recoveryCodes[0] },
+        accessToken,
+      );
+      expect(disabled.status).toBe(200);
 
-    const disabledLetter = await noticeLetter(email, 'disabled');
-    expect(disabledLetter.subject).toContain('Two-factor authentication disabled');
-    expect(disabledLetter.text).toContain('Chrome 120, Windows 10.0');
-    expect(disabledLetter.html).toContain('/settings/security');
-  });
+      const disabledLetter = await noticeLetter(email, 'disabled');
+      expect(disabledLetter.subject).toContain('Two-factor authentication disabled');
+      expect(disabledLetter.text).toContain('Chrome 120, Windows 10.0');
+      expect(disabledLetter.html).toContain('/settings/security');
+    },
+    caseTimeout(3),
+  );
 
   it('writes the notice in the account language (UL-485)', async () => {
     const email = `two-factor-notice-ru-${crypto.randomUUID()}@example.com`;

@@ -17,7 +17,7 @@ import type {
 import { WorkerModule } from '../../src/worker.module.js';
 import { openLink } from './support/network.js';
 import { useStand } from './support/stand.js';
-import { WAIT } from './support/wait.js';
+import { caseTimeout, WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'] });
 const workers: TestingModule[] = [];
@@ -126,23 +126,27 @@ describe('api queue shutdown after Redis is lost', () => {
     }
   });
 
-  it('closes without an error and stops reconnecting', async () => {
-    const { link, queue, client } = await queueBehindLink('test.shutdown');
-    const failures: unknown[] = [];
-    disconnectWhenCloseFails(queue, (error) => failures.push(error));
-    try {
-      await expect(queue.close()).resolves.toBeUndefined();
-      expect(failures).toHaveLength(1);
+  it(
+    'closes without an error and stops reconnecting',
+    async () => {
+      const { link, queue, client } = await queueBehindLink('test.shutdown');
+      const failures: unknown[] = [];
+      disconnectWhenCloseFails(queue, (error) => failures.push(error));
+      try {
+        await expect(queue.close()).resolves.toBeUndefined();
+        expect(failures).toHaveLength(1);
 
-      // Redis is reachable again, yet the closed client never comes back: no retry is left.
-      let attempts = 0;
-      client.on('reconnecting', () => (attempts += 1));
-      link.restore();
-      await sleep(2_500);
-      expect(attempts).toBe(0);
-      expect(client.status).not.toBe('ready');
-    } finally {
-      await link.close();
-    }
-  });
+        // Redis is reachable again, yet the closed client never comes back: no retry is left.
+        let attempts = 0;
+        client.on('reconnecting', () => (attempts += 1));
+        link.restore();
+        await sleep(2_500);
+        expect(attempts).toBe(0);
+        expect(client.status).not.toBe('ready');
+      } finally {
+        await link.close();
+      }
+    },
+    caseTimeout(2),
+  );
 });

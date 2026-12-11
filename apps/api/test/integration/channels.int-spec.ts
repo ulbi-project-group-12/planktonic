@@ -30,7 +30,7 @@ import { useStand } from './support/stand.js';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { RealtimeService } from '../../src/modules/realtime/realtime.service.js';
-import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -815,65 +815,69 @@ describe('DELETE /api/workspaces/:slug/channels/:channelId/invites/:inviteId', (
     expect((await api(recipient.id, byId(channel.id))).status).toBe(404);
   });
 
-  it('makes a revocation that arrives during an acceptance wait for it and find no invitation', async () => {
-    const { member, channel, invite } = await setupInvite();
-    const listPath = `${byId(channel.id)}/invites`;
-    const path = `${listPath}/${invite.id}`;
+  it(
+    'makes a revocation that arrives during an acceptance wait for it and find no invitation',
+    async () => {
+      const { member, channel, invite } = await setupInvite();
+      const listPath = `${byId(channel.id)}/invites`;
+      const path = `${listPath}/${invite.id}`;
 
-    let accepting: Promise<Response> | undefined;
-    let revoking: Promise<Response> | undefined;
-    try {
-      await stand.prisma.$transaction(
-        async (tx) => {
-          // Pause the acceptance after it has locked the channel and read the invitation: it
-          // waits here to share-lock the recipient's user row. NO KEY UPDATE still lets the test
-          // client insert the recipient's session (a foreign key takes only KEY SHARE).
-          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+      let accepting: Promise<Response> | undefined;
+      let revoking: Promise<Response> | undefined;
+      try {
+        await stand.prisma.$transaction(
+          async (tx) => {
+            // Pause the acceptance after it has locked the channel and read the invitation: it
+            // waits here to share-lock the recipient's user row. NO KEY UPDATE still lets the test
+            // client insert the recipient's session (a foreign key takes only KEY SHARE).
+            const [holder] = await tx.$queryRaw<{ pid: number }[]>`
             SELECT pg_backend_pid() AS pid FROM users WHERE id = ${member.id}::uuid
             FOR NO KEY UPDATE
           `;
-          const waitingOn = async (pids: number[]) => {
-            const [row] = await stand.prisma.$queryRaw<{ pid: number | null }[]>`
+            const waitingOn = async (pids: number[]) => {
+              const [row] = await stand.prisma.$queryRaw<{ pid: number | null }[]>`
               SELECT max(pid) AS pid FROM pg_stat_activity
               WHERE pg_blocking_pids(pid) && ${pids}::int[] AND NOT (pid = ANY(${pids}::int[]))
             `;
-            return row?.pid ?? null;
-          };
-          accepting = api(member.id, `${path}/accept`, { method: 'POST' });
-          let acceptPid: number | null = null;
-          await waitFor(async () => {
-            acceptPid = await waitingOn([holder!.pid]);
-            expect(acceptPid).not.toBeNull();
-          });
+              return row?.pid ?? null;
+            };
+            accepting = api(member.id, `${path}/accept`, { method: 'POST' });
+            let acceptPid: number | null = null;
+            await waitFor(async () => {
+              acceptPid = await waitingOn([holder!.pid]);
+              expect(acceptPid).not.toBeNull();
+            });
 
-          // The revocation must queue behind the acceptance's channel lock. One that reads and
-          // deletes the invitation without it settles here instead, and the check below fails.
-          let revokeSettled = false;
-          revoking = api(DEFAULT_AUTHOR_ID, path, { method: 'DELETE' });
-          void revoking.then(
-            () => (revokeSettled = true),
-            () => (revokeSettled = true),
-          );
-          await waitFor(async () => {
-            const revokePid = await waitingOn([acceptPid!]);
-            expect(revokeSettled || revokePid !== null).toBe(true);
-          });
-          expect(revokeSettled).toBe(false);
-        },
-        { timeout: LOCK_HOLD_TIMEOUT_MS },
-      );
+            // The revocation must queue behind the acceptance's channel lock. One that reads and
+            // deletes the invitation without it settles here instead, and the check below fails.
+            let revokeSettled = false;
+            revoking = api(DEFAULT_AUTHOR_ID, path, { method: 'DELETE' });
+            void revoking.then(
+              () => (revokeSettled = true),
+              () => (revokeSettled = true),
+            );
+            await waitFor(async () => {
+              const revokePid = await waitingOn([acceptPid!]);
+              expect(revokeSettled || revokePid !== null).toBe(true);
+            });
+            expect(revokeSettled).toBe(false);
+          },
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
+        );
 
-      expect((await accepting!).status).toBe(200);
-      const revoked = await revoking!;
-      expect(revoked.status).toBe(404);
-      expect(await revoked.json()).toMatchObject({ code: 'invite.not_found' });
-      expect(await stand.prisma.channelInvite.count({ where: { id: invite.id } })).toBe(0);
-      expect((await api(member.id, byId(channel.id))).status).toBe(200);
-    } finally {
-      await accepting?.catch(() => {});
-      await revoking?.catch(() => {});
-    }
-  });
+        expect((await accepting!).status).toBe(200);
+        const revoked = await revoking!;
+        expect(revoked.status).toBe(404);
+        expect(await revoked.json()).toMatchObject({ code: 'invite.not_found' });
+        expect(await stand.prisma.channelInvite.count({ where: { id: invite.id } })).toBe(0);
+        expect((await api(member.id, byId(channel.id))).status).toBe(200);
+      } finally {
+        await accepting?.catch(() => {});
+        await revoking?.catch(() => {});
+      }
+    },
+    caseTimeout(2),
+  );
 
   it('does not reach an invitation through another channel or workspace', async () => {
     const { member, channel, invite } = await setupInvite();
@@ -1138,71 +1142,75 @@ describe('PATCH /api/workspaces/:slug/channels/:channelId/members/:userId', () =
     ).toEqual([{ userId: member.id }]);
   });
 
-  it('makes a second admin demoting themselves wait for the first and keep the last admin', async () => {
-    const { member, channel, path } = await setupInvite();
-    expect((await api(member.id, path, { body: {} })).status).toBe(200);
-    expect(
-      (await patchRole(channel.id, DEFAULT_AUTHOR_ID, member.id, ChannelRole.ADMIN)).status,
-    ).toBe(204);
+  it(
+    'makes a second admin demoting themselves wait for the first and keep the last admin',
+    async () => {
+      const { member, channel, path } = await setupInvite();
+      expect((await api(member.id, path, { body: {} })).status).toBe(200);
+      expect(
+        (await patchRole(channel.id, DEFAULT_AUTHOR_ID, member.id, ChannelRole.ADMIN)).status,
+      ).toBe(204);
 
-    let first: Promise<Response> | undefined;
-    let second: Promise<Response> | undefined;
-    try {
-      await stand.prisma.$transaction(
-        async (tx) => {
-          // Pause the first demotion after it has locked the channel: it waits here to share-lock
-          // its actor's user row. NO KEY UPDATE still lets the test client insert the actor's
-          // session (a foreign key takes only KEY SHARE).
-          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+      let first: Promise<Response> | undefined;
+      let second: Promise<Response> | undefined;
+      try {
+        await stand.prisma.$transaction(
+          async (tx) => {
+            // Pause the first demotion after it has locked the channel: it waits here to share-lock
+            // its actor's user row. NO KEY UPDATE still lets the test client insert the actor's
+            // session (a foreign key takes only KEY SHARE).
+            const [holder] = await tx.$queryRaw<{ pid: number }[]>`
             SELECT pg_backend_pid() AS pid FROM users WHERE id = ${DEFAULT_AUTHOR_ID}::uuid
             FOR NO KEY UPDATE
           `;
-          const waitingOn = async (pids: number[]) => {
-            const [row] = await stand.prisma.$queryRaw<{ pid: number | null }[]>`
+            const waitingOn = async (pids: number[]) => {
+              const [row] = await stand.prisma.$queryRaw<{ pid: number | null }[]>`
               SELECT max(pid) AS pid FROM pg_stat_activity
               WHERE pg_blocking_pids(pid) && ${pids}::int[] AND NOT (pid = ANY(${pids}::int[]))
             `;
-            return row?.pid ?? null;
-          };
-          first = patchRole(channel.id, DEFAULT_AUTHOR_ID, DEFAULT_AUTHOR_ID, ChannelRole.MEMBER);
-          let firstPid: number | null = null;
-          await waitFor(async () => {
-            firstPid = await waitingOn([holder!.pid]);
-            expect(firstPid).not.toBeNull();
-          });
+              return row?.pid ?? null;
+            };
+            first = patchRole(channel.id, DEFAULT_AUTHOR_ID, DEFAULT_AUTHOR_ID, ChannelRole.MEMBER);
+            let firstPid: number | null = null;
+            await waitFor(async () => {
+              firstPid = await waitingOn([holder!.pid]);
+              expect(firstPid).not.toBeNull();
+            });
 
-          // The second demotion must queue behind the first one's channel lock. One that reads the
-          // other admin without it waits on this transaction instead, and the check below fails.
-          let secondSettled = false;
-          second = patchRole(channel.id, member.id, member.id, ChannelRole.MEMBER);
-          void second.then(
-            () => (secondSettled = true),
-            () => (secondSettled = true),
-          );
-          await waitFor(async () => {
-            const secondPid = await waitingOn([firstPid!]);
-            expect(secondSettled || secondPid !== null).toBe(true);
-          });
-          expect(secondSettled).toBe(false);
-        },
-        { timeout: LOCK_HOLD_TIMEOUT_MS },
-      );
+            // The second demotion must queue behind the first one's channel lock. One that reads the
+            // other admin without it waits on this transaction instead, and the check below fails.
+            let secondSettled = false;
+            second = patchRole(channel.id, member.id, member.id, ChannelRole.MEMBER);
+            void second.then(
+              () => (secondSettled = true),
+              () => (secondSettled = true),
+            );
+            await waitFor(async () => {
+              const secondPid = await waitingOn([firstPid!]);
+              expect(secondSettled || secondPid !== null).toBe(true);
+            });
+            expect(secondSettled).toBe(false);
+          },
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
+        );
 
-      expect((await first!).status).toBe(204);
-      const refused = await second!;
-      expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({ code: 'channel.last_admin' });
-      expect(
-        await stand.prisma.channelMember.findMany({
-          where: { channelId: channel.id, role: ChannelRole.ADMIN },
-          select: { userId: true },
-        }),
-      ).toEqual([{ userId: member.id }]);
-    } finally {
-      await first?.catch(() => {});
-      await second?.catch(() => {});
-    }
-  });
+        expect((await first!).status).toBe(204);
+        const refused = await second!;
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ code: 'channel.last_admin' });
+        expect(
+          await stand.prisma.channelMember.findMany({
+            where: { channelId: channel.id, role: ChannelRole.ADMIN },
+            select: { userId: true },
+          }),
+        ).toEqual([{ userId: member.id }]);
+      } finally {
+        await first?.catch(() => {});
+        await second?.catch(() => {});
+      }
+    },
+    caseTimeout(2),
+  );
 
   it('tells only the user whose role changed, after the commit', async () => {
     const { member, channel, path } = await setupInvite();
