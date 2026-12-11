@@ -1,9 +1,10 @@
 // Environment schema for the api (D-13): validated by zod through @nestjs/config's `validate`
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
-import { APP_VERSION_PATTERN } from '@app/contracts';
+import { APP_VERSION_PATTERN, FILE_DOWNLOAD_URL_TTL_SECONDS } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
+import { parseTrustedProxies } from '../http/trusted-proxies.js';
 import { productNameFromFile } from '../mail/product-name.js';
 import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-key.js';
 
@@ -12,6 +13,26 @@ import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-
 export const DEFAULT_ADMIN_MODE_TTL_MINUTES = 60;
 
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
+
+/**
+ * The native GitHub redirect (UL-495): `https:` for a universal / app link, or an app's own scheme
+ * (`app.example:/oauth/github`). Plain `http:` and the script-capable schemes are refused, and so
+ * is a fragment, which OAuth forbids in a redirect URI (RFC 6749 §3.1.2).
+ */
+export function isNativeRedirectUri(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.hash !== '' || value.includes('#')) return false;
+  if (url.protocol === 'https:') return url.hostname !== '';
+  if (['http:', 'javascript:', 'data:', 'file:', 'blob:', 'about:'].includes(url.protocol)) {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol);
+}
 
 /**
  * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
@@ -38,6 +59,23 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   const key = Buffer.from(trimmed, 'base64');
   return key.length === 32 ? key : null;
 }
+
+/**
+ * An S3 endpoint (UL-260): an http(s) origin, optionally with a path prefix, never a query or a
+ * fragment, which the SDK would carry into every request and every signed link.
+ */
+const s3Endpoint = () =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => !value.includes('?') && !value.includes('#'), {
+        message: 'must be an http(s) URL without a query or fragment',
+      }),
+  );
+
+/** S3 bucket naming rules: 3–63 lowercase letters, digits, dots and hyphens, alphanumeric ends. */
+const S3_BUCKET_PATTERN = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 
 export const envSchema = z.object({
   NODE_ENV: z.preprocess(
@@ -70,8 +108,27 @@ export const envSchema = z.object({
     emptyAsUnset,
     z.coerce.number().int().min(1).max(65535).default(9465),
   ),
-  // Enable only when the API is reachable through exactly one trusted reverse proxy.
+  // The api runs behind Traefik: X-Forwarded-Host is never taken from the local dev rewrite, and
+  // without API_TRUSTED_PROXIES one Docker-network proxy is trusted (core/http/trusted-proxies.ts).
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
+  // Who may name the visitor in X-Forwarded-For (UL-476): comma-separated addresses, CIDR ranges
+  // and `loopback`, `linklocal`, `uniquelocal`. A hop counts only if it is on this list AND
+  // within the first API_TRUSTED_PROXY_HOPS hops (default 1); the server sets 3 with the
+  // Cloudflare ranges (compose.prod.server.yml).
+  API_TRUSTED_PROXIES: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine((value) => parseTrustedProxies(value) !== null, {
+        message:
+          'must be comma-separated IP addresses, CIDR ranges or loopback, linklocal, uniquelocal',
+      })
+      .optional(),
+  ),
+  API_TRUSTED_PROXY_HOPS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(10).optional(),
+  ),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
   DATABASE_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^postgres(ql)?$/ })),
   // Required: Socket.IO crosses replicas through the Redis Streams adapter, and BullMQ queues
@@ -105,6 +162,27 @@ export const envSchema = z.object({
   // OAuth app must name exactly `<APP_PUBLIC_URL>/api/auth/github/callback`.
   GITHUB_OAUTH_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // GitHub sign-in from the native apps (UL-495). The address GitHub returns the app to: the app's
+  // own scheme (`app.example:/oauth/github`) or a universal / app link (`https://…`). Unset
+  // disables `POST /api/auth/github/native/*` (503). An OAuth App has one callback URL and
+  // accepts only its subpaths as `redirect_uri`, so a custom scheme needs a second OAuth App:
+  // its pair goes into the NATIVE_ variables. Without them the web app's pair is used, and the
+  // redirect must then be a subpath of `<APP_PUBLIC_URL>/api/auth/github/callback`.
+  GITHUB_OAUTH_NATIVE_REDIRECT_URI: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine(isNativeRedirectUri, {
+        message: 'must be an https:// address or a custom scheme, without a fragment',
+      })
+      .optional(),
+  ),
+  GITHUB_OAUTH_NATIVE_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GITHUB_OAUTH_NATIVE_CLIENT_SECRET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().min(1).optional(),
+  ),
   // GitHub App (UL-312, apps/api/README.md "GitHub App for development"): the integration's own
   // identity, separate from the OAuth sign-in app above. All three or none (checked below); none
   // disables the integration, which then answers 503.
@@ -216,6 +294,28 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Object storage (UL-260, apps/api/README.md "Files"). Required, all of them: files, previews and
+  // downloads cannot work without the store, so a missing variable stops the api at startup
+  // instead of failing the first upload. Two addresses: S3_ENDPOINT is what the api and the
+  // worker call (inside the Docker network on a server), S3_PUBLIC_ENDPOINT is what the browser
+  // calls, and every presigned link is signed for it, because the signature covers the host.
+  S3_ENDPOINT: s3Endpoint(),
+  S3_PUBLIC_ENDPOINT: s3Endpoint(),
+  S3_REGION: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_BUCKET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().regex(S3_BUCKET_PATTERN, { message: 'must be a valid S3 bucket name' }),
+  ),
+  S3_ACCESS_KEY_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  // Path-style addressing (bucket in the path). SeaweedFS needs true; AWS itself prefers false.
+  S3_FORCE_PATH_STYLE: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+  ),
   // Platform admin, env only by decision (ADR-0007 §5): what a hijacked admin account must not be
   // able to loosen from the admin. Read-only in GET /admin/settings.
   // Whether the admin may start a support session as a user (UL-550); off unless set to true.
@@ -225,6 +325,13 @@ export const envSchema = z.object({
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+  ),
+  // Lifetime of a file download link in seconds (UL-264, UL-273). A presigned GET cannot be
+  // revoked, so it lives only as long as a click needs. The e2e stand shortens it to check that an
+  // expired link serves nothing without waiting two minutes.
+  FILE_DOWNLOAD_URL_TTL_SECONDS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(300).default(FILE_DOWNLOAD_URL_TTL_SECONDS),
   ),
   // Comma-separated IPs or CIDRs that may reach /admin; empty means no restriction.
   ADMIN_IP_ALLOWLIST: z.preprocess(emptyAsUnset, z.string().trim().max(2000).optional()),
@@ -383,6 +490,24 @@ const githubOAuthPaired = mailConfigured
       env.GITHUB_OAUTH_CLIENT_ID === undefined ||
       env.APP_PUBLIC_URL !== undefined,
     { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
+  )
+  .refine(
+    (env) =>
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined) ===
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_SECRET === undefined),
+    {
+      path: ['GITHUB_OAUTH_NATIVE_CLIENT_SECRET'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined ||
+      env.GITHUB_OAUTH_NATIVE_REDIRECT_URI !== undefined,
+    {
+      path: ['GITHUB_OAUTH_NATIVE_REDIRECT_URI'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
   );
 
 // Production has enrolled authenticators to decrypt: starting without the key would lock every

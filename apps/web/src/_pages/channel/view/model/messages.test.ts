@@ -5,6 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
 import {
+  FILE_READY_EVENT,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
@@ -12,6 +13,7 @@ import {
 } from '@app/contracts';
 import {
   appendTaskToMessage,
+  applyFileReadyEvent,
   applyMessageDeletedEvent,
   applyMessageNewEvent,
   applyMessageUpdatedEvent,
@@ -459,6 +461,115 @@ function deleted(overrides: Partial<MessageResponse> = {}): MessageResponse {
     ...overrides,
   });
 }
+
+describe('applyFileReadyEvent (UL-268)', () => {
+  const FILE = '30000000-0000-7000-8000-000000000001';
+  const OTHER_FILE = '30000000-0000-7000-8000-000000000002';
+  const pending = (fileId: string) => ({
+    fileId,
+    name: 'chart.png',
+    mime: 'image/png',
+    size: 1000,
+    status: 'PENDING' as const,
+    width: null,
+    height: null,
+  });
+  const withImages = () => msg(2, { attachments: [pending(FILE), pending(OTHER_FILE)] });
+  const event = (overrides: Record<string, unknown> = {}) => ({
+    channelId: CHANNEL,
+    messageId: msg(2).id,
+    fileId: FILE,
+    status: 'READY',
+    width: 900,
+    height: 1600,
+    ...overrides,
+  });
+
+  it('sets that attachment READY with its size, in place, and records the file', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1), withImages()], hasMore: false }),
+    );
+
+    applyFileReadyEvent(queryClient, CHANNEL, event());
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual(msg(1));
+    expect(page?.messages[1]?.attachments).toEqual([
+      { ...pending(FILE), status: 'READY', width: 900, height: 1600 },
+      pending(OTHER_FILE),
+    ]);
+    expect(queryClient.getQueryData(['files', 'settled', FILE])).toEqual({
+      status: 'READY',
+      width: 900,
+      height: 1600,
+    });
+  });
+
+  it('records the file even when its row is not cached yet (event before message:new)', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const before = feedData({ messages: [msg(1)], hasMore: false });
+    queryClient.setQueryData(queryKey(), before);
+
+    applyFileReadyEvent(queryClient, CHANNEL, event());
+
+    expect(queryClient.getQueryData(queryKey())).toBe(before);
+    expect(queryClient.getQueryData(['files', 'settled', FILE])).toEqual({
+      status: 'READY',
+      width: 900,
+      height: 1600,
+    });
+  });
+
+  it('sets a rejected image REJECTED, so it shows as unavailable instead of spinning', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [withImages()], hasMore: false }));
+
+    applyFileReadyEvent(queryClient, CHANNEL, {
+      channelId: CHANNEL,
+      messageId: msg(2).id,
+      fileId: FILE,
+      status: 'REJECTED',
+    });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]?.attachments).toEqual([
+      { ...pending(FILE), status: 'REJECTED' },
+      pending(OTHER_FILE),
+    ]);
+  });
+
+  it('ignores another channel and an invalid payload', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const before = feedData({ messages: [withImages()], hasMore: false });
+    queryClient.setQueryData(queryKey(), before);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyFileReadyEvent(queryClient, CHANNEL, event({ channelId: OTHER_CHANNEL }));
+    applyFileReadyEvent(queryClient, CHANNEL, event({ width: 0 }));
+
+    expect(queryClient.getQueryData(queryKey())).toBe(before);
+    expect(queryClient.getQueryData(['files', 'settled', FILE])).toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('is delivered through the channel subscription and removed with it', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [withImages()], hasMore: false }));
+    const { socket, emit, listenerCount } = fakeSocket();
+
+    const unsubscribe = subscribeToChannelMessages(CHANNEL, queryClient, socket, AUTHOR);
+    expect(socket.on).toHaveBeenCalledWith(FILE_READY_EVENT, expect.any(Function));
+    emit(FILE_READY_EVENT, event());
+    unsubscribe();
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]?.attachments?.[0]).toMatchObject({ status: 'READY', width: 900 });
+    expect(listenerCount()).toBe(0);
+  });
+});
 
 describe('applyMessageUpdatedEvent', () => {
   it('replaces the message on the newest page without an extra GET', () => {
@@ -2745,6 +2856,29 @@ describe('appendTaskToMessage (UL-284)', () => {
       queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[0];
     expect(row?.body).toBe('edited');
     expect(row?.tasks).toEqual([plaque]);
+  });
+
+  it('keeps the thread line of an edited or deleted root (the answer carries no summary)', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const thread = {
+      replyCount: 3,
+      lastReplyAt: '2026-11-30T10:05:00.000Z',
+      recentReplierIds: [msg(1).authorId],
+    };
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [{ ...msg(1), thread }], hasMore: false }),
+    );
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+    const read = () =>
+      queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[0];
+    expect(read()?.body).toBe('edited');
+    expect(read()?.thread).toEqual(thread);
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted({ version: 3 }) });
+    expect(read()?.deletedAt).not.toBeNull();
+    expect(read()?.thread).toEqual(thread);
   });
 
   it('survives the soft delete of the message: the plaque links to the task, not to the text', () => {

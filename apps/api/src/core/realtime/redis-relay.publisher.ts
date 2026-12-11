@@ -6,6 +6,7 @@ import type { Env } from '../config/env.js';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import { RealtimePublisher } from './realtime-publisher.js';
 import { encodeRelayMessage, RT_RELAY_CHANNEL, type RelayTarget } from './relay-message.js';
+import { userRoom } from './rooms.js';
 
 const REDIS_SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -72,6 +73,15 @@ export class RedisRelayPublisher extends RealtimePublisher implements OnApplicat
     ...args: Parameters<ServerToClientEvents[E]>
   ): void {
     this.send({ room }, event, args[0]);
+  }
+
+  /** One relay message per `user:{id}` room: a socket belongs to one user, so none gets two. */
+  publishToUsers<E extends keyof ServerToClientEvents>(
+    userIds: readonly string[],
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void {
+    for (const userId of new Set(userIds)) this.send({ room: userRoom(userId) }, event, args[0]);
   }
 
   publishToChannel<E extends keyof ServerToClientEvents>(

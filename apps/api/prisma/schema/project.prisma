@@ -20,6 +20,7 @@ model Project {
   channels     Channel[]
   boardColumns BoardColumn[]
   tasks        Task[]
+  decisions    Decision[]
 
   @@unique([workspaceId, key])
   @@map("projects")

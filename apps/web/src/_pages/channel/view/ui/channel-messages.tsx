@@ -9,12 +9,23 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ArrowDown, CornerUpRight, ListTodo, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  CornerUpRight,
+  Landmark,
+  ListTodo,
+  MessageSquareReply,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { SaveDecisionDialog } from '@/features/save-decision';
 import { ForwardMessageDialog } from '@/features/forward-message';
 import {
   forgetPinnedMessage,
@@ -60,9 +71,10 @@ import {
   useOutbox,
   usePendingChannelSends,
 } from '../model/composer-drafts';
+import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
-import { UnreadWindowFeed } from './unread-window-feed';
+import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
@@ -96,6 +108,11 @@ interface ChannelMessagesProps {
   canManageChannel?: boolean;
   /** A `DM` or `GROUP`: no channel admins, so a workspace OWNER/ADMIN taking part moderates it. */
   isConversation?: boolean;
+  /**
+   * A message to open the channel on (`?aroundSeq=`, a search hit, UL-366): the feed opens in a
+   * window around it, centred and briefly highlighted, instead of at the first unread or newest.
+   */
+  jumpToSeq?: string | null;
   /** A pin chosen in the "Pinned" panel (UL-248): scroll to that message and focus it. */
   jumpRequest?: JumpRequest | null;
 }
@@ -179,11 +196,13 @@ export function ChannelMessages({
   isArchived = false,
   canManageChannel = false,
   isConversation = false,
+  jumpToSeq = null,
   jumpRequest = null,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const tTask = useTranslations('task');
+  const tDecision = useTranslations('project.decisions');
   const tPins = useTranslations('chat.pins');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
@@ -191,6 +210,7 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  useLiveThreads(channelId);
   // A channel whose unread messages do not fit on the live page opens on the first of them, in a
   // window of its own (UL-233); the live feed keeps loading and listening underneath.
   const unreadTarget = useUnreadWindowTarget(
@@ -198,9 +218,19 @@ export function ChannelMessages({
     channelId,
     { projectKey: channelProjectKey, isConversation },
     CHANNEL_MESSAGES_LIMIT,
+    jumpToSeq,
   );
   const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
   const inUnreadWindow = unreadTarget.aroundSeq !== null;
+  // A window opened by a jump (UL-366) rather than at the first unread message.
+  const inJumpWindow = jumpToSeq !== null && unreadTarget.aroundSeq === jumpToSeq;
+  // The highlight lives here, not in the window: a hit among the newest messages hands over to the
+  // live feed at once, and the row must stay highlighted there. Its time starts once a page with
+  // the row has loaded, in whichever feed shows it.
+  const highlightSeq = useJumpHighlight(
+    jumpToSeq,
+    inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined,
+  );
   const windowMessages = unreadWindow.data?.messages;
   const { leave: leaveUnreadWindow } = unreadTarget;
   // The window's own scroller: its rows are read by the same rule as the live feed's (UL-231).
@@ -244,6 +274,8 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the save-decision window is open for (UL-377); null while it is closed.
+  const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The message the forward dialog is open for (UL-200); null while it is closed.
   const [forwardSource, setForwardSource] = useState<MessageResponse | null>(null);
   // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
@@ -254,6 +286,7 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setDecisionSource(null);
     setForwardSource(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
@@ -314,6 +347,17 @@ export function ChannelMessages({
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
+        // The thread panel (UL-243); a deleted root opens from its thread line (UL-244).
+        id: 'reply-in-thread',
+        label: t('replyInThreadAction'),
+        icon: <MessageSquareReply className="size-3.5 text-fg-muted" />,
+        // An archive takes no replies; a thread already there still opens from its thread line.
+        visible: () => !isArchived,
+        onSelect: ({ message }) => {
+          openThread(channelId, message.id);
+        },
+      },
+      {
         id: 'edit',
         label: t('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
@@ -344,6 +388,18 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) setTaskSource(full);
+        },
+      },
+      {
+        id: 'save-decision',
+        label: tDecision('save.action'),
+        icon: <Landmark className="size-3.5 text-fg-muted" />,
+        // A decision belongs to the project of the discussion: a DM or a group has none.
+        visible: ({ message }) =>
+          channelProjectKey != null && message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setDecisionSource(full);
         },
       },
       {
@@ -405,15 +461,24 @@ export function ChannelMessages({
       t,
       tTask,
       tPins,
+      tDecision,
       editingId,
       isArchived,
       canModerate,
+      channelProjectKey,
       pinnedIds,
       channelId,
       pinMessage,
       unpinMessage,
       errorText,
     ],
+  );
+  // Stable for the memoized rows: the thread line opens the panel of its own message (UL-244).
+  const openThreadOf = useCallback(
+    (messageId: string) => {
+      openThread(channelId, messageId);
+    },
+    [channelId],
   );
   const editedBadge = useMemo(
     () => (
@@ -773,6 +838,8 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
+          onOpenThread={openThreadOf}
+          authorNames={memberNames}
           timeAccessories={timeAccessoriesOf(message)}
         />
       );
@@ -828,7 +895,16 @@ export function ChannelMessages({
               onClick={() => {
                 // Flips the row to pending synchronously: a double click starts one request.
                 if (!retryPendingChannelSend(channelId, row.clientMsgId)) return;
-                send.mutate({ channelId, data: { clientMsgId: row.clientMsgId, body: row.body } });
+                send.mutate({
+                  channelId,
+                  data: {
+                    clientMsgId: row.clientMsgId,
+                    body: row.body,
+                    ...(row.attachmentIds === undefined
+                      ? {}
+                      : { attachmentIds: [...row.attachmentIds] }),
+                  },
+                });
                 focusComposer();
               }}
             >
@@ -931,6 +1007,19 @@ export function ChannelMessages({
           }}
         />
       ) : null}
+      {decisionSource && channelProjectKey ? (
+        <SaveDecisionDialog
+          // Keyed per message: a new source message reinitializes the prefilled form.
+          key={decisionSource.id}
+          workspaceSlug={workspaceSlug}
+          projectKey={channelProjectKey}
+          sourceMessage={{ id: decisionSource.id, body: decisionSource.body }}
+          isShown
+          onClose={() => {
+            setDecisionSource(null);
+          }}
+        />
+      ) : null}
       {forwardSource ? (
         <ForwardMessageDialog
           key={forwardSource.id}
@@ -965,6 +1054,8 @@ export function ChannelMessages({
         renderRow={renderFeedRow}
         scrollerRef={setWindowScrollerElement}
         onLeave={leaveWindowAt}
+        centered={inJumpWindow}
+        highlightSeq={highlightSeq}
       />,
     );
   }
@@ -1070,13 +1161,15 @@ export function ChannelMessages({
           }
         }}
         itemContent={(_, row) => (
-          <div className="py-0.5">
+          <div>
             {row.key === dividerKey ? (
               <Separator tone="brand" section decorative={false} className="my-2 px-3">
                 {t('newDivider')}
               </Separator>
             ) : null}
-            {renderFeedRow(row)}
+            <FeedRowFrame row={row} highlightSeq={highlightSeq}>
+              {renderFeedRow(row)}
+            </FeedRowFrame>
           </div>
         )}
       />

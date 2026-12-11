@@ -211,6 +211,11 @@ extension Components {
             case auth_twoFactorSetupNotStarted = "auth.two_factor_setup_not_started"
             case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
             case user_timeZoneInvalid = "user.time_zone_invalid"
+            case dnd_untilInPast = "dnd.until_in_past"
+            case dnd_untilTooFar = "dnd.until_too_far"
+            case dnd_untilNotAllowed = "dnd.until_not_allowed"
+            case workHours_daysRepeated = "work_hours.days_repeated"
+            case workHours_endBeforeStart = "work_hours.end_before_start"
             case platform_twoFactorRequired = "platform.two_factor_required"
             case platform_adminHasNoWorkspaceRoles = "platform.admin_has_no_workspace_roles"
             case platform_adminModeRequired = "platform.admin_mode_required"
@@ -247,6 +252,10 @@ extension Components {
             case task_sourceMessageForbidden = "task.source_message_forbidden"
             case task_columnNotInProject = "task.column_not_in_project"
             case task_assigneeNotMember = "task.assignee_not_member"
+            case decision_notFound = "decision.not_found"
+            case decision_readForbidden = "decision.read_forbidden"
+            case decision_writeForbidden = "decision.write_forbidden"
+            case decision_sourceMessageForbidden = "decision.source_message_forbidden"
             case ticket_keyInvalid = "ticket.key_invalid"
             case channel_notFound = "channel.not_found"
             case channel_dmSelf = "channel.dm_self"
@@ -266,8 +275,20 @@ extension Components {
             case message_editForbidden = "message.edit_forbidden"
             case message_deleteForbidden = "message.delete_forbidden"
             case message_versionConflict = "message.version_conflict"
+            case message_attachmentInvalid = "message.attachment_invalid"
             case message_forwardForbidden = "message.forward_forbidden"
             case pin_forbidden = "pin.forbidden"
+            case file_notFound = "file.not_found"
+            case file_tooLarge = "file.too_large"
+            case file_uploadForbidden = "file.upload_forbidden"
+            case file_notUploaded = "file.not_uploaded"
+            case file_sizeMismatch = "file.size_mismatch"
+            case file_rejected = "file.rejected"
+            case file_downloadForbidden = "file.download_forbidden"
+            case file_typeNotAllowed = "file.type_not_allowed"
+            case file_typeMismatch = "file.type_mismatch"
+            case file_completing = "file.completing"
+            case thread_nestedReply = "thread.nested_reply"
             case invite_notFound = "invite.not_found"
             case invite_expired = "invite.expired"
             case invite_consumed = "invite.consumed"
@@ -343,6 +364,10 @@ extension Components {
             public func encode(to encoder: any Swift.Encoder) throws {
                 try encoder.encodeAdditionalProperties(additionalProperties)
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/FileDownloadDisposition`.
+        @frozen public enum FileDownloadDisposition: String, Codable, Hashable, Sendable, CaseIterable {
+            case attachment = "attachment"
         }
         /// - Remark: Generated from `#/components/schemas/MobileConfigResponse`.
         public struct MobileConfigResponse: Codable, Hashable, Sendable {

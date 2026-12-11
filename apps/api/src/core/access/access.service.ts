@@ -61,6 +61,8 @@ export type Permission =
   | 'project.update'
   | 'project.task.read'
   | 'project.task.write'
+  | 'project.decision.read'
+  | 'project.decision.write'
   | 'channel.read'
   | 'channel.message.send'
   | 'channel.message.pin'
@@ -191,6 +193,19 @@ export class AccessService {
       return permission === 'project.task.write'
         ? this.canWriteTaskFacts(workspaceRole, projectRole)
         : this.canReadTaskFacts(workspaceRole, projectRole);
+    }
+
+    if (permission === 'project.decision.read' || permission === 'project.decision.write') {
+      const { workspaceId, projectId } = scope;
+      if (!workspaceId || !projectId) return false;
+      const workspaceRole = await this.getWorkspaceRole(user, workspaceId);
+      const projectRole =
+        workspaceRole === null
+          ? null
+          : await this.repository.findProjectRole(user.id, workspaceId, projectId);
+      return permission === 'project.decision.write'
+        ? this.canWriteDecisionFacts(workspaceRole, projectRole)
+        : this.canReadDecisionFacts(workspaceRole, projectRole);
     }
 
     if (permission === 'channel.read') {
@@ -331,6 +346,20 @@ export class AccessService {
   /** Creation follows the same project-membership row as reading; writer roles arrive later. */
   canWriteTaskFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
     return this.canReadTaskFacts(workspaceRole, projectRole);
+  }
+
+  /**
+   * Decisions are project content, like tasks (UL-377): project membership plus active workspace
+   * membership. Workspace administrators without a project membership manage the project but do
+   * not read what its team decided.
+   */
+  canReadDecisionFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return workspaceRole !== null && projectRole !== null;
+  }
+
+  /** Any project member may save a decision; the source message adds its own read check. */
+  canWriteDecisionFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    return this.canReadDecisionFacts(workspaceRole, projectRole);
   }
 
   /** The `project.create` row of the matrix for a role already read under a row lock. */

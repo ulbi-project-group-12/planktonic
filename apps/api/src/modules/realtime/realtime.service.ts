@@ -8,7 +8,7 @@ import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import type { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { TaskReadersScope } from '../../core/realtime/relay-message.js';
-import { sessionRoom } from '../../core/realtime/rooms.js';
+import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 
 type BroadcastOptions = Parameters<Namespace['adapter']['disconnectSockets']>[0];
@@ -77,6 +77,15 @@ export class RealtimeService
     ...args: Parameters<ServerToClientEvents[E]>
   ): void {
     this.emit([room], event, { local: false }, ...args);
+  }
+
+  publishToUsers<E extends keyof ServerToClientEvents>(
+    userIds: readonly string[],
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void {
+    if (userIds.length === 0) return;
+    this.emit(userIds.map(userRoom), event, { local: false }, ...args);
   }
 
   emitLocal(room: string, event: keyof ServerToClientEvents, payload: unknown): void {

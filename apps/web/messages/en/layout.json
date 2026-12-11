@@ -8,6 +8,25 @@
     "dark": "Dark",
     "system": "System"
   },
+  "dnd": {
+    "trigger": "Do not disturb",
+    "triggerActive": "Do not disturb until {time}",
+    "untilShort": "until {time}",
+    "title": "Pause notifications",
+    "change": "Change the period",
+    "activeUntil": "Paused until {time}",
+    "turnOff": "Turn off",
+    "forHour": "For 1 hour",
+    "untilMorning": "Until morning (9:00)",
+    "untilTime": "Until a time…",
+    "hint": "Telegram and push wait; the notification center keeps everything.",
+    "dialogTitle": "Do not disturb until",
+    "timeLabel": "Date and time",
+    "timeHint": "In your time zone, {tz}. At most 7 days ahead.",
+    "turnOn": "Turn on",
+    "cancel": "Cancel",
+    "saveFailed": "Couldn’t change “Do not disturb”. Try again."
+  },
   "header": {
     "openMenu": "Open menu",
     "workspace": {
@@ -19,6 +38,7 @@
       "loading": "Loading the user menu",
       "label": "User menu {name}",
       "profile": "Profile settings",
+      "notifications": "Notifications",
       "devices": "Devices",
       "linkedAccounts": "Linked accounts",
       "signOut": "Sign out",

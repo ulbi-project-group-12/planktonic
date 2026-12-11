@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
+    "@date-fns/tz": "catalog:",
     "@hookform/resolvers": "catalog:",
     "@sentry/nextjs": "catalog:",
     "@tanstack/react-query": "catalog:",
@@ -25,6 +26,7 @@
     "clsx": "catalog:",
     "lucide-react": "catalog:",
     "next": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
     "next-intl": "catalog:",
     "qrcode": "catalog:",
     "radix-ui": "catalog:",
