@@ -2,9 +2,11 @@ package app.mobile
 
 import app.mobile.api.models.AuthLogin200Response
 import app.mobile.auth.AuthRepository
+import app.mobile.auth.AppleSignIn
 import app.mobile.auth.AuthResult
-import app.mobile.auth.GitHubRedirects
+import app.mobile.auth.OAuthRedirects
 import app.mobile.auth.GitHubSignIn
+import app.mobile.auth.GoogleSignInRepository
 import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.PasskeyApi
 import app.mobile.auth.PasskeyOutcome
@@ -163,8 +165,10 @@ class PasskeyTest {
     private fun viewModel() = AuthViewModel(
         auth,
         GitHubSignIn(FakeGitHubNativeApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev"),
-        GitHubRedirects(),
+        OAuthRedirects(),
         passkeys,
+        GoogleSignInRepository(FakeGoogleApi(), store, auth, ""),
+        AppleSignIn(FakeAppleAndroidApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev"),
     )
 
     @Test

@@ -68,6 +68,15 @@ val appDomain: String = providers.gradleProperty("appDomain")
 require(appDomain.isEmpty() || Regex("""^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$""").matches(appDomain)) {
     "appDomain must be a lowercase host name such as example.com, got '$appDomain'"
 }
+// Sign in with Google (UL-529): the WEB OAuth client id of the Google Cloud project (Credential
+// Manager's serverClientId; the Android client id only binds the package and signing key). Never in
+// the repository: `-PgoogleWebClientId=…`, GOOGLE_WEB_CLIENT_ID, or ~/.gradle/gradle.properties.
+// Without it the build has no Google button.
+val googleWebClientId: String = providers.gradleProperty("googleWebClientId")
+    .orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).getOrElse("").trim()
+require(googleWebClientId.isEmpty() || Regex("""^[0-9A-Za-z_-]+\.apps\.googleusercontent\.com$""").matches(googleWebClientId)) {
+    "googleWebClientId must be an OAuth client id ending in .apps.googleusercontent.com"
+}
 val devApiUrl: String = providers.gradleProperty("devApiUrl")
     .orElse(providers.environmentVariable("DEV_API_URL")).getOrElse("http://10.0.2.2:3001").trim()
 require(Regex("""^https?://[^\s"\\]+$""").matches(devApiUrl)) { "devApiUrl must be an http(s) URL, got '$devApiUrl'" }
@@ -89,6 +98,7 @@ android {
         versionName = "0.1.0"
         resValue("string", "app_name", androidStringResource(productDisplayName))
         buildConfigField("String", "APP_DOMAIN", quoted(appDomain))
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quoted(googleWebClientId))
         buildConfigField("String", "DEV_API_URL", quoted(devApiUrl))
     }
 
@@ -182,6 +192,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     // Passkeys on Android 13 and older go through Google Play services (UL-533).
     implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
