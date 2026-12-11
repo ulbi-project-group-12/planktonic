@@ -12,6 +12,7 @@ import app.mobile.api.models.AuthRequestEmailLink400Response
 import app.mobile.api.models.AuthRequestEmailLink503Response
 import app.mobile.api.models.TaskCreateRequest
 import app.mobile.api.models.TaskList200ResponseInner
+import app.mobile.api.models.TaskMentions200ResponseInner
 import app.mobile.api.models.TaskUpdate409Response
 import app.mobile.api.models.TaskUpdateRequest
 
@@ -71,6 +72,23 @@ interface TasksApi {
      */
     @GET("api/workspaces/{slug}/projects/{key}/tasks")
     suspend fun taskList(@Path("slug") slug: kotlin.String, @Path("key") key: kotlin.String): kotlin.collections.List<TaskList200ResponseInner>
+
+    /**
+     * GET api/workspaces/{slug}/projects/{key}/tasks/mentions
+     * Key, title and status of the tasks among the given keys (task mentions)
+     * 
+     * Responses:
+     *  - 200: The tasks found and readable among the keys; missing and hidden ones are absent
+     *  - 400: Invalid workspace slug, project key or task keys
+     *  - 401: Authentication required
+     *
+     * @param slug 
+     * @param key 
+     * @param keys 
+     * @return [kotlin.collections.List<TaskMentions200ResponseInner>]
+     */
+    @GET("api/workspaces/{slug}/projects/{key}/tasks/mentions")
+    suspend fun taskMentions(@Path("slug") slug: kotlin.String, @Path("key") key: kotlin.String, @Query("keys") keys: kotlin.String): kotlin.collections.List<TaskMentions200ResponseInner>
 
     /**
      * PATCH api/workspaces/{slug}/projects/{key}/tasks/{taskKey}

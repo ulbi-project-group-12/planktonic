@@ -44,9 +44,16 @@ export function TaskMentionLink({
   const { title, status } = mention.data;
   return (
     <span className="inline-flex max-w-full items-baseline gap-1 align-baseline">
-      <Link href={href} data-task-key={taskKey} title={title} className={linkClassName}>
+      {/* An explicit name: a visually hidden title inside the link loses its leading space in
+          the accessible name ("WEB-1Title"), and the visible title next to it is aria-hidden. */}
+      <Link
+        href={href}
+        data-task-key={taskKey}
+        title={title}
+        aria-label={`${taskKey} ${title}`}
+        className={linkClassName}
+      >
         {children}
-        <span className="sr-only">{` ${title}`}</span>
       </Link>
       <span
         aria-hidden
