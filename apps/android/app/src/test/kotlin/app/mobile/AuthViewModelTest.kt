@@ -27,7 +27,7 @@ class AuthViewModelTest {
     private val login = FakeLoginApi { throw twoFactorRequired() }
     private val twoFactor = FakeTwoFactorApi()
     private val repository = AuthRepository(
-        store, FakeCurrentUserDao(), login, FakeRegisterApi(), FakeMeApi { me() }, FakeEmailVerificationApi(), FakeLogoutApi(), twoFactor,
+        store, FakeCurrentUserDao(), login, FakeRegisterApi(), FakeMeApi { me() }, FakeEmailVerificationApi(), FakeLogoutApi(), twoFactor, emptySet(),
     )
 
     @Before
@@ -38,7 +38,7 @@ class AuthViewModelTest {
 
     @Test
     fun aPasswordThatNeedsASecondFactorOpensTheSecondStepNotAnError() = runTest {
-        val viewModel = AuthViewModel(repository)
+        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
         viewModel.signIn("ada@example.com", "pw")
         advanceUntilIdle()
 
@@ -57,7 +57,7 @@ class AuthViewModelTest {
     @Test
     fun aWrongCodeStaysOnTheSecondStep() = runTest {
         twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_invalid"}""") }
-        val viewModel = AuthViewModel(repository)
+        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
         viewModel.signIn("ada@example.com", "pw")
         viewModel.completeTwoFactor("000000")
         advanceUntilIdle()
@@ -69,7 +69,7 @@ class AuthViewModelTest {
     @Test
     fun anExpiredTicketGoesBackToThePasswordAndIsNeverRetried() = runTest {
         twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_challenge_invalid"}""") }
-        val viewModel = AuthViewModel(repository)
+        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
         viewModel.signIn("ada@example.com", "pw")
         viewModel.completeTwoFactor("000000")
         advanceUntilIdle()
@@ -83,7 +83,7 @@ class AuthViewModelTest {
 
     @Test
     fun backToPasswordDropsTheTicket() = runTest {
-        val viewModel = AuthViewModel(repository)
+        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
         viewModel.signIn("ada@example.com", "pw")
         advanceUntilIdle()
         viewModel.cancelTwoFactor()

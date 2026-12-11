@@ -48,7 +48,13 @@ import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
 import app.mobile.auth.User
+import app.mobile.ui.chats.ChatsViewModel
+import app.mobile.ui.chats.NewMessageHost
+import app.mobile.ui.chats.rememberChatsHost
+import app.mobile.ui.push.NotificationPrompt
+import app.mobile.ui.feed.ChannelFeedRoute
 import app.mobile.ui.main.MainScaffold
+import app.mobile.ui.workspace.WorkspaceGate
 import kotlinx.coroutines.delay
 import kotlin.math.min
 
@@ -60,8 +66,23 @@ const val PASSWORD_MIN_LENGTH = 15
 fun SessionRoot(
     viewModel: AuthViewModel = viewModel(),
     signedIn: @Composable (user: User?, onSignOut: () -> Unit) -> Unit = { user, onSignOut ->
-        // Conversations arrive with UL-516; the profile tab holds the account (UL-511/UL-512).
-        MainScaffold(channels = emptyList(), profile = { SignedInHome(user, viewModel, onSignOut) })
+        // The chats tab lists the workspace's conversations (UL-516) and opens their feeds
+        // (UL-517); the profile tab holds the account (UL-511/UL-512).
+        WorkspaceGate { _, switcher ->
+            val chatsViewModel: ChatsViewModel = viewModel()
+            val host = rememberChatsHost(chatsViewModel)
+            MainScaffold(
+                chats = host.chats,
+                profile = { SignedInHome(user, viewModel, onSignOut) },
+                workspaceSwitcher = switcher,
+                onNewMessage = host.onNewMessage,
+                openedChannel = host.opened,
+                onOpenedHandled = host.onOpenedHandled,
+                conversation = { channelId -> ChannelFeedRoute(channelId) },
+                notice = { NotificationPrompt() },
+            )
+            NewMessageHost(chatsViewModel)
+        }
     },
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
@@ -81,12 +102,13 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
         registering = value
     }
     val twoFactorPending by viewModel.twoFactorPending.collectAsStateWithLifecycle()
+    val invitePending by viewModel.invitePending.collectAsStateWithLifecycle()
     if (twoFactorPending) {
         TwoFactorScreen(form, onSubmit = viewModel::completeTwoFactor, onBack = viewModel::cancelTwoFactor)
     } else if (registering) {
-        RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(false) })
+        RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(false) }, invitePending = invitePending)
     } else {
-        SignInScreen(form, onSignIn = viewModel::signIn, onRegister = { switch(true) })
+        SignInScreen(form, onSignIn = viewModel::signIn, onRegister = { switch(true) }, invitePending = invitePending)
     }
 }
 
@@ -105,11 +127,12 @@ private fun FormColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister: () -> Unit) {
+fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister: () -> Unit, invitePending: Boolean = false) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     FormColumn {
         Text(stringResource(R.string.sign_in_title), style = MaterialTheme.typography.headlineMedium)
+        if (invitePending) InviteNotice()
         EmailField(email) { email = it }
         PasswordField(password, R.string.field_password, ImeAction.Done, ContentType.Password) { password = it }
         val retryIn = rememberRetryCountdown(form.result)
@@ -126,7 +149,12 @@ fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister
 }
 
 @Composable
-fun RegisterScreen(form: FormState, onRegister: (String, String, String, String) -> Unit, onSignIn: () -> Unit) {
+fun RegisterScreen(
+    form: FormState,
+    onRegister: (String, String, String, String) -> Unit,
+    onSignIn: () -> Unit,
+    invitePending: Boolean = false,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -135,6 +163,7 @@ fun RegisterScreen(form: FormState, onRegister: (String, String, String, String)
     val mismatch = confirm.isNotEmpty() && confirm != password
     FormColumn {
         Text(stringResource(R.string.register_title), style = MaterialTheme.typography.headlineMedium)
+        if (invitePending) InviteNotice()
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
@@ -302,6 +331,12 @@ private fun ConfirmEmailCard(email: String, form: FormState, onConfirm: (String)
             }
         }
     }
+}
+
+/** An invitation link was opened while signed out: it is accepted right after sign-in (UL-515). */
+@Composable
+private fun InviteNotice() {
+    Text(stringResource(R.string.invite_sign_in_first), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
