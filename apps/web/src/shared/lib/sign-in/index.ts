@@ -5,3 +5,5 @@ export {
   TwoFactorStepProvider,
   useTwoFactorStep,
 } from './two-factor-step';
+export { createSingleUseNonceCache, SIGN_IN_NONCE_MAX_AGE_MS } from './single-use-nonce';
+export type { FetchedNonce, SingleUseNonceCache } from './single-use-nonce';
