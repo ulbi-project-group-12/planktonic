@@ -72,6 +72,62 @@ sealed interface AuthResult {
     data object Offline : AuthResult
 
     data object Unavailable : AuthResult
+
+    /** The user closed GitHub's page or declined the authorization (UL-514). */
+    data object GitHubCancelled : AuthResult
+
+    /** The flow's state is unknown, spent or expired, or the redirect is not this flow's: start again. */
+    data object GitHubExpired : AuthResult
+
+    /** GitHub sign-in is not set up on this server, or GitHub failed. */
+    data object GitHubUnavailable : AuthResult
+
+    /** GitHub proved the account, but it cannot sign in here; [code] says why (`auth.github_unlinked`, …). */
+    data class GitHubRefused(val code: String) : AuthResult
+
+    data object AccountDeactivated : AuthResult
+
+    /** No browser on the device can open GitHub's page. */
+    data object NoBrowser : AuthResult
+
+    /** The user closed the passkey prompt (UL-533): shown as nothing. */
+    data object PasskeyCancelled : AuthResult
+
+    /** No passkey for this app on the device. */
+    data object NoPasskey : AuthResult
+
+    /** Passkeys are off on the server, or the device cannot make or use one. */
+    data object PasskeyUnavailable : AuthResult
+
+    /** The server did not accept the passkey (removed elsewhere, or not this site's). */
+    data object PasskeyRejected : AuthResult
+
+    /** Adding a passkey: the password or code was wrong, or the new passkey did not verify. */
+    data object ReauthenticationFailed : AuthResult
+
+    /** The account already has the most passkeys it may hold. */
+    data object PasskeyLimit : AuthResult
+
+    /** The user closed the Google sheet (UL-529): shown as nothing. */
+    data object GoogleCancelled : AuthResult
+
+    /** No Google account on the device. */
+    data object NoGoogleAccount : AuthResult
+
+    /** Google sign-in is not set up in this build or on the server, or the sheet failed. */
+    data object GoogleUnavailable : AuthResult
+
+    /** The ID token or its nonce did not check out (expired, replayed): start again. */
+    data object ExternalTokenInvalid : AuthResult
+
+    /** The user closed Apple's page or cancelled there (UL-525). */
+    data object AppleCancelled : AuthResult
+
+    /** Sign in with Apple is not set up on this server, or Apple failed. */
+    data object AppleUnavailable : AuthResult
+
+    /** The provider proved the account, but it cannot sign in here; [code] says why (`auth.external_unlinked`, …). */
+    data class ExternalRefused(val code: String) : AuthResult
 }
 
 /**

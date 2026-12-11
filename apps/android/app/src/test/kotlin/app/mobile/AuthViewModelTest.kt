@@ -8,7 +8,6 @@ import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
 import app.mobile.auth.Tokens
-import app.mobile.ui.auth.AuthViewModel
 import app.mobile.ui.auth.Notice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,7 +45,7 @@ class AuthViewModelTest {
 
     @Test
     fun aPasswordThatNeedsASecondFactorOpensTheSecondStepNotAnError() = runTest {
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         advanceUntilIdle()
 
@@ -65,7 +64,7 @@ class AuthViewModelTest {
     @Test
     fun aWrongCodeStaysOnTheSecondStep() = runTest {
         twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_invalid"}""") }
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         viewModel.completeTwoFactor("000000")
         advanceUntilIdle()
@@ -77,7 +76,7 @@ class AuthViewModelTest {
     @Test
     fun anExpiredTicketGoesBackToThePasswordAndIsNeverRetried() = runTest {
         twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_challenge_invalid"}""") }
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         viewModel.completeTwoFactor("000000")
         advanceUntilIdle()
@@ -91,7 +90,7 @@ class AuthViewModelTest {
 
     @Test
     fun backToPasswordDropsTheTicket() = runTest {
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         advanceUntilIdle()
         viewModel.cancelTwoFactor()
@@ -108,7 +107,7 @@ class AuthViewModelTest {
     @Test
     fun aSignInLinkThatOpenedTheAppSignsInOnce() = runTest {
         appLinks.offer(link)
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         advanceUntilIdle()
 
         assertEquals(listOf(LINK_TOKEN), emailLinkSignIn.tokens)
@@ -128,7 +127,7 @@ class AuthViewModelTest {
     @Test
     fun aLinkForAnAccountWithTwoFactorOpensTheSecondStep() = runTest {
         emailLinkSignIn.answer = { throw twoFactorRequired() }
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         appLinks.offer(link)
         advanceUntilIdle()
 
@@ -145,7 +144,7 @@ class AuthViewModelTest {
     @Test
     fun aUsedOrExpiredLinkSaysSo() = runTest {
         emailLinkSignIn.answer = { throw httpError(400, """{"statusCode":400,"code":"auth.email_link_invalid"}""") }
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         appLinks.offer(link)
         advanceUntilIdle()
 
@@ -155,7 +154,7 @@ class AuthViewModelTest {
 
     @Test
     fun aLinkOfAnotherHostIsIgnored() = runTest {
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         appLinks.offer("https://evil.example.org/login/link#$LINK_TOKEN")
         advanceUntilIdle()
 
@@ -166,7 +165,7 @@ class AuthViewModelTest {
     @Test
     fun theCodeFromTheLetterSignsInAndKeepsWhereToContinue() = runTest {
         emailLinkSignIn.answer = { AuthVerifyEmailLink200Response("alink", next = "/invite/abc", refreshToken = "rlink") }
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.requestEmailLink(" ada@example.com ")
         advanceUntilIdle()
         assertEquals("ada@example.com", viewModel.emailLinkSentTo.value)
@@ -183,7 +182,7 @@ class AuthViewModelTest {
 
     @Test
     fun noCodeIsSentBeforeALetterWasRequested() = runTest {
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signInWithEmailCode("012345")
         advanceUntilIdle()
 
@@ -194,7 +193,7 @@ class AuthViewModelTest {
     fun aLinkThroughTheSecondFactorStillKeepsWhereToContinue() = runTest {
         emailLinkSignIn.answer = { throw twoFactorRequired() }
         twoFactor.answer = { AuthLogin200Response("a2fa", next = "/invite/abc", refreshToken = "r2fa") }
-        val viewModel = AuthViewModel(repository, appLinks, SavedStateHandle())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         appLinks.offer(link)
         advanceUntilIdle()
         viewModel.completeTwoFactor("123456")
@@ -206,10 +205,10 @@ class AuthViewModelTest {
     @Test
     fun theAddressOfTheSentLetterSurvivesProcessDeath() = runTest {
         val saved = SavedStateHandle()
-        AuthViewModel(repository, appLinks, saved).requestEmailLink("ada@example.com")
+        authViewModel(repository, store, appLinks, saved).requestEmailLink("ada@example.com")
         advanceUntilIdle()
 
-        val restored = AuthViewModel(repository, appLinks, SavedStateHandle(mapOf("emailLinkAddress" to saved.get<String>("emailLinkAddress"))))
+        val restored = authViewModel(repository, store, appLinks, SavedStateHandle(mapOf("emailLinkAddress" to saved.get<String>("emailLinkAddress"))))
         assertEquals("ada@example.com", restored.emailLinkSentTo.value)
         restored.signInWithEmailCode("012345")
         advanceUntilIdle()
