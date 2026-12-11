@@ -21,6 +21,13 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // The voice room (UL-443) has one consumer today, the channel header; the participant list,
+    // the speaker, errors and screen sharing (UL-444..UL-448) build on the same store and room, so
+    // the feature stays a slice of its own instead of moving into the channel page.
+    files: ['./src/features/voice-room/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],
