@@ -94,9 +94,8 @@ async function requestLetter(
   const before = letters.length;
   const response = await post('/auth/email-link', { email }, options);
   expect(response.status).toBe(202);
-  await vi.waitFor(() => {
-    expect(letters.length).toBe(before + 1);
-  });
+  // Issuing the link and delivering the letter can outlast the HTTP response on CI.
+  await expect.poll(() => letters.length, { timeout: 5_000 }).toBe(before + 1);
   return letters.at(-1)!;
 }
 
