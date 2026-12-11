@@ -41,6 +41,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}/tasks',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events',
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages',
 ]);
 
 /** GET routes closed to an impersonation session, by exact route or by prefix (`…/*`). */
