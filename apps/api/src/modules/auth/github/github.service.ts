@@ -1,9 +1,11 @@
+import { timingSafeEqual } from 'node:crypto';
 import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   errorMessage,
   USER_NAME_MAX_LENGTH,
   USER_NAME_MIN_LENGTH,
+  type GithubNativeRefusedResponse,
   type GithubRateLimitResponse,
   type LinkedAccount,
   type Locale,
@@ -13,8 +15,14 @@ import { apiError } from '../../../core/errors/api-error.js';
 import { MailService } from '../../../core/mail/mail.service.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
-import { SessionIssuer } from '../session/session-issuer.js';
-import { GithubClient, GithubUpstreamError } from './github.client.js';
+import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
+import type { SessionClient } from '../session/session-client.js';
+import {
+  GithubClient,
+  type GithubEmailRow,
+  type GithubUser,
+  GithubUpstreamError,
+} from './github.client.js';
 import { GithubOAuthConnection } from './github.connection.js';
 import {
   GITHUB_PROVIDER,
@@ -87,6 +95,25 @@ function tooManyRequests(retryAfterMs: number): HttpException {
     retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)),
   };
   return new HttpException(body, 429);
+}
+
+/** The exact link row that authorized a sign-in; null for a verified-email basis without one. */
+interface LoginLink {
+  id: string;
+  providerAccountId: string;
+}
+
+/** Why a GitHub identity cannot sign in here (`auth.unauthorized`: a deactivated account). */
+type GithubLoginRefusal = GithubNativeRefusedResponse['code'] | 'auth.unauthorized';
+
+type LoginResolution =
+  { ok: true; userId: string; link: LoginLink | null } | { ok: false; code: GithubLoginRefusal };
+
+/** Constant-time comparison of two short ASCII secrets (the challenge and the verifier's hash). */
+function sameSecret(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 /** A flow start: the GitHub authorization address and the browser-binding cookie to set. */
@@ -250,23 +277,27 @@ export class GithubOAuthService {
       }
     };
 
-    const providerAccountId = String(ghUser.id);
-    // An already linked GitHub identity proves itself by the stable provider id. In particular,
-    // a repeat sign-in does not depend on the current state of the account's email list: the
-    // owner may later make every address private without losing the link they explicitly created.
-    const knownLink =
-      record.mode === 'login' ? await this.repository.findLinkWithUser(providerAccountId) : null;
-    if (knownLink) {
-      return finishOrUnavailable(async () => {
-        if (knownLink.user.deactivatedAt) return failure(donePath, 'auth.unauthorized', true);
-        return this.signinRedirect(knownLink.userId, record.next, state, record.nonce, {
-          id: knownLink.id,
-          providerAccountId,
-        });
-      });
+    if (record.mode === 'login') {
+      let resolution: LoginResolution;
+      try {
+        resolution = await this.resolveLogin(token, ghUser, record.locale);
+      } catch (error) {
+        if (error instanceof GithubUpstreamError) {
+          return failure(donePath, 'auth.github_upstream', true);
+        }
+        if (error instanceof HttpException && error.getStatus() === 503) {
+          return failure(donePath, 'auth.github_unavailable', true);
+        }
+        throw error;
+      }
+      if (!resolution.ok) return failure(donePath, resolution.code, true);
+      const { userId, link } = resolution;
+      return finishOrUnavailable(() =>
+        this.signinRedirect(userId, record.next, state, record.nonce, link),
+      );
     }
 
-    let emails: { email: string; primary: boolean; verified: boolean }[];
+    let emails: GithubEmailRow[];
     try {
       emails = await this.client.fetchEmails(token);
     } catch (error) {
@@ -279,47 +310,111 @@ export class GithubOAuthService {
     const primary = emails.find((row) => row.primary);
     if (!primary?.verified) return failure(donePath, 'auth.github_no_verified_email', true);
 
-    if (record.mode === 'link') {
-      // An explicit link attaches GitHub to the signed-in account: the address only labels the
-      // link in the settings and never becomes an identity, so an undeliverable noreply primary
-      // (GitHub's privacy setting) is no reason to refuse. A deliverable one is still preferred.
-      const linkEmail = emails.find((row) => row.verified && !isGithubNoreplyEmail(row.email));
-      return finishOrUnavailable(async () => {
-        // A link flow always names its user at the start; a record without one is not a real one.
-        if (!record.userId) return failure(donePath, 'auth.github_state_invalid', true);
-        return this.finishLink(
-          record.userId,
-          providerAccountId,
-          ghUser.login,
-          (linkEmail ?? primary).email,
-          state,
-          record.nonce,
-        );
-      });
-    }
-
-    // A sign-in may create an account or match one, so it needs real mailboxes. GitHub's privacy
-    // setting replaces the primary with an undeliverable `users.noreply.github.com` alias: such an
-    // address proves the GitHub account but cannot receive the email-link sign-in this product
-    // relies on. Every verified deliverable address is a candidate for matching a local account;
-    // the primary one (else the first other) is the identity of a new account. With none, the
-    // flow refuses instead of creating an account nobody can recover.
-    const deliverable = emails.filter((row) => row.verified && !isGithubNoreplyEmail(row.email));
-    const identityEmail = deliverable.find((row) => row.primary) ?? deliverable[0];
-    if (!identityEmail) return failure(donePath, 'auth.github_no_deliverable_email', true);
-
-    return finishOrUnavailable(() =>
-      this.finishLogin(
-        providerAccountId,
-        ghUser,
-        identityEmail.email,
-        deliverable.map((row) => row.email),
-        record.next,
-        record.locale,
+    // An explicit link attaches GitHub to the signed-in account: the address only labels the
+    // link in the settings and never becomes an identity, so an undeliverable noreply primary
+    // (GitHub's privacy setting) is no reason to refuse. A deliverable one is still preferred.
+    const linkEmail = emails.find((row) => row.verified && !isGithubNoreplyEmail(row.email));
+    return finishOrUnavailable(async () => {
+      // A link flow always names its user at the start; a record without one is not a real one.
+      if (!record.userId) return failure(donePath, 'auth.github_state_invalid', true);
+      return this.finishLink(
+        record.userId,
+        String(ghUser.id),
+        ghUser.login,
+        (linkEmail ?? primary).email,
         state,
         record.nonce,
-      ),
+      );
+    });
+  }
+
+  /**
+   * `POST /api/auth/github/native/start` (UL-495): stores the app's S256 challenge under a fresh
+   * state and returns GitHub's authorization address for the native redirect. Null when the
+   * native flow is not configured.
+   */
+  async startNativeLogin(
+    codeChallenge: string,
+    locale: Locale,
+    ip: string,
+  ): Promise<{ authorizeUrl: string; state: string; redirectUri: string } | null> {
+    const redirectUri = this.client.nativeRedirectUri();
+    if (!this.client.isNativeConfigured() || !redirectUri) return null;
+    await this.consumeLimit(ip, 'github:start:ip', GITHUB_OAUTH_LIMITS.startPerIp);
+    const state = generateState();
+    await this.connection.run((store) =>
+      store.saveNativeState(state, { challenge: codeChallenge, locale }, STATE_TTL_MS),
     );
+    return {
+      authorizeUrl: this.client.authorizeUrl(state, codeChallenge, 'native'),
+      state,
+      redirectUri,
+    };
+  }
+
+  /**
+   * `POST /api/auth/github/native/complete` (UL-495): the app hands over GitHub's `code` with the
+   * `state` it came with and its PKCE verifier. The state is spent first, whatever happens next:
+   * one code, one attempt. A verifier that does not hash to the stored challenge is refused here,
+   * before the code reaches GitHub — that is the defense against a code injected into the app
+   * (another app's flow, another device's state): its challenge was made from another verifier.
+   * GitHub checks the same pair again on the exchange. The identity is resolved exactly as in the
+   * browser flow, and the session goes to the native client with its refresh token in the body.
+   */
+  async completeNativeLogin(
+    input: { code: string; state: string; codeVerifier: string },
+    userAgent: string | undefined,
+    ip: string,
+    sessionClient: SessionClient,
+  ): Promise<IssuedSession> {
+    await this.consumeLimit(ip, 'github:complete:ip', GITHUB_OAUTH_LIMITS.completePerIp);
+    if (!this.client.isNativeConfigured()) {
+      throw apiError(503, 'auth.github_unavailable');
+    }
+    const record = await this.connection.run((store) => store.takeNativeState(input.state));
+    if (!record || !sameSecret(s256Challenge(input.codeVerifier), record.challenge)) {
+      throw apiError(400, 'auth.github_state_invalid');
+    }
+
+    let resolution: LoginResolution;
+    try {
+      const token = await this.client.exchangeCode(input.code, input.codeVerifier, 'native');
+      const ghUser = await this.client.fetchUser(token);
+      resolution = await this.resolveLogin(token, ghUser, record.locale);
+    } catch (error) {
+      if (error instanceof GithubUpstreamError) throw apiError(502, 'auth.github_upstream');
+      throw error;
+    }
+    if (!resolution.ok) {
+      if (resolution.code === 'auth.unauthorized') {
+        throw apiError(401, 'auth.unauthorized', {
+          message: 'The account is deactivated or no longer exists',
+        });
+      }
+      throw apiError(403, resolution.code);
+    }
+
+    const session = resolution.link
+      ? await this.sessionIssuer.issueForExternalAccount(
+          resolution.userId,
+          GITHUB_PROVIDER,
+          resolution.link,
+          userAgent,
+          record.locale,
+          sessionClient,
+        )
+      : await this.sessionIssuer.issueIfActive(
+          resolution.userId,
+          userAgent,
+          record.locale,
+          sessionClient,
+        );
+    if (!session) {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
+    return session;
   }
 
   /**
@@ -456,24 +551,48 @@ export class GithubOAuthService {
   }
 
   /**
-   * The identity matrix of the ticket, in order: known link → verified match → new account.
-   * `email` is the identity of a new account; `candidateEmails` are every verified deliverable
-   * GitHub address, each of which may match a local account.
+   * The identity matrix of a sign-in, in order: known link → verified match → new account. Both
+   * the browser callback and the native completion end here, so they cannot disagree about who a
+   * GitHub account is. GitHub failures throw GithubUpstreamError; refusals are values.
    */
-  private async finishLogin(
-    providerAccountId: string,
-    ghUser: { login: string; name: string | null },
-    email: string,
-    candidateEmails: readonly string[],
-    next: string | null,
+  private async resolveLogin(
+    token: string,
+    ghUser: GithubUser,
     locale: Locale,
-    state: string,
-    nonce: string,
-  ): Promise<CallbackResult> {
-    const failure = (code: string): CallbackResult => ({
-      redirectUrl: `${this.appUrl()}${loginDonePath(next)}#error=${code}`,
-      cookies: [clearOauthNonceCookie(state, this.secure())],
+  ): Promise<LoginResolution> {
+    const providerAccountId = String(ghUser.id);
+    const refuse = (code: GithubLoginRefusal): LoginResolution => ({ ok: false, code });
+    const signIn = (userId: string, link: LoginLink | null): LoginResolution => ({
+      ok: true,
+      userId,
+      link,
     });
+
+    // An already linked GitHub identity proves itself by the stable provider id. In particular,
+    // a repeat sign-in does not depend on the current state of the account's email list: the
+    // owner may later make every address private without losing the link they explicitly created.
+    const known = await this.repository.findLinkWithUser(providerAccountId);
+    if (known) {
+      if (known.user.deactivatedAt) return refuse('auth.unauthorized');
+      return signIn(known.userId, { id: known.id, providerAccountId });
+    }
+
+    const emails = await this.client.fetchEmails(token);
+    // The primary address must be verified: it is what GitHub itself vouches for first.
+    const primary = emails.find((row) => row.primary);
+    if (!primary?.verified) return refuse('auth.github_no_verified_email');
+
+    // A sign-in may create an account or match one, so it needs real mailboxes. GitHub's privacy
+    // setting replaces the primary with an undeliverable `users.noreply.github.com` alias: such an
+    // address proves the GitHub account but cannot receive the email-link sign-in this product
+    // relies on. Every verified deliverable address is a candidate for matching a local account;
+    // the primary one (else the first other) is the identity of a new account. With none, the
+    // flow refuses instead of creating an account nobody can recover.
+    const deliverable = emails.filter((row) => row.verified && !isGithubNoreplyEmail(row.email));
+    const identityEmail = deliverable.find((row) => row.primary) ?? deliverable[0];
+    if (!identityEmail) return refuse('auth.github_no_deliverable_email');
+    const candidateEmails = deliverable.map((row) => row.email);
+
     /**
      * The local accounts holding any of the GitHub addresses. One verified account is the match;
      * an unverified one never is — linking it would hand the account to whoever controls the
@@ -483,11 +602,11 @@ export class GithubOAuthService {
      */
     const signinMatching = async (
       matches: { id: string; email: string; emailVerifiedAt: Date | null }[],
-    ): Promise<CallbackResult> => {
+    ): Promise<LoginResolution> => {
       const verified = matches.filter((user) => user.emailVerifiedAt !== null);
       const [existing] = verified;
-      if (!existing) return failure('auth.github_email_unverified');
-      if (verified.length > 1) return failure('auth.github_email_ambiguous');
+      if (!existing) return refuse('auth.github_email_unverified');
+      if (verified.length > 1) return refuse('auth.github_email_ambiguous');
       // Automatic linking is insert-only. It must neither resurrect a tombstoned account nor
       // replace a different GitHub account the owner deliberately linked in the settings. The
       // repository checks both under the unlink lock; `already-linked` still signs the person in
@@ -498,25 +617,13 @@ export class GithubOAuthService {
         ghUser.login,
         existing.email,
       );
-      if (linked.outcome === 'tombstoned') return failure('auth.github_unlinked');
-      if (linked.outcome === 'taken') return failure('auth.github_account_taken');
+      if (linked.outcome === 'tombstoned') return refuse('auth.github_unlinked');
+      if (linked.outcome === 'taken') return refuse('auth.github_account_taken');
       if (linked.outcome === 'created' || linked.outcome === 'exists') {
-        return this.signinRedirect(existing.id, next, state, nonce, {
-          id: linked.row.id,
-          providerAccountId,
-        });
+        return signIn(existing.id, { id: linked.row.id, providerAccountId });
       }
-      return this.signinRedirect(existing.id, next, state, nonce, null);
+      return signIn(existing.id, null);
     };
-
-    const link = await this.repository.findLinkWithUser(providerAccountId);
-    if (link) {
-      if (link.user.deactivatedAt) return failure('auth.unauthorized');
-      return this.signinRedirect(link.userId, next, state, nonce, {
-        id: link.id,
-        providerAccountId,
-      });
-    }
 
     const matches = await this.repository.findActiveUsersByEmails(candidateEmails);
     if (matches.length > 0) return signinMatching(matches);
@@ -525,7 +632,7 @@ export class GithubOAuthService {
     try {
       created = await this.repository.createUserWithLink({
         name: deriveName(ghUser.login, ghUser.name, providerAccountId),
-        email,
+        email: identityEmail.email,
         locale,
         providerAccountId,
         providerLogin: ghUser.login,
@@ -533,29 +640,23 @@ export class GithubOAuthService {
     } catch (error) {
       // The user row itself uses ON CONFLICT, so the unique race that can still escape is the
       // external-account insert: another person's deliberate link of the same GitHub account won.
-      if (error instanceof GithubAccountTakenError) return failure('auth.github_account_taken');
+      if (error instanceof GithubAccountTakenError) return refuse('auth.github_account_taken');
       throw error;
     }
-    // The insert conflict can also be the benign race of two callbacks for the same GitHub
+    // The insert conflict can also be the benign race of two sign-ins for the same GitHub
     // identity: the winner may already have committed both the user and the link. Re-read that
     // state once instead of mistaking the winner's success for a deactivated account.
     if (!created) {
       const racedLink = await this.repository.findLinkWithUser(providerAccountId);
       if (racedLink) {
-        if (racedLink.user.deactivatedAt) return failure('auth.unauthorized');
-        return this.signinRedirect(racedLink.userId, next, state, nonce, {
-          id: racedLink.id,
-          providerAccountId,
-        });
+        if (racedLink.user.deactivatedAt) return refuse('auth.unauthorized');
+        return signIn(racedLink.userId, { id: racedLink.id, providerAccountId });
       }
       const racedUsers = await this.repository.findActiveUsersByEmails(candidateEmails);
       if (racedUsers.length > 0) return signinMatching(racedUsers);
-      return failure('auth.unauthorized');
+      return refuse('auth.unauthorized');
     }
-    return this.signinRedirect(created.id, next, state, nonce, {
-      id: created.linkId,
-      providerAccountId,
-    });
+    return signIn(created.id, { id: created.linkId, providerAccountId });
   }
 
   /** The end of a linking callback: never links directly, only issues the confirmation ticket. */

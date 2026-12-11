@@ -45,6 +45,22 @@ public enum AppDestination: Equatable, Sendable {
     case channelInvite(workspaceSlug: String, channelId: String, inviteId: String)
     case workspace(slug: String)
 
+    /// A Universal Link of the app's own site (`https://<host>/invite/abc`) as a destination;
+    /// `.home` for any other URL.
+    public init(url: URL, host: String) {
+        guard
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            components.scheme?.lowercased() == "https",
+            components.host?.caseInsensitiveCompare(host) == .orderedSame,
+            components.port == nil || components.port == 443,
+            components.user == nil, components.password == nil
+        else {
+            self = .home
+            return
+        }
+        self.init(next: components.percentEncodedPath)
+    }
+
     /// [next] as a destination. Only a same-site path counts (`/…`, never `//host`, `/\host` or a
     /// URL, as EMAIL_LINK_NEXT_PATTERN); each segment is percent-decoded once, as apps/web encodes it.
     public init(next: String?) {

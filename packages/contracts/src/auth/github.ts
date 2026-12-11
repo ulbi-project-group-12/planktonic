@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { HttpErrorResponse, ValidationErrorResponse } from '../errors.js';
+import { RefreshTokenSchema } from './refresh.js';
 
 /**
  * Sign-in with GitHub (UL-160). The browser flow is a chain of redirects, so it carries no
@@ -165,3 +166,125 @@ export const GithubRateLimitResponseSchema = z.object({
 });
 
 export type GithubRateLimitResponse = z.infer<typeof GithubRateLimitResponseSchema>;
+
+/**
+ * Sign-in with GitHub from the native apps (UL-495). The app runs the authorization itself, in
+ * ASWebAuthenticationSession (iOS) or a Custom Tab (Android), with its own PKCE pair: the
+ * verifier never leaves the device until the completion, so a `code` intercepted on the way back
+ * to the app (another app claiming the same scheme) is worthless. GitHub still demands the OAuth
+ * app's `client_secret` for the exchange, so the api spends the code, never the app.
+ *
+ * 1. `POST /api/auth/github/native/start` with the S256 challenge → the authorization address
+ *    and the `state` the api stored with that challenge.
+ * 2. The app opens the address; GitHub returns to `redirectUri` with `?code=…&state=…`. The app
+ *    checks that `state` is the one it started with.
+ * 3. `POST /api/auth/github/native/complete` with `code`, `state` and the verifier → a session
+ *    with the refresh token in the body, like every native sign-in (UL-492).
+ */
+
+/** An S256 `code_challenge`: base64url of a sha256 digest without padding, always 43 characters. */
+export const GITHUB_PKCE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** A `code_verifier` as RFC 7636 §4.1 defines it: 43–128 unreserved characters. */
+export const GITHUB_PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
+
+/** The flow's `state`: 32 random bytes as unpadded base64url, like the ticket. */
+export const GITHUB_OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** `POST /api/auth/github/native/start`. */
+export const GithubNativeStartRequestSchema = z.strictObject({
+  codeChallenge: z.string().regex(GITHUB_PKCE_CHALLENGE_PATTERN).meta({
+    description: 'base64url(sha256(code_verifier)) without padding: the PKCE S256 challenge.',
+  }),
+  codeChallengeMethod: z.literal('S256').meta({
+    description: 'Only S256: GitHub refuses `plain`, and so does the api.',
+  }),
+});
+
+export type GithubNativeStartRequest = z.infer<typeof GithubNativeStartRequestSchema>;
+
+export const GithubNativeStartResponseSchema = z.object({
+  authorizeUrl: z.url().meta({
+    description: 'The `github.com/login/oauth/authorize` address to open in the system browser.',
+  }),
+  state: z.string().regex(GITHUB_OAUTH_STATE_PATTERN).meta({
+    description:
+      'The state GitHub must echo back; a redirect with any other state is not this flow.',
+  }),
+  redirectUri: z.string().min(1).meta({
+    description:
+      'Where GitHub returns: the app scheme or universal link the authentication session waits for.',
+  }),
+});
+
+export type GithubNativeStartResponse = z.infer<typeof GithubNativeStartResponseSchema>;
+
+/** `POST /api/auth/github/native/complete`. Needs `X-Client: ios|android`. */
+export const GithubNativeCompleteRequestSchema = z.strictObject({
+  code: z.string().min(1).max(512).meta({
+    description: "The `code` of GitHub's redirect to the app.",
+    writeOnly: true,
+  }),
+  state: z.string().regex(GITHUB_OAUTH_STATE_PATTERN).meta({
+    description: 'The `state` of the same redirect, as `native/start` returned it.',
+  }),
+  codeVerifier: z.string().regex(GITHUB_PKCE_VERIFIER_PATTERN).meta({
+    description: 'The PKCE verifier the challenge of `native/start` was made from.',
+    writeOnly: true,
+  }),
+});
+
+export type GithubNativeCompleteRequest = z.infer<typeof GithubNativeCompleteRequestSchema>;
+
+/** A native session: both tokens in the body, nothing in cookies. */
+export const GithubNativeCompleteResponseSchema = z.object({
+  accessToken: z.string().min(1),
+  refreshToken: RefreshTokenSchema,
+});
+
+export type GithubNativeCompleteResponse = z.infer<typeof GithubNativeCompleteResponseSchema>;
+
+/**
+ * `400` of `native/complete` when the state is unknown, spent or expired, or the verifier does
+ * not match the challenge stored with it. The state is spent either way: the app starts over.
+ */
+export const GithubStateInvalidResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(400),
+  code: z.literal('auth.github_state_invalid'),
+});
+
+export type GithubStateInvalidResponse = z.infer<typeof GithubStateInvalidResponseSchema>;
+
+/** Every `400` of `native/complete`: a bad state or verifier, or a body that fails the contract. */
+export const GithubNativeBadRequestResponseSchema = z.union([
+  GithubStateInvalidResponseSchema,
+  ValidationErrorResponse,
+]);
+
+export type GithubNativeBadRequestResponse = z.infer<typeof GithubNativeBadRequestResponseSchema>;
+
+/** The identity outcomes that refuse a native sign-in; the web flow shows the same codes. */
+export const GITHUB_NATIVE_REFUSAL_CODES = [
+  'auth.github_no_verified_email',
+  'auth.github_no_deliverable_email',
+  'auth.github_email_unverified',
+  'auth.github_unlinked',
+  'auth.github_account_taken',
+  'auth.github_email_ambiguous',
+] as const;
+
+/** `403` of `native/complete`: GitHub proved the account, but it cannot sign in here. */
+export const GithubNativeRefusedResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(403),
+  code: z.enum(GITHUB_NATIVE_REFUSAL_CODES),
+});
+
+export type GithubNativeRefusedResponse = z.infer<typeof GithubNativeRefusedResponseSchema>;
+
+/** `502` of `native/complete`: GitHub refused the code or did not answer. */
+export const GithubUpstreamResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(502),
+  code: z.literal('auth.github_upstream'),
+});
+
+export type GithubUpstreamResponse = z.infer<typeof GithubUpstreamResponseSchema>;
