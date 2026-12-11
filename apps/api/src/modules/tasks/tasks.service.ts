@@ -29,6 +29,8 @@ function toResponse(task: TaskRow): TaskResponse {
     author: task.author,
     version: task.version,
     createdAt: task.createdAt.toISOString(),
+    priority: task.priority,
+    dueAt: task.dueAt?.toISOString() ?? null,
   };
 }
 

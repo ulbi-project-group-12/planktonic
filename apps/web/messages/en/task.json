@@ -43,13 +43,17 @@
     "author": "Author",
     "created": "Created",
     "description": "Description",
-    "noDescription": "No description"
+    "noDescription": "No description",
+    "priority": "Priority",
+    "due": "Due"
   },
   "columns": {
     "key": "Key",
     "title": "Title",
     "status": "Status",
-    "author": "Author"
+    "author": "Author",
+    "priority": "Priority",
+    "due": "Due"
   },
   "status": {
     "todo": "To do",
@@ -92,7 +96,20 @@
     "empty": "empty",
     "fieldNames": {
       "title": "title",
-      "description": "description"
+      "description": "description",
+      "priority": "priority",
+      "dueAt": "due date"
     }
+  },
+  "priority": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "urgent": "Urgent"
+  },
+  "due": {
+    "none": "No due date",
+    "overdue": "Overdue",
+    "clear": "Remove"
   }
 }

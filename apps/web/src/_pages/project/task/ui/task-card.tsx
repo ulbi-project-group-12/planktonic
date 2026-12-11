@@ -7,6 +7,7 @@ import { TaskStatusChip } from '@/entities/task';
 import { TaskTextField } from './task-text-field';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskPlanningFields } from './task-planning-fields';
 
 interface TaskCardProps {
   task: TaskResponse;
@@ -66,6 +67,7 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
           </Typography>
           <Typography as="p">{format.dateTime(new Date(task.createdAt), 'dateTime')}</Typography>
         </div>
+        <TaskPlanningFields task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
       </div>
 
       {task.sourceMessage ? (

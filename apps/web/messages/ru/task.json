@@ -43,13 +43,17 @@
     "author": "Автор",
     "created": "Создана",
     "description": "Описание",
-    "noDescription": "Описания нет"
+    "noDescription": "Описания нет",
+    "priority": "Приоритет",
+    "due": "Срок"
   },
   "columns": {
     "key": "Ключ",
     "title": "Название",
     "status": "Статус",
-    "author": "Автор"
+    "author": "Автор",
+    "priority": "Приоритет",
+    "due": "Срок"
   },
   "status": {
     "todo": "Сделать",
@@ -92,7 +96,20 @@
     "empty": "пусто",
     "fieldNames": {
       "title": "название",
-      "description": "описание"
+      "description": "описание",
+      "priority": "приоритет",
+      "dueAt": "срок"
     }
+  },
+  "priority": {
+    "low": "Низкий",
+    "medium": "Средний",
+    "high": "Высокий",
+    "urgent": "Срочный"
+  },
+  "due": {
+    "none": "Без срока",
+    "overdue": "Просрочено",
+    "clear": "Убрать"
   }
 }
