@@ -3,8 +3,10 @@ import { SentryModule } from '@sentry/nestjs/setup';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
+import { PrismaModule } from './core/prisma/prisma.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
+import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 
 /**
@@ -24,7 +26,10 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     InstanceModule,
     LoggingModule,
     QueueModule.forRoot('worker'),
+    // The GitHub delivery processor (UL-319) reads and settles github_deliveries.
+    PrismaModule,
     QueueModule.forFeature(QUEUES.debugPing),
+    GithubWorkerModule,
   ],
   providers: [QueueDebugProcessor],
 })

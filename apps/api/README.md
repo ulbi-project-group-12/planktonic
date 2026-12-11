@@ -309,8 +309,7 @@ delivered to every App without a checkbox; the integration uses them to disconne
    - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
    - **Setup URL**: empty for now (the install return flow comes with UL-313);
    - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
-     (smee forwards deliveries to your local api once the webhook route exists, UL-317); or off
-     until then;
+     (see [Webhook](#webhook) for forwarding it to your local api);
    - **Webhook secret**: `openssl rand -hex 32`, and keep the value for `.env`;
    - **Permissions** and **Subscribe to events**: exactly the tables above;
    - **Where can this GitHub App be installed?**: Only on this account.
@@ -345,6 +344,85 @@ RSA private key, a non-numeric App ID or a webhook secret under 32 characters st
 startup with the variable's name, never its value. With none set the integration is off and its
 endpoints answer 503. The key is never logged: pino redacts `privateKey` and `secret` fields
 ([Logs](#logs)), and error reports cut any PEM block ([Errors](#errors)).
+
+### Webhook
+
+GitHub posts every event to `POST /api/github/webhooks` (`GithubWebhookController`, UL-317). The
+route is public to the session guard, since GitHub has no session, and trusts only the
+signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body under
+`GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
+created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
+never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
+wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
+signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
+route answers 503.
+
+A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
+answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
+
+- the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
+  (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
+- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+  `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
+  writes), 5 attempts with exponential backoff; the worker reads the payload from the row
+  (UL-319);
+- **202** for new work; **200** for a redelivery of a delivery that is already queued or
+  `DONE` or `IGNORED`, with no new row and no new job, also when two arrive at once; a manual
+  redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202);
+- **503** when Redis is unreachable: the row stays `PENDING` and GitHub shows the delivery as
+  failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`
+  row is always queued again under the same job id (a no-op while the job exists).
+
+The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWorkerModule`,
+imported by `WorkerModule` only):
+
+- **`IGNORED`**: the event or action is not in architecture §8 "Events"
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+- **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
+  yet is `DONE` too);
+- **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
+  BullMQ's `UnrecoverableError`; the row keeps `last_error` and `attempts`. An earlier failure
+  stays `PENDING` and BullMQ retries it.
+
+A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', ['closed'])`
+(actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
+`GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
+change to the processor. A handler of an event or action §8 does not list stops the worker at
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+
+### Webhooks locally
+
+Three ways to get deliveries into a local api (`pnpm dev`, port `API_PORT`):
+
+1. **Fixtures** (no GitHub at all): `pnpm --filter @app/api webhook:send <fixture>` signs a stored
+   delivery with your `GITHUB_APP_WEBHOOK_SECRET` and posts it
+   ([`test/fixtures/github-webhooks`](test/fixtures/github-webhooks/README.md); `--list` names
+   them, `--new-delivery` makes a resend a new delivery instead of a redelivery).
+2. **smee.io** (live deliveries of your test App): open a channel on https://smee.io, put its URL
+   in the App's **Webhook URL**, and forward it:
+
+   ```bash
+   npx smee-client --url https://smee.io/<channel> --target http://127.0.0.1:3001/api/github/webhooks
+   ```
+
+   smee passes the body and the `X-Hub-Signature-256` header through, so the signature check
+   runs as in production. A channel URL is public: anyone who has it sees your deliveries, so use
+   it with a test repository only.
+
+3. **`gh webhook forward`** (a repository's own webhook, not the App's): needs admin rights on
+   the repository and the `gh-webhook` extension (`gh extension install cli/gh-webhook`):
+
+   ```bash
+   gh webhook forward --repo=<you>/<sandbox> --events=pull_request,pull_request_review,check_suite \
+     --url=http://127.0.0.1:3001/api/github/webhooks --secret="$GITHUB_APP_WEBHOOK_SECRET"
+   ```
+
+   These are repository webhook deliveries: they carry no `installation`, so they check the
+   route, not the installation lookups of later handlers. (Not tried in this repository yet.)
+
+GitHub's **Recent Deliveries** on the App's **Advanced** page shows every delivery and can
+redeliver it (same `X-GitHub-Delivery`: a duplicate for the api unless it failed).
 
 ## Background jobs (BullMQ)
 
