@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-data class AuthLogin200Response (
+data class AuthGoogleSignIn200Response (
 
     @SerialName(value = "accessToken")
     val accessToken: kotlin.String,
