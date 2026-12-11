@@ -89,8 +89,6 @@ private struct FeedContent: View {
             try? await Task.sleep(for: .milliseconds(400))
             settled = true
         }
-        // Back in the foreground: what was posted meanwhile (live updates are UL-506).
-
     }
 
     private func author(of message: FeedMessage) -> String {

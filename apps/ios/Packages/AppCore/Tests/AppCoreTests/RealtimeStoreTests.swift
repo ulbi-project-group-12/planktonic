@@ -20,13 +20,23 @@ private func page(_ seqs: ClosedRange<Int>, hasMore: Bool) -> String {
     #"{"messages":[\#(seqs.map { wireMessage(seq: $0) }.joined(separator: ","))],"hasMore":\#(hasMore)}"#
 }
 
+/// What the server's newest page is now; a test changes it to "post" or "edit" meanwhile.
+private actor Latest {
+    var page: String
+    init(_ page: String) { self.page = page }
+    func set(_ page: String) { self.page = page }
+}
+
 /// The workspace "team" with no projects or conversations, and a channel whose newest page is
-/// 1...10; `afterSeq` answers what was "posted" since.
-private func server(after: @escaping @Sendable (String) -> (Int, String) = { _ in (200, #"{"messages":[],"hasMore":false}"#) }) -> ScriptedTransport {
+/// [latest] (1...10 unless given); `afterSeq` answers what was "posted" since.
+private func server(
+    latest: Latest = Latest(page(1...10, hasMore: false)),
+    after: @escaping @Sendable (String) -> (Int, String) = { _ in (200, #"{"messages":[],"hasMore":false}"#) }
+) -> ScriptedTransport {
     ScriptedTransport { path, _, _ in
         if path.hasPrefix(messagesPath + "?afterSeq=") { return after(path) }
         switch path {
-        case messagesPath: return (200, page(1...10, hasMore: false))
+        case messagesPath: return (200, await latest.page)
         case "/api/workspaces/team/projects", "/api/workspaces/team/direct-messages", "/api/workspaces/team/group-conversations":
             return (200, "[]")
         default: return (200, #"{"canInvite":false,"inviteCandidates":[],"members":[]}"#)
@@ -108,12 +118,82 @@ struct RealtimeStoreTests {
     }
 
     @Test func tooFarBehindLoadsTheNewestPage() async {
-        let transport = server { _ in (200, page(11...110, hasMore: true)) }
+        let latest = Latest(page(1...10, hasMore: false))
+        let transport = server(latest: latest) { _ in (200, page(11...60, hasMore: true)) }
         let (store, _, feed) = await openChannel(transport)
+        await latest.set(page(101...150, hasMore: true))
         await store.connected()
-        // `hasMore` after `afterSeq`: the newest page instead (here still 1...10 from the fake).
-        #expect(await transport.count(messagesPath) >= 2)
-        #expect(feed.loadedOnce)
+        // `hasMore` after `afterSeq`: the newest page replaces the feed, with older ones to load.
+        #expect(feed.messages.compactMap(\.seq) == Array(101...150).map { Int64($0) })
+        #expect(feed.hasOlder)
+        #expect(store.state == .connected)
+    }
+
+    @Test func editsAndDeletionsWhileOfflineShowAfterTheReconnect() async {
+        let latest = Latest(page(1...10, hasMore: false))
+        let (store, _, feed) = await openChannel(server(latest: latest))
+        let edited = wireMessage(seq: 5, body: "fixed", edited: true).replacingOccurrences(of: #""version":1"#, with: #""version":2"#)
+        let deleted = wireMessage(seq: 6, body: "", deleted: true).replacingOccurrences(of: #""version":1"#, with: #""version":2"#)
+        let others = (1...10).filter { $0 != 5 && $0 != 6 }.map { wireMessage(seq: $0) }
+        let messages = (others[..<4] + [edited, deleted] + others[4...]).joined(separator: ",")
+        await latest.set(#"{"messages":[\#(messages)],"hasMore":false}"#)
+        // Nothing was posted (`afterSeq` is empty), but the newest page shows the edit and the deletion.
+        await store.connected()
+        #expect(feed.messages[4].body == "fixed")
+        #expect(feed.messages[4].version == 2)
+        #expect(feed.messages[5].deletedAt != nil)
+        #expect(feed.messages.count == 10)
+    }
+
+    @Test func aMessageInAnEmptyChannelPastAGapCatchesUpFromTheStart() async {
+        let latest = Latest(#"{"messages":[],"hasMore":false}"#)
+        let transport = server(latest: latest) { path in
+            path.hasSuffix("afterSeq=0") ? (200, page(1...3, hasMore: false)) : (200, #"{"messages":[],"hasMore":false}"#)
+        }
+        let (store, _, feed) = await openChannel(transport)
+        #expect(feed.messages.isEmpty)
+        // Messages 1 and 2 came while the page was on its way: 3 must not stand alone.
+        await latest.set(page(1...3, hasMore: false))
+        await store.handle(event("message:new", #"{"message":\#(wireMessage(seq: 3))}"#))
+        #expect(feed.messages.compactMap(\.seq) == [1, 2, 3])
+        #expect(await transport.count(messagesPath + "?afterSeq=0") == 1)
+    }
+
+    @Test func aResetStoreIgnoresTheOldSocket() async {
+        let (store, _, feed) = await openChannel(server())
+        let old = store.socketHooks()
+        await store.reset()
+        await old.event(event("message:new", #"{"message":\#(wireMessage(seq: 11, body: "late"))}"#))
+        await old.status(.reconnecting)
+        #expect(feed.messages.count == 10)
+        #expect(store.state == .connecting)
+        // A socket made after the reset is heard.
+        await store.socketHooks().status(.reconnecting)
+        #expect(store.state == .reconnecting)
+    }
+
+    @Test func stopThenStartConnectsAndCatchesUpAgain() async {
+        let transport = server()
+        let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a1", refreshToken: "r1"))
+        let directory = ChannelDirectory(client: client(transport, tokens))
+        await directory.load(workspace: "team")
+        let feed = directory.feed(for: channel, authorID: ada)!
+        await feed.loadLatest()
+        let connector = FakeConnector([acceptingSocket(), acceptingSocket()])
+        let store = RealtimeStore(
+            apiBaseURL: URL(string: "http://localhost:3001")!, directory: directory, connector: connector,
+            token: { "a1" }, refreshToken: {})
+        #expect(store.state == .connecting)
+        await store.start()
+        #expect(await eventually { await store.state == .connected })
+        await store.stop()
+        // In the background: about to connect again, not "waiting for network".
+        #expect(store.state == .connecting)
+        await store.start()
+        #expect(await eventually { await store.state == .connected })
+        #expect(await connector.connects == 2)
+        #expect(await transport.count(messagesPath + "?afterSeq=10") == 2)
+        await store.stop()
     }
 
     @Test func aStaleCopyNeverUndoesALiveEdit() async {
@@ -157,6 +237,11 @@ struct RealtimeStoreTests {
         #expect(store.state == .reconnecting)
         store.apply(.offline)
         #expect(store.state == .offline)
+        // A connect is followed by its catch-up, which ends in `.connected`.
+        store.apply(.connected)
+        #expect(store.state == .syncing)
+        store.apply(.stopped)
+        #expect(store.state == .connecting)
         store.apply(.refused)
         #expect(store.refused)
     }

@@ -148,6 +148,13 @@ public final class MessageFeed {
         return end
     }
 
+    /// Where a catch-up starts: the contiguous end, or 0 for a channel known to be empty (its
+    /// first live message may already be past messages never seen).
+    private var catchUpEnd: Int64? {
+        if let contiguousEnd { return contiguousEnd }
+        return loadedOnce && messages.isEmpty && !hasOlder ? 0 : nil
+    }
+
     /// A message that arrived live (UL-506, `message:new`). One that does not join what is shown
     /// (messages were missed) triggers a catch-up instead of leaving a hole.
     public func receive(_ message: FeedMessage) async {
@@ -157,7 +164,7 @@ public final class MessageFeed {
             missedWhileLoading = true
             return
         }
-        if let end = contiguousEnd, seq > end + 1 {
+        if let end = catchUpEnd, seq > end + 1 {
             await catchUp()
             return
         }
@@ -172,9 +179,11 @@ public final class MessageFeed {
     }
 
     /// After a reconnect: what was posted while the socket was down, by `afterSeq` from the last
-    /// message shown. Too far behind (`hasMore`), the newest page replaces the feed.
+    /// message shown, then the newest page again, so edits and deletions made meanwhile show too
+    /// (the version-aware merge keeps whichever copy is newer). Too far behind (`hasMore`), the
+    /// newest page replaces the feed.
     public func catchUp() async {
-        guard loadedOnce, let end = contiguousEnd else {
+        guard loadedOnce, let end = catchUpEnd else {
             await loadLatest()
             return
         }
@@ -184,11 +193,8 @@ public final class MessageFeed {
                 path: .init(channelId: channelID), query: .init(afterSeq: String(end))
             ).ok.body.json
             guard started == historyGeneration else { return }
-            if page.hasMore {
-                await loadLatest()
-            } else {
-                merge(page.messages.compactMap(Self.message))
-            }
+            if !page.hasMore { merge(page.messages.compactMap(Self.message)) }
+            await loadLatest()
         } catch {
             // The next reconnect or the next open tries again.
         }

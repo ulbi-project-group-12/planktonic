@@ -60,7 +60,7 @@ struct MainShell: View {
         // once for the app, however many windows show this shell.
         .task {
             await realtime.start()
-            realtime.watchNetwork(NetworkChanges.stream())
+            realtime.watchNetwork(NetworkChanges.stream)
         }
         .onChange(of: workspaces.currentSlug, initial: true) { old, new in
             navigation.canCompose = new != nil

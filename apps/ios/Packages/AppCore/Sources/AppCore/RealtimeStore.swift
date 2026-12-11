@@ -48,7 +48,9 @@ private struct ChannelEvent: Decodable {
 @MainActor
 @Observable
 public final class RealtimeStore {
-    public private(set) var state: ConnectionState = .offline
+    /// Starts as connecting: the socket opens as soon as the main screen appears, and a stopped
+    /// socket (signed out, in the background) is about to open again, not waiting for a network.
+    public private(set) var state: ConnectionState = .connecting
     /// The server refused the socket for an unconfirmed email: no live updates until confirmed.
     public private(set) var refused = false
 
@@ -59,6 +61,8 @@ public final class RealtimeStore {
     /// Between `start` and `stop`: a network change reconnects only a socket that should run.
     @ObservationIgnored private var running = false
     @ObservationIgnored private var networkWatch: Task<Void, Never>?
+    /// Bumped by `reset`: the hooks of an older socket check it and fall silent.
+    @ObservationIgnored private var socketGeneration = 0
 
     /// [token] is the access token of the moment; [refreshToken] renews it (an authenticated
     /// request that meets a 401 refreshes through the client's middleware).
@@ -81,15 +85,28 @@ public final class RealtimeStore {
     /// Signed in and in the foreground.
     public func start() async {
         running = true
-        if socket == nil {
-            socket = makeSocket(
-                RealtimeSocket.Hooks(
-                    token: { nil }, refreshToken: {},
-                    status: { [weak self] status in await self?.apply(status) },
-                    connected: { [weak self] in await self?.connected() },
-                    event: { [weak self] event in await self?.handle(event) }))
-        }
+        if socket == nil { socket = makeSocket(socketHooks()) }
         await socket?.start()
+    }
+
+    /// Hooks for a new socket. They go quiet after `reset`: what the old socket still had on its
+    /// way (a status, an event mid-delivery) must not reach the next account's screen.
+    func socketHooks() -> RealtimeSocket.Hooks {
+        let current = socketGeneration
+        return RealtimeSocket.Hooks(
+            token: { nil }, refreshToken: {},
+            status: { @MainActor [weak self] status in
+                guard let self, self.socketGeneration == current else { return }
+                self.apply(status)
+            },
+            connected: { @MainActor [weak self] in
+                guard let self, self.socketGeneration == current else { return }
+                await self.connected()
+            },
+            event: { @MainActor [weak self] event in
+                guard let self, self.socketGeneration == current else { return }
+                await self.handle(event)
+            })
     }
 
     /// Signed out, or in the background: the socket closes (iOS would freeze it anyway).
@@ -106,10 +123,13 @@ public final class RealtimeStore {
 
     /// Network changes, watched once for the whole app (every window shares this store). A burst
     /// of path updates (a Wi-Fi to cellular handover) settles for a second before one reconnect.
-    public func watchNetwork(_ changes: AsyncStream<Void>) {
+    /// [changes] is called only for the first watch, so a window that appears again does not
+    /// start a monitor of its own.
+    public func watchNetwork(_ changes: () -> AsyncStream<Void>) {
         guard networkWatch == nil else { return }
+        let stream = changes()
         networkWatch = Task { [weak self] in
-            for await _ in changes {
+            for await _ in stream {
                 try? await Task.sleep(for: .seconds(1))
                 await self?.reconnect()
             }
@@ -119,19 +139,22 @@ public final class RealtimeStore {
     /// Signed out: the next sign-in starts from a fresh socket.
     public func reset() async {
         running = false
+        socketGeneration += 1
         let old = socket
         socket = nil
         refused = false
-        state = .offline
+        state = .connecting
         await old?.stop()
     }
 
     func apply(_ status: RealtimeSocket.Status) {
         switch status {
         case .connecting: state = .connecting
-        case .connected: state = catchUps > 0 ? .syncing : .connected
+        // Every connect runs a catch-up, which ends in `.connected`: no connected→syncing blink.
+        case .connected: state = .syncing
         case .reconnecting: state = .reconnecting
-        case .offline, .stopped: state = .offline
+        case .offline: state = .offline
+        case .stopped: state = .connecting
         case .refused:
             state = .offline
             refused = true
