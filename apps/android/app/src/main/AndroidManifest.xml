@@ -3,6 +3,13 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Android 11+ package visibility: find a browser that supports Custom Tabs (UL-514). -->
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
     <!-- Plain http is refused except in the debug build (src/debug/res/xml/network_security_config.xml). -->
     <application
         android:name=".MobileApplication"
@@ -19,6 +26,22 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- GitHub (UL-514) and Apple (UL-525) sign-in return here; the scheme is per environment (app/build.gradle.kts). -->
+        <activity
+            android:name=".auth.OAuthRedirectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Scheme only: Android ignores a path without a host (lint AppLinkUrlError), so
+                     OAuthRedirectActivity checks /oauth/github and /oauth/apple itself. -->
+                <data android:scheme="${oauthScheme}" />
             </intent-filter>
         </activity>
     </application>

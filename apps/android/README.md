@@ -69,6 +69,38 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   treats as reuse and answers by ending the session. The refresh call has its own client without
   the authenticator. Sign-out revokes the session (`POST /api/auth/logout`), then clears it locally,
   even offline.
+- **GitHub sign-in** (UL-514): PKCE S256 over the api's native routes (UL-495). The app makes the
+  verifier, `POST /api/auth/github/native/start` returns GitHub's address and the `state`, the page
+  opens in a Custom Tab, and GitHub returns to `<scheme>:/oauth/github`
+  (`auth/OAuthRedirectActivity.kt`). Only a redirect with the started `state` goes on to
+  `native/complete`; the code is exchanged by the api, which holds the client secret. The verifier
+  waits encrypted, so the flow survives the system stopping the app. Coming back without a redirect
+  counts as cancelled. The scheme is `app.<slug>` with `.staging` / `.dev` like the application id;
+  each server's `GITHUB_OAUTH_NATIVE_REDIRECT_URI` must be `<scheme>:/oauth/github`. The two routes
+  are a hand-written Retrofit interface until `pnpm gen:mobile` regenerates the client.
+- **Passkeys** (UL-533): Credential Manager (`androidx.credentials`, plus its Play services module for
+  Android 13 and older) over the api's WebAuthn routes (UL-530). The api's options go to the prompt
+  as they are and the prompt's JSON answer goes back as it is (`auth/Passkeys.kt`). Signing in uses
+  a discoverable passkey, so no email is typed; adding one (signed-in home) re-authenticates with the
+  password and the two-factor code when the account has them. A closed prompt says nothing.
+  Needs the server's `PASSKEY_EXTRA_ORIGINS` to list `android:apk-key-hash:<base64url sha256 of the
+signing certificate>` for each signing key, and the site's `assetlinks.json` (UL-494) to grant
+  `get_login_creds` to the same fingerprints.
+- **Google sign-in** (UL-529): Credential Manager's "Sign in with Google"
+  (`GetSignInWithGoogleOption`, `com.google.android.libraries.identity.googleid`) with a single-use
+  nonce from `POST /api/auth/google/nonce`; the ID token goes to `POST /api/auth/google` (UL-526).
+  The sheet needs the **web** OAuth client id of the Google Cloud project, passed as
+  `-PgoogleWebClientId=…` or `GOOGLE_WEB_CLIENT_ID` and never committed; a build without it has no
+  Google button. The Android OAuth client (package name + SHA-1 of the signing key) only has to exist
+  in the same project.
+- **Apple sign-in** (UL-525): Apple has no Android SDK, so the app opens Apple's web authorization in
+  a Custom Tab through the api's relay (`docs/apple-android.md`): `POST /api/auth/apple/android/start`
+  with a PKCE challenge, Apple posts to the api, the api sends the browser to
+  `<scheme>:/oauth/apple?code=…&state=…`, and `POST /api/auth/apple/android/complete` spends the code
+  with the verifier. The server's `APPLE_SIGNIN_ANDROID_REDIRECT_URI` must be that address for the
+  build (`app.<slug>:/oauth/apple` for release; an https App Link is not supported by the app yet).
+  Without the server setup the button answers "not available". The relay's docs arrive with the
+  api's UL-525 PR (`docs/apple-android.md`).
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the
