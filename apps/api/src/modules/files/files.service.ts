@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   type CreateUploadUrlBody,
-  FILE_DOWNLOAD_URL_TTL_SECONDS,
   FILE_MAX_SIZE_BYTES,
   FILE_SIGN_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
@@ -15,6 +15,7 @@ import {
   type UploadUrlResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { StorageService } from '../../core/storage/storage.service.js';
@@ -76,6 +77,7 @@ export class FilesService {
     private readonly repository: FilesRepository,
     private readonly access: AccessService,
     private readonly storage: StorageService,
+    private readonly config: ConfigService<Env, true>,
     private readonly outbox: OutboxService,
   ) {}
 
@@ -196,8 +198,10 @@ export class FilesService {
     }
     if (!isServable(file)) throw apiError(404, 'file.not_found');
 
-    const expiresAt = new Date(Date.now() + FILE_DOWNLOAD_URL_TTL_SECONDS * 1000);
-    const url = await this.signOriginal(file, FILE_DOWNLOAD_URL_TTL_SECONDS);
+    // FILE_DOWNLOAD_URL_TTL_SECONDS: the contracts' 120 s unless the environment shortens it (UL-273).
+    const ttl = this.config.get('FILE_DOWNLOAD_URL_TTL_SECONDS', { infer: true });
+    const expiresAt = new Date(Date.now() + ttl * 1000);
+    const url = await this.signOriginal(file, ttl);
     return { url, expiresAt: expiresAt.toISOString() };
   }
 

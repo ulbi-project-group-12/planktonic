@@ -12,7 +12,9 @@ import {
   FILE_SIGN_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
 } from '@app/contracts';
+import type { ConfigService } from '@nestjs/config';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Env } from '../../core/config/env.js';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
@@ -94,6 +96,7 @@ const service = new FilesService(
   repository as unknown as FilesRepository,
   access as unknown as AccessService,
   storage as unknown as StorageService,
+  { get: () => FILE_DOWNLOAD_URL_TTL_SECONDS } as unknown as ConfigService<Env, true>,
   outbox as unknown as OutboxService,
 );
 

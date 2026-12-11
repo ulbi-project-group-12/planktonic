@@ -5,6 +5,7 @@ import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEv
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
+import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
 import { Button, Tooltip } from '@/shared/ui';
 import {
   addPendingChannelSend,
@@ -13,9 +14,7 @@ import {
   usePendingChannelSends,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
-import { useFileUploads } from '../model/file-uploads';
 import { useSendMessage } from '../model/messages';
-import { ComposerAttachments } from './composer-attachments';
 import { ComposerToolbar } from './composer-toolbar';
 
 // The counter appears at 80% of the limit (3200 of 4000).
@@ -59,6 +58,7 @@ export function MessageComposer({
     uploads,
     add: addFiles,
     remove: removeUpload,
+    retry: retryUpload,
     clear: clearUploads,
   } = useFileUploads(channelId);
   // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
@@ -231,7 +231,7 @@ export function MessageComposer({
             </div>
           ) : null}
         </div>
-        <ComposerAttachments uploads={uploads} onRemove={removeUpload} />
+        <ComposerAttachments uploads={uploads} onRemove={removeUpload} onRetry={retryUpload} />
         <div className="flex items-center justify-between gap-2 px-3 py-2">
           <Tooltip content={t('attachTooltip')}>
             <Button
