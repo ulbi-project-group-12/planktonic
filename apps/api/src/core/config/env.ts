@@ -63,6 +63,12 @@ export const envSchema = z.object({
     z.coerce.number().int().min(1).max(65535).default(9464),
   ),
   API_METRICS_HOST: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('127.0.0.1')),
+  // The worker's own metrics listener (UL-258): same switch and host as the api's, its own port,
+  // so an api and a worker started together on one host (`pnpm dev`) do not collide.
+  WORKER_METRICS_PORT: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(65535).default(9465),
+  ),
   // Enable only when the API is reachable through exactly one trusted reverse proxy.
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
@@ -222,6 +228,16 @@ export const envSchema = z.object({
       .default('false')
       .transform((value) => value === 'true'),
   ),
+  // How long the worker waits for its jobs in flight after SIGTERM before it exits anyway (UL-255).
+  // Below the container's stop_grace_period (30 s in compose), so the process ends on its own terms
+  // before Docker sends SIGKILL. A job cut off by it is retried after the restart as a stalled job.
+  WORKER_SHUTDOWN_TIMEOUT_MS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1000).max(600_000).default(25_000),
+  ),
+  // Worker only (UL-257): a file the worker rewrites every 10 s once it has started, for the
+  // container healthcheck (it has no HTTP port). Unset: no heartbeat (host development).
+  WORKER_HEARTBEAT_FILE: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
 });
 
 export type Env = z.output<typeof envSchema>;

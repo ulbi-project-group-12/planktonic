@@ -33,12 +33,14 @@ model Channel {
   archivedAt  DateTime?   @map("archived_at") @db.Timestamptz(3)
   createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  project   Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  members   ChannelMember[]
-  messages  Message[]
-  invites   ChannelInvite[]
+  workspace  Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project    Project?           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy  User               @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  members    ChannelMember[]
+  messages   Message[]
+  invites    ChannelInvite[]
+  readStates ChannelReadState[]
+  mentions   Mention[]
 
   @@index([workspaceId])
   @@index([projectId])

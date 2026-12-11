@@ -6,9 +6,9 @@ import type { INestApplication } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import { createChannel, postMessage } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 
 async function openConnections(app: INestApplication): Promise<number> {

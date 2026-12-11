@@ -28,6 +28,7 @@ describe('validateEnv', () => {
       API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
+      WORKER_METRICS_PORT: 9465,
       DATABASE_URL,
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
@@ -38,6 +39,7 @@ describe('validateEnv', () => {
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -60,6 +62,7 @@ describe('validateEnv', () => {
       API_METRICS_ENABLED: false,
       API_METRICS_PORT: 9464,
       API_METRICS_HOST: '127.0.0.1',
+      WORKER_METRICS_PORT: 9465,
       DATABASE_URL,
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
@@ -70,6 +73,7 @@ describe('validateEnv', () => {
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
