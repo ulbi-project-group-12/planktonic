@@ -33,6 +33,10 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      ADMIN_MODE_TTL_MINUTES: 60,
+      IMPERSONATION_ENABLED: false,
+      FILE_MAX_SIZE_MB_CEILING: 100,
+      SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
     });
@@ -61,6 +65,10 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      ADMIN_MODE_TTL_MINUTES: 60,
+      IMPERSONATION_ENABLED: false,
+      FILE_MAX_SIZE_MB_CEILING: 100,
+      SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
     });

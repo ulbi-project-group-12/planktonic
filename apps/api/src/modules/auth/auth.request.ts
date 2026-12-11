@@ -10,7 +10,14 @@ export interface AuthenticatedUser {
 }
 
 export interface AuthRequest {
-  headers: { authorization?: string };
+  headers: { authorization?: string; 'user-agent'?: string };
+  method?: string;
+  originalUrl?: string;
   user?: AuthenticatedUser;
   sessionId?: string;
+  /** Express: the matched route template, the global prefix included. */
+  route?: { path?: unknown };
+  params?: Record<string, string>;
+  id?: unknown;
+  ip?: string;
 }
