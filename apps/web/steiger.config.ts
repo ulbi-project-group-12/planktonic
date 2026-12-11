@@ -33,6 +33,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // "Do not disturb" (UL-351) lives in the header today; the notification settings page (UL-350)
+    // and the mobile menu will offer the same switch, so it stays a feature of its own.
+    files: ['./src/features/dnd-switch/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // Forwarding opens from the same message menu as create-task: the channel feed today, the
     // thread view (UL-246) and later feeds next — kept as a feature rather than copied per page.
     files: ['./src/features/forward-message/**'],

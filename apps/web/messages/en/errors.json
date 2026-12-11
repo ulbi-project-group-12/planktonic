@@ -103,6 +103,15 @@
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
       "two_factor_setup_not_started": "Start two-factor setup first."
     },
+    "dnd": {
+      "until_in_past": "The end must be in the future.",
+      "until_too_far": "Choose a time at most 7 days ahead.",
+      "until_not_allowed": "A time is only allowed with “until a time”."
+    },
+    "work_hours": {
+      "days_repeated": "Each day can be chosen once.",
+      "end_before_start": "The end must be after the start."
+    },
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."
     },

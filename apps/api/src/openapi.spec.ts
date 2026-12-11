@@ -47,6 +47,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
       'delete /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_delete',
       'delete /api/channels/{channelId}/pins/{messageId} Pins_unpin',
+      'delete /api/users/me/dnd Dnd_clear',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
@@ -67,6 +68,8 @@ describe('pnpm openapi:export', () => {
       'get /api/files/{fileId}/download Files_download',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
+      'get /api/users/me/dnd Dnd_get',
+      'get /api/users/me/work-hours WorkHours_get',
       'get /api/workspaces Workspace_list',
       'get /api/workspaces/{slug} Workspace_getBySlug',
       'get /api/workspaces/{slug}/channels/{channelId} Channel_getById',
@@ -140,6 +143,8 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
       'put /api/admin/settings/{key} Admin_updateSetting',
       'put /api/channels/{channelId}/pins/{messageId} Pins_pin',
+      'put /api/users/me/dnd Dnd_set',
+      'put /api/users/me/work-hours WorkHours_set',
     ]);
   });
 

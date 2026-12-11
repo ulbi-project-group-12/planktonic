@@ -96,6 +96,13 @@ export const ERROR_MESSAGES = {
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
+  // "Do not disturb" for a period (UL-351).
+  'dnd.until_in_past': 'Must be in the future',
+  'dnd.until_too_far': 'Must be at most 7 days ahead',
+  'dnd.until_not_allowed': 'Only allowed with preset "until"',
+  // Working hours (UL-352).
+  'work_hours.days_repeated': 'Days must not repeat',
+  'work_hours.end_before_start': 'The end must be after the start',
   // Platform admin (ADR-0007).
   'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
   'platform.admin_has_no_workspace_roles':
