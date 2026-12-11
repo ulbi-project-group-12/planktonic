@@ -159,14 +159,14 @@ for stack in edge staging prod; do git clone https://github.com/<owner>/<repo>.g
 
 **Edge** (`/opt/app/edge/.env`, mode 600):
 
-| Variable          | Value                                            |
-| ----------------- | ------------------------------------------------ |
-| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                |
-| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge     |
-| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)    |
-| `PROD_HOSTS`      | `app.<domain>`                                   |
-| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80` |
-| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty |
+| Variable          | Value                                                                |
+| ----------------- | -------------------------------------------------------------------- |
+| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                                    |
+| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge                         |
+| `STAGING_HOSTS`   | `staging.<domain>,<domain>,files-staging.<domain>` (comma-separated) |
+| `PROD_HOSTS`      | `app.<domain>,files.<domain>`                                        |
+| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80`                     |
+| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty                     |
 
 GlitchTip (`errors`) and Grafana (`grafana`) are added to the edge later, only after their
 admin accounts exist: see "Error tracking (GlitchTip)" and "Dashboards (Grafana)".
@@ -195,7 +195,9 @@ stack gets its own. The rest:
 | `STICKY_COOKIE_SECURE` | `true`                                                       | `true`                          |
 | `DOCKER_GID`           | `stat -c %g /var/run/docker.sock`                            | the same                        |
 | `ENABLE_PROTOTYPES`    | `true` (prototype and demo pages, UL-471)                    | empty: they answer 404          |
-| `S3_PUBLIC_ENDPOINT`   | the browser's S3 address (UL-260; route and CORS: UL-274)    | the same, for `app.<domain>`    |
+| `S3_HOST`              | `files-staging.<domain>` (UL-274)                            | `files.<domain>`                |
+| `S3_PUBLIC_ENDPOINT`   | `https://files-staging.<domain>`                             | `https://files.<domain>`        |
+| `S3_ALLOWED_ORIGINS`   | `https://staging.<domain>`                                   | `https://app.<domain>`          |
 
 `APP_VERSION` is written by the deploy. A host must be in exactly one stack: moving the landing
 to production means editing `LANDING_HOST` in both stacks and both lists in the edge `.env`.

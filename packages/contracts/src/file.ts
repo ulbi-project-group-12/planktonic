@@ -15,8 +15,13 @@ export const FILE_UPLOAD_URL_TTL_SECONDS = 300;
 
 /**
  * `PENDING` from `upload-url` until `complete`; `READY` once the stored object matched what was
- * declared; `REJECTED` when it did not (too large, another size). A `PENDING` row whose upload
- * never completed stays `PENDING`: it is never shown, and a later cleanup job removes it.
+ * declared; `REJECTED` when it did not (too large, another size, other content). A `PENDING` row
+ * whose upload never completed stays `PENDING`: it is never shown, and a later cleanup job removes
+ * it.
+ *
+ * Images (UL-266) stay `PENDING` after a successful `complete`: the worker decodes them, writes
+ * the previews and only then sets `READY` (or `REJECTED` for an image it cannot decode or one
+ * with too many pixels), usually within seconds. `complete` answers 200 with `PENDING` for them.
  */
 export const FileStatus = z.enum(['PENDING', 'READY', 'REJECTED']);
 

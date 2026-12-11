@@ -10,8 +10,10 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { StorageService } from '../../core/storage/storage.service.js';
 import { canonicalType, SNIFF_BYTES, sniffFileType } from './file-sniffer.js';
+import { isImage } from './image-previews.js';
 import { type FileRow, FilesRepository } from './files.repository.js';
 
 function toResponse(row: FileRow): FileResponse {
@@ -58,6 +60,7 @@ export class FilesService {
     private readonly repository: FilesRepository,
     private readonly access: AccessService,
     private readonly storage: StorageService,
+    private readonly outbox: OutboxService,
   ) {}
 
   /**
@@ -106,12 +109,17 @@ export class FilesService {
    * limit and content of the declared type, REJECTED otherwise (413 over the limit, 409 another
    * size, 415 other content). A rejected object stays in the bucket until the cleanup job. Only the uploader may
    * complete; anyone else gets 404. Idempotent: a READY file is returned again.
+   *
+   * An image that passes stays PENDING with an outbox event for the worker (UL-266), which sets
+   * READY once its previews exist; completing it again returns it as it is.
    */
   async complete(userId: string, fileId: string): Promise<FileResponse> {
     const file = await this.repository.findById(fileId);
     if (file?.uploaderId !== userId) throw apiError(404, 'file.not_found');
     if (file.status === 'READY') return toResponse(file);
     if (file.status === 'REJECTED') throw apiError(409, 'file.rejected');
+    // An image already completed and waiting for the worker's previews (UL-266).
+    if (file.completedAt !== null) return toResponse(file);
 
     const user = { id: userId };
     const channel = await this.access.assertCanRead(user, file.channelId);
@@ -136,6 +144,17 @@ export class FilesService {
     if (detected === null) {
       await this.repository.settle(file.id, 'REJECTED', head.size);
       throw apiError(415, 'file.type_mismatch');
+    }
+
+    if (isImage(detected)) {
+      // Images stay PENDING: the worker decodes them, writes the previews and sets READY (UL-266).
+      // The event is written in the same transaction as the completion, so it is never lost.
+      const completed = await this.repository.completeImage(file.id, head.size, detected, (tx) =>
+        this.outbox.add(tx, 'file.uploaded', { fileId: file.id }),
+      );
+      if (!completed) throw apiError(404, 'file.not_found');
+      if (completed.status === 'REJECTED') throw apiError(409, 'file.rejected');
+      return toResponse(completed);
     }
 
     const settled = await this.repository.settle(file.id, 'READY', head.size, detected);
