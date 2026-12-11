@@ -5,13 +5,11 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
-export type InviteGet401 = {
-  /**
-   * @minimum -9007199254740991
-   * @maximum 9007199254740991
-   */
-  statusCode: number;
+export type InvitePreview400IssuesItem = {
+  path: string;
   code: ErrorCode;
+  params?: ErrorParams;
   message: string;
 };
