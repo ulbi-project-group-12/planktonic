@@ -160,6 +160,29 @@ it('lists and opens only projects visible to the current workspace member', asyn
     canLeaveProject: false,
   });
 
+  // A deactivated account keeps its workspace and project rows but is listed nowhere.
+  const deactivated = await stand.prisma.user.create({
+    data: {
+      emailVerifiedAt: new Date(),
+      deactivatedAt: new Date(),
+      name: 'Deactivated',
+      email: 'project-deactivated@users.invalid',
+      passwordHash: '!',
+      workspaceMemberships: { create: { workspaceId: workspace.id, role: WsRole.MEMBER } },
+      projectMemberships: { create: { projectId: visible.id, role: ProjectRole.MEMBER } },
+    },
+  });
+  const deactivatedOutsideProject = await stand.prisma.user.create({
+    data: {
+      emailVerifiedAt: new Date(),
+      deactivatedAt: new Date(),
+      name: 'Deactivated candidate',
+      email: 'project-deactivated-candidate@users.invalid',
+      passwordHash: '!',
+      workspaceMemberships: { create: { workspaceId: workspace.id, role: WsRole.MEMBER } },
+    },
+  });
+
   const members = await get(member.id, '/WEB/members');
   expect(members.status).toBe(200);
   expect(await members.json()).toEqual([
@@ -173,6 +196,26 @@ it('lists and opens only projects visible to the current workspace member', asyn
   expect(await candidates.json()).toEqual([
     { userId: DEFAULT_AUTHOR_ID, name: 'test-user', avatarUrl: null },
   ]);
+
+  // A workspace MEMBER who is the project's ADMIN may add members, so sees the candidates.
+  const lead = await stand.prisma.user.create({
+    data: {
+      emailVerifiedAt: new Date(),
+      name: 'Lead',
+      email: 'project-lead@users.invalid',
+      passwordHash: '!',
+      workspaceMemberships: { create: { workspaceId: workspace.id, role: WsRole.MEMBER } },
+      projectMemberships: { create: { projectId: visible.id, role: ProjectRole.ADMIN } },
+    },
+  });
+  const leadCandidates = await get(lead.id, '/WEB/member-candidates');
+  expect(leadCandidates.status).toBe(200);
+  const leadCandidateIds = ((await leadCandidates.json()) as { userId: string }[]).map(
+    ({ userId }) => userId,
+  );
+  expect(leadCandidateIds).toEqual([DEFAULT_AUTHOR_ID]);
+  expect(leadCandidateIds).not.toContain(deactivated.id);
+  expect(leadCandidateIds).not.toContain(deactivatedOutsideProject.id);
 
   const outsider = await stand.prisma.user.create({
     data: {
