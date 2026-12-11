@@ -26,6 +26,8 @@ export default defineConfig({
             // the anchors ("^2$"). Orval copies this function into the generated mocks.
             seq: () =>
               faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }),
+            lastReadSeq: () =>
+              faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }),
           },
         },
       },

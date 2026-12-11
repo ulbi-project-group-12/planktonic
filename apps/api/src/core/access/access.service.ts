@@ -5,6 +5,7 @@ import type {
   ProjectRole,
   WsRole,
 } from '../../generated/prisma/enums.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { AccessRepository } from './access.repository.js';
 import {
   type PlatformAccess,
@@ -532,6 +533,21 @@ export class AccessService {
    */
   async listReaderSessionIds(channelId: string): Promise<string[]> {
     const rows = await this.repository.listReaderSessionIds(channelId);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * The ids among `userIds` that may read the channel right now, by the ADR-0002 §4 rule every
+   * list and event recipient uses: who a mention may notify (UL-234). Pass the transaction's
+   * client to decide inside it. No query for an empty list.
+   */
+  async filterChannelReaders(
+    channelId: string,
+    userIds: readonly string[],
+    client?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const rows = await this.repository.filterChannelReaders(channelId, userIds, client);
     return rows.map(({ id }) => id);
   }
 

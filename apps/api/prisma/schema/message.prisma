@@ -25,6 +25,8 @@ model Message {
   sourceTasks     Task[]     @relation("TaskSourceMessage")
   /// Decisions saved from this message (UL-377).
   sourceDecisions Decision[] @relation("DecisionSourceMessage")
+  /// The people this message mentions (UL-234).
+  mentions        Mention[]
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])
