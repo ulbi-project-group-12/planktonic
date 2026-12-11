@@ -55986,6 +55986,117 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/status`.
                         public var status: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.StatusPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread`.
+                        @frozen public enum ThreadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case1`.
+                            public struct Case1Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case1/channelId`.
+                                public var channelId: Swift.String
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case1/readable`.
+                                public var readable: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case1/rootId`.
+                                public var rootId: Swift.String
+                                /// Creates a new `Case1Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - channelId:
+                                ///   - readable:
+                                ///   - rootId:
+                                public init(
+                                    channelId: Swift.String,
+                                    readable: Swift.Bool,
+                                    rootId: Swift.String
+                                ) {
+                                    self.channelId = channelId
+                                    self.readable = readable
+                                    self.rootId = rootId
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case channelId
+                                    case readable
+                                    case rootId
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.channelId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .channelId
+                                    )
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    self.rootId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .rootId
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "channelId",
+                                        "readable",
+                                        "rootId"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case1`.
+                            case case1(Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.ThreadPayload.Case1Payload)
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case2`.
+                            public struct Case2Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case2/readable`.
+                                public var readable: Swift.Bool
+                                /// Creates a new `Case2Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - readable:
+                                public init(readable: Swift.Bool) {
+                                    self.readable = readable
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case readable
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "readable"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread/case2`.
+                            case case2(Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.ThreadPayload.Case2Payload)
+                            public init(from decoder: any Swift.Decoder) throws {
+                                var errors: [any Swift.Error] = []
+                                do {
+                                    self = .case1(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                do {
+                                    self = .case2(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                                    type: Self.self,
+                                    codingPath: decoder.codingPath,
+                                    errors: errors
+                                )
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                switch self {
+                                case let .case1(value):
+                                    try value.encode(to: encoder)
+                                case let .case2(value):
+                                    try value.encode(to: encoder)
+                                }
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/thread`.
+                        public var thread: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.ThreadPayload?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/title`.
                         public var title: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/GET/responses/200/content/JsonPayload/version`.
@@ -56005,6 +56116,7 @@ public enum Operations {
                         ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
+                        ///   - thread:
                         ///   - title:
                         ///   - version:
                         public init(
@@ -56020,6 +56132,7 @@ public enum Operations {
                             priority: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.PriorityPayload,
                             sourceMessage: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.StatusPayload,
+                            thread: Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.ThreadPayload? = nil,
                             title: Swift.String,
                             version: Swift.Int
                         ) {
@@ -56035,6 +56148,7 @@ public enum Operations {
                             self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
+                            self.thread = thread
                             self.title = title
                             self.version = version
                         }
@@ -56051,6 +56165,7 @@ public enum Operations {
                             case priority
                             case sourceMessage
                             case status
+                            case thread
                             case title
                             case version
                         }
@@ -56104,6 +56219,10 @@ public enum Operations {
                                 Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.StatusPayload.self,
                                 forKey: .status
                             )
+                            self.thread = try container.decodeIfPresent(
+                                Operations.TaskList.Output.Ok.Body.JsonPayloadPayload.ThreadPayload.self,
+                                forKey: .thread
+                            )
                             self.title = try container.decode(
                                 Swift.String.self,
                                 forKey: .title
@@ -56125,6 +56244,7 @@ public enum Operations {
                                 "priority",
                                 "sourceMessage",
                                 "status",
+                                "thread",
                                 "title",
                                 "version"
                             ])
@@ -57134,6 +57254,117 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/status`.
                         public var status: Operations.TaskCreate.Output.Created.Body.JsonPayload.StatusPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread`.
+                        @frozen public enum ThreadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case1`.
+                            public struct Case1Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case1/channelId`.
+                                public var channelId: Swift.String
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case1/readable`.
+                                public var readable: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case1/rootId`.
+                                public var rootId: Swift.String
+                                /// Creates a new `Case1Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - channelId:
+                                ///   - readable:
+                                ///   - rootId:
+                                public init(
+                                    channelId: Swift.String,
+                                    readable: Swift.Bool,
+                                    rootId: Swift.String
+                                ) {
+                                    self.channelId = channelId
+                                    self.readable = readable
+                                    self.rootId = rootId
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case channelId
+                                    case readable
+                                    case rootId
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.channelId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .channelId
+                                    )
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    self.rootId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .rootId
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "channelId",
+                                        "readable",
+                                        "rootId"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case1`.
+                            case case1(Operations.TaskCreate.Output.Created.Body.JsonPayload.ThreadPayload.Case1Payload)
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case2`.
+                            public struct Case2Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case2/readable`.
+                                public var readable: Swift.Bool
+                                /// Creates a new `Case2Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - readable:
+                                public init(readable: Swift.Bool) {
+                                    self.readable = readable
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case readable
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "readable"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread/case2`.
+                            case case2(Operations.TaskCreate.Output.Created.Body.JsonPayload.ThreadPayload.Case2Payload)
+                            public init(from decoder: any Swift.Decoder) throws {
+                                var errors: [any Swift.Error] = []
+                                do {
+                                    self = .case1(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                do {
+                                    self = .case2(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                                    type: Self.self,
+                                    codingPath: decoder.codingPath,
+                                    errors: errors
+                                )
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                switch self {
+                                case let .case1(value):
+                                    try value.encode(to: encoder)
+                                case let .case2(value):
+                                    try value.encode(to: encoder)
+                                }
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/thread`.
+                        public var thread: Operations.TaskCreate.Output.Created.Body.JsonPayload.ThreadPayload?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/title`.
                         public var title: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/POST/responses/201/content/json/version`.
@@ -57153,6 +57384,7 @@ public enum Operations {
                         ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
+                        ///   - thread:
                         ///   - title:
                         ///   - version:
                         public init(
@@ -57168,6 +57400,7 @@ public enum Operations {
                             priority: Operations.TaskCreate.Output.Created.Body.JsonPayload.PriorityPayload,
                             sourceMessage: Operations.TaskCreate.Output.Created.Body.JsonPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskCreate.Output.Created.Body.JsonPayload.StatusPayload,
+                            thread: Operations.TaskCreate.Output.Created.Body.JsonPayload.ThreadPayload? = nil,
                             title: Swift.String,
                             version: Swift.Int
                         ) {
@@ -57183,6 +57416,7 @@ public enum Operations {
                             self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
+                            self.thread = thread
                             self.title = title
                             self.version = version
                         }
@@ -57199,6 +57433,7 @@ public enum Operations {
                             case priority
                             case sourceMessage
                             case status
+                            case thread
                             case title
                             case version
                         }
@@ -57252,6 +57487,10 @@ public enum Operations {
                                 Operations.TaskCreate.Output.Created.Body.JsonPayload.StatusPayload.self,
                                 forKey: .status
                             )
+                            self.thread = try container.decodeIfPresent(
+                                Operations.TaskCreate.Output.Created.Body.JsonPayload.ThreadPayload.self,
+                                forKey: .thread
+                            )
                             self.title = try container.decode(
                                 Swift.String.self,
                                 forKey: .title
@@ -57273,6 +57512,7 @@ public enum Operations {
                                 "priority",
                                 "sourceMessage",
                                 "status",
+                                "thread",
                                 "title",
                                 "version"
                             ])
@@ -58247,6 +58487,117 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/status`.
                         public var status: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.StatusPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread`.
+                        @frozen public enum ThreadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case1`.
+                            public struct Case1Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case1/channelId`.
+                                public var channelId: Swift.String
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case1/readable`.
+                                public var readable: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case1/rootId`.
+                                public var rootId: Swift.String
+                                /// Creates a new `Case1Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - channelId:
+                                ///   - readable:
+                                ///   - rootId:
+                                public init(
+                                    channelId: Swift.String,
+                                    readable: Swift.Bool,
+                                    rootId: Swift.String
+                                ) {
+                                    self.channelId = channelId
+                                    self.readable = readable
+                                    self.rootId = rootId
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case channelId
+                                    case readable
+                                    case rootId
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.channelId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .channelId
+                                    )
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    self.rootId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .rootId
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "channelId",
+                                        "readable",
+                                        "rootId"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case1`.
+                            case case1(Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.ThreadPayload.Case1Payload)
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case2`.
+                            public struct Case2Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case2/readable`.
+                                public var readable: Swift.Bool
+                                /// Creates a new `Case2Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - readable:
+                                public init(readable: Swift.Bool) {
+                                    self.readable = readable
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case readable
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "readable"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread/case2`.
+                            case case2(Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.ThreadPayload.Case2Payload)
+                            public init(from decoder: any Swift.Decoder) throws {
+                                var errors: [any Swift.Error] = []
+                                do {
+                                    self = .case1(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                do {
+                                    self = .case2(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                                    type: Self.self,
+                                    codingPath: decoder.codingPath,
+                                    errors: errors
+                                )
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                switch self {
+                                case let .case1(value):
+                                    try value.encode(to: encoder)
+                                case let .case2(value):
+                                    try value.encode(to: encoder)
+                                }
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/thread`.
+                        public var thread: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.ThreadPayload?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/title`.
                         public var title: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/GET/responses/200/content/json/version`.
@@ -58266,6 +58617,7 @@ public enum Operations {
                         ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
+                        ///   - thread:
                         ///   - title:
                         ///   - version:
                         public init(
@@ -58281,6 +58633,7 @@ public enum Operations {
                             priority: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.PriorityPayload,
                             sourceMessage: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.StatusPayload,
+                            thread: Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.ThreadPayload? = nil,
                             title: Swift.String,
                             version: Swift.Int
                         ) {
@@ -58296,6 +58649,7 @@ public enum Operations {
                             self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
+                            self.thread = thread
                             self.title = title
                             self.version = version
                         }
@@ -58312,6 +58666,7 @@ public enum Operations {
                             case priority
                             case sourceMessage
                             case status
+                            case thread
                             case title
                             case version
                         }
@@ -58365,6 +58720,10 @@ public enum Operations {
                                 Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.StatusPayload.self,
                                 forKey: .status
                             )
+                            self.thread = try container.decodeIfPresent(
+                                Operations.TaskGetByKey.Output.Ok.Body.JsonPayload.ThreadPayload.self,
+                                forKey: .thread
+                            )
                             self.title = try container.decode(
                                 Swift.String.self,
                                 forKey: .title
@@ -58386,6 +58745,7 @@ public enum Operations {
                                 "priority",
                                 "sourceMessage",
                                 "status",
+                                "thread",
                                 "title",
                                 "version"
                             ])
@@ -59469,6 +59829,117 @@ public enum Operations {
                         }
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/status`.
                         public var status: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.StatusPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread`.
+                        @frozen public enum ThreadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case1`.
+                            public struct Case1Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case1/channelId`.
+                                public var channelId: Swift.String
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case1/readable`.
+                                public var readable: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case1/rootId`.
+                                public var rootId: Swift.String
+                                /// Creates a new `Case1Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - channelId:
+                                ///   - readable:
+                                ///   - rootId:
+                                public init(
+                                    channelId: Swift.String,
+                                    readable: Swift.Bool,
+                                    rootId: Swift.String
+                                ) {
+                                    self.channelId = channelId
+                                    self.readable = readable
+                                    self.rootId = rootId
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case channelId
+                                    case readable
+                                    case rootId
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.channelId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .channelId
+                                    )
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    self.rootId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .rootId
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "channelId",
+                                        "readable",
+                                        "rootId"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case1`.
+                            case case1(Operations.TaskUpdate.Output.Ok.Body.JsonPayload.ThreadPayload.Case1Payload)
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case2`.
+                            public struct Case2Payload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case2/readable`.
+                                public var readable: Swift.Bool
+                                /// Creates a new `Case2Payload`.
+                                ///
+                                /// - Parameters:
+                                ///   - readable:
+                                public init(readable: Swift.Bool) {
+                                    self.readable = readable
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case readable
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.readable = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .readable
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "readable"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread/case2`.
+                            case case2(Operations.TaskUpdate.Output.Ok.Body.JsonPayload.ThreadPayload.Case2Payload)
+                            public init(from decoder: any Swift.Decoder) throws {
+                                var errors: [any Swift.Error] = []
+                                do {
+                                    self = .case1(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                do {
+                                    self = .case2(try .init(from: decoder))
+                                    return
+                                } catch {
+                                    errors.append(error)
+                                }
+                                throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                                    type: Self.self,
+                                    codingPath: decoder.codingPath,
+                                    errors: errors
+                                )
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                switch self {
+                                case let .case1(value):
+                                    try value.encode(to: encoder)
+                                case let .case2(value):
+                                    try value.encode(to: encoder)
+                                }
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/thread`.
+                        public var thread: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.ThreadPayload?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/title`.
                         public var title: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/200/content/json/version`.
@@ -59488,6 +59959,7 @@ public enum Operations {
                         ///   - priority:
                         ///   - sourceMessage:
                         ///   - status:
+                        ///   - thread:
                         ///   - title:
                         ///   - version:
                         public init(
@@ -59503,6 +59975,7 @@ public enum Operations {
                             priority: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.PriorityPayload,
                             sourceMessage: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.SourceMessagePayload? = nil,
                             status: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.StatusPayload,
+                            thread: Operations.TaskUpdate.Output.Ok.Body.JsonPayload.ThreadPayload? = nil,
                             title: Swift.String,
                             version: Swift.Int
                         ) {
@@ -59518,6 +59991,7 @@ public enum Operations {
                             self.priority = priority
                             self.sourceMessage = sourceMessage
                             self.status = status
+                            self.thread = thread
                             self.title = title
                             self.version = version
                         }
@@ -59534,6 +60008,7 @@ public enum Operations {
                             case priority
                             case sourceMessage
                             case status
+                            case thread
                             case title
                             case version
                         }
@@ -59587,6 +60062,10 @@ public enum Operations {
                                 Operations.TaskUpdate.Output.Ok.Body.JsonPayload.StatusPayload.self,
                                 forKey: .status
                             )
+                            self.thread = try container.decodeIfPresent(
+                                Operations.TaskUpdate.Output.Ok.Body.JsonPayload.ThreadPayload.self,
+                                forKey: .thread
+                            )
                             self.title = try container.decode(
                                 Swift.String.self,
                                 forKey: .title
@@ -59608,6 +60087,7 @@ public enum Operations {
                                 "priority",
                                 "sourceMessage",
                                 "status",
+                                "thread",
                                 "title",
                                 "version"
                             ])
@@ -60661,6 +61141,117 @@ public enum Operations {
                             }
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/status`.
                             public var status: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.StatusPayload
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread`.
+                            @frozen public enum ThreadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case1`.
+                                public struct Case1Payload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case1/channelId`.
+                                    public var channelId: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case1/readable`.
+                                    public var readable: Swift.Bool
+                                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case1/rootId`.
+                                    public var rootId: Swift.String
+                                    /// Creates a new `Case1Payload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - channelId:
+                                    ///   - readable:
+                                    ///   - rootId:
+                                    public init(
+                                        channelId: Swift.String,
+                                        readable: Swift.Bool,
+                                        rootId: Swift.String
+                                    ) {
+                                        self.channelId = channelId
+                                        self.readable = readable
+                                        self.rootId = rootId
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case channelId
+                                        case readable
+                                        case rootId
+                                    }
+                                    public init(from decoder: any Swift.Decoder) throws {
+                                        let container = try decoder.container(keyedBy: CodingKeys.self)
+                                        self.channelId = try container.decode(
+                                            Swift.String.self,
+                                            forKey: .channelId
+                                        )
+                                        self.readable = try container.decode(
+                                            Swift.Bool.self,
+                                            forKey: .readable
+                                        )
+                                        self.rootId = try container.decode(
+                                            Swift.String.self,
+                                            forKey: .rootId
+                                        )
+                                        try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                            "channelId",
+                                            "readable",
+                                            "rootId"
+                                        ])
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case1`.
+                                case case1(Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.ThreadPayload.Case1Payload)
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case2`.
+                                public struct Case2Payload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case2/readable`.
+                                    public var readable: Swift.Bool
+                                    /// Creates a new `Case2Payload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - readable:
+                                    public init(readable: Swift.Bool) {
+                                        self.readable = readable
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case readable
+                                    }
+                                    public init(from decoder: any Swift.Decoder) throws {
+                                        let container = try decoder.container(keyedBy: CodingKeys.self)
+                                        self.readable = try container.decode(
+                                            Swift.Bool.self,
+                                            forKey: .readable
+                                        )
+                                        try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                            "readable"
+                                        ])
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread/case2`.
+                                case case2(Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.ThreadPayload.Case2Payload)
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    var errors: [any Swift.Error] = []
+                                    do {
+                                        self = .case1(try .init(from: decoder))
+                                        return
+                                    } catch {
+                                        errors.append(error)
+                                    }
+                                    do {
+                                        self = .case2(try .init(from: decoder))
+                                        return
+                                    } catch {
+                                        errors.append(error)
+                                    }
+                                    throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                                        type: Self.self,
+                                        codingPath: decoder.codingPath,
+                                        errors: errors
+                                    )
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    switch self {
+                                    case let .case1(value):
+                                        try value.encode(to: encoder)
+                                    case let .case2(value):
+                                        try value.encode(to: encoder)
+                                    }
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/thread`.
+                            public var thread: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.ThreadPayload?
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/title`.
                             public var title: Swift.String
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/PATCH/responses/409/content/json/task/version`.
@@ -60680,6 +61271,7 @@ public enum Operations {
                             ///   - priority:
                             ///   - sourceMessage:
                             ///   - status:
+                            ///   - thread:
                             ///   - title:
                             ///   - version:
                             public init(
@@ -60695,6 +61287,7 @@ public enum Operations {
                                 priority: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.PriorityPayload,
                                 sourceMessage: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.SourceMessagePayload? = nil,
                                 status: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.StatusPayload,
+                                thread: Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.ThreadPayload? = nil,
                                 title: Swift.String,
                                 version: Swift.Int
                             ) {
@@ -60710,6 +61303,7 @@ public enum Operations {
                                 self.priority = priority
                                 self.sourceMessage = sourceMessage
                                 self.status = status
+                                self.thread = thread
                                 self.title = title
                                 self.version = version
                             }
@@ -60726,6 +61320,7 @@ public enum Operations {
                                 case priority
                                 case sourceMessage
                                 case status
+                                case thread
                                 case title
                                 case version
                             }
@@ -60779,6 +61374,10 @@ public enum Operations {
                                     Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.StatusPayload.self,
                                     forKey: .status
                                 )
+                                self.thread = try container.decodeIfPresent(
+                                    Operations.TaskUpdate.Output.Conflict.Body.JsonPayload.TaskPayload.ThreadPayload.self,
+                                    forKey: .thread
+                                )
                                 self.title = try container.decode(
                                     Swift.String.self,
                                     forKey: .title
@@ -60800,6 +61399,7 @@ public enum Operations {
                                     "priority",
                                     "sourceMessage",
                                     "status",
+                                    "thread",
                                     "title",
                                     "version"
                                 ])
