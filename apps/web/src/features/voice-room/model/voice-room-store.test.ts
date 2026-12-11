@@ -1,4 +1,11 @@
-import { ConnectionState, type LocalAudioTrack, type Room, RoomEvent, Track } from 'livekit-client';
+import {
+  ConnectionState,
+  DisconnectReason,
+  type LocalAudioTrack,
+  type Room,
+  RoomEvent,
+  Track,
+} from 'livekit-client';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/shared/api';
 import { createVoiceRoomStore, type VoiceRoomDeps } from './voice-room-store';
@@ -16,7 +23,28 @@ class FakeRoom {
     return Promise.resolve();
   });
   localParticipant = {
-    publishTrack: vi.fn<(track: unknown) => Promise<unknown>>(() => Promise.resolve({})),
+    isScreenShareEnabled: false,
+    // Like the SDK: publishing a screen track turns the flag on, unpublishing it off.
+    publishTrack: vi.fn<(track: unknown) => Promise<unknown>>((track) => {
+      if ((track as Partial<FakeScreenTrack>).source === Track.Source.ScreenShare) {
+        this.localParticipant.isScreenShareEnabled = true;
+      }
+      return Promise.resolve({});
+    }),
+    unpublishTrack: vi.fn<(track: unknown) => Promise<unknown>>((track) => {
+      if ((track as Partial<FakeScreenTrack>).source === Track.Source.ScreenShare) {
+        this.localParticipant.isScreenShareEnabled = false;
+      }
+      return Promise.resolve(undefined);
+    }),
+    /** The screen picker: resolves with what `screenTracks` holds, unless a test overrides it. */
+    createScreenTracks: vi.fn<(options?: unknown) => Promise<FakeScreenTrack[]>>(() =>
+      Promise.resolve([fakeScreenTrack(Track.Source.ScreenShare)]),
+    ),
+    setScreenShareEnabled: vi.fn<(enabled: boolean) => Promise<void>>((enabled) => {
+      this.localParticipant.isScreenShareEnabled = enabled;
+      return Promise.resolve();
+    }),
   };
 
   on(event: string, listener: Listener) {
@@ -28,6 +56,12 @@ class FakeRoom {
     for (const listener of this.listeners.get(event) ?? []) listener(...args);
   }
 }
+
+/** The part of a screen `LocalTrack` the store uses. */
+function fakeScreenTrack(source: Track.Source, readyState: MediaStreamTrackState = 'live') {
+  return { source, mediaStreamTrack: { readyState }, stop: vi.fn() };
+}
+type FakeScreenTrack = ReturnType<typeof fakeScreenTrack>;
 
 /** The part of a `LocalAudioTrack` the store uses. */
 function fakeMic() {
@@ -245,7 +279,7 @@ describe('voice room store', () => {
     expect(store.getState()).toMatchObject({
       status: 'connected',
       micEnabled: false,
-      error: 'micUnavailable',
+      error: 'micDenied',
       errorChannelId: 'c1',
     });
 
@@ -253,6 +287,112 @@ describe('voice room store', () => {
     expect(createMicTrack).toHaveBeenCalledTimes(2);
     expect(rooms[0]!.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
     expect(store.getState()).toMatchObject({ micEnabled: true, error: null });
+  });
+
+  it.each([
+    ['NotAllowedError', 'micDenied'],
+    ['NotFoundError', 'micNotFound'],
+    ['NotReadableError', 'micInUse'],
+    ['AbortError', 'micUnavailable'],
+  ] as const)('maps a %s from the microphone to %s', async (name, error) => {
+    const { store } = setup({
+      createMicTrack: () => Promise.reject(new DOMException('mic', name)),
+    });
+
+    await store.getState().join('acme', 'c1');
+
+    expect(store.getState()).toMatchObject({ status: 'connected', micEnabled: false, error });
+  });
+
+  it('retries the microphone from a click and clears the error once it works', async () => {
+    const createMicTrack = vi
+      .fn<() => Promise<LocalAudioTrack>>()
+      .mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+      .mockRejectedValueOnce(new DOMException('still no', 'NotAllowedError'))
+      .mockResolvedValueOnce(fakeMic() as unknown as LocalAudioTrack);
+    const { store } = setup({ createMicTrack });
+    await store.getState().join('acme', 'c1');
+
+    await store.getState().retryMic();
+    expect(store.getState()).toMatchObject({ micEnabled: false, error: 'micDenied' });
+
+    await store.getState().retryMic();
+    expect(store.getState()).toMatchObject({ micEnabled: true, error: null });
+
+    // With a live microphone there is nothing to retry.
+    await store.getState().retryMic();
+    expect(createMicTrack).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks for the microphone once when Try again and Unmute are clicked during the prompt', async () => {
+    const first = pendingMic();
+    const createMicTrack = vi
+      .fn<() => Promise<LocalAudioTrack>>()
+      .mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+      .mockImplementationOnce(first.createMicTrack);
+    const { store, rooms } = setup({ createMicTrack });
+    await store.getState().join('acme', 'c1');
+
+    const retry = store.getState().retryMic();
+    const unmute = store.getState().toggleMic();
+    const again = store.getState().retryMic();
+    first.grant();
+    await Promise.all([retry, unmute, again]);
+
+    expect(createMicTrack).toHaveBeenCalledTimes(2);
+    expect(rooms[0]!.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+    expect(store.getState()).toMatchObject({ micEnabled: true, error: null });
+  });
+
+  it('keeps the error shown while a retry is pending', async () => {
+    const pending = pendingMic();
+    const createMicTrack = vi
+      .fn<() => Promise<LocalAudioTrack>>()
+      .mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+      .mockImplementationOnce(pending.createMicTrack);
+    const { store } = setup({ createMicTrack });
+    await store.getState().join('acme', 'c1');
+
+    const retry = store.getState().retryMic();
+    expect(store.getState().error).toBe('micDenied');
+    pending.grant();
+    await retry;
+    expect(store.getState().error).toBeNull();
+  });
+
+  it('treats a rejected non-error value from the microphone as unavailable', async () => {
+    const { store } = setup({
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the case under test
+      createMicTrack: () => Promise.reject('boom'),
+    });
+
+    await store.getState().join('acme', 'c1');
+
+    expect(store.getState().error).toBe('micUnavailable');
+  });
+
+  it.each([
+    [DisconnectReason.PARTICIPANT_REMOVED, 'removed'],
+    [DisconnectReason.ROOM_DELETED, 'roomClosed'],
+    [DisconnectReason.DUPLICATE_IDENTITY, 'duplicate'],
+    [DisconnectReason.SERVER_SHUTDOWN, 'dropped'],
+    [undefined, 'dropped'],
+  ] as const)('ends the call on Disconnected(%s) with %s', async (reason, error) => {
+    const { store, rooms } = setup();
+    await store.getState().join('acme', 'c1');
+
+    rooms[0]!.emit(RoomEvent.Disconnected, reason);
+
+    expect(store.getState()).toMatchObject({ status: 'idle', error, errorChannelId: 'c1' });
+  });
+
+  it('does not show a short signal-only reconnect', async () => {
+    const { store, rooms } = setup();
+    await store.getState().join('acme', 'c1');
+
+    rooms[0]!.emit(RoomEvent.ConnectionStateChanged, ConnectionState.SignalReconnecting);
+
+    expect(store.getState().status).toBe('connected');
   });
 
   it('drops a join that a leave overtook while the token was on its way', async () => {
@@ -346,5 +486,211 @@ describe('voice room store', () => {
 
     expect(rooms[0]!.startAudio).toHaveBeenCalled();
     expect(store.getState().audioBlocked).toBe(true);
+  });
+
+  describe('screen sharing (UL-446)', () => {
+    const denied = (message: string) => new DOMException(message, 'NotAllowedError');
+
+    it('publishes the chosen screen with its sound and stops it on the second click', async () => {
+      const { store, rooms } = setup();
+      await store.getState().join('acme', 'c1');
+      const participant = rooms[0]!.localParticipant;
+
+      await store.getState().toggleScreenShare();
+      expect(participant.createScreenTracks).toHaveBeenCalledWith({
+        audio: true,
+        selfBrowserSurface: 'exclude',
+        systemAudio: 'exclude',
+      });
+      expect(participant.publishTrack).toHaveBeenCalledWith(
+        expect.objectContaining({ source: Track.Source.ScreenShare }),
+      );
+      expect(store.getState()).toMatchObject({ screenSharing: true, screenPending: false });
+
+      await store.getState().toggleScreenShare();
+      expect(participant.setScreenShareEnabled).toHaveBeenCalledWith(false);
+      expect(store.getState().screenSharing).toBe(false);
+    });
+
+    it('leaves no sharing state when the picker is cancelled', async () => {
+      const { store } = setup({}, (room) => {
+        room.localParticipant.createScreenTracks.mockRejectedValueOnce(denied('Permission denied'));
+      });
+      await store.getState().join('acme', 'c1');
+
+      await store.getState().toggleScreenShare();
+
+      expect(store.getState()).toMatchObject({
+        screenSharing: false,
+        screenPending: false,
+        error: null,
+      });
+    });
+
+    it.each([
+      ['an OS-level denial', denied('Permission denied by system')],
+      ['a capture that could not start', new DOMException('Could not start', 'AbortError')],
+      ['a browser without screen capture', new Error('getDisplayMedia not supported')],
+    ])('reports %s, and clears it on the next success', async (_case, failure) => {
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.createScreenTracks.mockRejectedValueOnce(failure);
+      });
+      await store.getState().join('acme', 'c1');
+
+      await store.getState().toggleScreenShare();
+      expect(store.getState()).toMatchObject({
+        screenSharing: false,
+        error: 'screenFailed',
+        errorChannelId: 'c1',
+      });
+
+      await store.getState().toggleScreenShare();
+      expect(rooms[0]!.localParticipant.isScreenShareEnabled).toBe(true);
+      expect(store.getState()).toMatchObject({ screenSharing: true, error: null });
+    });
+
+    it('keeps a microphone error over a failed share', async () => {
+      const { store } = setup(
+        { createMicTrack: () => Promise.reject(denied('Permission denied')) },
+        (room) => {
+          room.localParticipant.createScreenTracks.mockRejectedValueOnce(new Error('no capture'));
+        },
+      );
+      await store.getState().join('acme', 'c1');
+      expect(store.getState().error).toBe('micDenied');
+
+      await store.getState().toggleScreenShare();
+
+      expect(store.getState().error).toBe('micDenied');
+    });
+
+    it('keeps a screen error when the microphone is toggled', async () => {
+      const { store } = setup({}, (room) => {
+        room.localParticipant.createScreenTracks.mockRejectedValueOnce(new Error('no capture'));
+      });
+      await store.getState().join('acme', 'c1');
+      await store.getState().toggleScreenShare();
+
+      await store.getState().toggleMic();
+
+      expect(store.getState().error).toBe('screenFailed');
+    });
+
+    it('ignores a second click while the picker is open', async () => {
+      let choose: () => void = () => {};
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.createScreenTracks.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              choose = () => {
+                resolve([fakeScreenTrack(Track.Source.ScreenShare)]);
+              };
+            }),
+        );
+      });
+      await store.getState().join('acme', 'c1');
+
+      const first = store.getState().toggleScreenShare();
+      expect(store.getState().screenPending).toBe(true);
+      await store.getState().toggleScreenShare();
+      choose();
+      await first;
+
+      expect(rooms[0]!.localParticipant.createScreenTracks).toHaveBeenCalledTimes(1);
+      expect(store.getState()).toMatchObject({ screenSharing: true, screenPending: false });
+    });
+
+    it('stops a capture chosen after Leave instead of publishing it', async () => {
+      let choose: () => void = () => {};
+      const screen = fakeScreenTrack(Track.Source.ScreenShare);
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.createScreenTracks.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              choose = () => {
+                resolve([screen]);
+              };
+            }),
+        );
+      });
+      await store.getState().join('acme', 'c1');
+
+      const sharing = store.getState().toggleScreenShare();
+      await store.getState().leave();
+      choose();
+      await sharing;
+
+      expect(screen.stop).toHaveBeenCalled();
+      expect(rooms[0]!.localParticipant.publishTrack).not.toHaveBeenCalledWith(screen);
+      expect(store.getState()).toMatchObject({ status: 'idle', screenSharing: false });
+    });
+
+    it('does not publish a capture the browser already stopped', async () => {
+      const ended = fakeScreenTrack(Track.Source.ScreenShare, 'ended');
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.createScreenTracks.mockResolvedValueOnce([ended]);
+      });
+      await store.getState().join('acme', 'c1');
+
+      await store.getState().toggleScreenShare();
+
+      expect(ended.stop).toHaveBeenCalled();
+      expect(rooms[0]!.localParticipant.publishTrack).not.toHaveBeenCalledWith(ended);
+      expect(store.getState().screenSharing).toBe(false);
+    });
+
+    it('stops the capture and reports it when publishing fails', async () => {
+      const screen = fakeScreenTrack(Track.Source.ScreenShare);
+      const sound = fakeScreenTrack(Track.Source.ScreenShareAudio);
+      const { store, rooms } = setup({}, (room) => {
+        room.localParticipant.createScreenTracks.mockResolvedValueOnce([screen, sound]);
+      });
+      await store.getState().join('acme', 'c1');
+      rooms[0]!.localParticipant.publishTrack.mockImplementation((track) => {
+        if (track === sound) return Promise.reject(new Error('publish timed out'));
+        rooms[0]!.localParticipant.isScreenShareEnabled = true;
+        return Promise.resolve({});
+      });
+
+      await store.getState().toggleScreenShare();
+
+      expect(rooms[0]!.localParticipant.unpublishTrack).toHaveBeenCalledWith(screen);
+      expect(screen.stop).toHaveBeenCalled();
+      expect(sound.stop).toHaveBeenCalled();
+      expect(store.getState()).toMatchObject({ screenSharing: false, error: 'screenFailed' });
+    });
+
+    it("follows the room when the browser's Stop sharing ends the share", async () => {
+      const { store, rooms } = setup();
+      await store.getState().join('acme', 'c1');
+
+      // Published from elsewhere (e.g. a republish after a full reconnect).
+      rooms[0]!.localParticipant.isScreenShareEnabled = true;
+      rooms[0]!.emit(RoomEvent.LocalTrackPublished, { source: Track.Source.ScreenShare });
+      expect(store.getState().screenSharing).toBe(true);
+
+      // The SDK unpublishes the ended track itself and emits LocalTrackUnpublished.
+      rooms[0]!.localParticipant.isScreenShareEnabled = false;
+      rooms[0]!.emit(RoomEvent.LocalTrackUnpublished, { source: Track.Source.ScreenShare });
+      expect(store.getState().screenSharing).toBe(false);
+    });
+
+    it('does nothing outside a call', async () => {
+      const { store } = setup();
+
+      await store.getState().toggleScreenShare();
+
+      expect(store.getState()).toMatchObject({ screenSharing: false, screenPending: false });
+    });
+
+    it('drops the sharing state on leave', async () => {
+      const { store } = setup();
+      await store.getState().join('acme', 'c1');
+      await store.getState().toggleScreenShare();
+
+      await store.getState().leave();
+
+      expect(store.getState().screenSharing).toBe(false);
+    });
   });
 });
