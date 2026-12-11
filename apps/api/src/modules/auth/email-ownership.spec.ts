@@ -63,6 +63,7 @@ describe('claimEmailOwnership', () => {
         totpSecretEncrypted: null,
         totpEnabledAt: null,
         totpLastStep: null,
+        totpGeneration: { increment: 1 },
       },
     });
     expect(backupCodeDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId } });

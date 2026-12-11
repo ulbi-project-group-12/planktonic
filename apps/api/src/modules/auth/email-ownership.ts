@@ -37,6 +37,7 @@ export async function claimEmailOwnership(
       totpSecretEncrypted: null,
       totpEnabledAt: null,
       totpLastStep: null,
+      totpGeneration: { increment: 1 },
     },
   });
   if (firstProof.count === 0) return false;

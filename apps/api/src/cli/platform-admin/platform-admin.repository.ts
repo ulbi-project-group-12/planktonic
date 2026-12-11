@@ -92,7 +92,12 @@ export class PlatformAdminRepository {
   async resetTwoFactor(tx: Tx, userId: string): Promise<{ backupCodes: number }> {
     await tx.user.update({
       where: { id: userId },
-      data: { totpSecretEncrypted: null, totpEnabledAt: null, totpLastStep: null },
+      data: {
+        totpSecretEncrypted: null,
+        totpEnabledAt: null,
+        totpLastStep: null,
+        totpGeneration: { increment: 1 },
+      },
     });
     const { count } = await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
     await tx.twoFactorLoginChallenge.deleteMany({ where: { userId, consumedAt: null } });
