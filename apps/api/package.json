@@ -28,7 +28,8 @@
     "db:seed:long-history": "tsx prisma/seed-long-channel.ts",
     "db:backfill:body-text": "tsx prisma/backfill-body-text.ts",
     "db:seed:search-load": "tsx prisma/seed-search-load.ts",
-    "search:measure": "tsx prisma/measure-search.ts"
+    "search:measure": "tsx prisma/measure-search.ts",
+    "webhook:send": "node --env-file-if-exists=../../.env test/fixtures/github-webhooks/send.ts"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
@@ -42,6 +43,7 @@
     "@nestjs/swagger": "catalog:",
     "@nestjs/terminus": "catalog:",
     "@nestjs/websockets": "catalog:",
+    "@octokit/app": "catalog:",
     "@prisma/adapter-pg": "catalog:",
     "@prisma/client": "catalog:",
     "@sentry/nestjs": "catalog:",

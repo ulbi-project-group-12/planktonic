@@ -1,0 +1,59 @@
+// The GitHub events the integration handles (architecture §8 "Events") and the extension point
+// for their handlers (UL-319). A delivery whose event or action is not listed here is IGNORED.
+import { type CustomDecorator, SetMetadata } from '@nestjs/common';
+import type { StoredDelivery } from './github-delivery.repository.js';
+
+/**
+ * Event → the actions handled. `closed` with `merged: true` means merged; `installation` and
+ * `installation_repositories` drive the automatic disconnect.
+ */
+export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> = {
+  pull_request: [
+    'opened',
+    'reopened',
+    'edited',
+    'ready_for_review',
+    'converted_to_draft',
+    'synchronize',
+    'review_requested',
+    'closed',
+  ],
+  pull_request_review: ['submitted'],
+  check_suite: ['completed'],
+  installation: ['created', 'deleted', 'suspend', 'unsuspend'],
+  installation_repositories: ['added', 'removed'],
+};
+
+/** Whether §8 lists this event and action. */
+export function isHandledGithubEvent(event: string, action: string | null): boolean {
+  const actions = HANDLED_GITHUB_EVENTS[event];
+  return actions !== undefined && action !== null && actions.includes(action);
+}
+
+/** What a handler gets: the stored delivery, its payload already parsed. */
+export type GithubDelivery = StoredDelivery;
+
+/**
+ * A handler of one event (UL-322 and later). It is a provider of a module the worker imports,
+ * marked with `@HandlesGithubEvent`; the worker finds it by that mark, so adding one never
+ * touches the processor. Throwing retries the delivery (5 attempts, growing pauses); throwing
+ * BullMQ's `UnrecoverableError` fails it at once. A handler must be safe to run twice for one
+ * delivery: a retry after a partial success runs it again.
+ */
+export interface GithubEventHandler {
+  handle(delivery: GithubDelivery): Promise<void>;
+}
+
+export const GITHUB_EVENT_HANDLER = 'github:event-handler';
+
+export interface GithubEventHandlerTarget {
+  event: string;
+  /** The actions handled; all of the event's listed actions when omitted. */
+  actions?: readonly string[];
+}
+
+/** Marks a `GithubEventHandler` provider as the handler of `event` (and some of its actions). */
+export function HandlesGithubEvent(event: string, actions?: readonly string[]): CustomDecorator {
+  const target: GithubEventHandlerTarget = actions === undefined ? { event } : { event, actions };
+  return SetMetadata(GITHUB_EVENT_HANDLER, target);
+}
