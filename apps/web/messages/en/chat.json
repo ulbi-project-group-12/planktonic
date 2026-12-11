@@ -43,6 +43,7 @@
     },
     "failure": {
       "unknown": "something went wrong",
+      "interrupted": "the page was closed before the server answered",
       "offline": "you are offline",
       "network": "no connection to the server",
       "timeout": "the server didn't answer in time",
@@ -73,7 +74,11 @@
     "code": "Code",
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
-    "tooLong": "Shorten the message to {max} characters"
+    "tooLong": "Shorten the message to {max} characters",
+    "mentions": {
+      "list": "People to mention",
+      "here": "Everyone in this channel"
+    }
   },
   "editor": {
     "label": "Edit message",

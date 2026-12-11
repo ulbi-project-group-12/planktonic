@@ -6,6 +6,7 @@ import type { WorkspaceRepository } from './workspace.repository.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { WorkspaceService } from './workspace.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { settingsStub } from '../../core/settings/settings.testing.js';
 
 const input = CreateWorkspaceRequestSchema.parse({ name: 'My team', slug: 'my-team' });
 const userId = 'user-id';
@@ -59,6 +60,7 @@ function setup() {
       listAllReadableChannelIds,
     } as unknown as AccessService,
     { publish, publishToChannel } as unknown as RealtimePublisher,
+    settingsStub(),
   );
   return {
     service,

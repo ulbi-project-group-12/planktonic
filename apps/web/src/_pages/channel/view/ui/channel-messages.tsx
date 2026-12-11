@@ -17,7 +17,7 @@ import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
-import { Button, Spinner, Typography } from '@/shared/ui';
+import { Button, MentionsProvider, Spinner, Typography, type MentionDirectory } from '@/shared/ui';
 import { getNewMessagesStore } from '../model/new-messages';
 import { useMessageEditing } from '../model/message-editing';
 import {
@@ -37,7 +37,11 @@ import {
   nextOutgoingHistory,
   type OutgoingHistory,
 } from '../model/outgoing-messages';
-import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
+import {
+  retryPendingChannelSend,
+  useOutbox,
+  usePendingChannelSends,
+} from '../model/composer-drafts';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
@@ -203,6 +207,8 @@ export function ChannelMessages({
   const firstLoadFailed = !messages.data && (firstLoadStalled || stalledIn === channelId);
   const viewingHistory = messages.data?.isViewingHistory ?? false;
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
+  // Unsent messages a closed page left behind come back with Retry (UL-194).
+  useOutbox(channelId, currentUserId, confirmed);
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
@@ -406,6 +412,13 @@ export function ChannelMessages({
     [members.data],
   );
   const ownName = me.data?.name ?? t('unknownAuthor');
+  // Mentions in the feed (UL-253) show the name a user has now; the body keeps only the id.
+  const mentionDirectory = useMemo<MentionDirectory>(() => {
+    const names = new Map(
+      (members.data ?? []).map((member) => [member.userId.toLowerCase(), member.name]),
+    );
+    return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
+  }, [members.data, currentUserId]);
 
   // The clicked row button is about to disappear (the row turns pending or leaves the feed).
   const focusComposer = () => {
@@ -693,12 +706,12 @@ export function ChannelMessages({
   );
 
   const withStatus = (feed: ReactNode) => (
-    <>
+    <MentionsProvider value={mentionDirectory}>
       {statusRegion}
       {feedStatusRegion}
       {feed}
       {dialogs}
-    </>
+    </MentionsProvider>
   );
 
   // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls

@@ -1,0 +1,16 @@
+// System settings (UL-545, ADR-0007 §5): only the overrides an admin made through the admin API.
+// The registry in code (src/core/settings/settings.registry.ts) holds every key, its schema and
+// its default; the value of a key is env → this table → the default. Secrets never come here.
+
+model SystemSetting {
+  /// A registry key, e.g. `access.registration_mode`.
+  key       String   @id
+  value     Json
+  /// Bumped on every write: the `settings:changed` message carries it, and a reader skips older.
+  version   Int      @default(1)
+  /// The admin who wrote it; no foreign key, like audit_log: the setting outlives its author.
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("system_settings")
+}
