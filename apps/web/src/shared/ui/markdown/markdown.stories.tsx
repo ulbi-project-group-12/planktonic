@@ -118,3 +118,26 @@ export const LongCodeBlock: Story = {
     content: longCodeSample,
   },
 };
+
+const taskMentionSample = [
+  'Took WEB-123, the fix for WEB-7 goes after it.',
+  '',
+  '- Stays text: API-12 (another project), XWEB-1, web-1, WEB-012',
+  '- Stays code: `WEB-123` and a [link labelled WEB-5](https://example.com)',
+  '',
+  '```',
+  'git checkout -b feat/WEB-123',
+  '```',
+].join('\n');
+
+/** Keys of the channel project become links to the task card (UL-290); the rest stays as is. */
+export const TaskMentions: Story = {
+  args: {
+    content: taskMentionSample,
+    softBreaks: true,
+    taskMentions: {
+      projectKey: 'WEB',
+      taskHref: (taskKey) => `/workspaces/acme/projects/WEB/tasks/${taskKey}`,
+    },
+  },
+};
