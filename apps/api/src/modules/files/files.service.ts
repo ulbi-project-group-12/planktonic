@@ -5,11 +5,13 @@ import {
   FILE_MAX_SIZE_BYTES,
   FILE_UPLOAD_URL_TTL_SECONDS,
   type FileResponse,
+  isAllowedFileType,
   type UploadUrlResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { StorageService } from '../../core/storage/storage.service.js';
+import { canonicalType, SNIFF_BYTES, sniffFileType } from './file-sniffer.js';
 import { type FileRow, FilesRepository } from './files.repository.js';
 
 function toResponse(row: FileRow): FileResponse {
@@ -45,7 +47,8 @@ function tooLarge() {
  * Where a client can lie, and what holds:
  * - the size: declared ≤ 25 MiB on `upload-url`, signed into the PUT as Content-Length (the store
  *   refuses another length), and checked again on `complete` with HeadObject;
- * - the type: signed as Content-Type, but only the client's claim (UL-262 reads the bytes);
+ * - the type: only allowed types get a link, and `complete` reads the magic bytes (UL-262): the
+ *   row then holds the type the server found, not the one the browser sent;
  * - the key: made here, so a client cannot write over another object;
  * - someone else's file id: `complete` answers 404 to anyone but the uploader.
  */
@@ -69,6 +72,8 @@ export class FilesService {
       throw apiError(403, 'file.upload_forbidden');
     }
     if (body.size > FILE_MAX_SIZE_BYTES) throw tooLarge();
+    const mime = canonicalType(body.mime);
+    if (!isAllowedFileType(mime)) throw apiError(415, 'file.type_not_allowed');
 
     const id = await this.repository.nextId();
     const row = await this.repository.create({
@@ -79,7 +84,7 @@ export class FilesService {
       storageKey: storageKeyOf(channel.workspaceId, channel.id, id),
       name: body.name,
       size: body.size,
-      mime: body.mime,
+      mime,
     });
     const expiresAt = new Date(Date.now() + FILE_UPLOAD_URL_TTL_SECONDS * 1000);
     const uploadUrl = await this.storage.presignPut({
@@ -98,7 +103,8 @@ export class FilesService {
 
   /**
    * Checks the stored object and settles the file: READY when it has the declared size within the
-   * limit, REJECTED otherwise (413 over the limit, 409 another size). Only the uploader may
+   * limit and content of the declared type, REJECTED otherwise (413 over the limit, 409 another
+   * size, 415 other content). A rejected object stays in the bucket until the cleanup job. Only the uploader may
    * complete; anyone else gets 404. Idempotent: a READY file is returned again.
    */
   async complete(userId: string, fileId: string): Promise<FileResponse> {
@@ -123,7 +129,16 @@ export class FilesService {
       throw head.size > FILE_MAX_SIZE_BYTES ? tooLarge() : apiError(409, 'file.size_mismatch');
     }
 
-    const settled = await this.repository.settle(file.id, 'READY', head.size);
+    const detected = await sniffFileType(
+      await this.storage.readStart(file.storageKey, SNIFF_BYTES),
+      file.mime,
+    );
+    if (detected === null) {
+      await this.repository.settle(file.id, 'REJECTED', head.size);
+      throw apiError(415, 'file.type_mismatch');
+    }
+
+    const settled = await this.repository.settle(file.id, 'READY', head.size, detected);
     if (!settled) throw apiError(404, 'file.not_found');
     if (settled.status === 'REJECTED') throw apiError(409, 'file.rejected');
     return toResponse(settled);
