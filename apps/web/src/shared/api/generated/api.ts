@@ -27,6 +27,14 @@ import type {
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
   AuthCompleteGithubLinkBody,
+  AuthCompleteGithubNative200,
+  AuthCompleteGithubNative400,
+  AuthCompleteGithubNative401,
+  AuthCompleteGithubNative403,
+  AuthCompleteGithubNative429,
+  AuthCompleteGithubNative502,
+  AuthCompleteGithubNative503,
+  AuthCompleteGithubNativeBody,
   AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
   AuthConfirmEmailVerification409,
@@ -81,6 +89,11 @@ import type {
   AuthStartGithubLink400,
   AuthStartGithubLink429,
   AuthStartGithubLink503,
+  AuthStartGithubNative200,
+  AuthStartGithubNative400,
+  AuthStartGithubNative429,
+  AuthStartGithubNative503,
+  AuthStartGithubNativeBody,
   AuthTwoFactorDisable200,
   AuthTwoFactorDisable400,
   AuthTwoFactorDisable401,
@@ -2794,6 +2807,255 @@ export const useAuthGithubComplete = <
   TContext
 > => {
   return useMutation(getAuthGithubCompleteMutationOptions(options), queryClient);
+};
+
+export const getAuthStartGithubNativeUrl = () => {
+  return `/api/auth/github/native/start`;
+};
+
+/**
+ * Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+ * @summary Start sign-in with GitHub from a native app
+ */
+export const authStartGithubNative = async (
+  authStartGithubNativeBody: AuthStartGithubNativeBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthStartGithubNative200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthStartGithubNative200>(getAuthStartGithubNativeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authStartGithubNativeBody),
+  });
+};
+
+export const getAuthStartGithubNativeMutationKey = () => ['authStartGithubNative'] as const;
+
+export const getAuthStartGithubNativeMutationOptions = <
+  TError = ErrorType<
+    AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authStartGithubNative>>,
+    TError,
+    AuthStartGithubNativeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authStartGithubNative>>,
+  TError,
+  AuthStartGithubNativeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthStartGithubNativeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authStartGithubNative>>,
+    AuthStartGithubNativeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authStartGithubNative(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthStartGithubNativeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authStartGithubNative>>
+>;
+export type AuthStartGithubNativeMutationBody = AuthStartGithubNativeBody;
+export type AuthStartGithubNativeMutationError = ErrorType<
+  AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
+>;
+export type AuthStartGithubNativeMutationVariables = { data: AuthStartGithubNativeBody };
+
+/**
+ * Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+ * @summary Start sign-in with GitHub from a native app
+ */
+export const useAuthStartGithubNative = <
+  TError = ErrorType<
+    AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authStartGithubNative>>,
+      TError,
+      AuthStartGithubNativeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authStartGithubNative>>,
+  TError,
+  AuthStartGithubNativeMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthStartGithubNativeMutationOptions(options), queryClient);
+};
+
+export const getAuthCompleteGithubNativeUrl = () => {
+  return `/api/auth/github/native/complete`;
+};
+
+/**
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * @summary Finish sign-in with GitHub in a native app
+ */
+export const authCompleteGithubNative = async (
+  authCompleteGithubNativeBody: AuthCompleteGithubNativeBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthCompleteGithubNative200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthCompleteGithubNative200>(getAuthCompleteGithubNativeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authCompleteGithubNativeBody),
+  });
+};
+
+export const getAuthCompleteGithubNativeMutationKey = () => ['authCompleteGithubNative'] as const;
+
+export const getAuthCompleteGithubNativeMutationOptions = <
+  TError = ErrorType<
+    | AuthCompleteGithubNative400
+    | AuthCompleteGithubNative401
+    | AuthCompleteGithubNative403
+    | AuthCompleteGithubNative429
+    | AuthCompleteGithubNative502
+    | AuthCompleteGithubNative503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authCompleteGithubNative>>,
+    TError,
+    AuthCompleteGithubNativeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authCompleteGithubNative>>,
+  TError,
+  AuthCompleteGithubNativeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthCompleteGithubNativeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authCompleteGithubNative>>,
+    AuthCompleteGithubNativeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authCompleteGithubNative(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthCompleteGithubNativeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authCompleteGithubNative>>
+>;
+export type AuthCompleteGithubNativeMutationBody = AuthCompleteGithubNativeBody;
+export type AuthCompleteGithubNativeMutationError = ErrorType<
+  | AuthCompleteGithubNative400
+  | AuthCompleteGithubNative401
+  | AuthCompleteGithubNative403
+  | AuthCompleteGithubNative429
+  | AuthCompleteGithubNative502
+  | AuthCompleteGithubNative503
+>;
+export type AuthCompleteGithubNativeMutationVariables = { data: AuthCompleteGithubNativeBody };
+
+/**
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * @summary Finish sign-in with GitHub in a native app
+ */
+export const useAuthCompleteGithubNative = <
+  TError = ErrorType<
+    | AuthCompleteGithubNative400
+    | AuthCompleteGithubNative401
+    | AuthCompleteGithubNative403
+    | AuthCompleteGithubNative429
+    | AuthCompleteGithubNative502
+    | AuthCompleteGithubNative503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authCompleteGithubNative>>,
+      TError,
+      AuthCompleteGithubNativeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authCompleteGithubNative>>,
+  TError,
+  AuthCompleteGithubNativeMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthCompleteGithubNativeMutationOptions(options), queryClient);
 };
 
 export const getAuthStartGithubLinkUrl = () => {
