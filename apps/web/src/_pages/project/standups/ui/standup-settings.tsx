@@ -26,7 +26,7 @@ import {
   useApiErrorText,
 } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { getBrowserTimeZone, observesDaylightSaving, TIMEZONE_OPTIONS } from '@/shared/lib';
+import { getBrowserTimeZone, observesDaylightSaving, TIMEZONE_OPTIONS } from '@/shared/i18n';
 import {
   Alert,
   Button,

@@ -91,7 +91,14 @@ async function setup(): Promise<ThreadsService> {
       { provide: ThreadsRepository, useValue: { createReply, findRoot, findReplies } },
       {
         provide: MessagesRepository,
-        useValue: { findByKey, findRecentRepliers, update, delete: remove },
+        useValue: {
+          findByKey,
+          findRecentRepliers,
+          update,
+          delete: remove,
+          // The root is presented like a feed message, with its files (UL-263): none here.
+          findAttachments: vi.fn().mockResolvedValue([]),
+        },
       },
       {
         provide: AccessService,

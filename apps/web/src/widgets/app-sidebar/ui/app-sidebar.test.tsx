@@ -71,6 +71,45 @@ describe('AppSidebar', () => {
     expect(link).toHaveAttribute('aria-current', 'page');
   });
 
+  it('shows whether the direct-message peer is online (UL-239)', async () => {
+    const online = '019a8f00-0000-7000-8000-000000000006';
+    const offline = '019a8f00-0000-7000-8000-000000000007';
+    params = { workspaceSlug: 'nav-team' };
+    pathname = '/workspaces/nav-team';
+    server.use(
+      http.get('*/api/workspaces/nav-team/direct-messages', () =>
+        HttpResponse.json([
+          {
+            channelId: '019a8f00-0000-7000-8000-000000000008',
+            peer: { userId: online, name: 'Maria', active: true },
+            lastReadSeq: '0',
+            unreadCount: 0,
+            mentionCount: 0,
+          },
+          {
+            channelId: '019a8f00-0000-7000-8000-000000000009',
+            peer: { userId: offline, name: 'Boris', active: true },
+            lastReadSeq: '0',
+            unreadCount: 0,
+            mentionCount: 0,
+          },
+        ]),
+      ),
+      http.get('*/api/workspaces/nav-team/presence', () =>
+        HttpResponse.json({ onlineUserIds: [online] }),
+      ),
+    );
+    renderRu(<AppSidebar />);
+
+    const section = screen.getByRole('region', { name: 'Личные сообщения' });
+    const dot = (name: string) =>
+      within(section).getByRole('link', { name }).querySelector('[data-slot="avatar-presence"]');
+    await waitFor(() => {
+      expect(dot('Maria')).toHaveAttribute('title', 'В сети');
+    });
+    expect(dot('Boris')).toHaveAttribute('title', 'Не в сети');
+  });
+
   it('links to a group by the other participants’ names in the direct messages section', async () => {
     const channelId = '019a8f00-0000-7000-8000-000000000004';
     params = { workspaceSlug: 'nav-team' };

@@ -19,6 +19,18 @@ const StateDataSchema = z.object({
 export type GithubOAuthStateData = z.infer<typeof StateDataSchema>;
 
 /**
+ * A native app's flow (UL-495) until its completion: the S256 challenge the app sent (its verifier
+ * must hash to it) and the language a new account gets. No nonce: the app holds the verifier, and
+ * that is the binding — a code and state injected into another app fail on its verifier.
+ */
+const NativeStateDataSchema = z.object({
+  challenge: z.string().min(1),
+  locale: Locale,
+});
+
+export type GithubNativeStateData = z.infer<typeof NativeStateDataSchema>;
+
+/**
  * The sign-in waiting for the web app to spend it: who the session is for, where to return,
  * and the browser binding of the flow (state keys the nonce cookie, nonce is the secret the
  * cookie must carry) — the ticket alone must not sign a different browser in.
@@ -50,7 +62,7 @@ const LinkTicketDataSchema = z.object({
 
 export type LinkTicketData = z.infer<typeof LinkTicketDataSchema>;
 
-type KeyPrefix = 'state' | 'signin-ticket' | 'link-ticket';
+type KeyPrefix = 'state' | 'native-state' | 'signin-ticket' | 'link-ticket';
 
 /** The two Redis commands this store needs, in the exact narrow shape its tests can fake safely. */
 export interface GithubOAuthRedis {
@@ -75,6 +87,14 @@ export class GithubOAuthStore {
 
   takeState(state: string): Promise<GithubOAuthStateData | null> {
     return this.take('state', state, StateDataSchema);
+  }
+
+  saveNativeState(state: string, data: GithubNativeStateData, ttlMs: number): Promise<unknown> {
+    return this.save('native-state', state, data, ttlMs);
+  }
+
+  takeNativeState(state: string): Promise<GithubNativeStateData | null> {
+    return this.take('native-state', state, NativeStateDataSchema);
   }
 
   saveSigninTicket(ticket: string, data: SigninTicketData, ttlMs: number): Promise<unknown> {

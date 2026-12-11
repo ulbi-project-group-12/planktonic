@@ -39,8 +39,17 @@ export const routes = {
   // Public
   home: () => '/',
   prototype: () => '/prototype',
-  /** Outside the shell, but behind the login: only a signed-in user accepts an invite. */
-  invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
+  /**
+   * Outside the shell, but behind the login: only a signed-in user accepts an invite. The page
+   * itself carries no token: the invite layout keeps it in local storage (UL-477), so this bare
+   * address is what `next` and every sign-in path return to.
+   */
+  invite: () => '/invite',
+  /**
+   * The link to share: the token in the fragment, which no browser sends to a server, so it
+   * reaches no proxy or api log (UL-477). Only ever copied, never navigated to by the app.
+   */
+  inviteLink: (token: string) => `/invite#${encodeURIComponent(token)}`,
   channelInvite: (slug: string, channelId: string, inviteId: string) =>
     `/channel-invite/${encodeURIComponent(slug)}/${encodeURIComponent(channelId)}/${encodeURIComponent(inviteId)}`,
   /**
@@ -91,6 +100,12 @@ export const routes = {
   workspace: (slug: string) => ws(slug),
   workspaceMembers: (slug: string) => `${ws(slug)}/members`,
   workspaceSettings: (slug: string) => `${ws(slug)}/settings`,
+  /** Message search of the workspace (UL-381); the query lives in the URL so it can be shared. */
+  workspaceSearch: (
+    slug: string,
+    q?: string,
+    filters: Readonly<Record<string, string | undefined>> = {},
+  ) => withQuery(`${ws(slug)}/search`, { q, ...filters }),
 
   // Projects
   projectCreate: (slug: string) => `${ws(slug)}/projects/create`,
@@ -99,13 +114,20 @@ export const routes = {
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
   projectTasks: (slug: string, key: string) => `${project(slug, key)}/tasks`,
   projectStandups: (slug: string, key: string) => `${project(slug, key)}/standups`,
+  projectDecisions: (slug: string, key: string) => `${project(slug, key)}/decisions`,
   task: (slug: string, key: string, taskKey: string) => `${project(slug, key)}/tasks/${taskKey}`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.
   channelCreate: (slug: string, key: string) => `${project(slug, key)}/channels/create`,
-  channel: (slug: string, channelId: string, opts?: { message?: string; thread?: string }) =>
+  /** `aroundSeq` opens the channel on that message, highlighted (a search hit, UL-366). */
+  channel: (
+    slug: string,
+    channelId: string,
+    opts?: { message?: string; thread?: string; aroundSeq?: string },
+  ) =>
     withQuery(`${ws(slug)}/channels/${channelId}`, {
       message: opts?.message,
       thread: opts?.thread,
+      aroundSeq: opts?.aroundSeq,
     }),
 } as const;

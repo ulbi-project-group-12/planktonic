@@ -7,6 +7,13 @@ describe('routes', () => {
     expect(routes.workspaceCreate()).toBe('/workspaces/create');
   });
 
+  it('keeps the search query in the address', () => {
+    expect(routes.workspaceSearch('my-team')).toBe('/workspaces/my-team/search');
+    const address = routes.workspaceSearch('my-team', 'деплой "v2" & co');
+    expect(address.startsWith('/workspaces/my-team/search?')).toBe(true);
+    expect(new URL(address, 'https://x.invalid').searchParams.get('q')).toBe('деплой "v2" & co');
+  });
+
   it('builds project addresses by key', () => {
     expect(routes.project('my-team', 'WEB')).toBe('/workspaces/my-team/projects/WEB');
     expect(routes.projectMembers('my-team', 'WEB')).toBe(
@@ -30,9 +37,15 @@ describe('routes', () => {
     expect(routes.securitySettings()).toBe('/settings/security');
   });
 
-  it('builds the invite address from the token', () => {
-    expect(routes.invite('abc123')).toBe('/invite/abc123');
-    expect(routes.invite('a/b+c')).toBe('/invite/a%2Fb%2Bc');
+  it('keeps the invite token out of every address a server sees (UL-477)', () => {
+    // The page and every `next` back to it carry no token.
+    expect(routes.invite()).toBe('/invite');
+    expect(routes.login(routes.invite())).toBe('/login?next=%2Finvite');
+    expect(routes.githubSignIn(routes.invite())).toBe('/api/auth/github?next=%2Finvite');
+    // The shared link holds it in the fragment, which a browser never sends.
+    expect(routes.inviteLink('abc123')).toBe('/invite#abc123');
+    expect(routes.inviteLink('a/b+c')).toBe('/invite#a%2Fb%2Bc');
+    expect(new URL(routes.inviteLink('abc123'), 'https://app.example').pathname).toBe('/invite');
   });
 
   it('adds the token to email links only when it is given', () => {
@@ -45,6 +58,7 @@ describe('routes', () => {
     const base = '/workspaces/my-team/channels/c1';
     expect(routes.channel('my-team', 'c1')).toBe(base);
     expect(routes.channel('my-team', 'c1', { message: 'm1' })).toBe(`${base}?message=m1`);
+    expect(routes.channel('my-team', 'c1', { aroundSeq: '42' })).toBe(`${base}?aroundSeq=42`);
     expect(routes.channel('my-team', 'c1', { thread: 't1' })).toBe(`${base}?thread=t1`);
     expect(routes.channel('my-team', 'c1', { message: 'm1', thread: 't1' })).toBe(
       `${base}?message=m1&thread=t1`,

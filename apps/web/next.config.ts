@@ -22,6 +22,20 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Socket.IO uses /socket.io/ with a trailing slash; dev rewrites must see that exact path.
   skipTrailingSlashRedirect: process.env.NODE_ENV !== 'production',
+  // The service worker (UL-360): never served from a cache, so a new version reaches every
+  // browser on its next visit, and limited to same-origin scripts.
+  headers() {
+    return Promise.resolve([
+      {
+        source: '/sw.js',
+        headers: [
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'" },
+        ],
+      },
+    ]);
+  },
   rewrites() {
     if (process.env.NODE_ENV === 'production') return [];
     // An empty API_PORT means the default, as in the api's own config.
