@@ -4,7 +4,9 @@ import {
   DisconnectReason,
   MediaDeviceFailure,
   type LocalAudioTrack,
+  type LocalTrack,
   type RemoteTrack,
+  type ScreenShareCaptureOptions,
   Room,
   RoomEvent,
   Track,
@@ -41,6 +43,8 @@ export type VoiceStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting';
  * - The call ended: `removed` (taken out of the room, e.g. removed from the channel, UL-442),
  *   `roomClosed` (the room was deleted), `duplicate` (the same account joined from another tab
  *   or device), `dropped` (the connection was lost and LiveKit could not get it back).
+ * - `screenFailed`: screen sharing could not start for a reason other than the user cancelling
+ *   the picker (UL-446); the call goes on.
  */
 export type VoiceError =
   | 'noAccess'
@@ -54,7 +58,8 @@ export type VoiceError =
   | 'removed'
   | 'roomClosed'
   | 'duplicate'
-  | 'dropped';
+  | 'dropped'
+  | 'screenFailed';
 
 /** Errors that leave the user in the room without a microphone. */
 export const MIC_ERRORS: readonly VoiceError[] = [
@@ -81,6 +86,13 @@ export interface VoiceRoomState {
    * (UL-444): the store keeps only what the room does not know. Null unless connected.
    */
   room: Room | null;
+  /**
+   * Whether we share our screen (UL-446). Read from the room's local participant on every
+   * publish and unpublish, so the browser's own "Stop sharing" resets it like our button does.
+   */
+  screenSharing: boolean;
+  /** A share is starting or stopping (the picker is open): the button waits. */
+  screenPending: boolean;
 }
 
 export interface VoiceRoomActions {
@@ -92,6 +104,8 @@ export interface VoiceRoomActions {
   toggleMic: () => Promise<void>;
   /** Asks for the microphone again after a failure. Call it from a click handler. */
   retryMic: () => Promise<void>;
+  /** Starts or stops sharing the screen. Start it from a click handler (the browser asks). */
+  toggleScreenShare: () => Promise<void>;
   /** Resumes audio playback the browser blocked. Call it from a click handler only. */
   startAudio: () => Promise<void>;
   clearError: () => void;
@@ -117,7 +131,40 @@ const idleState: VoiceRoomState = {
   error: null,
   errorChannelId: null,
   room: null,
+  screenSharing: false,
+  screenPending: false,
 };
+
+/**
+ * The user closed the screen picker without choosing: not an error. Browsers reject a cancel and
+ * an OS-level denial (macOS Screen Recording off: "Permission denied by system") with the same
+ * `NotAllowedError`; only the message tells them apart, and the denial must reach the user.
+ */
+function isPickerCancel(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    error.name === 'NotAllowedError' &&
+    !/system/i.test(error.message)
+  );
+}
+
+/**
+ * Screen capture (UL-446): the screen's sound too where the browser offers it (a tab's sound in
+ * Chromium), but never this tab or the system sound, which carry the call itself and would send
+ * everyone's voices back as echo.
+ */
+const SCREEN_CAPTURE: ScreenShareCaptureOptions = {
+  audio: true,
+  selfBrowserSurface: 'exclude',
+  systemAudio: 'exclude',
+};
+
+/** Clears the shown error only if it is a microphone one: a screen error has its own life. */
+function clearedMicError(state: VoiceRoomState): Partial<VoiceRoomState> {
+  return state.error && MIC_ERRORS.includes(state.error)
+    ? { error: null, errorChannelId: null }
+    : {};
+}
 
 function micError(error: unknown): VoiceError {
   // getFailure reads `error.name` and throws on a primitive: hand it objects only.
@@ -192,10 +239,21 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
         deps.audioContainer().append(element);
       })
       .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
+        // Video (a screen share) belongs to the stage's own <video>: never remove it here.
+        if (track.kind !== Track.Kind.Audio) return;
         for (const element of track.detach()) {
           audioElements.delete(element);
           element.remove();
         }
+      })
+      .on(RoomEvent.LocalTrackPublished, () => {
+        if (current())
+          store.setState({ screenSharing: target.localParticipant.isScreenShareEnabled });
+      })
+      .on(RoomEvent.LocalTrackUnpublished, () => {
+        // Also the browser's "Stop sharing": the SDK unpublishes an ended screen track itself.
+        if (current())
+          store.setState({ screenSharing: target.localParticipant.isScreenShareEnabled });
       })
       .on(RoomEvent.AudioPlaybackStatusChanged, () => {
         if (current()) store.setState({ audioBlocked: !target.canPlaybackAudio });
@@ -264,7 +322,7 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       }
       return;
     }
-    if (isCurrent()) store.setState({ micEnabled: true, error: null, errorChannelId: null });
+    if (isCurrent()) store.setState({ micEnabled: true, ...clearedMicError(store.getState()) });
   }
 
   async function leave() {
@@ -345,12 +403,73 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       if (micEnabled) await track.mute();
       else await track.unmute();
       if (micTrack === track) {
-        store.setState({ micEnabled: !micEnabled, error: null, errorChannelId: null });
+        store.setState({ micEnabled: !micEnabled, ...clearedMicError(store.getState()) });
       }
     } catch (error) {
       if (micTrack === track) {
         store.setState({ micEnabled: false, error: micError(error), errorChannelId: channelId });
       }
+    }
+  }
+
+  async function toggleScreenShare() {
+    const target = room;
+    const { status, screenSharing, screenPending } = store.getState();
+    if (!target || screenPending || (status !== 'connected' && status !== 'reconnecting')) return;
+    store.setState({ screenPending: true });
+    try {
+      if (screenSharing) await target.localParticipant.setScreenShareEnabled(false);
+      else await startScreenShare(target);
+    } finally {
+      if (room === target) {
+        store.setState({
+          screenPending: false,
+          screenSharing: target.localParticipant.isScreenShareEnabled,
+        });
+      }
+    }
+  }
+
+  /**
+   * Opens the picker, then publishes what the user chose. The two steps are apart (like the
+   * microphone) so a capture granted after Leave, a switch or a drop is stopped at once instead
+   * of lingering in a room that is gone.
+   */
+  async function startScreenShare(target: Room) {
+    const fail = (error: unknown) => {
+      if (room !== target || isPickerCancel(error)) return;
+      // A microphone error keeps its notice and Try again: it matters more than this one.
+      const { error: shown, channelId } = store.getState();
+      if (shown && MIC_ERRORS.includes(shown)) return;
+      store.setState({ error: 'screenFailed', errorChannelId: channelId });
+    };
+    let tracks: LocalTrack[];
+    try {
+      tracks = await target.localParticipant.createScreenTracks(SCREEN_CAPTURE);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    const stopAll = () => {
+      for (const track of tracks) track.stop();
+    };
+    // Gone meanwhile, or already stopped with the browser's own button before publishing.
+    if (room !== target || tracks.some((t) => t.mediaStreamTrack.readyState === 'ended')) {
+      stopAll();
+      return;
+    }
+    try {
+      for (const track of tracks) await target.localParticipant.publishTrack(track);
+    } catch (error) {
+      for (const track of tracks) {
+        await target.localParticipant.unpublishTrack(track).catch(() => undefined);
+      }
+      stopAll();
+      fail(error);
+      return;
+    }
+    if (room === target && store.getState().error === 'screenFailed') {
+      store.setState({ error: null, errorChannelId: null });
     }
   }
 
@@ -371,6 +490,7 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
     leave,
     toggleMic,
     retryMic,
+    toggleScreenShare,
     startAudio,
     clearError: () => {
       store.setState({ error: null, errorChannelId: null });

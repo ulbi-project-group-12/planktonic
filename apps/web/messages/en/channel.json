@@ -161,7 +161,8 @@
       "removed": "Disconnected: you were removed from this voice room, for example because you left the channel.",
       "roomClosed": "Disconnected: the voice room was closed.",
       "duplicate": "Disconnected: you joined this call from another tab or device.",
-      "dropped": "Disconnected: the connection was lost and could not be restored."
+      "dropped": "Disconnected: the connection was lost and could not be restored.",
+      "screenFailed": "Could not share the screen. Check that the browser may record the screen and try again."
     },
     "participants": {
       "label": "In the voice room",
@@ -171,6 +172,27 @@
       "speaking": "speaking"
     },
     "retryMic": "Try again",
-    "joinAgain": "Join again"
+    "joinAgain": "Join again",
+    "shareScreen": "Share screen",
+    "stopSharing": "Stop sharing",
+    "screen": {
+      "label": "Screen sharing",
+      "youArePresenting": "You are sharing your screen",
+      "of": "{name}’s screen",
+      "switchLabel": "Choose a screen",
+      "show": "Show {name}"
+    },
+    "summary": {
+      "open": "Write up agreements",
+      "title": "Call summary",
+      "label": "What did you agree on?",
+      "placeholder": "Decisions, owners, next steps…",
+      "hint": "Posted to this channel as a regular message marked “Call summary”. Tasks can be created from it as from any message.",
+      "submit": "Post to channel",
+      "marker": "Call summary",
+      "required": "Write what you agreed on.",
+      "tooLong": "Too long: at most {max} characters.",
+      "archived": "The channel is archived: the summary can no longer be posted here."
+    }
   }
 }

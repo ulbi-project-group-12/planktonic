@@ -2,7 +2,16 @@
 
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Headphones, Mic, MicOff, PhoneOff, RotateCcw, Volume2 } from 'lucide-react';
+import {
+  Headphones,
+  Mic,
+  MicOff,
+  MonitorOff,
+  MonitorUp,
+  PhoneOff,
+  RotateCcw,
+  Volume2,
+} from 'lucide-react';
 import { useStore } from 'zustand';
 import { Button, Typography } from '@/shared/ui';
 import {
@@ -28,6 +37,7 @@ interface VoiceRoomControlsProps {
  *
  * The first button is always rendered in the same place (Join, Move call here or Leave), so
  * React keeps its DOM node and keyboard focus stays on it when a click changes its role.
+ * Share screen / Stop sharing (UL-446) sits next to the microphone.
  */
 export function VoiceRoomControls({
   workspaceSlug,
@@ -44,7 +54,9 @@ export function VoiceRoomControls({
   const audioBlocked = useStore(voiceStore, (s) => s.audioBlocked);
   const error = useStore(voiceStore, (s) => s.error);
   const errorChannelId = useStore(voiceStore, (s) => s.errorChannelId);
-  const { join, leave, toggleMic, retryMic, startAudio } = voiceStore.getState();
+  const screenSharing = useStore(voiceStore, (s) => s.screenSharing);
+  const screenPending = useStore(voiceStore, (s) => s.screenPending);
+  const { join, leave, toggleMic, retryMic, startAudio, toggleScreenShare } = voiceStore.getState();
   // The error notice unmounts when its action works; focus then moves to a button that stays.
   const primaryRef = useRef<HTMLButtonElement>(null);
   const micRef = useRef<HTMLButtonElement>(null);
@@ -94,6 +106,23 @@ export function VoiceRoomControls({
           {micEnabled ? t('mute') : t('unmute')}
         </Button>
       ) : null}
+      {here ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="s"
+          disabled={status === 'connecting'}
+          // Not `disabled` while the picker is open: that would drop keyboard focus.
+          aria-disabled={screenPending || undefined}
+          className="aria-disabled:cursor-default aria-disabled:opacity-45"
+          onClick={() => {
+            if (!screenPending) void toggleScreenShare();
+          }}
+        >
+          {screenSharing ? <MonitorOff aria-hidden /> : <MonitorUp aria-hidden />}
+          {screenSharing ? t('stopSharing') : t('shareScreen')}
+        </Button>
+      ) : null}
       {here && audioBlocked ? (
         <Button type="button" variant="subtle" size="s" onClick={() => void startAudio()}>
           <Volume2 aria-hidden />
@@ -106,8 +135,9 @@ export function VoiceRoomControls({
           {t('leaveOther')}
         </Button>
       ) : null}
+      {/* One live region for the call: its state, then whether we are presenting. */}
       <span className="sr-only" role="status">
-        {statusText}
+        {here && screenSharing ? `${statusText}. ${t('screen.youArePresenting')}` : statusText}
       </span>
       {here && (status === 'connecting' || status === 'reconnecting') ? (
         <Typography

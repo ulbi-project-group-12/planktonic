@@ -75,6 +75,7 @@ function setup(state: Partial<VoiceRoomState> = {}) {
     toggleMic: vi.fn(async () => {}),
     retryMic: vi.fn(async () => {}),
     startAudio: vi.fn(async () => {}),
+    toggleScreenShare: vi.fn(async () => {}),
     clearError: vi.fn(),
   };
   const store = createStore<VoiceRoomState & VoiceRoomActions>()(() => ({
@@ -85,6 +86,8 @@ function setup(state: Partial<VoiceRoomState> = {}) {
     audioBlocked: false,
     error: null,
     errorChannelId: null,
+    screenSharing: false,
+    screenPending: false,
     room: room as unknown as Room,
     ...state,
     ...actions,
