@@ -350,6 +350,12 @@ import type {
   TaskList401,
   TaskList403,
   TaskList404,
+  TaskListEvents200,
+  TaskListEvents400,
+  TaskListEvents401,
+  TaskListEvents403,
+  TaskListEvents404,
+  TaskListEventsParams,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -7713,6 +7719,181 @@ export function useTaskGetByKey<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getTaskGetByKeyQueryOptions(slug, key, taskKey, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskListEventsUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/events?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/events`;
+};
+
+/**
+ * @summary List the change history of a task, newest first
+ */
+export const taskListEvents = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskListEvents200> => {
+  return apiFetch<TaskListEvents200>(getTaskListEventsUrl(slug, key, taskKey, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskListEventsQueryKey = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/tasks/${taskKey}/events`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getTaskListEventsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskListEventsQueryKey(slug, key, taskKey, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskListEvents>>> = ({ signal }) =>
+    taskListEvents(slug, key, taskKey, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      taskKey !== null &&
+      taskKey !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskListEventsQueryResult = NonNullable<Awaited<ReturnType<typeof taskListEvents>>>;
+export type TaskListEventsQueryError = ErrorType<
+  TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404
+>;
+
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params: undefined | TaskListEventsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListEvents>>,
+          TError,
+          Awaited<ReturnType<typeof taskListEvents>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListEvents>>,
+          TError,
+          Awaited<ReturnType<typeof taskListEvents>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the change history of a task, newest first */
+export function useTaskListEvents<
+  TData = Awaited<ReturnType<typeof taskListEvents>>,
+  TError = ErrorType<TaskListEvents400 | TaskListEvents401 | TaskListEvents403 | TaskListEvents404>,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  params?: TaskListEventsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListEvents>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskListEventsQueryOptions(slug, key, taskKey, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
