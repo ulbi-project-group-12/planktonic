@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import {
   type CreateScheduledMessageBody,
   type ErrorCode,
@@ -119,20 +119,28 @@ export class ScheduledMessagesService {
   /**
    * Sends it at once, through the same path as the worker, and answers with the message. A refusal
    * (no access any more, archived channel) leaves it failed with that error and answers with it.
+   * Over the send limit (429) it is left as it was, its job included, and the 429 says when to
+   * try again.
    */
   async sendNow(id: string, authorId: string): Promise<MessageResponse> {
     const claimed = await this.repository.claimForSendNow(id, authorId);
     if (typeof claimed === 'string') refused(claimed);
-    const { row, previousVersion } = claimed;
-    await this.queue.discard(row.id, previousVersion);
+    const { row, previous } = claimed;
     let outcome;
     try {
       outcome = await this.sender.send(row, { enforceLateness: false });
     } catch (error) {
+      if (error instanceof HttpException && error.getStatus() === 429) {
+        await this.repository.unclaimSendNow(row, previous);
+        throw error;
+      }
       // Not a refusal: leave it failed rather than SENDING forever, so the author can retry.
       await this.sender.giveUp(row);
+      await this.queue.discard(row.id, previous.version);
       throw error;
     }
+    // Sent or failed for good: the job of the old version has nothing left to do.
+    await this.queue.discard(row.id, previous.version);
     if (outcome.outcome === 'failed') {
       throw apiError(outcome.status, outcome.code as ErrorCode);
     }

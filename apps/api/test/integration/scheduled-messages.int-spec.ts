@@ -1,6 +1,6 @@
 // UL-201: a scheduled message is sent by the worker at its time, through the regular send path, and
-// reaches the channel's readers as an ordinary `message:new` (the worker emits through the Redis
-// Streams adapter, the api replica delivers). A second run of the job adds nothing, and a send the
+// reaches the channel's readers as an ordinary `message:new` (the worker publishes to the `rt:relay`
+// channel, UL-259, and the api replica checks it against the contract and delivers it). A second run of the job adds nothing, and a send the
 // author may no longer make fails visibly. The api app and a WorkerModule context run in this
 // process on the stand's Postgres and Redis, as the two containers do.
 // Run with `pnpm test:integration`.
@@ -44,13 +44,18 @@ afterEach(async () => {
   for (const worker of workers.splice(0)) await worker.close();
 });
 
-async function request(method: string, path: string, body?: unknown): Promise<Response> {
+async function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  userId?: string,
+): Promise<Response> {
   const api = stand.apps[0]!;
   return fetch(`${await api.getUrl()}/api${path}`, {
     method,
     headers: {
       'content-type': 'application/json',
-      authorization: await authorization(api),
+      authorization: await authorization(api, userId),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -169,5 +174,33 @@ describe('scheduled messages', () => {
     });
     expect(past.status).toBe(400);
     expect(await past.json()).toMatchObject({ code: 'scheduled_message.send_at_invalid' });
+  });
+
+  it("answers 404 to another user's edit, delete and send of it, and leaves it alone", async () => {
+    const channelId = await createChannel(stand.prisma);
+    const scheduled = await schedule(channelId, 60 * 60 * 1000);
+    const stranger = await stand.prisma.user.create({
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'stranger',
+        email: 'stranger@users.invalid',
+        passwordHash: '!',
+      },
+      select: { id: true },
+    });
+    const path = `/scheduled-messages/${scheduled.id}`;
+
+    const attempts = [
+      await request('PATCH', path, { body: 'hijacked' }, stranger.id),
+      await request('DELETE', path, undefined, stranger.id),
+      await request('POST', `${path}/send`, undefined, stranger.id),
+    ];
+    for (const response of attempts) {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: 'scheduled_message.not_found' });
+    }
+
+    expect(await listScheduled(channelId)).toEqual([scheduled]);
+    expect(await messagesOf(channelId)).toHaveLength(0);
   });
 });

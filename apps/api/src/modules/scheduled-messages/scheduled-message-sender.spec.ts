@@ -91,6 +91,26 @@ describe('ScheduledMessageSender', () => {
     expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
   });
 
+  it('does not take a message with the same key in another channel for this one', async () => {
+    const elsewhere = { ...stored, channelId: '00000000-0000-7000-8000-0000000000ff' };
+    const { sender, messages, repository } = setup(
+      () => Promise.reject(apiError(409, 'message.client_msg_id_reused')),
+      elsewhere,
+    );
+
+    await expect(sender.send(scheduled, onTime)).resolves.toEqual({
+      outcome: 'failed',
+      status: 409,
+      code: 'message.client_msg_id_reused',
+    });
+    expect(messages.create).toHaveBeenCalledOnce();
+    expect(repository.markSent).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      scheduled.id,
+      'message.client_msg_id_reused',
+    );
+  });
+
   it.each([
     [403, 'message.send_forbidden'],
     [404, 'channel.not_found'],

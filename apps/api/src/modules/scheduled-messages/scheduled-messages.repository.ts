@@ -161,7 +161,7 @@ export class ScheduledMessagesRepository {
   async claimForSendNow(
     id: string,
     authorId: string,
-  ): Promise<{ row: ScheduledMessageRow; previousVersion: number } | ScheduledChangeRefusal> {
+  ): Promise<{ row: ScheduledMessageRow; previous: ScheduledMessageRow } | ScheduledChangeRefusal> {
     const current = await this.findOwn(id, authorId);
     if (current === null) return 'not_found';
     const { count } = await this.prisma.scheduledMessage.updateMany({
@@ -171,7 +171,27 @@ export class ScheduledMessagesRepository {
     if (count === 0) return this.refusal(id, authorId);
     const row = await this.findById(id);
     if (row === null) return 'not_found';
-    return { row, previousVersion: current.version };
+    return { row, previous: current };
+  }
+
+  /**
+   * Undoes a "send now" claim that did not send (the author is over the send limit): the status,
+   * failure and version it had before, so its queued job, if it still has one, stays valid. Only
+   * while it is still that claim; false when something else changed it meanwhile.
+   */
+  async unclaimSendNow(
+    claimed: { id: string; version: number },
+    previous: { version: number; status: ScheduledMessageStatus; failureCode: string | null },
+  ): Promise<boolean> {
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id: claimed.id, version: claimed.version, status: ScheduledMessageStatus.SENDING },
+      data: {
+        status: previous.status,
+        failureCode: previous.failureCode,
+        version: previous.version,
+      },
+    });
+    return count === 1;
   }
 
   async markSent(id: string, messageId: string): Promise<void> {

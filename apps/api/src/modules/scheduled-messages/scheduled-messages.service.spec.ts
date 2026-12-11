@@ -192,7 +192,7 @@ describe('ScheduledMessagesService changes', () => {
   it('sends now through the sender and answers with the message', async () => {
     const claimed = { ...row, status: 'SENDING' as const, version: 2 };
     const { service, sender, queue } = setup({
-      claimForSendNow: vi.fn().mockResolvedValue({ row: claimed, previousVersion: 1 }),
+      claimForSendNow: vi.fn().mockResolvedValue({ row: claimed, previous: row }),
     });
     sender.send.mockResolvedValue({ outcome: 'sent', message: { id: 'm-1' } });
 
@@ -203,7 +203,7 @@ describe('ScheduledMessagesService changes', () => {
 
   it('answers "send now" with the refusal when the author may no longer send there', async () => {
     const { service, sender } = setup({
-      claimForSendNow: vi.fn().mockResolvedValue({ row, previousVersion: 1 }),
+      claimForSendNow: vi.fn().mockResolvedValue({ row, previous: row }),
     });
     sender.send.mockResolvedValue({
       outcome: 'failed',
@@ -212,6 +212,38 @@ describe('ScheduledMessagesService changes', () => {
     });
 
     expect(await codeOf(service.sendNow(row.id, AUTHOR))).toEqual([403, 'message.send_forbidden']);
+  });
+
+  it('leaves it as it was, job included, when "send now" is over the send limit', async () => {
+    const claimed = { ...row, status: 'SENDING' as const, version: 2 };
+    const unclaimSendNow = vi.fn().mockResolvedValue(true);
+    const { service, sender, queue } = setup({
+      claimForSendNow: vi.fn().mockResolvedValue({ row: claimed, previous: row }),
+      unclaimSendNow,
+    });
+    sender.send.mockRejectedValue(
+      new HttpException({ code: 'request.too_many', retryAfterMs: 1_000 }, 429),
+    );
+
+    expect(await codeOf(service.sendNow(row.id, AUTHOR))).toEqual([429, 'request.too_many']);
+    expect(unclaimSendNow).toHaveBeenCalledWith(claimed, row);
+    expect(sender.giveUp).not.toHaveBeenCalled();
+    expect(queue.discard).not.toHaveBeenCalled();
+  });
+
+  it('fails it on any other error of "send now", so it does not stay SENDING', async () => {
+    const claimed = { ...row, status: 'SENDING' as const, version: 2 };
+    const unclaimSendNow = vi.fn();
+    const { service, sender, queue } = setup({
+      claimForSendNow: vi.fn().mockResolvedValue({ row: claimed, previous: row }),
+      unclaimSendNow,
+    });
+    sender.send.mockRejectedValue(new Error('connection reset'));
+
+    await expect(service.sendNow(row.id, AUTHOR)).rejects.toThrow('connection reset');
+    expect(sender.giveUp).toHaveBeenCalledWith(claimed);
+    expect(unclaimSendNow).not.toHaveBeenCalled();
+    expect(queue.discard).toHaveBeenCalledWith(row.id, 1);
   });
 
   it('deletes it and drops its job', async () => {
