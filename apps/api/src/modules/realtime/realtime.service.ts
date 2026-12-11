@@ -198,6 +198,35 @@ export class RealtimeService
   }
 
   /**
+   * Relays a transient client signal (`typing`, UL-240) to the live sessions of the channel's
+   * readers, on every instance, except the sender's own sockets (`user:{id}`, so none of their
+   * tabs or devices). `volatile`: a socket that cannot take it right now misses it, and an event
+   * lost in a Redis outage is never caught up; both are fine for a signal that expires in seconds.
+   *
+   * The same read of reader sessions is the sender's liveness check: unless the sending session is
+   * among them (the user still reads the channel and the session is not revoked), nothing is sent
+   * and it resolves `false`. Rejects when the read fails; the caller decides what to log.
+   */
+  async relayToChannel<E extends keyof ServerToClientEvents>(
+    channelId: string,
+    from: { userId: string; sessionId: string },
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<boolean> {
+    const sessions = await this.access.listReaderSessionIds(channelId);
+    const sender = from.sessionId.toLowerCase();
+    if (!sessions.some((id) => id.toLowerCase() === sender)) return false;
+    if (!this.server) return false;
+    const rooms = sessions.map(sessionRoom);
+    // Synchronous throws only, as in emit(): the adapter swallows a failed XADD itself.
+    this.server
+      .to(rooms)
+      .except(userRoom(from.userId))
+      .volatile.emit(event, ...args);
+    return true;
+  }
+
+  /**
    * Disconnects the session's sockets: on this replica at once (no Redis needed), on the others
    * through the adapter, without waiting for it (a Redis outage must not hold the request). This
    * is cleanup, not the access boundary: a revoked session is no longer among the recipients of
