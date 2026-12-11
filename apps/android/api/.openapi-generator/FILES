@@ -165,6 +165,9 @@ src/main/kotlin/app/mobile/api/models/TaskCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerAssignee.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerSourceMessage.kt
+src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerThread.kt
+src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerThreadOneOf.kt
+src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerThreadOneOf1.kt
 src/main/kotlin/app/mobile/api/models/TaskListEvents200Response.kt
 src/main/kotlin/app/mobile/api/models/TaskListEvents200ResponseEventsInner.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdate409Response.kt
