@@ -6,7 +6,7 @@ import { server } from '@/shared/api-mocks-node';
 import { getChannelListDirectMessagesQueryKey, getChannelListQueryKey } from '@/shared/api';
 import { createQueryClient } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
-import { applyChannelRead, useMarkChannelRead } from './read-state';
+import { applyChannelRead, findChannelUnread, useMarkChannelRead } from './read-state';
 
 const SLUG = 'read-state-test';
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
@@ -132,5 +132,45 @@ describe('applyChannelRead', () => {
     expect(queryClient.getQueryData(dmsKey)).toEqual([
       { ...dm, lastReadSeq: '10', unreadCount: 0 },
     ]);
+  });
+});
+
+describe('findChannelUnread (UL-233)', () => {
+  it('reads the channel from whichever list of the workspace has it, case-insensitively', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData<ListDirectMessagesResponse>(
+      getChannelListDirectMessagesQueryKey(SLUG),
+      [
+        {
+          channelId: CHANNEL_ID.toUpperCase(),
+          peer: { userId: PEER, name: 'Boris', active: true },
+          lastReadSeq: '7',
+          unreadCount: 3,
+        },
+      ],
+    );
+
+    expect(findChannelUnread(queryClient, SLUG, CHANNEL_ID)).toEqual({
+      lastReadSeq: '7',
+      unreadCount: 3,
+    });
+  });
+
+  it('is undefined for a channel no loaded list has, and for another workspace', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData<ListDirectMessagesResponse>(
+      getChannelListDirectMessagesQueryKey(SLUG),
+      [
+        {
+          channelId: CHANNEL_ID,
+          peer: { userId: PEER, name: 'Boris', active: true },
+          lastReadSeq: '7',
+          unreadCount: 3,
+        },
+      ],
+    );
+
+    expect(findChannelUnread(queryClient, SLUG, OTHER_ID)).toBeUndefined();
+    expect(findChannelUnread(queryClient, 'other-workspace', CHANNEL_ID)).toBeUndefined();
   });
 });
