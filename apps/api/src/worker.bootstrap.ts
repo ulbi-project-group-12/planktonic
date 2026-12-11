@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import * as Sentry from '@sentry/nestjs';
 import { Logger as PinoAppLogger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
+import { startHeartbeat } from './core/queue/worker-heartbeat.js';
 import { armShutdownDeadline, WORKER_SHUTDOWN_SIGNALS } from './core/queue/worker-shutdown.js';
 
 /**
@@ -30,10 +31,9 @@ async function bootstrap(rootModule: Type): Promise<void> {
     app.enableShutdownHooks([...WORKER_SHUTDOWN_SIGNALS], { useProcessExit: true });
     // The wait above has no limit of its own: this exits anyway after WORKER_SHUTDOWN_TIMEOUT_MS,
     // before the container's stop_grace_period ends in SIGKILL (core/queue/worker-shutdown.ts).
+    const config = app.get<ConfigService<Env, true>>(ConfigService);
     disarm = armShutdownDeadline({
-      timeoutMs: app
-        .get<ConfigService<Env, true>>(ConfigService)
-        .get('WORKER_SHUTDOWN_TIMEOUT_MS', { infer: true }),
+      timeoutMs: config.get('WORKER_SHUTDOWN_TIMEOUT_MS', { infer: true }),
       onSignal: (signal, timeoutMs) => {
         Logger.log(
           `${signal} received: taking no new jobs, waiting up to ${String(timeoutMs)} ms for the active ones`,
@@ -49,6 +49,17 @@ async function bootstrap(rootModule: Type): Promise<void> {
     });
     // Runs onModuleInit, where @nestjs/bullmq starts a BullMQ Worker per processor.
     await app.init();
+    // The container's liveness signal (UL-257): only once the processors run.
+    const heartbeatFile = config.get('WORKER_HEARTBEAT_FILE', { infer: true });
+    if (heartbeatFile !== undefined) {
+      startHeartbeat(heartbeatFile, (error) => {
+        Logger.error(
+          `Cannot write the heartbeat file ${heartbeatFile}: ${error instanceof Error ? error.message : String(error)}`,
+          undefined,
+          'Heartbeat',
+        );
+      });
+    }
     Logger.log('Worker started', 'Bootstrap');
   } catch (error) {
     disarm?.();
