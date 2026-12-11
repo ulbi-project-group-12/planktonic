@@ -5,6 +5,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { rateLimitedException, UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { PushProducer } from '../push/push.producer.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import {
   type MentionTarget,
@@ -44,6 +45,7 @@ const row: MessageRow = {
 const publish = vi.fn();
 /** Personal events (`user:{id}` rooms): `mention:new`. */
 const publishToUser = vi.fn();
+const messageCreated = vi.fn();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
@@ -65,6 +67,7 @@ const readableChannel = {
 async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
   publishToUser.mockReset();
+  messageCreated.mockReset().mockResolvedValue(undefined);
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
   can.mockReset().mockResolvedValue(true);
   canSendMessageFacts.mockReset().mockReturnValue(true);
@@ -87,6 +90,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         provide: RealtimePublisher,
         useValue: { publishToChannel: publish, publish: publishToUser },
       },
+      { provide: PushProducer, useValue: { messageCreated } },
       // The plaques are a history-read concern (UL-284): the unit tests of create/update/delete
       // never list, so a never-called repository double is enough.
       {
@@ -153,6 +157,16 @@ describe('MessagesService', () => {
       undefined,
       [],
     );
+  });
+
+  it('queues a push for a fresh message only, never for a retry (UL-497)', async () => {
+    const fresh = await setup({ create: vi.fn().mockResolvedValue({ row, created: true }) });
+    await fresh.create(CHANNEL, AUTHOR, KEY, 'hello');
+    expect(messageCreated).toHaveBeenCalledExactlyOnceWith(row.id);
+
+    const retry = await setup({ create: vi.fn().mockResolvedValue({ row, created: false }) });
+    await retry.create(CHANNEL, AUTHOR, KEY, 'hello');
+    expect(messageCreated).not.toHaveBeenCalled();
   });
 
   it('throws 403 and publishes nothing when posting to an archived channel', async () => {
