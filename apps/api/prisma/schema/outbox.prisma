@@ -1,0 +1,19 @@
+// Reliable side effects (UL-256, ADR-0003, STACK §4.3): a service writes an outbox row in the same
+// transaction as its change (OutboxService.add), and the worker's `outbox.relay` job moves unrelayed
+// rows to their typed queues with `jobId = outbox.id`, then sets processed_at. A rolled-back change
+// leaves no row, so no job; a crash between COMMIT and the enqueue loses nothing.
+//
+// Raw SQL only (not expressed here): the partial index outbox_unprocessed_idx
+// `(created_at, id) WHERE processed_at IS NULL`, which the relay scans.
+
+model Outbox {
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Event type, a key of OUTBOX_EVENTS (src/core/outbox/outbox-events.ts): `file.uploaded`.
+  type        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set by the relay once the job is in its queue; null while the row waits.
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+
+  @@map("outbox")
+}
