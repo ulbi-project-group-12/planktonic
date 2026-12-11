@@ -34,7 +34,11 @@ export async function activeAppServiceWorker(): Promise<ServiceWorkerRegistratio
   if (!existing && !(await registerServiceWorker())) return undefined;
   const ready = await Promise.race([
     navigator.serviceWorker.ready,
-    new Promise<undefined>((resolve) => setTimeout(() => { resolve(undefined); }, READY_TIMEOUT_MS)),
+    new Promise<undefined>((resolve) =>
+      setTimeout(() => {
+        resolve(undefined);
+      }, READY_TIMEOUT_MS),
+    ),
   ]);
   const scriptUrl = ready?.active?.scriptURL;
   if (!ready || !scriptUrl || new URL(scriptUrl).pathname !== SERVICE_WORKER_URL) return undefined;
