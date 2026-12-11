@@ -2,6 +2,7 @@ package app.mobile.ui.auth
 
 import android.content.ActivityNotFoundException
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Image
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +50,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mobile.R
 import app.mobile.auth.AuthResult
+import app.mobile.auth.GoogleOutcome
+import app.mobile.auth.GooglePrompts
+import app.mobile.auth.PasskeyOutcome
+import app.mobile.auth.PasskeyPrompt
+import app.mobile.auth.PasskeyPrompts
 import app.mobile.auth.Session
 import app.mobile.auth.User
 
@@ -79,10 +86,51 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
         registering = value
     }
     GitHubBrowser(viewModel)
+    PasskeyPromptHost(viewModel, creating = false)
+    GooglePromptHost(viewModel)
     if (registering) {
         RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(false) })
     } else {
-        SignInScreen(form, onSignIn = viewModel::signIn, onRegister = { switch(true) }, onGitHub = viewModel::signInWithGitHub)
+        SignInScreen(
+            form,
+            onSignIn = viewModel::signIn,
+            onRegister = { switch(true) },
+            onGitHub = viewModel::signInWithGitHub,
+            onPasskey = viewModel::signInWithPasskey,
+            onGoogle = viewModel::signInWithGoogle.takeIf { viewModel.googleEnabled },
+            onApple = viewModel::signInWithApple,
+        )
+    }
+}
+
+/** Shows Credential Manager's "Sign in with Google" sheet with the activity (UL-529). */
+@Composable
+private fun GooglePromptHost(viewModel: AuthViewModel) {
+    val activity = LocalActivity.current
+    val prompt by viewModel.googlePrompt.collectAsStateWithLifecycle()
+    LaunchedEffect(prompt) {
+        val current = prompt ?: return@LaunchedEffect
+        val outcome = activity?.let { GooglePrompts.show(it, current.serverClientId, current.nonce) }
+            ?: GoogleOutcome.Failed("no activity")
+        viewModel.onGoogleAnswered(outcome)
+    }
+}
+
+/**
+ * Shows the view model's passkey prompt with Credential Manager, which needs the activity (UL-533):
+ * sign-in prompts on the signed-out screens, creation on the signed-in home, so a prompt never
+ * outlives the screen it belongs to. A configuration change recreates the activity, which cancels
+ * the open sheet; the new composition shows the same prompt again.
+ */
+@Composable
+private fun PasskeyPromptHost(viewModel: AuthViewModel, creating: Boolean) {
+    val activity = LocalActivity.current
+    val prompt by viewModel.passkeyPrompt.collectAsStateWithLifecycle()
+    LaunchedEffect(prompt) {
+        val current = prompt ?: return@LaunchedEffect
+        if ((current is PasskeyPrompt.Create) != creating) return@LaunchedEffect
+        val outcome = activity?.let { PasskeyPrompts.showSafely(it, current) } ?: PasskeyOutcome.Failed("no activity")
+        viewModel.onPasskeyAnswered(outcome)
     }
 }
 
@@ -121,7 +169,16 @@ private fun FormColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister: () -> Unit, onGitHub: () -> Unit = {}) {
+fun SignInScreen(
+    form: FormState,
+    onSignIn: (String, String) -> Unit,
+    onRegister: () -> Unit,
+    onGitHub: () -> Unit = {},
+    onPasskey: () -> Unit = {},
+    /** null in a build without a Google client id: no button. */
+    onGoogle: (() -> Unit)? = null,
+    onApple: () -> Unit = {},
+) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     FormColumn {
@@ -134,8 +191,19 @@ fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister
             enabled = !form.busy && email.isNotBlank() && password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.sign_in_action)) }
+        onGoogle?.let {
+            OutlinedButton(onClick = it, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.sign_in_google))
+            }
+        }
+        OutlinedButton(onClick = onApple, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.sign_in_apple))
+        }
         OutlinedButton(onClick = onGitHub, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.sign_in_github))
+        }
+        OutlinedButton(onClick = onPasskey, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.sign_in_passkey))
         }
         TextButton(onClick = onRegister, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.sign_in_to_register))
@@ -217,11 +285,15 @@ fun SignedInHome(user: User?, viewModel: AuthViewModel, onSignOut: () -> Unit) {
         when (notice) {
             Notice.EMAIL_CONFIRMED -> Text(stringResource(R.string.verify_confirmed), color = MaterialTheme.colorScheme.primary)
             Notice.CONFIRMATION_SENT -> Text(stringResource(R.string.verify_sent), color = MaterialTheme.colorScheme.primary)
+            Notice.PASSKEY_ADDED -> Text(stringResource(R.string.passkey_added), color = MaterialTheme.colorScheme.primary)
             null -> Unit
         }
         if (user != null && !user.emailVerified) {
             ConfirmEmailCard(user.email, form, viewModel::confirmEmail, viewModel::resendConfirmation)
         }
+        val addPasskeyForm by viewModel.addPasskeyForm.collectAsStateWithLifecycle()
+        PasskeyPromptHost(viewModel, creating = true)
+        AddPasskeyCard(addPasskeyForm, viewModel::addPasskey)
         OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sign_out_action)) }
     }
 }
@@ -246,6 +318,45 @@ private fun ConfirmEmailCard(email: String, form: FormState, onConfirm: (String)
             }
             TextButton(onClick = onResend, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.verify_resend))
+            }
+        }
+    }
+}
+
+/**
+ * Adding a passkey (UL-533). The api asks for the password when the account has one and the
+ * two-factor code when it is on; an account with neither leaves both empty.
+ */
+@Composable
+private fun AddPasskeyCard(form: FormState, onAdd: (String, String) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    // Not saved with the instance state: a password stays in memory only.
+    var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.passkey_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.passkey_body), style = MaterialTheme.typography.bodyMedium)
+            if (open) {
+                PasswordField(password, R.string.field_password, ImeAction.Next, ContentType.Password) { password = it }
+                // Six digits, or a recovery code with letters (XXXX-XXXX).
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text(stringResource(R.string.passkey_code_label)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(stringResource(R.string.passkey_reauth_hint), style = MaterialTheme.typography.bodySmall)
+                ResultText(form.result)
+                Button(onClick = { onAdd(password, code) }, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.passkey_add))
+                }
+            } else {
+                OutlinedButton(onClick = { open = true }, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.passkey_add))
+                }
             }
         }
     }
@@ -310,6 +421,28 @@ private fun ResultText(result: AuthResult?) {
         AuthResult.GitHubExpired -> stringResource(R.string.error_github_expired)
         AuthResult.GitHubUnavailable -> stringResource(R.string.error_github_unavailable)
         AuthResult.NoBrowser -> stringResource(R.string.error_no_browser)
+        AuthResult.PasskeyCancelled -> return
+        AuthResult.NoPasskey -> stringResource(R.string.error_no_passkey)
+        AuthResult.PasskeyUnavailable -> stringResource(R.string.error_passkey_unavailable)
+        AuthResult.PasskeyRejected -> stringResource(R.string.error_passkey_rejected)
+        AuthResult.ReauthenticationFailed -> stringResource(R.string.error_reauthentication_failed)
+        AuthResult.PasskeyLimit -> stringResource(R.string.error_passkey_limit)
+        AuthResult.GoogleCancelled -> return
+        AuthResult.AppleCancelled -> stringResource(R.string.error_apple_cancelled)
+        AuthResult.AppleUnavailable -> stringResource(R.string.error_apple_unavailable)
+        AuthResult.NoGoogleAccount -> stringResource(R.string.error_no_google_account)
+        AuthResult.GoogleUnavailable -> stringResource(R.string.error_google_unavailable)
+        AuthResult.ExternalTokenInvalid -> stringResource(R.string.error_external_token_invalid)
+        is AuthResult.ExternalRefused -> stringResource(
+            when (result.code) {
+                "auth.external_no_verified_email" -> R.string.error_external_no_verified_email
+                "auth.external_email_unverified" -> R.string.error_external_email_unverified
+                "auth.external_email_ambiguous" -> R.string.error_external_email_ambiguous
+                "auth.external_unlinked" -> R.string.error_external_unlinked
+                "auth.external_account_taken" -> R.string.error_external_account_taken
+                else -> R.string.error_external_refused
+            },
+        )
         AuthResult.AccountDeactivated -> stringResource(R.string.error_account_deactivated)
         is AuthResult.GitHubRefused -> stringResource(
             when (result.code) {
