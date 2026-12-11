@@ -10,6 +10,8 @@ export const QUEUES = {
   outboxRelay: 'outbox.relay',
   /** Image previews and dimensions after `complete` (UL-266, modules/files). */
   filesProcess: 'files.process',
+  /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
+  taskAssigned: 'task.assigned',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

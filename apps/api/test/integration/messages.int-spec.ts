@@ -18,14 +18,14 @@ import {
   postMessage,
   deleteMessage,
 } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
 const PARALLEL_SENDS = 20;
 const N = String(PARALLEL_SENDS);
 const PARALLEL_RETRIES = 10;
 
 // One app is enough here; no realtime adapter, as before the stand.
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({ instances: ['test-api-1'], realtime: false, rateLimits: NO_RATE_LIMITS });
 function newChannel(): Promise<string> {
   return createChannel(stand.prisma);
 }

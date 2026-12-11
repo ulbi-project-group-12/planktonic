@@ -82,6 +82,23 @@ export class RedisRelayPublisher extends RealtimePublisher implements OnApplicat
     return Promise.resolve();
   }
 
+  /**
+   * Not relayed yet: a relay message names a room or a channel, not the task readers of a project
+   * (UL-285 sends task events from the api only). Logged and dropped, like any undeliverable emit,
+   * so a job that calls it by mistake shows up in the logs instead of failing.
+   */
+  publishToTaskReaders<E extends keyof ServerToClientEvents>(
+    scope: { projectId: string; channelId?: string },
+    event: E,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the base signature; nothing is sent
+    ..._args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void> {
+    this.logger.error(
+      `Dropped ${event} for project ${scope.projectId}: task events are not relayed from the worker`,
+    );
+    return Promise.resolve();
+  }
+
   private send<E extends keyof ServerToClientEvents>(
     target: RelayTarget,
     event: E,

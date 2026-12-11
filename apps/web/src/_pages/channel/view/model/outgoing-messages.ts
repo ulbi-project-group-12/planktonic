@@ -4,6 +4,8 @@ import { ApiError } from '@/shared/api';
 /** Why a send did not go through, as shown on its row. */
 export type OutgoingFailureReason =
   | 'unknown'
+  /** The page was closed or reloaded while the send was in flight (UL-194). */
+  | 'interrupted'
   | 'offline'
   | 'network'
   | 'timeout'

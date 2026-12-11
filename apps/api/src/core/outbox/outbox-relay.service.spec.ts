@@ -7,8 +7,8 @@ import { OUTBOX_RELAY_BATCH, OutboxRelayService } from './outbox-relay.service.j
 import type { OutboxRepository, OutboxRow } from './outbox.repository.js';
 
 function setup(batches: OutboxRow[][]) {
-  const add = vi.fn(() => Promise.resolve({}));
-  const get = vi.fn(() => ({ add }));
+  const addBulk = vi.fn<(jobs: unknown[]) => Promise<unknown[]>>(() => Promise.resolve([]));
+  const get = vi.fn(() => ({ addBulk }));
   const relayBatch = vi.fn(
     async (
       _types: readonly string[],
@@ -24,7 +24,7 @@ function setup(batches: OutboxRow[][]) {
     { relayBatch } as unknown as OutboxRepository,
     { get } as unknown as ModuleRef,
   );
-  return { add, get, relayBatch, service };
+  return { addBulk, get, relayBatch, service };
 }
 
 const row = (id: string): OutboxRow => ({
@@ -34,8 +34,8 @@ const row = (id: string): OutboxRow => ({
 });
 
 describe('OutboxRelayService.relay', () => {
-  it('adds each row to its queue with jobId = outbox id', async () => {
-    const { add, get, relayBatch, service } = setup([[row('a'), row('b')]]);
+  it('adds the rows of a batch to their queue in one call, with jobId = outbox id', async () => {
+    const { addBulk, get, relayBatch, service } = setup([[row('a'), row('b')]]);
 
     await expect(service.relay()).resolves.toBe(2);
 
@@ -45,8 +45,10 @@ describe('OutboxRelayService.relay', () => {
       expect.any(Function),
     );
     expect(get).toHaveBeenCalledWith(getQueueToken(QUEUES.debugPing), { strict: false });
-    expect(add).toHaveBeenNthCalledWith(1, 'ping', row('a').payload, { jobId: 'a' });
-    expect(add).toHaveBeenNthCalledWith(2, 'ping', row('b').payload, { jobId: 'b' });
+    expect(addBulk).toHaveBeenCalledExactlyOnceWith([
+      { name: 'ping', data: row('a').payload, opts: { jobId: 'a' } },
+      { name: 'ping', data: row('b').payload, opts: { jobId: 'b' } },
+    ]);
   });
 
   it("adds with the route's options, and the outbox id still wins as jobId", async () => {
@@ -55,16 +57,18 @@ describe('OutboxRelayService.relay', () => {
       type: 'file.uploaded',
       payload: { fileId: '00000000-0000-7000-8000-00000000000f' },
     };
-    const { add, get, service } = setup([[fileRow]]);
+    const { addBulk, get, service } = setup([[fileRow]]);
 
     await service.relay();
 
     expect(get).toHaveBeenCalledWith(getQueueToken(QUEUES.filesProcess), { strict: false });
-    expect(add).toHaveBeenCalledWith('preview', fileRow.payload, {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 5_000 },
-      jobId: 'f',
-    });
+    expect(addBulk).toHaveBeenCalledExactlyOnceWith([
+      {
+        name: 'preview',
+        data: fileRow.payload,
+        opts: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 }, jobId: 'f' },
+      },
+    ]);
   });
 
   it('runs another batch while a full one came back, and stops at a short one', async () => {
@@ -76,15 +80,15 @@ describe('OutboxRelayService.relay', () => {
   });
 
   it('does nothing when no row waits', async () => {
-    const { add, relayBatch, service } = setup([]);
+    const { addBulk, relayBatch, service } = setup([]);
     await expect(service.relay()).resolves.toBe(0);
     expect(relayBatch).toHaveBeenCalledOnce();
-    expect(add).not.toHaveBeenCalled();
+    expect(addBulk).not.toHaveBeenCalled();
   });
 
   it('lets a failed add fail the batch, so its rows stay unprocessed for the next run', async () => {
-    const { add, service } = setup([[row('a')]]);
-    add.mockRejectedValueOnce(new Error('Redis down'));
+    const { addBulk, service } = setup([[row('a')]]);
+    addBulk.mockRejectedValueOnce(new Error('Redis down'));
     await expect(service.relay()).rejects.toThrow('Redis down');
   });
 });

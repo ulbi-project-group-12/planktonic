@@ -1,9 +1,9 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import type { Queue } from 'bullmq';
+import type { JobsOptions, Queue } from 'bullmq';
 import type { QueueName } from '../queue/queue-names.js';
-import { OUTBOX_EVENTS, isOutboxEventType } from './outbox-events.js';
+import { OUTBOX_EVENTS, type OutboxRoute, isOutboxEventType } from './outbox-events.js';
 import { OutboxRepository, type OutboxRow } from './outbox.repository.js';
 
 /** Rows moved per transaction; a run repeats batches until fewer than this are left. */
@@ -47,16 +47,26 @@ export class OutboxRelayService {
     return total;
   }
 
+  /**
+   * One `addBulk` per queue, not one `add` per row: a batch costs a Redis round trip per queue,
+   * so a slow Redis cannot stretch a full batch past the transaction timeout, roll it back and
+   * make every next run retry the same rows while the later ones never move.
+   */
   private async enqueue(rows: OutboxRow[]): Promise<void> {
+    const jobs = new Map<QueueName, { name: string; data: unknown; opts: JobsOptions }[]>();
     for (const row of rows) {
       // relayBatch selects only known types; the guard keeps the lookup typed.
       if (!isOutboxEventType(row.type)) continue;
       const route = OUTBOX_EVENTS[row.type];
-      await this.queue(route.queue).add(route.job, row.payload, {
-        ...route.options,
-        jobId: row.id,
+      const queued = jobs.get(route.queue) ?? [];
+      queued.push({
+        name: route.job,
+        data: row.payload,
+        opts: { ...(route as OutboxRoute).options, jobId: row.id },
       });
+      jobs.set(route.queue, queued);
     }
+    for (const [name, queued] of jobs) await this.queue(name).addBulk(queued);
   }
 
   private queue(name: QueueName): Queue {

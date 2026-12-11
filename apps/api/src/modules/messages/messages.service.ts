@@ -12,6 +12,7 @@ import {
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
@@ -56,6 +57,7 @@ export class MessagesService {
     private readonly access: AccessService,
     private readonly metrics: MetricsService,
     private readonly tasks: TasksRepository,
+    private readonly limits: UserRateLimits,
   ) {}
 
   /**
@@ -88,6 +90,10 @@ export class MessagesService {
     if (earlier !== null) {
       return this.retried(earlier, channelId);
     }
+    // The per-user send limit (UL-417) counts new messages only: a retry of a stored one is
+    // answered above, so a lost response stays recoverable however fast the user was sending.
+    // Over the limit: 429 with retryAfterMs (and Retry-After, ApiExceptionFilter); nothing stored.
+    await this.limits.enforce('message.send', authorId);
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }

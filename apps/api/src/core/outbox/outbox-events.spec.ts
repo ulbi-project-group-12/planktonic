@@ -24,6 +24,7 @@ describe('OUTBOX_EVENTS', () => {
 
   it('knows its own types and nothing else', () => {
     expect(isOutboxEventType('debug.ping')).toBe(true);
+    expect(isOutboxEventType('task.assigned')).toBe(true);
     expect(isOutboxEventType('toString')).toBe(false);
     expect(isOutboxEventType('file.unknown')).toBe(false);
   });

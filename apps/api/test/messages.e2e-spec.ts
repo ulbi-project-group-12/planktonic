@@ -6,6 +6,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../src/app.setup.js';
+import { rateLimitedException } from '../src/core/rate-limit/user-rate-limits.js';
 import type { AuthRequest } from '../src/modules/auth/auth.request.js';
 import { MessagesController } from '../src/modules/messages/messages.controller.js';
 import { MessagesService } from '../src/modules/messages/messages.service.js';
@@ -67,6 +68,25 @@ function patch(path: string, body: unknown) {
     body: JSON.stringify(body),
   });
 }
+
+describe('POST /api/channels/:channelId/messages rate limit (UL-417)', () => {
+  it('answers 429 with retryAfterMs in the body and Retry-After in whole seconds', async () => {
+    create.mockRejectedValueOnce(rateLimitedException(3_200));
+    const response = await post(`/api/channels/${CHANNEL}/messages`, {
+      clientMsgId: KEY,
+      body: 'hello',
+    });
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('4');
+    expect(await response.json()).toEqual({
+      statusCode: 429,
+      code: 'request.rate_limited',
+      message: 'Too many requests, retry later',
+      error: 'Too Many Requests',
+      retryAfterMs: 3_200,
+    });
+  });
+});
 
 describe('POST /api/channels/:channelId/messages validation', () => {
   it('returns 201 for a valid body', async () => {

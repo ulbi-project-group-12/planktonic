@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
+import { rateLimitedException, UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
@@ -34,6 +35,7 @@ const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
 const canReadChannelFacts = vi.fn<AccessService['canReadChannelFacts']>();
 const canModerateMessageFacts = vi.fn<AccessService['canModerateMessageFacts']>();
 const canDeleteMessageFacts = vi.fn<AccessService['canDeleteMessageFacts']>();
+const enforce = vi.fn<UserRateLimits['enforce']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -53,6 +55,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
   canReadChannelFacts.mockReset().mockReturnValue(true);
   canModerateMessageFacts.mockReset().mockReturnValue(false);
   canDeleteMessageFacts.mockReset().mockReturnValue(true);
+  enforce.mockReset().mockResolvedValue(undefined);
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
@@ -84,6 +87,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         },
       },
       MetricsService,
+      { provide: UserRateLimits, useValue: { enforce } },
     ],
   }).compile();
   metrics = moduleRef.get(MetricsService);
@@ -193,6 +197,37 @@ describe('MessagesService', () => {
       message: { id: row.id },
     });
     expect(can).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('counts a new send against the per-user limit (UL-417)', async () => {
+    const create = vi.fn().mockResolvedValue({ row, created: true });
+    const service = await setup({ create });
+
+    await service.create(CHANNEL, AUTHOR, KEY, 'hi');
+
+    expect(enforce).toHaveBeenCalledWith('message.send', AUTHOR);
+  });
+
+  it('answers a stored retry without counting it, so the limit never refuses it', async () => {
+    const service = await setup({ findByKey: vi.fn().mockResolvedValue(row) });
+    enforce.mockRejectedValue(rateLimitedException(1_000));
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).resolves.toMatchObject({
+      created: false,
+    });
+    expect(enforce).not.toHaveBeenCalled();
+  });
+
+  it('stores and publishes nothing over the limit', async () => {
+    const create = vi.fn();
+    const service = await setup({ create });
+    enforce.mockRejectedValue(rateLimitedException(1_000));
+
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hi')).rejects.toMatchObject({
+      status: 429,
+    });
     expect(create).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
   });

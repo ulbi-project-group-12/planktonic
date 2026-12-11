@@ -321,7 +321,8 @@ The event type, its queue, job name and payload schema live in `src/core/outbox/
 The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their queues with
 `jobId = outbox.id` and sets `processed_at`, taking rows with `FOR UPDATE SKIP LOCKED` so two
 workers never relay the same row. One row gives one job; the job itself can still run twice
-(UL-255), so its processor deduplicates on `job.id`.
+(UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
+effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
 
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or

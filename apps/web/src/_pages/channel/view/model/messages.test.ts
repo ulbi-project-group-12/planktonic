@@ -17,6 +17,8 @@ import {
   applyMessageDeletedEvent,
   applyMessageNewEvent,
   applyMessageUpdatedEvent,
+  applyTaskCreatedEvent,
+  applyTaskUpdatedEvent,
   catchUpChannelMessages,
   CHANNEL_MESSAGES_LIMIT,
   CHANNEL_MESSAGES_MAX_PAGES,
@@ -2869,5 +2871,124 @@ describe('appendTaskToMessage (UL-284)', () => {
       queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[0];
     expect(row?.deletedAt).not.toBeNull();
     expect(row?.tasks).toEqual([plaque]);
+  });
+});
+
+describe('live task plaques (UL-285)', () => {
+  const plaque = { key: 'WEB-7', projectKey: 'WEB', title: 'Fix login', status: 'TODO' as const };
+  const done = { ...plaque, status: 'DONE' as const };
+  const SLUG = 'team';
+  const channelDetailKey = [`/api/workspaces/${SLUG}/channels/${CHANNEL}`];
+
+  function feedWithPlaque() {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [{ ...msg(1), tasks: [plaque] }, msg(2)], hasMore: false }),
+    );
+    return queryClient;
+  }
+
+  const firstPage = (queryClient: ReturnType<typeof createQueryClient>) =>
+    queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+
+  it('adds the plaque of a task created from a message of this channel', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+
+    await applyTaskCreatedEvent(queryClient, CHANNEL, {
+      workspaceSlug: SLUG,
+      channelId: CHANNEL,
+      messageId: msg(1).id,
+      task: plaque,
+      version: 1,
+    });
+
+    expect(firstPage(queryClient)?.messages[0]?.tasks).toEqual([plaque]);
+  });
+
+  it('shows the new status on every plaque of the task in a channel of its workspace', () => {
+    const queryClient = feedWithPlaque();
+    queryClient.setQueryData(channelDetailKey, { id: CHANNEL });
+
+    applyTaskUpdatedEvent(queryClient, CHANNEL, { workspaceSlug: SLUG, task: done, version: 2 });
+
+    const page = firstPage(queryClient);
+    expect(page?.messages[0]?.tasks).toEqual([done]);
+    expect(page?.messages[1]?.tasks).toBeUndefined();
+  });
+
+  it('leaves the plaque alone for a task of the same key in another workspace', () => {
+    const queryClient = feedWithPlaque();
+    queryClient.setQueryData(channelDetailKey, { id: CHANNEL });
+
+    applyTaskUpdatedEvent(queryClient, CHANNEL, { workspaceSlug: 'other', task: done, version: 2 });
+
+    expect(firstPage(queryClient)?.messages[0]?.tasks).toEqual([plaque]);
+  });
+
+  it('ignores an invalid payload', () => {
+    const queryClient = feedWithPlaque();
+    queryClient.setQueryData(channelDetailKey, { id: CHANNEL });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyTaskUpdatedEvent(queryClient, CHANNEL, { task: { key: 'WEB-7' } });
+
+    expect(firstPage(queryClient)?.messages[0]?.tasks).toEqual([plaque]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('drops an update older than one already applied', () => {
+    const queryClient = feedWithPlaque();
+    queryClient.setQueryData(channelDetailKey, { id: CHANNEL });
+    const inProgress = { ...plaque, status: 'IN_PROGRESS' as const };
+
+    applyTaskUpdatedEvent(queryClient, CHANNEL, { workspaceSlug: SLUG, task: done, version: 3 });
+    applyTaskUpdatedEvent(queryClient, CHANNEL, {
+      workspaceSlug: SLUG,
+      task: inProgress,
+      version: 2,
+    });
+
+    expect(firstPage(queryClient)?.messages[0]?.tasks).toEqual([done]);
+  });
+
+  it('keeps the feed object when the plaque already shows the update', () => {
+    const queryClient = feedWithPlaque();
+    queryClient.setQueryData(channelDetailKey, { id: CHANNEL });
+    const before = queryClient.getQueryData(queryKey());
+
+    applyTaskUpdatedEvent(queryClient, CHANNEL, { workspaceSlug: SLUG, task: plaque, version: 2 });
+
+    expect(queryClient.getQueryData(queryKey())).toBe(before);
+  });
+
+  it('does not cancel a read of the feed in flight', () => {
+    const queryClient = feedWithPlaque();
+    queryClient.setQueryData(channelDetailKey, { id: CHANNEL });
+    const cancel = vi.spyOn(queryClient, 'cancelQueries');
+
+    applyTaskUpdatedEvent(queryClient, CHANNEL, { workspaceSlug: SLUG, task: done, version: 2 });
+
+    expect(cancel).not.toHaveBeenCalled();
+    expect(firstPage(queryClient)?.messages[0]?.tasks).toEqual([done]);
+  });
+
+  it('shows the updated plaque when the update arrives before the creation', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    queryClient.setQueryData(channelDetailKey, { id: CHANNEL });
+
+    applyTaskUpdatedEvent(queryClient, CHANNEL, { workspaceSlug: SLUG, task: done, version: 2 });
+    await applyTaskCreatedEvent(queryClient, CHANNEL, {
+      workspaceSlug: SLUG,
+      channelId: CHANNEL,
+      messageId: msg(1).id,
+      task: plaque,
+      version: 1,
+    });
+
+    expect(firstPage(queryClient)?.messages[0]?.tasks).toEqual([done]);
   });
 });

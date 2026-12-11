@@ -23,6 +23,11 @@ export const COVERED_PREFIXES = ['apps/', 'packages/', 'e2e/', '.github/actions/
 export const COVERED_FILES = new Set([
   'scripts/e2e.mjs',
   'scripts/e2e-run.mjs',
+  // The multi-instance stand (UL-197): its runner, the compose file it starts and the image
+  // build context rules.
+  'scripts/e2e-multi.mjs',
+  'compose.yaml',
+  '.dockerignore',
   '.github/workflows/ci.yml',
   'package.json',
   'pnpm-lock.yaml',

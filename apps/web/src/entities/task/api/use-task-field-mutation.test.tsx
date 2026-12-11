@@ -1,0 +1,203 @@
+import type { ReactNode } from 'react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { HttpResponse, http } from 'msw';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { TaskResponse } from '@app/contracts';
+import { server } from '@/shared/api-mocks-node';
+import { createQueryClient, sessionStore } from '@/shared/api';
+import { type TaskFieldConfig, taskDueAtField, taskPriorityField } from '../model/task-fields';
+import { taskKeys } from './tasks';
+import { useTaskFieldMutation } from './use-task-field-mutation';
+
+const SLUG = 'field-mutation';
+const KEY = 'WEB';
+const URL = `/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-7`;
+const detailKey = taskKeys.detail(SLUG, KEY, 'WEB-7');
+
+const task: TaskResponse = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+  key: 'WEB-7',
+  number: 7,
+  title: 'Ship it',
+  description: '',
+  status: 'TODO',
+  column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
+  author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
+  assignee: null,
+  version: 4,
+  createdAt: '2026-11-30T14:05:00.000Z',
+  priority: 'MEDIUM',
+  dueAt: null,
+  sourceMessage: null,
+};
+
+const DUE = '2099-12-20T15:00:00.000Z';
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function setup() {
+  const queryClient = createQueryClient({ retry: false });
+  queryClient.setQueryData(detailKey, task);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  const options = { workspaceSlug: SLUG, projectKey: KEY, taskKey: 'WEB-7' };
+  return { queryClient, wrapper, options };
+}
+
+const cached = (queryClient: ReturnType<typeof setup>['queryClient']) =>
+  queryClient.getQueryData<TaskResponse>(detailKey);
+
+describe('useTaskFieldMutation with two fields of one card', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('keeps a pending deadline on the card when the priority answers first', async () => {
+    const deadlineHeld = deferred();
+    server.use(
+      http.patch(URL, async ({ request }) => {
+        const patch = (await request.json()) as Record<string, unknown>;
+        if ('dueAt' in patch) {
+          await deadlineHeld.promise;
+          return HttpResponse.json({ ...task, priority: 'HIGH', dueAt: DUE, version: 6 });
+        }
+        // The priority answer still carries the old deadline: the other save is not in yet.
+        return HttpResponse.json({ ...task, priority: 'HIGH', version: 5 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => ({
+        priority: useTaskFieldMutation({ ...options, field: taskPriorityField }),
+        due: useTaskFieldMutation({ ...options, field: taskDueAtField }),
+      }),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.due.save(DUE, { version: 4, value: null });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.dueAt).toBe(DUE);
+    });
+    act(() => {
+      result.current.priority.save('HIGH', { version: 4, value: 'MEDIUM' });
+    });
+    await waitFor(() => {
+      expect(result.current.priority.state.status).toBe('idle');
+    });
+    expect(cached(queryClient)).toMatchObject({ priority: 'HIGH', dueAt: DUE, version: 5 });
+
+    deadlineHeld.resolve();
+    await waitFor(() => {
+      expect(cached(queryClient)).toMatchObject({ dueAt: DUE, version: 6 });
+    });
+  });
+
+  it('does not put an older conflict value over a newer server task', async () => {
+    const conflictHeld = deferred();
+    server.use(
+      http.patch(URL, async ({ request }) => {
+        const patch = (await request.json()) as Record<string, unknown>;
+        if ('priority' in patch) {
+          await conflictHeld.promise;
+          return HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'task.version_conflict',
+              message: 'The task has been changed by someone else',
+              error: 'Conflict',
+              task: { ...task, priority: 'LOW', version: 5 },
+            },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({ ...task, priority: 'HIGH', dueAt: DUE, version: 7 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => ({
+        priority: useTaskFieldMutation({ ...options, field: taskPriorityField }),
+        due: useTaskFieldMutation({ ...options, field: taskDueAtField }),
+      }),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.priority.save('HIGH', { version: 4, value: 'MEDIUM' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.priority).toBe('HIGH');
+    });
+    act(() => {
+      result.current.due.save(DUE, { version: 4, value: null });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.version).toBe(7);
+    });
+
+    conflictHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.priority.state.status).toBe('conflict');
+    });
+    // Version 7 stays and never shows the LOW of the version-5 conflict; it is marked for a
+    // new read (the card's observer refetches it; this test has none, so nothing is fetched).
+    await waitFor(() => {
+      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    });
+    expect(cached(queryClient)).toMatchObject({ priority: 'HIGH', version: 7 });
+  });
+});
+
+describe('useTaskFieldMutation rollback', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('rolls back with the field config of the save, not one a re-render passed later', async () => {
+    const failHeld = deferred();
+    server.use(
+      // The rollback refetch fails too, so only the rollback itself can restore the card.
+      http.get(URL, () => HttpResponse.json({ message: 'down' }, { status: 503 })),
+      http.patch(URL, async () => {
+        await failHeld.promise;
+        return HttpResponse.json({ message: 'down' }, { status: 503 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    // A config that only knows some values, like the status select built from loaded columns.
+    const knowing = (known: readonly string[]): TaskFieldConfig<'priority'> => ({
+      ...taskPriorityField,
+      apply: (current, priority) =>
+        known.includes(priority) ? taskPriorityField.apply(current, priority) : current,
+    });
+    const { result, rerender } = renderHook(
+      ({ known }: { known: readonly string[] }) =>
+        useTaskFieldMutation({ ...options, field: knowing(known) }),
+      { wrapper, initialProps: { known: ['MEDIUM', 'HIGH'] } },
+    );
+
+    act(() => {
+      result.current.save('HIGH', { version: 4, value: 'MEDIUM' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.priority).toBe('HIGH');
+    });
+    rerender({ known: ['HIGH'] });
+
+    failHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+    expect(cached(queryClient)?.priority).toBe('MEDIUM');
+  });
+});

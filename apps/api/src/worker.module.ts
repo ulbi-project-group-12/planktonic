@@ -19,6 +19,7 @@ import { StorageModule } from './core/storage/storage.module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
+import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
 
 /**
  * The worker process (worker.ts, UL-254): the same Nest codebase as the api, started as an
@@ -53,6 +54,7 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
   providers: [
     WorkerMaintenance,
     QueueDebugProcessor,
+    TaskAssignedProcessor,
     OutboxRelayService,
     OutboxRelayProcessor,
     // Image previews (UL-266).
