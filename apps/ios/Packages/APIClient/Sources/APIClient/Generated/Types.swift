@@ -243,6 +243,15 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
     func threadsDelete(_ input: Operations.ThreadsDelete.Input) async throws -> Operations.ThreadsDelete.Output
+    /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
+    func pinsList(_ input: Operations.PinsList.Input) async throws -> Operations.PinsList.Output
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/put(Pins_pin)`.
+    func pinsPin(_ input: Operations.PinsPin.Input) async throws -> Operations.PinsPin.Output
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/delete(Pins_unpin)`.
+    func pinsUnpin(_ input: Operations.PinsUnpin.Input) async throws -> Operations.PinsUnpin.Output
     /// Mark a channel read up to a seq
     ///
     /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
@@ -995,6 +1004,39 @@ extension APIProtocol {
         headers: Operations.ThreadsDelete.Input.Headers = .init()
     ) async throws -> Operations.ThreadsDelete.Output {
         try await threadsDelete(Operations.ThreadsDelete.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
+    public func pinsList(
+        path: Operations.PinsList.Input.Path,
+        headers: Operations.PinsList.Input.Headers = .init()
+    ) async throws -> Operations.PinsList.Output {
+        try await pinsList(Operations.PinsList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/put(Pins_pin)`.
+    public func pinsPin(
+        path: Operations.PinsPin.Input.Path,
+        headers: Operations.PinsPin.Input.Headers = .init()
+    ) async throws -> Operations.PinsPin.Output {
+        try await pinsPin(Operations.PinsPin.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/delete(Pins_unpin)`.
+    public func pinsUnpin(
+        path: Operations.PinsUnpin.Input.Path,
+        headers: Operations.PinsUnpin.Input.Headers = .init()
+    ) async throws -> Operations.PinsUnpin.Output {
+        try await pinsUnpin(Operations.PinsUnpin.Input(
             path: path,
             headers: headers
         ))

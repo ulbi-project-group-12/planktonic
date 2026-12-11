@@ -24,6 +24,7 @@ export const IMPERSONATION_SELF_ROUTES: ReadonlySet<string> = new Set([
 export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/channels/{channelId}/messages',
   'GET /api/channels/{channelId}/messages/{messageId}/replies',
+  'GET /api/channels/{channelId}/pins',
   'GET /api/config/mobile',
   'GET /api/health',
   'GET /api/health/ready',
