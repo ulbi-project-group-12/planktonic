@@ -38,8 +38,8 @@ export function InviteAcceptance({ token }: InviteAcceptanceProps) {
   const finished = accept.isSuccess || isDeadInvite(accept.error) || isDeadInvite(invite.error);
 
   useEffect(() => {
-    if (finished) clearPendingInvite();
-  }, [finished]);
+    if (finished) clearPendingInvite(token);
+  }, [finished, token]);
 
   if (accept.data?.outcome === 'already_member') {
     return (

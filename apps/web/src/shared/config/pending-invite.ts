@@ -66,7 +66,12 @@ export function readPendingInvite(now = Date.now()): string | undefined {
   return stored.token;
 }
 
-export function clearPendingInvite(): void {
+/**
+ * Forgets the kept invitation. With `token`, only when that is still the one kept: another tab
+ * may have stored a newer link meanwhile, and finishing the old one must not drop it.
+ */
+export function clearPendingInvite(token?: string): void {
+  if (token !== undefined && readPendingInvite() !== token) return;
   try {
     localStorage.removeItem(PENDING_INVITE_KEY);
   } catch {
@@ -103,7 +108,11 @@ export function captureInviteToken(
   const legacy = LEGACY_INVITE_PATH.exec(location.pathname);
   if (legacy) {
     const token = decode(legacy[1] ?? '');
-    if (token && legacyInviteLinksAccepted(now)) savePendingInvite(token, now);
+    if (legacyInviteLinksAccepted(now)) {
+      // As with a fragment: the link just opened replaces a kept one, and a broken one opens none.
+      clearPendingInvite();
+      if (token) savePendingInvite(token, now);
+    }
     return { legacy: true, fragment: false };
   }
   if (location.pathname !== INVITE_PATH || !location.hash)

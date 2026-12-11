@@ -100,6 +100,8 @@ describe('InviteLayout', () => {
   });
 
   it('keeps an old-format link working: stores its token and moves to /invite', async () => {
+    // Before the sunset, whatever today's date is; the sunset itself has its own test.
+    vi.spyOn(Date, 'now').mockReturnValue(LEGACY_INVITE_LINKS_UNTIL - 60 * 60 * 1_000);
     rejectRefresh();
     openAddress(`/invite/${TOKEN}`);
     renderLayout();
@@ -107,7 +109,7 @@ describe('InviteLayout', () => {
     await waitFor(() => {
       expect(replace).toHaveBeenCalledExactlyOnceWith('/invite');
     });
-    expect(readPendingInvite()).toBe(TOKEN);
+    expect(readPendingInvite(LEGACY_INVITE_LINKS_UNTIL - 60 * 60 * 1_000)).toBe(TOKEN);
     // The gate never ran on the old address, so no login `next` carried the token.
     expect(replace).not.toHaveBeenCalledWith(expect.stringContaining('/login'));
     expect(screen.queryByText('invite screen')).not.toBeInTheDocument();

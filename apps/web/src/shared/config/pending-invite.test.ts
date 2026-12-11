@@ -46,6 +46,21 @@ describe('pending invite storage', () => {
   });
 });
 
+describe('clearPendingInvite with a token', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('keeps a newer invitation another tab stored meanwhile', () => {
+    const newer = 'newer-invite-token-0123456789abcdef';
+    savePendingInvite(newer);
+    clearPendingInvite(TOKEN);
+    expect(readPendingInvite()).toBe(newer);
+    clearPendingInvite(newer);
+    expect(readPendingInvite()).toBeUndefined();
+  });
+});
+
 describe('captureInviteToken', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -104,6 +119,10 @@ describe('captureInviteToken', () => {
       fragment: false,
     });
     expect(readPendingInvite(NOW)).toBe(TOKEN);
+
+    // A broken old-format link opens none, not an older kept one.
+    captureInviteToken(at('/invite/short'), undefined, NOW);
+    expect(readPendingInvite(NOW)).toBeUndefined();
 
     localStorage.clear();
     const late = LEGACY_INVITE_LINKS_UNTIL;
