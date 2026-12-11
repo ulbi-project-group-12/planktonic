@@ -14,6 +14,11 @@ import { ScheduledMessagesRepository } from './scheduled-messages.repository.js'
 
 /** Most due messages one sweep queues; the next sweep takes the rest. */
 const SWEEP_BATCH = 500;
+/**
+ * How long a message may stay SENDING before the sweep takes it back. A live send refreshes it on
+ * every attempt and all attempts take under two minutes, so only an abandoned one gets this old.
+ */
+export const STALE_SENDING_MS = 10 * 60_000;
 
 /**
  * Worker side of scheduled messages (UL-201). A `send` job claims the version it was queued for
@@ -23,8 +28,11 @@ const SWEEP_BATCH = 500;
  * with `server.internal` rather than staying "sending" forever.
  *
  * The `sweep` job runs every minute and queues every pending message that is already due. It is
- * what sends a message whose job never reached Redis (the api could not enqueue it) or was lost
- * with Redis data: the job is a convenience for timing, Postgres is the record.
+ * what sends a message whose job never reached Redis (the api could not enqueue it), was lost
+ * with Redis data, or used up its attempts before it could even claim the row (the database was
+ * down): the job is a convenience for timing, Postgres is the record. It also takes back a message
+ * left SENDING by a process that died mid-send (or could not record the outcome), which would
+ * otherwise refuse every edit, send-now and delete for good.
  */
 @Processor(QUEUES.scheduledMessages)
 export class ScheduledMessagesProcessor extends QueueProcessor implements OnApplicationBootstrap {
@@ -66,8 +74,22 @@ export class ScheduledMessagesProcessor extends QueueProcessor implements OnAppl
   }
 
   private async sweep(): Promise<ScheduledJobResult> {
-    const due = await this.repository.findDue(new Date(), SWEEP_BATCH);
-    for (const row of due) await this.queue.enqueue(row);
-    return { outcome: 'swept', queued: due.length };
+    const now = new Date();
+    let queued = 0;
+    for (const row of await this.repository.findDue(now, SWEEP_BATCH)) {
+      if (await this.queue.requeue(row, now.getTime())) queued += 1;
+    }
+
+    let released = 0;
+    const before = new Date(now.getTime() - STALE_SENDING_MS);
+    for (const stale of await this.repository.findStaleSending(before, SWEEP_BATCH)) {
+      const row = await this.repository.releaseStale(stale.id, stale.version, before);
+      if (row === null) continue;
+      // It was meant to go out already (its time came, or the author said "send now"): at once.
+      await this.queue.enqueue({ ...row, sendAt: now }, now.getTime());
+      this.sender.notify(row);
+      released += 1;
+    }
+    return { outcome: 'swept', queued, released };
   }
 }

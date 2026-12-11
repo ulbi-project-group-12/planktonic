@@ -20,7 +20,7 @@ export type ScheduledJobResult =
   | { outcome: 'sent'; messageId: string }
   | { outcome: 'failed'; code: string }
   | { outcome: 'skipped' }
-  | { outcome: 'swept'; queued: number };
+  | { outcome: 'swept'; queued: number; released: number };
 
 /**
  * The job id of one version of a scheduled message: the first guard against a duplicate (BullMQ
@@ -64,6 +64,27 @@ export class ScheduledMessageQueue {
         backoff: { type: 'exponential', delay: 5_000 },
       },
     );
+  }
+
+  /**
+   * The sweep's enqueue: makes sure this version of a due pending message has a live job. A plain
+   * `add` is not enough, as BullMQ ignores it while it still holds a job of that id, and a job
+   * that used up its attempts (the claim kept failing through a database outage) stays in the
+   * failed set for the retention. Such a finished job is removed and queued again with fresh
+   * attempts; a waiting, delayed or running one is left alone. True when it queued a job.
+   */
+  async requeue(
+    row: { id: string; version: number; sendAt: Date },
+    now = Date.now(),
+  ): Promise<boolean> {
+    const job = await this.queue.getJob(sendJobId(row.id, row.version));
+    if (job !== undefined) {
+      const state = await job.getState();
+      if (state !== 'failed' && state !== 'completed') return false;
+      await job.remove();
+    }
+    await this.enqueue(row, now);
+    return true;
   }
 
   /**

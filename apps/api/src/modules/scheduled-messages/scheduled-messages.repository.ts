@@ -197,6 +197,37 @@ export class ScheduledMessagesRepository {
     });
   }
 
+  /**
+   * Messages stuck in SENDING since before `before`: the process that claimed them died, or
+   * marking the outcome failed too. A live send keeps `updatedAt` fresh (every retry claims again),
+   * so only an abandoned one gets this old.
+   */
+  findStaleSending(before: Date, take: number): Promise<ScheduledMessageRow[]> {
+    return this.prisma.scheduledMessage.findMany({
+      where: { status: ScheduledMessageStatus.SENDING, updatedAt: { lt: before } },
+      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+      take,
+    });
+  }
+
+  /**
+   * Puts an abandoned SENDING message back to PENDING under a new version, so the job that
+   * abandoned it (if it ever runs again) does nothing and the new one sends it. Sending it twice
+   * is still harmless: the message's `clientMsgId` finds the one already created. Null when it is
+   * no longer that stale version (it moved on meanwhile).
+   */
+  async releaseStale(
+    id: string,
+    version: number,
+    before: Date,
+  ): Promise<ScheduledMessageRow | null> {
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id, version, status: ScheduledMessageStatus.SENDING, updatedAt: { lt: before } },
+      data: { status: ScheduledMessageStatus.PENDING, version: { increment: 1 } },
+    });
+    return count === 0 ? null : this.findById(id);
+  }
+
   /** After a refused conditional change: gone, or claimed by a send meanwhile. */
   private async refusal(id: string, authorId: string): Promise<ScheduledChangeRefusal> {
     const row = await this.findOwn(id, authorId);
