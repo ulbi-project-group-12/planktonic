@@ -10,6 +10,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.mobile.ui.AppRoot
 import app.mobile.ui.AppViewModel
 import app.mobile.ui.theme.AppTheme
+import app.mobile.push.PendingPushOpen
+import app.mobile.push.PushExtras
 import app.mobile.workspace.InviteLink
 import app.mobile.workspace.PendingInvite
 import dagger.hilt.android.AndroidEntryPoint
@@ -23,10 +25,16 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var pendingInvite: PendingInvite
 
+    @Inject
+    lateinit var pendingPushOpen: PendingPushOpen
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A recreated activity (rotation) gets the same intent again: the invitation was taken then.
-        if (savedInstanceState == null) takeInvite(intent)
+        if (savedInstanceState == null) {
+            takeInvite(intent)
+            takePushOpen(intent)
+        }
         // targetSdk 36 always draws edge to edge; the default bar styles follow the system's dark
         // mode, as AppTheme does, so the bar icons stay readable in both themes.
         enableEdgeToEdge()
@@ -41,6 +49,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeInvite(intent)
+        takePushOpen(intent)
+    }
+
+    /** A tapped message notification (UL-520): its conversation opens once the chats are shown. */
+    private fun takePushOpen(intent: Intent?) {
+        // Reopened from Recents, the task's first intent comes again: that tap was handled.
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val extras = intent.extras ?: return
+        PushExtras.target { key -> extras.getString(key) }?.let(pendingPushOpen::set)
+        PushExtras.KEYS.forEach(intent::removeExtra)
     }
 
     /**

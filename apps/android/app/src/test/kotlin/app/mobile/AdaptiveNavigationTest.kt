@@ -7,7 +7,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import app.mobile.data.local.ConversationKind
 import app.mobile.ui.chats.ChannelRow
+import app.mobile.ui.chats.ChannelSection
+import app.mobile.ui.chats.ChatsUi
+import app.mobile.ui.chats.SectionTitle
 import app.mobile.ui.main.MainScaffold
 import app.mobile.ui.theme.AppTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -34,13 +38,21 @@ class AdaptiveNavigationTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val channels = listOf(
-        ChannelRow("c1", "general", "Ada: the release is green"),
-        ChannelRow("c2", "mobile", "Grace: push works on Android"),
-        ChannelRow("c3", "Alan Turing", null),
+    private val chats = ChatsUi(
+        listOf(
+            ChannelSection(
+                "project:CORE",
+                SectionTitle.Project("Core"),
+                listOf(
+                    ChannelRow("c1", "general", "Ada: the release is green"),
+                    ChannelRow("c2", "mobile", "Grace: push works on Android", isPrivate = true),
+                ),
+            ),
+            ChannelSection("direct", SectionTitle.Direct, listOf(ChannelRow("c3", "Alan Turing", kind = ConversationKind.DIRECT))),
+        ),
     )
 
-    private fun shell() = compose.setContent { AppTheme { MainScaffold(channels = channels, profile = {}) } }
+    private fun shell() = compose.setContent { AppTheme { MainScaffold(chats = chats, profile = {}) } }
 
     @Test
     @Config(qualifiers = "w411dp-h891dp")
@@ -83,7 +95,7 @@ class AdaptiveNavigationTest {
     @Config(qualifiers = "w411dp-h891dp")
     fun theOpenConversationSurvivesRecreation() {
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { AppTheme { MainScaffold(channels = channels, profile = {}) } }
+        restoration.setContent { AppTheme { MainScaffold(chats = chats, profile = {}) } }
         compose.onNodeWithText("Alan Turing").performClick()
 
         // What a rotation, a fold or a resize does to the activity: save, recreate, restore.

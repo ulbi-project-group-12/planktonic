@@ -83,6 +83,55 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
   invitation link (`/invite/<token>`, from an App Link once UL-494 lands, or pasted) waits in memory
   through sign-in and is accepted right after; the token is a secret and is never persisted or
   logged.
+- **Channels and direct messages** (UL-516): `chats/ConversationRepository.kt` caches each
+  workspace's conversations in Room — the channels of every project (`GET …/projects`, then
+  `GET …/projects/:key/channels`, archived ones left out), then direct messages and groups — and the
+  chats tab shows them under sticky section headers. The list refreshes when the workspace changes,
+  when the app returns to the foreground and on a pull; realtime events (UL-518) will refresh it
+  too, never polling. "New message" lists the workspace's people and opens the direct message with
+  the one picked (`POST …/direct-messages`). The server has no unread counts yet, so the row's badge
+  stays hidden until it does.
+- **Channel feed** (UL-517): `chats/MessageRepository.kt` keeps each channel's messages in Room,
+  keyed by `(authorId, clientMsgId)` like the server's idempotency. Opening a channel reads the
+  newest page; scrolling up reads the page before (`beforeSeq`); a newest page that does not reach
+  the stored ones replaces them, so the feed never has a gap. Sending is optimistic: the message
+  goes to Room as PENDING with a fresh UUIDv7 `clientMsgId`, and a WorkManager chain per channel
+  (`SendMessagesWorker`: network required, exponential backoff, `APPEND_OR_REPLACE` so a message
+  written while a pass is finishing is never left without a worker) sends the queue in order. Only
+  the server's answer marks a message sent. A refusal marks it "not sent", and tapping it sends it
+  again with the same `clientMsgId`, so the server returns the stored message instead of a
+  duplicate. Bodies render like the web's `<Markdown softBreaks>` (`ui/markdown`, parsed with
+  JetBrains markdown): GFM, newlines as breaks, raw HTML dropped, links only for
+  http/https/mailto, images never loaded but kept as links, nesting cut at 20 levels.
+- **Realtime** (UL-518): `realtime/RealtimeClient.kt` is a small Socket.IO 4 client over OkHttp's
+  WebSocket (`/socket.io/?EIO=4&transport=websocket`, handshake `auth.token` = the access token).
+  It is up while the app is in the foreground, has a network and a session
+  (`RealtimeService`, `ProcessLifecycleOwner` + `ConnectivityManager`). Socket.IO delivers at most
+  once and keeps nothing for an absent client, so every connect, the first included, catches up
+  through REST before the state says connected (`catchUp` of packages/contracts/src/feed-sync.ts:
+  after the end of the gapless run, or the newest page when more than a page was missed). A seq
+  above a hole does the same. Live `message:*` events go into Room, an older copy never replaces a
+  newer one, and `channel:removed` wipes the channel. A lost connection retries with exponential
+  backoff and jitter, and a refused token is refreshed through the REST refresher. The state
+  (connecting, catching up, reconnecting, offline) shows above the chat list and the feed.
+- **Edit and delete** (UL-519): a long press on one's own sent message opens a menu (TalkBack gets
+  the same as custom actions). Edit puts the text in the composer; delete asks first. Both apply
+  at once and go back if the server refuses (403, 404, 409, offline); an edit sends the version it
+  was made on, so one made elsewhere meanwhile is a conflict and the newer text is read. A message
+  that never went out is only removed from the device. Edited messages carry an "edited" mark.
+- **Push notifications** (UL-520): FCM (`push/`), set up in `MobileApplication` from build
+  properties instead of `google-services.json`, which is never committed:
+  `firebaseApiKey`, `firebaseProjectId`, `firebaseSenderId` and one Android app id per package,
+  `firebaseAppIdDev` / `firebaseAppIdStaging` / `firebaseAppId` (or `FIREBASE_API_KEY`,
+  `FIREBASE_PROJECT_ID`, `FIREBASE_SENDER_ID`, `FIREBASE_APP_ID_DEV` / `_STAGING` / `FIREBASE_APP_ID`).
+  Without them the build has no push and no notification card. With them, the token goes to
+  `POST /api/me/push-devices` (UL-496) on every launch while signed in, after every sign-in and on
+  every new token (and when the app comes to the front, at most hourly); the server drops the device
+  with the session, and sign-out also deletes the token (retried at the next launch when offline).
+  Pushes are not shown while signed out.
+  On Android 13+ a card above the conversations explains notifications before the system dialog.
+  Notifications go to the "Messages" channel, one per conversation; a tap opens that conversation,
+  switching workspace when needed.
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the
@@ -105,6 +154,9 @@ or `make -C apps/android build`. The debug APK lands in `app/build/outputs/apk/d
 
 Without make (Windows), from this directory: `gradlew.bat :app:assembleDebug`. Android Studio can
 open this directory as a project directly.
+
+Releases to Google Play (UL-521): a tag `android-vX.Y.Z` on `main` builds the App Bundle signed with
+the upload key and puts it on the internal testing track; see `docs/android-release.md`.
 
 ## Product name
 

@@ -48,6 +48,11 @@ import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
 import app.mobile.auth.User
+import app.mobile.ui.chats.ChatsViewModel
+import app.mobile.ui.chats.NewMessageHost
+import app.mobile.ui.chats.rememberChatsHost
+import app.mobile.ui.push.NotificationPrompt
+import app.mobile.ui.feed.ChannelFeedRoute
 import app.mobile.ui.main.MainScaffold
 import app.mobile.ui.workspace.WorkspaceGate
 import kotlinx.coroutines.delay
@@ -61,13 +66,22 @@ const val PASSWORD_MIN_LENGTH = 15
 fun SessionRoot(
     viewModel: AuthViewModel = viewModel(),
     signedIn: @Composable (user: User?, onSignOut: () -> Unit) -> Unit = { user, onSignOut ->
-        // Conversations arrive with UL-516; the profile tab holds the account (UL-511/UL-512).
+        // The chats tab lists the workspace's conversations (UL-516) and opens their feeds
+        // (UL-517); the profile tab holds the account (UL-511/UL-512).
         WorkspaceGate { _, switcher ->
+            val chatsViewModel: ChatsViewModel = viewModel()
+            val host = rememberChatsHost(chatsViewModel)
             MainScaffold(
-                channels = emptyList(),
+                chats = host.chats,
                 profile = { SignedInHome(user, viewModel, onSignOut) },
                 workspaceSwitcher = switcher,
+                onNewMessage = host.onNewMessage,
+                openedChannel = host.opened,
+                onOpenedHandled = host.onOpenedHandled,
+                conversation = { channelId -> ChannelFeedRoute(channelId) },
+                notice = { NotificationPrompt() },
             )
+            NewMessageHost(chatsViewModel)
         }
     },
 ) {
