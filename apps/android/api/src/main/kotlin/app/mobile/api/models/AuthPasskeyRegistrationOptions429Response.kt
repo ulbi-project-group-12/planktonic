@@ -23,6 +23,8 @@
 
 package app.mobile.api.models
 
+import app.mobile.api.models.AuthPasskeyLogin429Response
+import app.mobile.api.models.AuthPasskeyRegistrationOptions429ResponseAnyOf
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -34,20 +36,17 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param code
- * @param error
  * @param message
  * @param retryAfterSeconds
  * @param statusCode
+ * @param error
  */
 @Serializable
 
-data class AuthTwoFactorSetupConfirm429Response (
+data class AuthPasskeyRegistrationOptions429Response (
 
     @SerialName(value = "code")
-    val code: AuthTwoFactorSetupConfirm429Response.Code,
-
-    @SerialName(value = "error")
-    val error: kotlin.String,
+    val code: AuthPasskeyRegistrationOptions429Response.Code,
 
     @SerialName(value = "message")
     val message: kotlin.String,
@@ -56,7 +55,10 @@ data class AuthTwoFactorSetupConfirm429Response (
     val retryAfterSeconds: kotlin.Int,
 
     @SerialName(value = "statusCode")
-    val statusCode: kotlin.Int
+    val statusCode: kotlin.Int,
+
+    @SerialName(value = "error")
+    val error: kotlin.String
 
 ) {
 
