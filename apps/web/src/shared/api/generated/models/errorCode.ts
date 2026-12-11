@@ -138,6 +138,7 @@ export const ErrorCode = {
   messagedelete_forbidden: 'message.delete_forbidden',
   messageversion_conflict: 'message.version_conflict',
   messageforward_forbidden: 'message.forward_forbidden',
+  pinforbidden: 'pin.forbidden',
   scheduled_messagenot_found: 'scheduled_message.not_found',
   scheduled_messagesend_at_invalid: 'scheduled_message.send_at_invalid',
   scheduled_messagesending: 'scheduled_message.sending',

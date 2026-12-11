@@ -24,6 +24,7 @@ import {
   MessagesRepository,
 } from './messages.repository.js';
 
+/** A stored message as the API returns it, without task plaques (also used for pins, UL-248). */
 export function toResponse(row: MessageRow): MessageResponse {
   return {
     id: row.id,
