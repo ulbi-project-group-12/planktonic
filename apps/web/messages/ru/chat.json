@@ -82,6 +82,7 @@
     "uploadProgress": "Загрузка {name}",
     "uploaded": "Загружен",
     "removeFile": "Убрать {name}",
+    "dropFiles": "Отпустите файлы, чтобы прикрепить их",
     "retry": "Повторить",
     "retryUpload": "Повторить загрузку {name}",
     "uploadErrors": {

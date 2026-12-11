@@ -1,7 +1,15 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { type RefObject, useId, useLayoutEffect, useRef, useState, type SubmitEvent } from 'react';
+import {
+  type RefObject,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from 'react';
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { cn, uuidv7 } from '@/shared/lib';
@@ -30,6 +38,8 @@ interface MessageComposerProps {
   onSend?: () => void;
   /** Receives the message textarea, so the feed can return focus to it. */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Receives the composer's file queue, so files dropped on the channel area join it (UL-271). */
+  addFilesRef?: RefObject<((files: Iterable<File>) => void) | null>;
 }
 
 /**
@@ -42,6 +52,7 @@ export function MessageComposer({
   isArchived,
   onSend,
   inputRef,
+  addFilesRef,
 }: MessageComposerProps) {
   const t = useTranslations('chat.composer');
   const draft = useComposerDraft(channelId);
@@ -66,6 +77,7 @@ export function MessageComposer({
     upload.status === 'ready' ? [upload.file.id] : [],
   );
   const uploading = uploads.some((upload) => upload.status === 'uploading');
+  useImperativeHandle(addFilesRef, () => addFiles, [addFiles]);
 
   const length = draft.length;
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;

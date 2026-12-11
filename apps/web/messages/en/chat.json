@@ -82,6 +82,7 @@
     "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
     "removeFile": "Remove {name}",
+    "dropFiles": "Drop files to attach them",
     "retry": "Retry",
     "retryUpload": "Retry uploading {name}",
     "uploadErrors": {

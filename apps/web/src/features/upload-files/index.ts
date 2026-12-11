@@ -19,3 +19,4 @@ export {
   type UploadFailure,
   type UploadFailureReason,
 } from './model/upload-errors';
+export { FileDropZone } from './ui/file-drop-zone';
