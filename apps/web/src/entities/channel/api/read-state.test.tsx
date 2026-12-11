@@ -96,9 +96,12 @@ describe('useMarkChannelRead', () => {
 });
 
 describe('useMarkChannelRead and the open channel (UL-230)', () => {
-  it('counts the channel as open while mounted', () => {
+  it('counts the channel as open while mounted with a known newest seq', () => {
     recordMarks();
-    const { unmount } = renderWithApi(<Reader channelId={CHANNEL_ID} seq={undefined} />);
+    const { rerender, unmount } = renderWithApi(<Reader channelId={CHANNEL_ID} seq={undefined} />);
+    // Until the feed knows its newest message nothing is marked, so the channel is not open yet.
+    expect(isChannelOpen(CHANNEL_ID)).toBe(false);
+    rerender(<Reader channelId={CHANNEL_ID} seq="5" />);
     expect(isChannelOpen(CHANNEL_ID.toUpperCase())).toBe(true);
     unmount();
     expect(isChannelOpen(CHANNEL_ID)).toBe(false);
