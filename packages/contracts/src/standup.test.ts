@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   isDaylightSavingRiskTime,
+  ListStandupRunsQuerySchema,
   STANDUP_QUESTION_MAX_LENGTH,
   STANDUP_QUESTIONS_MAX,
+  STANDUP_RUNS_PAGE_LIMIT,
   standupCronPattern,
+  StandupLocalDate,
+  StandupRunParamsSchema,
   UpdateStandupConfigRequestSchema,
 } from './standup.js';
 import { toValidationIssue } from './validation-issue.js';
@@ -121,5 +125,57 @@ describe('isDaylightSavingRiskTime', () => {
     ['bad', false],
   ])('%s → %s', (time, risky) => {
     expect(isDaylightSavingRiskTime(time)).toBe(risky);
+  });
+});
+
+describe('StandupLocalDate', () => {
+  it.each([
+    ['2026-12-10', true],
+    ['2026-02-28', true],
+    ['2026-13-01', false],
+    ['2026-12-32', false],
+    ['2026-1-01', false],
+    ['20261210', false],
+    ['', false],
+  ])('%s → %s', (date, ok) => {
+    expect(StandupLocalDate.safeParse(date).success).toBe(ok);
+  });
+});
+
+describe('ListStandupRunsQuerySchema', () => {
+  it('defaults to the newest full page', () => {
+    expect(ListStandupRunsQuerySchema.parse({})).toEqual({ limit: STANDUP_RUNS_PAGE_LIMIT });
+  });
+
+  it('parses the cursor and the limit from strings', () => {
+    expect(ListStandupRunsQuerySchema.parse({ before: '2026-12-10', limit: '5' })).toEqual({
+      before: '2026-12-10',
+      limit: 5,
+    });
+  });
+
+  it.each([
+    { limit: '0' },
+    { limit: '-1' },
+    { limit: '31' },
+    { limit: '1.5' },
+    { before: 'today' },
+  ])('rejects %o', (query) => {
+    expect(ListStandupRunsQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe('StandupRunParamsSchema', () => {
+  it('takes the project route and a local date', () => {
+    expect(
+      StandupRunParamsSchema.parse({ slug: 'acme', key: 'WEB', localDate: '2026-12-10' }),
+    ).toEqual({ slug: 'acme', key: 'WEB', localDate: '2026-12-10' });
+  });
+
+  it('rejects a date that is not YYYY-MM-DD', () => {
+    expect(
+      StandupRunParamsSchema.safeParse({ slug: 'acme', key: 'WEB', localDate: '10.12.2026' })
+        .success,
+    ).toBe(false);
   });
 });

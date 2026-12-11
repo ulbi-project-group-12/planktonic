@@ -1,0 +1,120 @@
+import { screen } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { expect, it } from 'vitest';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { StandupDay } from './standup-day';
+
+const slug = 'my-team';
+const key = 'WEB';
+const runUrl = `/api/workspaces/${slug}/projects/${key}/standup/runs/2026-12-10`;
+const channelId = '019a8f00-0000-7000-8000-000000000101';
+const rootId = '019a8f00-0000-7000-8000-000000000401';
+const ada = '019a8f00-0000-7000-8000-000000000501';
+const maria = '019a8f00-0000-7000-8000-000000000502';
+
+const run = {
+  id: '019a8f00-0000-7000-8000-000000000310',
+  localDate: '2026-12-10',
+  questions: [
+    { id: '019a8f00-0000-7000-8000-000000000201', text: 'Что сделал?' },
+    { id: '019a8f00-0000-7000-8000-000000000202', text: 'Что мешает?' },
+  ],
+  channelId,
+  threadRootId: rootId,
+  answerCount: 1,
+  createdAt: '2026-12-10T00:00:00.000Z',
+};
+
+function reply(id: string, authorId: string, body: string, deletedAt: string | null = null) {
+  return {
+    id,
+    channelId,
+    authorId,
+    clientMsgId: id,
+    body,
+    createdAt: '2026-12-10T01:00:00.000Z',
+    version: 1,
+    editedAt: null,
+    deletedAt,
+    deletedByModerator: false,
+    parentId: rootId,
+    threadSeq: 1,
+  };
+}
+
+function members() {
+  return http.get(`/api/workspaces/${slug}/members`, () =>
+    HttpResponse.json([
+      { userId: ada, name: 'Ada', role: 'MEMBER' },
+      { userId: maria, name: 'Maria', role: 'MEMBER' },
+    ]),
+  );
+}
+
+it('shows the questions of the day and its answers, deleted ones left out', async () => {
+  server.use(
+    http.get(runUrl, () => HttpResponse.json(run)),
+    http.get(`/api/channels/${channelId}/messages/${rootId}/replies`, () =>
+      HttpResponse.json({
+        root: {},
+        replies: [
+          reply('019a8f00-0000-7000-8000-000000000601', ada, 'Сделала поиск'),
+          reply(
+            '019a8f00-0000-7000-8000-000000000602',
+            maria,
+            'secret',
+            '2026-12-10T02:00:00.000Z',
+          ),
+        ],
+        hasMore: false,
+      }),
+    ),
+    members(),
+  );
+  renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />, {
+    locale: 'ru',
+  });
+
+  expect(await screen.findByRole('heading', { name: /10 декабря 2026/ })).toBeInTheDocument();
+  expect(screen.getByText('Что сделал?')).toBeInTheDocument();
+  expect(screen.getByText('Что мешает?')).toBeInTheDocument();
+  expect(await screen.findByText('Сделала поиск')).toBeInTheDocument();
+  expect(await screen.findByText('Ada')).toBeInTheDocument();
+  expect(screen.queryByText('secret')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Открыть ветку в канале' })).toHaveAttribute(
+    'href',
+    `/workspaces/${slug}/channels/${channelId}?thread=${rootId}`,
+  );
+});
+
+it('hides the answers of a channel the reader cannot open', async () => {
+  server.use(
+    http.get(runUrl, () =>
+      HttpResponse.json({ ...run, channelId: null, threadRootId: null, answerCount: null }),
+    ),
+  );
+  renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />, {
+    locale: 'ru',
+  });
+
+  expect(
+    await screen.findByText('Канал стендапа вам закрыт, поэтому ответы скрыты.'),
+  ).toBeInTheDocument();
+});
+
+it('says there was no standup on a day without one', async () => {
+  server.use(
+    http.get(runUrl, () =>
+      HttpResponse.json(
+        { statusCode: 404, code: 'standup.run_not_found', message: 'Standup day not found' },
+        { status: 404 },
+      ),
+    ),
+  );
+  renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />, {
+    locale: 'ru',
+  });
+
+  expect(await screen.findByText('В этот день стендапа не было')).toBeInTheDocument();
+});
