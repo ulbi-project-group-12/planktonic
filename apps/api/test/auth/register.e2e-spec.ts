@@ -20,6 +20,7 @@ import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repo
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import type { RateLimitDecision } from '../../src/core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../src/core/rate-limit/rate-limiter.js';
+import { SettingsTestingModule } from '../../src/core/settings/settings.testing.js';
 
 const request: RegisterRequest = {
   name: 'Ada',
@@ -41,7 +42,7 @@ let app: INestApplication | undefined;
 let baseUrl: string;
 
 beforeAll(async () => {
-  const moduleRef = await Test.createTestingModule({ imports: [AuthModule] })
+  const moduleRef = await Test.createTestingModule({ imports: [AuthModule, SettingsTestingModule] })
     .overrideProvider(PasswordBreachService)
     .useValue({ isBlocked })
     .overrideProvider(RegisterRepository)
