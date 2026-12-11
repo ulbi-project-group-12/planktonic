@@ -29,6 +29,8 @@ const row: MessageRow = {
 };
 
 const publish = vi.fn();
+/** Personal events (`user:{id}` rooms): `mention:new`. */
+const publishToUser = vi.fn();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
@@ -49,6 +51,7 @@ const readableChannel = {
 
 async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
+  publishToUser.mockReset();
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
   can.mockReset().mockResolvedValue(true);
   canSendMessageFacts.mockReset().mockReturnValue(true);
@@ -63,7 +66,10 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         provide: MessagesRepository,
         useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
       },
-      { provide: RealtimePublisher, useValue: { publishToChannel: publish } },
+      {
+        provide: RealtimePublisher,
+        useValue: { publishToChannel: publish, publish: publishToUser },
+      },
       // The plaques are a history-read concern (UL-284): the unit tests of create/update/delete
       // never list, so a never-called repository double is enough.
       {
@@ -120,7 +126,14 @@ describe('MessagesService', () => {
       },
       created: true,
     });
-    expect(create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'hello', expect.any(Function));
+    expect(create).toHaveBeenCalledWith(
+      CHANNEL,
+      AUTHOR,
+      KEY,
+      'hello',
+      expect.any(Function),
+      expect.objectContaining({ userIds: [] }),
+    );
   });
 
   it('throws 403 and publishes nothing when posting to an archived channel', async () => {
@@ -393,6 +406,65 @@ describe('MessagesService', () => {
 
     expect(result).toMatchObject({ hasMore: false });
     expect(result.messages).toHaveLength(1);
+  });
+
+  describe('aroundSeq (UL-233)', () => {
+    const rowsOf = (...seqs: bigint[]) =>
+      seqs.map((seq) => ({ ...row, id: `${row.id.slice(0, -1)}${String(seq)}`, seq }));
+
+    it('reads half the limit before the seq and the rest from it, both one row long', async () => {
+      const findBefore = vi.fn().mockResolvedValue(rowsOf(17n, 18n, 19n));
+      const findAfter = vi.fn().mockResolvedValue(rowsOf(20n, 21n, 22n));
+      const service = await setup({ findBefore, findAfter });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '20', limit: 4 });
+
+      expect(assertCanRead).toHaveBeenCalledWith({ id: AUTHOR }, CHANNEL);
+      expect(findBefore).toHaveBeenCalledWith(CHANNEL, 20n, 3);
+      expect(findAfter).toHaveBeenCalledWith(CHANNEL, 19n, 3);
+      expect(result.messages.map((m) => m.seq)).toEqual(['18', '19', '20', '21']);
+      expect(result).toMatchObject({ hasMore: true, hasMoreAfter: true });
+    });
+
+    it('near both ends reports no more on either side', async () => {
+      const service = await setup({
+        findBefore: vi.fn().mockResolvedValue(rowsOf(1n)),
+        findAfter: vi.fn().mockResolvedValue(rowsOf(2n, 3n)),
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '2', limit: 4 });
+
+      expect(result.messages.map((m) => m.seq)).toEqual(['1', '2', '3']);
+      expect(result).toMatchObject({ hasMore: false, hasMoreAfter: false });
+    });
+
+    it('limit 1 still tells whether older messages exist', async () => {
+      const findBefore = vi.fn().mockResolvedValue(rowsOf(4n));
+      const service = await setup({
+        findBefore,
+        findAfter: vi.fn().mockResolvedValue(rowsOf(5n)),
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '5', limit: 1 });
+
+      expect(findBefore).toHaveBeenCalledWith(CHANNEL, 5n, 1);
+      expect(result.messages.map((m) => m.seq)).toEqual(['5']);
+      expect(result).toMatchObject({ hasMore: true, hasMoreAfter: false });
+    });
+
+    it('a channel the reader cannot see reads nothing', async () => {
+      const findBefore = vi.fn();
+      const findAfter = vi.fn();
+      const service = await setup({ findBefore, findAfter });
+      // After setup, which resets the access double.
+      assertCanRead.mockRejectedValueOnce(new NotFoundException());
+
+      await expect(
+        service.list(CHANNEL, AUTHOR, { aroundSeq: '5', limit: 10 }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(findBefore).not.toHaveBeenCalled();
+      expect(findAfter).not.toHaveBeenCalled();
+    });
   });
 
   it('afterSeq reads after it as a BigInt and trims the extra row into hasMore', async () => {
@@ -826,5 +898,74 @@ describe('MessagesService', () => {
 
       expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:deleted', { message });
     });
+  });
+});
+
+describe('MessagesService mentions (UL-234)', () => {
+  const ANN = '00000000-0000-7000-8000-0000000000a1';
+  const BOB = '00000000-0000-7000-8000-0000000000b2';
+  const tx = { tx: true } as never;
+
+  async function mentionSetup(mentioned: string[], stillReaders: string[]) {
+    const create = vi.fn().mockResolvedValue({ row, created: true, mentionedUserIds: mentioned });
+    const filterChannelReaders = vi
+      .fn<AccessService['filterChannelReaders']>()
+      .mockResolvedValue(stillReaders);
+    const service = await setup({ create }, { filterChannelReaders });
+    return { service, create, filterChannelReaders };
+  }
+
+  it('passes the body mentions, without the author, to the insert transaction', async () => {
+    const { service, create, filterChannelReaders } = await mentionSetup([], []);
+    const body = `<@${ANN}> <@${AUTHOR.toUpperCase()}> <@${BOB}> <@${ANN}>`;
+
+    await service.create(CHANNEL, AUTHOR, KEY, body);
+
+    const mentions = create.mock.calls[0]![5] as {
+      userIds: string[];
+      filterReaders: (tx: never, ids: string[]) => Promise<string[]>;
+    };
+    expect(mentions.userIds).toEqual([ANN, BOB]);
+    // The access rule runs with the transaction's client.
+    await mentions.filterReaders(tx, [ANN]);
+    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN], tx);
+  });
+
+  it('sends mention:new after the commit to the user room of each mentioned reader', async () => {
+    const { service, filterChannelReaders } = await mentionSetup([ANN, BOB], [BOB]);
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${ANN}> <@${BOB}>`);
+
+    // Re-read after the commit: ANN lost access since the insert and gets nothing.
+    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN, BOB]);
+    expect(publishToUser).toHaveBeenCalledTimes(1);
+    expect(publishToUser).toHaveBeenCalledWith(`user:${BOB}`, 'mention:new', {
+      channelId: CHANNEL,
+      messageId: row.id,
+      seq: '7',
+      authorId: AUTHOR,
+      kind: 'USER',
+    });
+  });
+
+  it('sends nothing and reads nothing more when nobody readable was mentioned', async () => {
+    const { service, filterChannelReaders } = await mentionSetup([], []);
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${ANN}>`);
+
+    expect(filterChannelReaders).not.toHaveBeenCalled();
+    expect(publishToUser).not.toHaveBeenCalled();
+  });
+
+  it('announces no mention for a retry', async () => {
+    const create = vi.fn().mockResolvedValue({ row, created: false });
+    const filterChannelReaders = vi.fn<AccessService['filterChannelReaders']>();
+    const service = await setup({ create }, { filterChannelReaders });
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${ANN}>`);
+
+    expect(filterChannelReaders).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(publishToUser).not.toHaveBeenCalled();
   });
 });

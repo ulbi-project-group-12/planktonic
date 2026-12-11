@@ -10,6 +10,8 @@ import {
   CreateGroupConversationRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
+  MarkChannelReadParams,
+  MarkChannelReadRequestSchema,
   GetMessagesQuery,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
@@ -1083,6 +1085,29 @@ interface MockChannel {
 }
 
 /**
+ * The mock user's read pointers (UL-229), shared by the channel lists and the message handlers:
+ * the lists report `last seq − pointer`, a send or `POST …/read` moves the pointer forward. In
+ * memory only: a reload starts with everything unread, which is what a new reader sees.
+ */
+interface MockReadState {
+  pointers: Map<string, number>;
+  /** The newest seq of a channel; the message handlers fill it in. */
+  lastSeq: (channelId: string) => number;
+}
+
+function mockUnread(readState: MockReadState, channelId: string) {
+  const lastSeq = readState.lastSeq(channelId);
+  const lastReadSeq = Math.min(readState.pointers.get(channelId) ?? 0, lastSeq);
+  // The mock writes no mention rows: the mention badge (UL-236) stays at zero in the demo.
+  return { lastReadSeq: String(lastReadSeq), unreadCount: lastSeq - lastReadSeq, mentionCount: 0 };
+}
+
+function markMockRead(readState: MockReadState, channelId: string, seq: number) {
+  const clamped = Math.min(seq, readState.lastSeq(channelId));
+  readState.pointers.set(channelId, Math.max(readState.pointers.get(channelId) ?? 0, clamped));
+}
+
+/**
  * Channel mocks mirror the channel contract: a project-scoped list, create, get-by-id and update
  * (the private channel roster is `createChannelMemberHandlers`). The api hides a channel from a
  * caller outside its project, and a PRIVATE one from everyone outside the channel; the mock has
@@ -1094,6 +1119,7 @@ function createChannelHandlers(
   projects: Map<string, MockProject>,
   channels: Map<string, MockChannel>,
   rosters: Map<string, MockChannelMember[]>,
+  readState: MockReadState,
 ) {
   const canManage = (channel: MockChannel, request: Request) =>
     canManageMockChannel(channel, rosters.get(channel.id), request);
@@ -1175,7 +1201,9 @@ function createChannelHandlers(
         [...channels.values()]
           .flatMap((channel) => {
             const participants = channel.workspaceSlug === params.slug && othersInGroup(channel);
-            return participants ? [{ channelId: channel.id, participants }] : [];
+            return participants
+              ? [{ channelId: channel.id, participants, ...mockUnread(readState, channel.id) }]
+              : [];
           })
           .reverse(),
       );
@@ -1229,7 +1257,13 @@ function createChannelHandlers(
       if (!workspaces.has(params.slug)) return workspaceNotFound();
       const conversations = [...channels.values()].flatMap((channel) =>
         channel.workspaceSlug === params.slug && channel.directMessagePeer
-          ? [{ channelId: channel.id, peer: channel.directMessagePeer }]
+          ? [
+              {
+                channelId: channel.id,
+                peer: channel.directMessagePeer,
+                ...mockUnread(readState, channel.id),
+              },
+            ]
           : [],
       );
       return HttpResponse.json(conversations.reverse());
@@ -1289,7 +1323,10 @@ function createChannelHandlers(
             (channel) => channel.workspaceSlug === params.slug && channel.projectKey === params.key,
           )
           .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
-          .map(toChannelResponse);
+          .map((channel) => ({
+            ...toChannelResponse(channel),
+            ...mockUnread(readState, channel.id),
+          }));
         return HttpResponse.json(items);
       },
     ),
@@ -1823,11 +1860,13 @@ function canReadMockChannel(channel: MockChannel): boolean {
 function createMessageHandlers(
   channels: Map<string, MockChannel>,
   rosters: Map<string, MockChannelMember[]>,
+  readState: MockReadState,
 ) {
   const messagesByChannel = loadMap<MockMessage[]>(MESSAGES_KEY);
   for (const [channelId, list] of messagesByChannel) {
     messagesByChannel.set(channelId, list.map(normalizeMessage));
   }
+  readState.lastSeq = (channelId) => messagesByChannel.get(channelId)?.at(-1)?.seq ?? 0;
   const saveMessages = () => {
     saveMap(MESSAGES_KEY, messagesByChannel);
   };
@@ -1915,7 +1954,24 @@ function createMessageHandlers(
         };
         messagesByChannel.set(channelId, [...list, message]);
         saveMessages();
+        // The sender's own message is never unread to them.
+        markMockRead(readState, channelId, message.seq);
         return HttpResponse.json(toMessageResponse(message), { status: 201 });
+      },
+    ),
+
+    http.post<{ channelId: string }>(
+      '*/api/channels/:channelId/read',
+      async ({ params, request }) => {
+        const parsedParams = MarkChannelReadParams.safeParse(params);
+        if (!parsedParams.success) return validationFailed(parsedParams.error.issues);
+        const { channelId } = parsedParams.data;
+        const channel = channels.get(channelId);
+        if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+        const parsed = MarkChannelReadRequestSchema.safeParse(await request.json());
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        markMockRead(readState, channelId, Number(parsed.data.seq));
+        return HttpResponse.json({ channelId, ...mockUnread(readState, channelId) });
       },
     ),
 
@@ -2174,6 +2230,7 @@ export function createApiHandlers() {
   );
   // One roster map for the channel details (`canManageChannel`) and the roster handlers.
   const channelRosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
+  const readState: MockReadState = { pointers: new Map(), lastSeq: () => 0 };
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
@@ -2197,9 +2254,9 @@ export function createApiHandlers() {
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
     ...createTaskHandlers(workspaces, projects, user),
-    ...createChannelHandlers(workspaces, projects, channels, channelRosters),
+    ...createChannelHandlers(workspaces, projects, channels, channelRosters, readState),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
-    ...createMessageHandlers(channels, channelRosters),
+    ...createMessageHandlers(channels, channelRosters, readState),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
