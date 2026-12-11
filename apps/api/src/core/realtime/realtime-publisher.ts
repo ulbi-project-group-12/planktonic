@@ -28,4 +28,16 @@ export abstract class RealtimePublisher {
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): Promise<void>;
+
+  /**
+   * Emits a task event (UL-285) to the live sessions of the users who may read the tasks of
+   * `projectId` — and, when `channelId` is given, also read that channel: an event about a message
+   * reaches only those who see both the message and the task. Same rules as `publishToChannel`:
+   * recipients read once after the caller's commit (ADR-0006, no project rooms), never throws.
+   */
+  abstract publishToTaskReaders<E extends keyof ServerToClientEvents>(
+    scope: { projectId: string; channelId?: string },
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void>;
 }
