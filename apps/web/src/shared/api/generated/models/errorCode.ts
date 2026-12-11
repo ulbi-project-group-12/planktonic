@@ -138,6 +138,7 @@ export const ErrorCode = {
   messagedelete_forbidden: 'message.delete_forbidden',
   messageversion_conflict: 'message.version_conflict',
   messageattachment_invalid: 'message.attachment_invalid',
+  messageforward_forbidden: 'message.forward_forbidden',
   filenot_found: 'file.not_found',
   filetoo_large: 'file.too_large',
   fileupload_forbidden: 'file.upload_forbidden',

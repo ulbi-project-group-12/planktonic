@@ -3,6 +3,7 @@ import {
   ChannelMessageParams,
   ChannelMessagesParams,
   CreateMessageBody,
+  ForwardMessageBody,
   GetMessagesQuery,
   GetMessagesResponse,
   HttpErrorResponse,
@@ -50,8 +51,33 @@ export class MessagesController {
       user.id,
       body.clientMsgId,
       body.body,
+      undefined,
       body.attachmentIds,
     );
+    return message;
+  }
+
+  /**
+   * Forwards one message of this channel into another channel or conversation of the workspace
+   * (UL-200). `201` with the new copy, also for a retry with the same `clientMsgId`.
+   */
+  @Post(':messageId/forward')
+  @HttpCode(201)
+  @ApiZodResponse(201, 'The forwarded copy in the target channel, new or retried', MessageResponse)
+  @ApiZodResponse(400, 'The ids or the body failed their contract', ValidationErrorResponse)
+  @ApiZodResponse(
+    403,
+    'Sending to the target is forbidden, or the message may not go there',
+    HttpErrorResponse,
+  )
+  @ApiZodResponse(404, 'No such channel or message', HttpErrorResponse)
+  @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
+  async forward(
+    @Param({ schema: ChannelMessageParams }) { channelId, messageId }: ChannelMessageParams,
+    @Body({ schema: ForwardMessageBody }) body: ForwardMessageBody,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MessageResponse> {
+    const { message } = await this.messagesService.forward(channelId, messageId, user.id, body);
     return message;
   }
 

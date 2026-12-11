@@ -269,4 +269,32 @@ describe('MessageRow task plaques (UL-284)', () => {
     );
     expect(screen.queryByRole('list', { name: 'Files' })).not.toBeInTheDocument();
   });
+
+  describe('forwarded copy (UL-200)', () => {
+    const forwarded = {
+      messageId: '019a8f00-0000-7000-8000-000000000399',
+      channelId: '019a8f00-0000-7000-8000-000000000398',
+      body: 'The **original** text',
+      createdAt: '2026-11-29T08:00:00.000Z',
+    };
+
+    it('shows the note, the snapshot and a link to the original', () => {
+      renderWithIntl(
+        row({ message: { ...message, body: 'FYI', forwarded }, workspaceSlug: 'team' }),
+      );
+      expect(screen.getByText('FYI')).toBeInTheDocument();
+      expect(screen.getByText('Forwarded')).toBeInTheDocument();
+      expect(screen.getByText('original').tagName).toBe('STRONG');
+      expect(screen.getByRole('link', { name: 'Open original' })).toHaveAttribute(
+        'href',
+        `/workspaces/team/channels/${forwarded.channelId}?message=${forwarded.messageId}`,
+      );
+    });
+
+    it('shows only the card when there is no note, and no link without a workspace', () => {
+      const { container } = renderWithIntl(row({ message: { ...message, body: '', forwarded } }));
+      expect(container.querySelectorAll('[data-testid="forwarded-message"]')).toHaveLength(1);
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+  });
 });

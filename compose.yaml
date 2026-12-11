@@ -214,6 +214,10 @@ services:
       dockerfile: apps/api/Dockerfile
     command: ['node', 'dist/worker.js']
     environment: *api-environment
+    # On stop the worker takes no new job and waits for the active ones, up to
+    # WORKER_SHUTDOWN_TIMEOUT_MS (25 s by default), before exiting (UL-255). Docker's own default
+    # here is 10 s, after which it sends SIGKILL; 30 s leaves the worker's deadline room to act.
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy

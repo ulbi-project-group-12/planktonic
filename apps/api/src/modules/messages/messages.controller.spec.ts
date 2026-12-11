@@ -32,7 +32,7 @@ describe('MessagesController', () => {
 
     expect(response).toEqual({ id: 'x' });
     expect(SESSION_USER).not.toBe(DEFAULT_AUTHOR_ID);
-    expect(create).toHaveBeenCalledWith(CHANNEL, SESSION_USER, KEY, 'hello', []);
+    expect(create).toHaveBeenCalledWith(CHANNEL, SESSION_USER, KEY, 'hello', undefined, []);
   });
 
   it('patches with the session user, message id, body and version and returns the updated message', async () => {

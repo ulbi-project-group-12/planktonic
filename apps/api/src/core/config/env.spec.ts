@@ -58,6 +58,7 @@ describe('validateEnv', () => {
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 
@@ -93,6 +94,7 @@ describe('validateEnv', () => {
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
+      WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
 

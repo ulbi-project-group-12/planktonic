@@ -72,6 +72,23 @@ export const CreateMessageBody = z
 export type CreateMessageBody = z.infer<typeof CreateMessageBody>;
 
 /**
+ * `POST /channels/:channelId/messages/:messageId/forward` (UL-200): forwards one message of the
+ * path's channel into `targetChannelId` as a new message, with an optional note as its body.
+ * Idempotent on `clientMsgId` like an ordinary send. The sender must read the source and be
+ * allowed to post in the target; a message from a non-public channel (private, DM, group) cannot
+ * go to a public channel (`403 message.forward_forbidden`). Only text is forwarded.
+ */
+export const ForwardMessageBody = z.object({
+  targetChannelId: z.uuid(),
+  clientMsgId: ClientMsgId,
+  // Whitespace alone is no note: the copy then shows only the forwarded card.
+  note: z.string().trim().max(MESSAGE_BODY_MAX_LENGTH).default(''),
+});
+
+export type ForwardMessageBodyInput = z.input<typeof ForwardMessageBody>;
+export type ForwardMessageBody = z.output<typeof ForwardMessageBody>;
+
+/**
  * A channel sequence number on the wire: a decimal string, because it is `BigInt` in the database
  * and a JS number loses precision past 2^53 (UL-212).
  */
@@ -97,6 +114,23 @@ export const MessageTaskSchema = z.object({
 export type MessageTask = z.infer<typeof MessageTaskSchema>;
 
 /** A message as the API returns it (also the `POST` and `PATCH` response). */
+/**
+ * What a forwarded copy carries of its original (UL-200): an immutable snapshot taken at forwarding
+ * time, never updated by later edits or the deletion of the original, and a link to it. The
+ * original's author is deliberately not included. The link names the original's channel; opening
+ * it is an ordinary channel page, which answers "not found" to anyone who cannot read that
+ * channel, so the link opens only for readers of the source.
+ */
+export const ForwardedMessage = z.object({
+  messageId: z.uuid(),
+  channelId: z.uuid(),
+  body: z.string(),
+  /** ISO 8601: when the original was posted. */
+  createdAt: z.iso.datetime(),
+});
+
+export type ForwardedMessage = z.infer<typeof ForwardedMessage>;
+
 export const MessageResponse = z.object({
   id: z.uuid(),
   /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
@@ -132,6 +166,13 @@ export const MessageResponse = z.object({
    * means none; a deleted message lists none.
    */
   attachments: z.array(MessageAttachment).optional(),
+
+  /**
+   * For a forwarded copy, the original's snapshot (UL-200): then `body` is the forwarder's note and
+   * may be empty. Absent for an ordinary message and for a deleted copy (its tombstone keeps no
+   * text).
+   */
+  forwarded: ForwardedMessage.optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

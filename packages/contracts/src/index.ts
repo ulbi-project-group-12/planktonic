@@ -208,6 +208,9 @@ export {
   MessageTaskSchema,
   type MessageTask,
   UpdateMessageBody,
+  ForwardedMessage,
+  ForwardMessageBody,
+  type ForwardMessageBodyInput,
 } from './message.js';
 export {
   ALLOWED_FILE_TYPES,

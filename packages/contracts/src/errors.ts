@@ -164,6 +164,7 @@ export const ERROR_MESSAGES = {
   'message.version_conflict': 'The message has been edited by someone else',
   'message.attachment_invalid':
     'A file cannot be attached: it is not yours, not uploaded, from another channel or already sent',
+  'message.forward_forbidden': 'Forwarding this message there is forbidden',
 
   'file.not_found': 'File not found',
   'file.too_large': 'Files may be at most {maximum} bytes',

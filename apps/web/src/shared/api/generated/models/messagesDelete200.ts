@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { MessagesDelete200AttachmentsItem } from './messagesDelete200AttachmentsItem';
+import type { MessagesDelete200Forwarded } from './messagesDelete200Forwarded';
 import type { MessagesDelete200TasksItem } from './messagesDelete200TasksItem';
 
 export type MessagesDelete200 = {
@@ -39,4 +40,5 @@ export type MessagesDelete200 = {
   deletedByModerator: boolean;
   tasks?: MessagesDelete200TasksItem[];
   attachments?: MessagesDelete200AttachmentsItem[];
+  forwarded?: MessagesDelete200Forwarded;
 };
