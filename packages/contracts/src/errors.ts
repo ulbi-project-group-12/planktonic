@@ -88,6 +88,16 @@ export const ERROR_MESSAGES = {
     'Unlinking GitHub would lock you out: set a password first, email sign-in is unavailable',
   'auth.account_not_linked': 'No such linked account',
   'auth.too_many_github_requests': 'Too many GitHub sign-in attempts',
+  'auth.external_unavailable': 'This sign-in method is unavailable',
+  'auth.external_token_invalid': 'The sign-in token is invalid or has expired',
+  'auth.external_no_verified_email': 'The account has no verified email address',
+  'auth.external_email_unverified': 'Confirm your email address before signing in this way',
+  'auth.external_email_ambiguous':
+    'The email address matches more than one account here; sign in another way',
+  'auth.external_unlinked':
+    'This account was unlinked; sign in another way and link it again in the settings',
+  'auth.external_account_taken': 'This account is already linked to another user',
+  'auth.too_many_external_requests': 'Too many sign-in attempts',
   'auth.two_factor_required': 'Two-factor authentication required',
   'auth.two_factor_invalid': 'Invalid authentication code',
   'auth.two_factor_challenge_invalid': 'This sign-in attempt is invalid or has expired',

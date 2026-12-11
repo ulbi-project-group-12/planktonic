@@ -555,6 +555,36 @@ export {
   RevokeOtherAuthSessionsResponseSchema,
 } from './auth/sessions.js';
 export {
+  EXTERNAL_ID_TOKEN_MAX_LENGTH,
+  EXTERNAL_NONCE_PATTERN,
+  EXTERNAL_SIGNIN_REFUSAL_CODES,
+  type ExternalIdTokenSignInRequest,
+  ExternalIdTokenSignInRequestSchema,
+  type ExternalNonceResponse,
+  ExternalNonceResponseSchema,
+  type ExternalRateLimitResponse,
+  ExternalRateLimitResponseSchema,
+  type ExternalSigninRefusedResponse,
+  ExternalSigninRefusedResponseSchema,
+  type ExternalTokenInvalidResponse,
+  ExternalTokenInvalidResponseSchema,
+} from './auth/external.js';
+export {
+  APPLE_AUTHORIZATION_CODE_PATTERN,
+  type AppleAndroidCompleteRequest,
+  AppleAndroidCompleteRequestSchema,
+  type AppleAndroidStartRequest,
+  AppleAndroidStartRequestSchema,
+  type AppleAndroidStartResponse,
+  AppleAndroidStartResponseSchema,
+  type AppleFormPost,
+  AppleFormPostSchema,
+  type AppleNonceResponse,
+  AppleNonceResponseSchema,
+  type AppleSignInRequest,
+  AppleSignInRequestSchema,
+} from './auth/apple.js';
+export {
   GITHUB_OAUTH_ERROR_CODES,
   GITHUB_OAUTH_TICKET_PATTERN,
   type GithubAccountNotLinkedResponse,
