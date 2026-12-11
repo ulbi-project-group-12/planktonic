@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesDelete200Forwarded } from './messagesDelete200Forwarded';
 import type { MessagesDelete200ReactionsItem } from './messagesDelete200ReactionsItem';
 import type { MessagesDelete200TasksItem } from './messagesDelete200TasksItem';
 
@@ -38,5 +39,6 @@ export type MessagesDelete200 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: MessagesDelete200TasksItem[];
+  forwarded?: MessagesDelete200Forwarded;
   reactions?: MessagesDelete200ReactionsItem[];
 };
