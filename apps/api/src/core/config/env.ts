@@ -1,7 +1,11 @@
 // Environment schema for the api (D-13): validated by zod through @nestjs/config's `validate`
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
-import { APP_VERSION_PATTERN, FILE_DOWNLOAD_URL_TTL_SECONDS } from '@app/contracts';
+import {
+  APP_VERSION_PATTERN,
+  FILE_DOWNLOAD_URL_TTL_SECONDS,
+  VOICE_ROOM_ENV_PATTERN,
+} from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { parseTrustedProxies } from '../http/trusted-proxies.js';
@@ -294,6 +298,28 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Voice rooms (UL-441, phase 15): the LiveKit server the clients connect to (`wss://…`, `ws://…`
+  // locally), the API key pair that signs their join tokens and the room prefix. All four or none
+  // (checked below);
+  // unset turns voice off and POST …/voice/token answers 503. The secret never leaves the api.
+  LIVEKIT_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^wss?$/ }).optional()),
+  LIVEKIT_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // LiveKit refuses secrets shorter than 32 characters, so a shorter one fails here, at startup.
+  LIVEKIT_API_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
+  // The environment every room name starts with (`<prefix>:ch_<channelId>`), e.g. `staging` or
+  // `prod`. Required with the others: environments can share one LiveKit server, and its room names
+  // are one namespace for every API key, so without it a staging token could open a prod room.
+  // Each environment sharing a server needs its own value.
+  LIVEKIT_ROOM_PREFIX: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(VOICE_ROOM_ENV_PATTERN, {
+        message: 'must be lowercase letters, digits or dashes, starting with a letter (e.g. prod)',
+      })
+      .optional(),
+  ),
   // Object storage (UL-260, apps/api/README.md "Files"). Required, all of them: files, previews and
   // downloads cannot work without the store, so a missing variable stops the api at startup
   // instead of failing the first upload. Two addresses: S3_ENDPOINT is what the api and the
@@ -520,6 +546,29 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+// Voice needs the server address, both halves of the key pair and the room prefix: a partial set
+// would turn voice off silently, sign tokens for no server or for rooms another environment shares,
+// so it is a startup error instead.
+const LIVEKIT_VARIABLES = [
+  'LIVEKIT_URL',
+  'LIVEKIT_API_KEY',
+  'LIVEKIT_API_SECRET',
+  'LIVEKIT_ROOM_PREFIX',
+] as const;
+const livekitComplete = twoFactorKeyed.superRefine((env, context) => {
+  const set = LIVEKIT_VARIABLES.filter((name) => env[name] !== undefined);
+  if (set.length === 0 || set.length === LIVEKIT_VARIABLES.length) return;
+  for (const name of LIVEKIT_VARIABLES) {
+    if (env[name] === undefined) {
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: `is required together with ${set.join(', ')}`,
+      });
+    }
+  }
+});
+
 const GITHUB_APP_VARIABLES = [
   'GITHUB_APP_ID',
   'GITHUB_APP_PRIVATE_KEY',
@@ -530,7 +579,7 @@ const GITHUB_APP_VARIABLES = [
 // installation tokens fail on first use, so it is a startup error naming what is missing. None
 // at all is allowed for now, production included: the servers get their App with UL-321, which
 // then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
-const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
+const githubAppConfigured = livekitComplete.superRefine((env, context) => {
   const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
   if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;
   for (const name of missing) {

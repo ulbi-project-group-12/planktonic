@@ -201,6 +201,13 @@ services:
       MOBILE_MIN_VERSION_ANDROID: ${MOBILE_MIN_VERSION_ANDROID:-}
       MOBILE_STORE_URL_IOS: ${MOBILE_STORE_URL_IOS:-}
       MOBILE_STORE_URL_ANDROID: ${MOBILE_STORE_URL_ANDROID:-}
+      # Voice rooms (UL-441): the LiveKit server the clients connect to, the key pair that signs
+      # join tokens and the room prefix (one per stack on a shared server). All four or none;
+      # empty turns voice off (POST …/voice/token answers 503).
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-}
       # Object storage (UL-260): the api calls the gateway on `data`; the browser uploads and
       # downloads through S3_PUBLIC_ENDPOINT, which every presigned link is signed for. It is
       # the S3 route below, https://<S3_HOST> (UL-274): the same scheme and host the browser

@@ -480,6 +480,12 @@ import type {
   UsersUpdateMe400,
   UsersUpdateMe401,
   UsersUpdateMeBody,
+  VoiceCreateToken400,
+  VoiceCreateToken401,
+  VoiceCreateToken403,
+  VoiceCreateToken404,
+  VoiceCreateToken503,
+  VoiceTokenResponse,
   WorkHoursGet200,
   WorkHoursGet401,
   WorkHoursSet200,
@@ -6937,6 +6943,115 @@ export const useChannelUpdate = <
   TContext
 > => {
   return useMutation(getChannelUpdateMutationOptions(options), queryClient);
+};
+
+export const getVoiceCreateTokenUrl = (slug: string, channelId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/channels/${encodeURIComponent(String(channelId))}/voice/token`;
+};
+
+/**
+ * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+ * @summary Get a join token for the channel's voice room
+ */
+export const voiceCreateToken = async (
+  slug: string,
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VoiceTokenResponse> => {
+  return apiFetch<VoiceTokenResponse>(getVoiceCreateTokenUrl(slug, channelId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getVoiceCreateTokenMutationKey = () => ['voiceCreateToken'] as const;
+
+export const getVoiceCreateTokenMutationOptions = <
+  TError = ErrorType<
+    | VoiceCreateToken400
+    | VoiceCreateToken401
+    | VoiceCreateToken403
+    | VoiceCreateToken404
+    | VoiceCreateToken503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof voiceCreateToken>>,
+    TError,
+    VoiceCreateTokenMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof voiceCreateToken>>,
+  TError,
+  VoiceCreateTokenMutationVariables,
+  TContext
+> => {
+  const mutationKey = getVoiceCreateTokenMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof voiceCreateToken>>,
+    VoiceCreateTokenMutationVariables
+  > = (props) => {
+    const { slug, channelId } = props ?? {};
+
+    return voiceCreateToken(slug, channelId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type VoiceCreateTokenMutationResult = NonNullable<
+  Awaited<ReturnType<typeof voiceCreateToken>>
+>;
+
+export type VoiceCreateTokenMutationError = ErrorType<
+  | VoiceCreateToken400
+  | VoiceCreateToken401
+  | VoiceCreateToken403
+  | VoiceCreateToken404
+  | VoiceCreateToken503
+>;
+export type VoiceCreateTokenMutationVariables = { slug: string; channelId: string };
+
+/**
+ * A LiveKit token for the room `<env>:ch_<channelId>` only, valid for 10 minutes: connect with it before `expiresAt` and ask for a new one to reconnect later. Issued to whoever may read the channel.
+ * @summary Get a join token for the channel's voice room
+ */
+export const useVoiceCreateToken = <
+  TError = ErrorType<
+    | VoiceCreateToken400
+    | VoiceCreateToken401
+    | VoiceCreateToken403
+    | VoiceCreateToken404
+    | VoiceCreateToken503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof voiceCreateToken>>,
+      TError,
+      VoiceCreateTokenMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof voiceCreateToken>>,
+  TError,
+  VoiceCreateTokenMutationVariables,
+  TContext
+> => {
+  return useMutation(getVoiceCreateTokenMutationOptions(options), queryClient);
 };
 
 export const getFilesCreateUploadUrlUrl = () => {

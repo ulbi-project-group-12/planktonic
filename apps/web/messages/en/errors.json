@@ -202,6 +202,10 @@
       "column_not_in_project": "There is no such column in this project. Reload the page.",
       "assignee_not_member": "Only a project member can be assigned."
     },
+    "voice": {
+      "unavailable": "Voice rooms are not available on this server.",
+      "channel_archived": "This channel is archived, so its voice room is closed."
+    },
     "decision": {
       "not_found": "Decision not found.",
       "read_forbidden": "You cannot see the decisions of this project.",

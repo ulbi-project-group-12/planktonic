@@ -35,6 +35,7 @@ import { ActorContext } from '../../core/access/actor-context.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository, type UnreadRow } from './channels.repository.js';
+import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
@@ -73,6 +74,7 @@ export class ChannelsService {
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
+    private readonly voiceRooms: VoiceRoomsService,
     private readonly settings: SettingsService,
   ) {}
 
@@ -319,6 +321,10 @@ export class ChannelsService {
     this.realtime.publish(userRoom(targetId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
+    // Also committed: a call the user is in ends now, not when they hang up (UL-442). A new join
+    // token is refused by the read check; one issued before is revoked only where LiveKit supports
+    // it (see VoiceRoomsService).
+    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], targetId);
   }
 
   async updateMemberRole(
@@ -353,6 +359,8 @@ export class ChannelsService {
     this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
+    // Leaving the channel leaves its call too (UL-442), from every tab and device.
+    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], userId);
     // A group's remaining participants refetch their group list and the open group, so its
     // participants and title drop the leaver (UL-475). Read after the commit, the readers no
     // longer include the leaver, who got `channel:removed` above.

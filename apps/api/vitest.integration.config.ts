@@ -65,6 +65,12 @@ export default defineConfig({
       // Letters go to the log transport, which the email-link spec intercepts, whatever mail
       // settings the shell exports.
       MAIL_TRANSPORT: 'log',
+      // Voice join tokens (UL-441) are signed locally: no LiveKit server is needed. Test-only
+      // dummy pair; a LiveKit secret is at least 32 characters.
+      LIVEKIT_URL: 'ws://127.0.0.1:7880',
+      LIVEKIT_API_KEY: 'integration-test-key',
+      LIVEKIT_API_SECRET: 'integration-test-only-livekit-secret',
+      LIVEKIT_ROOM_PREFIX: 'int-test',
       // System settings (UL-545): a short snapshot TTL, so the spec of a lost settings:changed
       // message waits seconds, not the production 30.
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: '5',

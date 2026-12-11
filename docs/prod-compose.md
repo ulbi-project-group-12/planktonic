@@ -759,8 +759,9 @@ Not done in the repository: these steps need the server, DNS and the firewall.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through
   Cloudflare: every participant of a call learns the address Cloudflare otherwise hides, and
   those ports have no Cloudflare protection.
-- One LiveKit per host: staging and production would share it. Rooms are named after channel
-  ids, so two key pairs (one per stack, `LIVEKIT_KEYS` takes several) keep tokens apart but
-  not room names. Which stacks get voice is the lead's call before UL-441 ships.
+- One LiveKit per host: staging and production share it, and its room names are one namespace
+  for every key pair. So every room is `<LIVEKIT_ROOM_PREFIX>:ch_<channelId>` (UL-441): each
+  stack sets its own prefix (`staging`, `prod`) next to its own key pair (`LIVEKIT_KEYS` takes
+  several), and a token of one stack never names a room of the other.
 - LiveKit's port 7880 listens on every interface of the host; only `ufw` keeps it closed from
   outside.

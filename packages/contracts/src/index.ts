@@ -582,6 +582,16 @@ export {
   UserName,
 } from './user.js';
 export {
+  VOICE_CHANNEL_ROOM_PREFIX,
+  VOICE_ROOM_ENV_PATTERN,
+  VOICE_TOKEN_TTL_SECONDS,
+  type VoiceTokenParams,
+  VoiceTokenParamsSchema,
+  type VoiceTokenResponse,
+  VoiceTokenResponseSchema,
+  voiceRoomName,
+} from './voice.js';
+export {
   DND_MAX_DURATION_MS,
   DND_MORNING_HOUR,
   DND_PRESETS,

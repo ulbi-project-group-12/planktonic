@@ -58,6 +58,7 @@
     "bullmq": "catalog:",
     "file-type": "catalog:",
     "ioredis": "catalog:",
+    "livekit-server-sdk": "catalog:",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
     "micromark-extension-gfm": "catalog:",

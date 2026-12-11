@@ -463,6 +463,12 @@ import type {
   UsersUpdateMe400,
   UsersUpdateMe401,
   UsersUpdateMeBody,
+  VoiceCreateToken400,
+  VoiceCreateToken401,
+  VoiceCreateToken403,
+  VoiceCreateToken404,
+  VoiceCreateToken503,
+  VoiceTokenResponse,
   WorkHoursGet200,
   WorkHoursGet401,
   WorkHoursSet200,
@@ -5126,6 +5132,137 @@ export const getChannelUpdateResponseMock409 = (
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
+  ...overrideResponse,
+});
+
+export const getVoiceCreateTokenResponseMock = (
+  overrideResponse: Partial<Extract<VoiceTokenResponse, object>> = {},
+): VoiceTokenResponse => ({
+  token: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  url: faker.internet.url(),
+  room: faker.helpers.fromRegExp('^[a-z][a-z0-9-]{0,31}:ch_[0-9a-f-]+$'),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getVoiceCreateTokenResponseMock200 = (
+  overrideResponse: Partial<Extract<VoiceTokenResponse, object>> = {},
+): VoiceTokenResponse => ({
+  token: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  url: faker.internet.url(),
+  room: faker.helpers.fromRegExp('^[a-z][a-z0-9-]{0,31}:ch_[0-9a-f-]+$'),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getVoiceCreateTokenResponseMock400 = (
+  overrideResponse: Partial<Extract<VoiceCreateToken400, object>> = {},
+): VoiceCreateToken400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getVoiceCreateTokenResponseMock401 = (
+  overrideResponse: Partial<Extract<VoiceCreateToken401, object>> = {},
+): VoiceCreateToken401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getVoiceCreateTokenResponseMock403 = (
+  overrideResponse: Partial<Extract<VoiceCreateToken403, object>> = {},
+): VoiceCreateToken403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getVoiceCreateTokenResponseMock404 = (
+  overrideResponse: Partial<Extract<VoiceCreateToken404, object>> = {},
+): VoiceCreateToken404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getVoiceCreateTokenResponseMock503 = (
+  overrideResponse: Partial<Extract<VoiceCreateToken503, object>> = {},
+): VoiceCreateToken503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -18596,6 +18733,174 @@ export const getChannelUpdateMockHandler409 = (
   );
 };
 
+export const getVoiceCreateTokenMockHandler = (
+  overrideResponse?:
+    | VoiceTokenResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<VoiceTokenResponse> | VoiceTokenResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/voice/token',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getVoiceCreateTokenResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getVoiceCreateTokenMockHandler200 = (
+  overrideResponse?:
+    | VoiceTokenResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<VoiceTokenResponse> | VoiceTokenResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/voice/token',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getVoiceCreateTokenResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getVoiceCreateTokenMockHandler400 = (
+  overrideResponse?:
+    | VoiceCreateToken400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<VoiceCreateToken400> | VoiceCreateToken400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/voice/token',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getVoiceCreateTokenResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getVoiceCreateTokenMockHandler401 = (
+  overrideResponse?:
+    | VoiceCreateToken401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<VoiceCreateToken401> | VoiceCreateToken401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/voice/token',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getVoiceCreateTokenResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getVoiceCreateTokenMockHandler403 = (
+  overrideResponse?:
+    | VoiceCreateToken403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<VoiceCreateToken403> | VoiceCreateToken403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/voice/token',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getVoiceCreateTokenResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getVoiceCreateTokenMockHandler404 = (
+  overrideResponse?:
+    | VoiceCreateToken404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<VoiceCreateToken404> | VoiceCreateToken404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/voice/token',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getVoiceCreateTokenResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getVoiceCreateTokenMockHandler503 = (
+  overrideResponse?:
+    | VoiceCreateToken503
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0],
+      ) => Promise<VoiceCreateToken503> | VoiceCreateToken503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; channelId: string }>(
+    '*/api/workspaces/:slug/channels/:channelId/voice/token',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getVoiceCreateTokenResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
 export const getFilesCreateUploadUrlMockHandler = (
   overrideResponse?:
     | FilesCreateUploadUrl201
@@ -25705,6 +26010,7 @@ export const getApiMock = () => [
   getChannelLeaveMockHandler(),
   getChannelGetByIdMockHandler(),
   getChannelUpdateMockHandler(),
+  getVoiceCreateTokenMockHandler(),
   getFilesCreateUploadUrlMockHandler(),
   getFilesCompleteMockHandler(),
   getFilesDownloadMockHandler(),

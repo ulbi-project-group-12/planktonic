@@ -8,9 +8,11 @@ import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
 import { FileDropZone } from '@/features/upload-files';
 import { PinnedMessages } from '@/features/pin-message';
+import { ScreenShareStage, VoiceParticipants, VoiceRoomControls } from '@/features/voice-room';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { CallSummary } from './call-summary';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
@@ -159,6 +161,20 @@ export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: Chan
             </Typography>
             {isPrivate || channel.data.type === 'PUBLIC' ? (
               <div className="ml-auto flex flex-wrap justify-end gap-2">
+                <VoiceRoomControls
+                  workspaceSlug={workspaceSlug}
+                  channelId={channelId}
+                  disabled={isArchived}
+                />
+                {/* Keyed: an open form never follows the user to another channel. */}
+                <CallSummary
+                  key={channelId}
+                  channelId={channelId}
+                  disabled={isArchived}
+                  onSend={() => {
+                    setSendCount((count) => count + 1);
+                  }}
+                />
                 {pinnedMessages}
                 <ChannelMembers
                   key={channelId}
@@ -222,6 +238,8 @@ export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: Chan
             </Typography>
           ) : null}
         </header>
+        <VoiceParticipants channelId={channelId} />
+        <ScreenShareStage channelId={channelId} />
         <FileDropZone
           className="flex min-h-0 flex-1 flex-col gap-3"
           disabled={isArchived || (isDirectMessage && peer?.active !== true)}

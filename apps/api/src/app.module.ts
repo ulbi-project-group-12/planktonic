@@ -30,6 +30,7 @@ import { SearchModule } from './modules/search/search.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
 import { ThreadsModule } from './modules/threads/threads.module.js';
 import { UsersModule } from './modules/users/users.module.js';
+import { VoiceModule } from './modules/voice/voice.module.js';
 import { WorkspaceModule } from './modules/workspace/workspace.module.js';
 
 /** The HTTP + Socket.IO app (main.ts). Background jobs run in `WorkerModule` (worker.ts). */
@@ -72,6 +73,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     DecisionsModule,
     ThreadsModule,
     UsersModule,
+    VoiceModule,
     WorkspaceModule,
   ],
 })
