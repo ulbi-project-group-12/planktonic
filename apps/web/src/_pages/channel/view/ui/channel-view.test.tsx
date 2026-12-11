@@ -2690,6 +2690,195 @@ describe('ChannelView', () => {
     }
   });
 
+  /**
+   * Serves the channel's messages from a mutable store keyed by `seq`, honouring `afterSeq`,
+   * `beforeSeq` and `limit` like the API does: a test commits, edits or deletes rows on the server
+   * without any live event reaching the client.
+   */
+  function serveStoredMessages(channelId: string, stored: Map<number, Record<string, unknown>>) {
+    server.use(
+      http.get(`*/api/channels/${channelId}/messages`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const limit = Number(params.get('limit') ?? CHANNEL_MESSAGES_LIMIT);
+        const afterSeq = params.get('afterSeq');
+        const beforeSeq = params.get('beforeSeq');
+        const seqs = [...stored.keys()].sort((a, b) => a - b);
+        if (afterSeq !== null) {
+          const after = seqs.filter((seq) => seq > Number(afterSeq));
+          return HttpResponse.json({
+            messages: after.slice(0, limit).map((seq) => stored.get(seq)),
+            hasMore: after.length > limit,
+          });
+        }
+        const before = beforeSeq === null ? seqs : seqs.filter((seq) => seq < Number(beforeSeq));
+        return HttpResponse.json({
+          messages: before.slice(-limit).map((seq) => stored.get(seq)),
+          hasMore: before.length > limit,
+        });
+      }),
+    );
+  }
+
+  const peerMessage = (channelId: string, seq: number) => ({
+    ...historyMessage(channelId, seq),
+    authorId: PEER_ID,
+    deletedAt: null,
+    deletedByModerator: false,
+  });
+
+  it('shows lost edits and deletes of a pinned window on focus and on the interval, in place', async () => {
+    const channel = await postChannel({ name: 'pinned-window-row-refresh' });
+    const stored = new Map<number, Record<string, unknown>>(
+      Array.from({ length: 50 }, (_, index) => [index + 1, historyMessage(channel.id, index + 1)]),
+    );
+    serveStoredMessages(channel.id, stored);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 50');
+      feed.scrollTop = 0;
+      fireEvent.scroll(feed);
+      const readingMessage = await within(feed).findByText('history 1');
+      await within(feed).findByText('history 4');
+
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      // Event 51 overflows the full page while the reader is above its end: the window is pinned.
+      stored.set(51, peerMessage(channel.id, 51));
+      act(() => {
+        applyMessageNewEvent(
+          queryClient,
+          channel.id,
+          { message: peerMessage(channel.id, 51) },
+          CURRENT_USER_ID,
+        );
+      });
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      type Data = InfiniteData<{ messages: { seq: string }[] }>;
+      const readSeqs = () =>
+        (queryClient.getQueryData<Data>(messagesQueryKey(channel.id))?.pages ?? [])
+          .toReversed()
+          .flatMap((page) => page.messages.map((message) => Number(message.seq)));
+      const window = Array.from({ length: 50 }, (_, index) => index + 1);
+      expect(readSeqs()).toEqual(window);
+
+      // Message 3 is edited on the server and its `message:updated` never arrives.
+      stored.set(3, {
+        ...historyMessage(channel.id, 3),
+        body: 'history 3 edited elsewhere',
+        version: 2,
+        editedAt: new Date(1_700_100_000_000).toISOString(),
+      });
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      expect(await within(feed).findByText('history 3 edited elsewhere')).toBeInTheDocument();
+      expect(readSeqs()).toEqual(window);
+
+      // Message 4 is deleted, its `message:deleted` is lost too: the interval shows the tombstone.
+      stored.set(4, {
+        ...historyMessage(channel.id, 4),
+        body: '',
+        version: 2,
+        deletedAt: new Date(1_700_100_000_000).toISOString(),
+        deletedByModerator: false,
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FEED_RECOVERY_INTERVAL_MS);
+      });
+      expect(await within(feed).findByText('Message deleted')).toBeInTheDocument();
+      expect(within(feed).queryByText('history 4')).not.toBeInTheDocument();
+
+      // The window neither moved nor grew: the reader stays where they were.
+      expect(readSeqs()).toEqual(window);
+      expect(readingMessage).toBeInTheDocument();
+      expect(feed.scrollTop).toBe(0);
+      expect(screen.getByRole('button', { name: '1 new message' })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+      focusManager.setFocused(undefined);
+      restore();
+    }
+  });
+
+  it('keeps the rows of a pinned window with a numbering gap when it is refetched', async () => {
+    const channel = await postChannel({ name: 'pinned-window-seq-gap' });
+    const stored = new Map<number, Record<string, unknown>>(
+      Array.from({ length: 50 }, (_, index) => [index + 1, historyMessage(channel.id, index + 1)]),
+    );
+    serveStoredMessages(channel.id, stored);
+    const restore = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(view(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      await within(feed).findByText('history 50');
+
+      // Event 52 arrives at the end of the full page 1..50 while 51 has not committed yet: the
+      // catch-up for the gap finds nothing, so the open page is 2..50, 52.
+      stored.set(52, peerMessage(channel.id, 52));
+      act(() => {
+        applyMessageNewEvent(
+          queryClient,
+          channel.id,
+          { message: peerMessage(channel.id, 52) },
+          CURRENT_USER_ID,
+        );
+      });
+      type Data = InfiniteData<{ messages: { seq: string }[] }>;
+      const readSeqs = () =>
+        (queryClient.getQueryData<Data>(messagesQueryKey(channel.id))?.pages ?? [])
+          .toReversed()
+          .flatMap((page) => page.messages.map((message) => Number(message.seq)));
+      const window = [...Array.from({ length: 49 }, (_, index) => index + 2), 52];
+      await waitFor(() => {
+        expect(readSeqs()).toEqual(window);
+      });
+      await waitFor(() => {
+        expect(queryClient.isFetching({ queryKey: messagesQueryKey(channel.id) })).toBe(0);
+      });
+
+      // The reader scrolls up, though not far enough to load older messages; 51 commits, and
+      // event 53 pins the window with 52 as its newest row.
+      feed.scrollTop = 300;
+      fireEvent.scroll(feed);
+      await waitFor(() => {
+        expect(getNewMessagesStore(queryClient, channel.id).getState().isReadingHistory).toBe(true);
+      });
+      stored.set(51, peerMessage(channel.id, 51));
+      stored.set(53, peerMessage(channel.id, 53));
+      act(() => {
+        applyMessageNewEvent(
+          queryClient,
+          channel.id,
+          { message: peerMessage(channel.id, 53) },
+          CURRENT_USER_ID,
+        );
+      });
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      expect(readSeqs()).toEqual(window);
+
+      // A refetch of the pinned window (an edit conflict, say) reads 50 rows below 53, which is
+      // now 3..52: row 51 would take the place of row 2. The window keeps its rows instead.
+      stored.set(3, { ...historyMessage(channel.id, 3), body: 'history 3 edited', version: 2 });
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: messagesQueryKey(channel.id) });
+      });
+      expect(queryClient.getQueryState(messagesQueryKey(channel.id))?.status).toBe('success');
+      expect(readSeqs()).toEqual(window);
+      // The rows the refetch read still take the server's copy.
+      const rows = (
+        queryClient.getQueryData<Data>(messagesQueryKey(channel.id))?.pages ?? []
+      ).flatMap((page) => page.messages) as { seq: string; body: string }[];
+      expect(rows.find((message) => message.seq === '3')?.body).toBe('history 3 edited');
+      expect(feed.scrollTop).toBe(300);
+      // 51 is counted with 53 instead of entering the window.
+      expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
+    } finally {
+      restore();
+    }
+  });
+
   it('counts a missing message received after a newer one', async () => {
     const channel = await postChannel({ name: 'out-of-order-messages' });
     const history = Array.from({ length: 20 }, (_, index) => historyMessage(channel.id, index + 1));

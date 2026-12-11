@@ -492,6 +492,51 @@ async function catchUpHistoryCount(
 }
 
 /**
+ * Brings the rows of a pinned or evicted history window up to date by `id` (UL-489). Its recovery
+ * cannot be the query's own refetch: TanStack reads the pages one after another and derives each
+ * cursor from the page before, so the window would move. Instead the seq range the window covers
+ * is read from its newest end down, one regular page at a time, and every loaded row takes the
+ * server's copy (`applyMessageChanges`): an edit or a delete whose live event was lost shows up,
+ * while the rows, page boundaries and cursors stay. A message the window does not hold is not
+ * added: a newer one is counted by `catchUpHistoryCount`. Tombstones come back on these reads, so
+ * a delete is seen like an edit.
+ */
+async function refreshHistoryWindow(
+  queryClient: QueryClient,
+  channelId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const queryKey = messagesQueryKey(channelId);
+  const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  if (!data || !isViewingHistory(data)) return;
+  const rows = data.pages.flatMap((page) => page.messages);
+  const newest = maxSeq(rows);
+  if (newest === null) return;
+  const oldest = rows.reduce(
+    (min, message) => (BigInt(message.seq) < min ? BigInt(message.seq) : min),
+    BigInt(newest),
+  );
+
+  let beforeSeq = (BigInt(newest) + 1n).toString();
+  for (;;) {
+    const page = await messagesList(
+      channelId,
+      { beforeSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
+      { signal },
+    );
+    // The reader may have returned to the latest page meanwhile: its rows are read on their own.
+    if (signal?.aborted) return;
+    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
+      current && isViewingHistory(current) ? applyMessageChanges(current, page.messages) : current,
+    );
+    if (!isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
+    const first = page.messages[0];
+    if (!page.hasMore || !first || BigInt(first.seq) <= oldest) return;
+    beforeSeq = first.seq;
+  }
+}
+
+/**
  * Brings one channel's cached feed up to date after a reconnect or a seq gap (STACK §4.4).
  * The request is seq-based so a hole older than the newest page can still be filled. Messages go
  * into the cached pages through `mergeIntoPages`: a copy that arrived meanwhile, on any page, is
@@ -853,6 +898,21 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
       if (current && isViewingHistory(current) && !isViewingHistory(incoming)) {
         return current;
       }
+      // A refetch of a pinned or evicted window (an edit conflict, say) reads its pages again by
+      // cursors TanStack derives from each page before. A gap in the numbering the window skipped
+      // (live `52` came before `51`) moves those reads: `3..52` would replace `2..50, 52`. The
+      // window keeps its rows and cursors and only takes the server's copy of each (UL-489); a
+      // message it does not hold is counted, not added (`catchUpHistoryCount`).
+      if (
+        current &&
+        isViewingHistory(current) &&
+        isViewingHistory(incoming) &&
+        !fetchingOlder &&
+        state?.fetchStatus === 'fetching'
+      ) {
+        const fresh = incoming.pages.flatMap((page) => page.messages);
+        return replaceEqualDeep(current, applyMessageChanges(current, fresh));
+      }
       const checked = keepNewerCopies(current, incoming);
       const settled = fetchingOlder ? checked : boundLivePage(preserveLiveTail(current, checked));
       return replaceEqualDeep(current, settled);
@@ -912,14 +972,17 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     }
   }, [channelId, currentUserId, feed.data]);
 
-  // A pinned or evicted window turns the query's own recovery off (a refetch would replace the
-  // open rows), so the same interval and focus recovery count missed messages instead.
+  // A pinned or evicted window turns the query's own recovery off (a refetch would read its pages
+  // by moving cursors), so the same interval and focus recovery count missed messages and bring
+  // the open rows up to date by id instead.
   const viewingHistory = feed.data?.isViewingHistory ?? false;
   useEffect(() => {
     if (!viewingHistory) return;
     const controller = new AbortController();
     const recover = () => {
       catchUpHistoryCount(queryClient, channelId, controller.signal).catch(() => undefined);
+      // Edits and deletes of the open rows whose live events were lost (UL-489).
+      refreshHistoryWindow(queryClient, channelId, controller.signal).catch(() => undefined);
     };
     const interval = setInterval(() => {
       if (focusManager.isFocused()) recover();
@@ -1085,29 +1148,39 @@ function keepHistoryExtras(cached: MessageResponse, message: MessageResponse): M
 }
 
 /**
- * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
- * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. If the
- * message is not loaded, the data is returned unchanged.
+ * Replaces cached messages with the server's copies of them, in whichever page holds each one. A
+ * cached copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. A message
+ * that is not loaded is not added, so the pages, their cursors and `hasMore` stay as they are; with
+ * nothing to replace, the data is returned unchanged.
  */
-function applyMessageChange(
+function applyMessageChanges(
   data: ChannelMessagesData,
-  message: MessageResponse,
+  messages: readonly MessageResponse[],
 ): ChannelMessagesData {
+  if (messages.length === 0) return data;
+  const fresh = new Map(messages.map((message) => [message.id, message]));
   const pages = data.pages.map((page) => {
-    const cached = page.messages.find((item) => item.id === message.id);
-    if (cached === undefined || isStaleCopy(cached, message)) return page;
-    return {
-      ...page,
+    const rows = page.messages.map((item) => {
+      const message = fresh.get(item.id);
+      if (message === undefined || message === item || isStaleCopy(item, message)) return item;
       // `tasks` and `reactions` ride only on history reads (UL-284, UL-246): a mutation answer
       // never carries them, so a wholesale replacement would drop the plaques and chips on every
       // edit. The cached lists survive the replacement; stale ones are re-read with the next
       // history page anyway. A tombstone shows no chips, so they are not carried onto one.
-      messages: page.messages.map((item) =>
-        item.id === message.id ? keepHistoryExtras(item, message) : item,
-      ),
-    };
+      return keepHistoryExtras(item, message);
+    });
+    return rows.some((row, index) => row !== page.messages[index])
+      ? { ...page, messages: rows }
+      : page;
   });
   return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+}
+
+function applyMessageChange(
+  data: ChannelMessagesData,
+  message: MessageResponse,
+): ChannelMessagesData {
+  return applyMessageChanges(data, [message]);
 }
 
 /**

@@ -1,0 +1,108 @@
+import { CHANNEL_CHANGED_EVENT, ChannelChangedEvent } from '@app/contracts';
+import { ConfigService } from '@nestjs/config';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RedisRelayPublisher, type RelayClientFactory } from './redis-relay.publisher.js';
+import { RT_RELAY_CHANNEL } from './relay-message.js';
+
+const USER = '01936b2e-0000-7000-8000-0000000000aa';
+const payload = ChannelChangedEvent.parse({
+  workspaceSlug: 'team',
+  channelId: '01936b2e-0000-7000-8000-000000000001',
+});
+
+function setup(options: { ready?: boolean; publish?: () => Promise<number> } = {}) {
+  const client = {
+    on: vi.fn(),
+    connect: vi.fn(() => Promise.resolve()),
+    publish: vi.fn<(channel: string, message: string) => Promise<number>>(
+      options.publish ?? (() => Promise.resolve(2)),
+    ),
+    close: vi.fn(() => Promise.resolve()),
+    destroy: vi.fn(),
+    isOpen: true,
+    isReady: options.ready ?? true,
+  };
+  const factory = vi.fn(() => client) as unknown as RelayClientFactory;
+  const config = new ConfigService({ REDIS_URL: 'redis://127.0.0.1:6379/3' });
+  const publisher = new RedisRelayPublisher(config as never, 'worker-1', factory);
+  return { client, factory, publisher };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('RedisRelayPublisher', () => {
+  it('connects a named client to REDIS_URL', () => {
+    const { client, factory } = setup();
+    expect(factory).toHaveBeenCalledWith('redis://127.0.0.1:6379/3', 'worker:worker-1:rt-relay');
+    expect(client.connect).toHaveBeenCalledOnce();
+  });
+
+  it('publishes a room event to rt:relay', () => {
+    const { client, publisher } = setup();
+    publisher.publish(`user:${USER}`, CHANNEL_CHANGED_EVENT, payload);
+    expect(client.publish).toHaveBeenCalledWith(RT_RELAY_CHANNEL, expect.any(String));
+    expect(JSON.parse(client.publish.mock.calls[0]![1])).toEqual({
+      v: 1,
+      target: { room: `user:${USER}` },
+      event: CHANNEL_CHANGED_EVENT,
+      payload,
+    });
+  });
+
+  it('publishes a channel event for the api replicas to resolve', async () => {
+    const { client, publisher } = setup();
+    await publisher.publishToChannel(payload.channelId, CHANNEL_CHANGED_EVENT, payload);
+    expect(JSON.parse(client.publish.mock.calls[0]![1])).toMatchObject({
+      target: { channelId: payload.channelId },
+    });
+  });
+
+  it('publishes a task event for the api replicas to resolve (UL-285)', async () => {
+    const { client, publisher } = setup();
+    await publisher.publishToTaskReaders(
+      { projectId: '01936b2e-0000-7000-8000-0000000000bb' },
+      CHANNEL_CHANGED_EVENT,
+      payload,
+    );
+    expect(JSON.parse(client.publish.mock.calls[0]![1])).toMatchObject({
+      target: { projectId: '01936b2e-0000-7000-8000-0000000000bb' },
+    });
+  });
+
+  it('drops a payload that breaks the contract', () => {
+    const { client, publisher } = setup();
+    publisher.publish(`user:${USER}`, CHANNEL_CHANGED_EVENT, { channelId: 'x' } as never);
+    expect(client.publish).not.toHaveBeenCalled();
+  });
+
+  it('drops the event while Redis is not connected', () => {
+    const { client, publisher } = setup({ ready: false });
+    publisher.publish(`user:${USER}`, CHANNEL_CHANGED_EVENT, payload);
+    expect(client.publish).not.toHaveBeenCalled();
+  });
+
+  it('never throws when the publish fails', async () => {
+    const { publisher } = setup({ publish: () => Promise.reject(new Error('down')) });
+    expect(() => {
+      publisher.publish(`user:${USER}`, CHANNEL_CHANGED_EVENT, payload);
+    }).not.toThrow();
+    await Promise.resolve();
+  });
+
+  it('closes on shutdown, and destroys a client whose close hangs', async () => {
+    const { client, publisher } = setup();
+    await publisher.onApplicationShutdown();
+    expect(client.close).toHaveBeenCalledOnce();
+    expect(client.destroy).not.toHaveBeenCalled();
+
+    vi.useFakeTimers();
+    const hanging = setup();
+    hanging.client.close.mockImplementationOnce(() => new Promise(() => {}));
+    const done = hanging.publisher.onApplicationShutdown();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await done;
+    expect(hanging.client.destroy).toHaveBeenCalledOnce();
+  });
+});
