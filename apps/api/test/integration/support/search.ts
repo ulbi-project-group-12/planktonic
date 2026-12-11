@@ -88,22 +88,46 @@ export function searchHelpers(stand: Stand) {
     return channel.id;
   }
 
+  /**
+   * A DM or GROUP conversation of the workspace, outside any project, between the author and
+   * `memberIds` (one peer for a DM).
+   */
+  async function conversation(
+    f: SearchFixture,
+    type: 'DM' | 'GROUP',
+    memberIds: string[],
+  ): Promise<string> {
+    const participants = [DEFAULT_AUTHOR_ID, ...memberIds];
+    const channel = await stand.prisma.channel.create({
+      data: {
+        type,
+        workspaceId: f.workspaceId,
+        createdById: DEFAULT_AUTHOR_ID,
+        dmKey: type === 'DM' ? `${f.workspaceId}:${[...participants].sort().join(':')}` : null,
+        members: { create: participants.map((userId) => ({ userId, role: 'MEMBER' as const })) },
+      },
+    });
+    return channel.id;
+  }
+
   async function send(channelId: string, body: string): Promise<MessageResponse> {
     const response = await postMessage(stand.apps[0]!, channelId, body);
     expect(response.status).toBe(201);
     return MessageResponse.parse(await response.json());
   }
 
+  /** A search as `userId`, or with a ready `Authorization` header (an impersonation session). */
   async function searchRaw(
     slug: string,
     query: SearchParams,
     userId = DEFAULT_AUTHOR_ID,
+    header?: string,
   ): Promise<Response> {
     const app = stand.apps[0]!;
     return fetch(
       `${await app.getUrl()}/api/workspaces/${slug}/search/messages?${toSearchParams(query).toString()}`,
       {
-        headers: { authorization: await authorization(app, userId) },
+        headers: { authorization: header ?? (await authorization(app, userId)) },
       },
     );
   }
@@ -123,5 +147,5 @@ export function searchHelpers(stand: Stand) {
     return (await search(slug, q, userId)).items.map((hit) => hit.id);
   }
 
-  return { fixture, member, privateChannel, send, searchRaw, search, foundIds };
+  return { fixture, member, privateChannel, conversation, send, searchRaw, search, foundIds };
 }

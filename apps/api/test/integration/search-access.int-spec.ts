@@ -7,14 +7,16 @@
 // The table is meant to be reused by the access audit (UL-423).
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { PlatformRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { deleteMessage } from './support/http.js';
+import { authorization, deleteMessage, openAdminMode } from './support/http.js';
 import { type SearchFixture, type SearchParams, searchHelpers } from './support/search.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
-const { fixture, member, privateChannel, send, searchRaw, search } = searchHelpers(stand);
+const { fixture, member, privateChannel, conversation, send, searchRaw, search } =
+  searchHelpers(stand);
 
 /** What one case arranges: who searches, with which filter, and what takes their access away. */
 interface AccessCase {
@@ -70,6 +72,23 @@ const CASES: [string, Arrange][] = [
     },
   ],
   [
+    'a workspace member outside a DM',
+    async (f, body) => {
+      const peer = await member(f);
+      const message = await send(await conversation(f, 'DM', [peer]), body);
+      return { messageId: message.id, reader: peer, viewer: await member(f) };
+    },
+  ],
+  [
+    'a workspace member outside a group conversation',
+    async (f, body) => {
+      const peer = await member(f);
+      const other = await member(f);
+      const message = await send(await conversation(f, 'GROUP', [peer, other]), body);
+      return { messageId: message.id, reader: other, viewer: await member(f) };
+    },
+  ],
+  [
     'a deleted message, for its own author',
     async (f, body) => {
       const message = await send(f.publicChannelId, body);
@@ -111,6 +130,42 @@ const CASES: [string, Arrange][] = [
     },
   ],
 ];
+
+/**
+ * An impersonation session as `userId` (ADR-0007): a platform admin with 2FA, in Admin Mode,
+ * starts it with a reason and a ticket, and the handoff is exchanged for the session's token.
+ */
+async function impersonate(userId: string): Promise<string> {
+  const app = stand.apps[0]!;
+  const base = `${await app.getUrl()}/api`;
+  const support = await stand.prisma.user.create({
+    data: {
+      name: `support-${randomUUID()}`,
+      email: `support-${randomUUID()}@users.invalid`,
+      passwordHash: '!',
+      emailVerifiedAt: new Date(),
+      totpEnabledAt: new Date(),
+      platformRole: PlatformRole.PLATFORM_ADMIN,
+    },
+  });
+  const header = await authorization(app, support.id);
+  await openAdminMode(stand.prisma, header);
+  const started = await fetch(`${base}/admin/impersonations`, {
+    method: 'POST',
+    headers: { authorization: header, 'content-type': 'application/json' },
+    body: JSON.stringify({ userId, reason: 'search access check', ticketRef: 'SUP-369' }),
+  });
+  expect(started.status).toBe(201);
+  const { handoff } = (await started.json()) as { handoff: string };
+  const exchanged = await fetch(`${base}/auth/impersonation/exchange`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ handoff }),
+  });
+  expect(exchanged.status).toBe(200);
+  const { accessToken } = (await exchanged.json()) as { accessToken: string };
+  return `Bearer ${accessToken}`;
+}
 
 /**
  * A word no other message in the database has, so a hit can only be the case's message. It mixes
@@ -156,6 +211,29 @@ describe('search access (UL-369)', () => {
       expect(page.nextCursor).toBeNull();
     });
   });
+
+  it.each(MODES)(
+    'hides a private channel from an impersonation session through $mode (ADR-0007 §7.3)',
+    async ({ query }) => {
+      const f = await fixture();
+      const word = uniqueWord();
+      const insider = await member(f);
+      const hidden = await send(await privateChannel(f, [insider]), `release checklist ${word} x`);
+      const shown = await send(f.publicChannelId, `release checklist ${word} y`);
+      const q = query(word);
+
+      // The control: the user themself finds both.
+      const own = await search(f.slug, q, insider);
+      expect(own.items.map((hit) => hit.id).sort()).toEqual([hidden.id, shown.id].sort());
+
+      const session = await impersonate(insider);
+      const response = await searchRaw(f.slug, { q }, undefined, session);
+      expect(response.status).toBe(200);
+      const page = (await response.json()) as { items: { id: string }[] };
+      // The public message proves the session searches at all; the private one is gone.
+      expect(page.items.map((hit) => hit.id)).toEqual([shown.id]);
+    },
+  );
 
   it.each(MODES)(
     'answers someone outside the workspace through $mode exactly as for a missing workspace',
