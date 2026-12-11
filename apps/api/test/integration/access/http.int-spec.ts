@@ -214,11 +214,11 @@ describe('workspace, invitations and projects: owner of B against team A', () =>
     );
     const row = await stand.prisma.invite.findUniqueOrThrow({ where: { id: a.invite.id } });
     expect(row.revokedAt).toBeNull();
-    const preview = await api(b.owner.id, `/invites/${a.invite.token}`);
+    const preview = await api(b.owner.id, '/invites/preview', { body: { token: a.invite.token } });
     expect(preview.status).toBe(200);
   });
 
-  it('POST invites/:token/accept: a deactivated user is refused and joins nothing', async () => {
+  it('POST invites/accept: a deactivated user is refused and joins nothing', async () => {
     const { a } = await twoTeams();
     const stranger = await createUser('stranger');
     await stand.prisma.user.update({
@@ -226,7 +226,7 @@ describe('workspace, invitations and projects: owner of B against team A', () =>
       data: { deactivatedAt: new Date() },
     });
     await expectRefusal(
-      await api(stranger.id, `/invites/${a.invite.token}/accept`, { method: 'POST' }),
+      await api(stranger.id, '/invites/accept', { body: { token: a.invite.token } }),
       401,
       a,
     );
