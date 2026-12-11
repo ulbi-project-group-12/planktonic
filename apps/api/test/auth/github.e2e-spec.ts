@@ -2,7 +2,12 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { GithubCompleteResponseSchema } from '@app/contracts';
+import {
+  GithubCompleteResponseSchema,
+  GithubNativeCompleteResponseSchema,
+  GithubNativeStartResponseSchema,
+} from '@app/contracts';
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../../src/app.setup.js';
 import { MailService } from '../../src/core/mail/mail.service.js';
@@ -52,6 +57,8 @@ function fakeRedis() {
 
 const client = {
   isConfigured: vi.fn(() => true),
+  isNativeConfigured: vi.fn(() => true),
+  nativeRedirectUri: vi.fn(() => 'app.example:/oauth/github'),
   authorizeUrl: vi.fn((state: string) => `https://github.com/login/oauth/authorize?state=${state}`),
   exchangeCode: vi.fn<(code: string, verifier: string) => Promise<string>>(),
   fetchUser: vi.fn<() => Promise<typeof GH_USER>>(),
@@ -551,5 +558,96 @@ describe('the linking endpoints', () => {
     expect(callback.headers.get('location') ?? '').toMatch(
       /^http:\/\/localhost:3000\/settings\/linked-accounts#ticket=.{43}&login=octocat$/,
     );
+  });
+});
+
+describe('POST /api/auth/github/native/* — the native PKCE flow (UL-495)', () => {
+  const verifier = 'n'.repeat(64);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const native = { 'x-client': 'ios', 'x-app-version': '1.0.0' };
+
+  async function post(path: string, body: unknown, headers: Record<string, string> = {}) {
+    return fetch(`${baseUrl}/api/auth/github/native/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function start(): Promise<string> {
+    const response = await post('start', { codeChallenge: challenge, codeChallengeMethod: 'S256' });
+    expect(response.status).toBe(200);
+    const body = GithubNativeStartResponseSchema.parse(await response.json());
+    expect(body.redirectUri).toBe('app.example:/oauth/github');
+    expect(new URL(body.authorizeUrl).searchParams.get('state')).toBe(body.state);
+    return body.state;
+  }
+
+  it('returns a session with the refresh token in the body and no cookie', async () => {
+    const state = await start();
+
+    const response = await post(
+      'complete',
+      { code: 'gh-code', state, codeVerifier: verifier },
+      native,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const body = GithubNativeCompleteResponseSchema.parse(await response.json());
+    expect(jwt.decode<{ sub: string }>(body.accessToken).sub).toBe(newUserId);
+    expect(client.exchangeCode).toHaveBeenCalledWith('gh-code', verifier, 'native');
+  });
+
+  it('refuses a plain challenge', async () => {
+    const response = await post('start', {
+      codeChallenge: challenge,
+      codeChallengeMethod: 'plain',
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('refuses a foreign state', async () => {
+    await start();
+    const response = await post(
+      'complete',
+      { code: 'gh-code', state: 'B'.repeat(43), codeVerifier: verifier },
+      native,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'auth.github_state_invalid' });
+    expect(client.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('refuses a foreign code_verifier', async () => {
+    const state = await start();
+    const response = await post(
+      'complete',
+      { code: 'gh-code', state, codeVerifier: 'm'.repeat(64) },
+      native,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'auth.github_state_invalid' });
+    expect(client.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('refuses a request without a native X-Client, before spending the state', async () => {
+    const state = await start();
+    const web = await post('complete', { code: 'gh-code', state, codeVerifier: verifier });
+    expect(web.status).toBe(400);
+    // The state survived: the app can still finish with its proper headers.
+    const retried = await post(
+      'complete',
+      { code: 'gh-code', state, codeVerifier: verifier },
+      native,
+    );
+    expect(retried.status).toBe(200);
+  });
+
+  it('answers 503 when the native flow is not configured', async () => {
+    client.isNativeConfigured.mockReturnValueOnce(false);
+    const response = await post('start', { codeChallenge: challenge, codeChallengeMethod: 'S256' });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'auth.github_unavailable' });
   });
 });

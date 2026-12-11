@@ -16,7 +16,7 @@ struct MobileApp: App {
                 // Universal Links (UL-501): the sign-in letter's `https://<host>/login/link#<token>`.
                 // The api and the web app share the host, so the link's host is the api's.
                 .onOpenURL { url in
-                    guard case .ready(let configuration, _, let session, let workspaces) = model,
+                    guard case .ready(let configuration, _, let session, let workspaces, _) = model,
                         let host = configuration.apiBaseURL.host()
                     else { return }
                     if session.open(url, host: host) { return }
@@ -40,9 +40,10 @@ struct MobileApp: App {
                     }
                 }
         }
+        .commands { NavigationCommands() }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // At launch and on every return to the foreground: the minimum can rise meanwhile.
-            guard phase == .active, case .ready(_, let gate, let session, _) = model else { return }
+            guard phase == .active, case .ready(_, let gate, let session, _, _) = model else { return }
             Task { await gate.check() }
             // Back in the foreground: the profile may have changed meanwhile (email confirmed on the web).
             Task { await session.refreshProfile() }

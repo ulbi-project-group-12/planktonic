@@ -1,3 +1,4 @@
+import AuthenticationServices
 import AppCore
 import SwiftUI
 
@@ -130,6 +131,7 @@ private struct SignInForm: View {
     let onRegister: () -> Void
     @State private var password = ""
     @State private var busy = false
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
 
     var body: some View {
         VStack(spacing: 12) {
@@ -159,12 +161,60 @@ private struct SignInForm: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy || email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
+            Button(action: signInWithGitHub) {
+                Label("Continue with GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy)
             Button("Sign in with a link from email", action: onEmailLink)
                 .disabled(busy)
             Button("No account yet? Register", action: onRegister)
                 .disabled(busy)
         }
         .textFieldStyle(.roundedBorder)
+    }
+
+    /// GitHub in the system's authentication sheet (UL-502): the api starts the PKCE flow, the
+    /// sheet waits for GitHub's redirect, the api spends the code.
+    private func signInWithGitHub() {
+        guard !busy else { return }
+        busy = true
+        failure = nil
+        Task {
+            defer { busy = false }
+            let authorization: GitHubAuthorization
+            switch await session.startGitHubSignIn() {
+            case .failure(let reason):
+                failure = reason
+                return
+            case .success(let started):
+                authorization = started
+            }
+            let callback: ASWebAuthenticationSession.Callback
+            switch authorization.callback {
+            case .customScheme(let scheme)?: callback = .customScheme(scheme)
+            case .https(let host, let path)?: callback = .https(host: host, path: path)
+            case nil:
+                failure = .githubUnavailable
+                return
+            }
+            let redirect: URL
+            do {
+                redirect = try await webAuthenticationSession.authenticate(
+                    using: authorization.authorizeURL, callback: callback, preferredBrowserSession: nil,
+                    additionalHeaderFields: [:])
+            } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+                // The sheet was closed: say so, the way the web does.
+                failure = .githubDeclined
+                return
+            } catch {
+                // The sheet could not start or wait for this redirect: a setup problem, not GitHub's.
+                failure = .githubUnavailable
+                return
+            }
+            failure = await session.completeGitHubSignIn(authorization, callback: redirect)
+        }
     }
 }
 
@@ -473,6 +523,38 @@ struct FailureText: View {
             return "No connection. Check the network and try again."
         case .unavailable:
             return "The server cannot do this right now. Try again later."
+        case .githubStateInvalid:
+            return "The sign-in was interrupted or has expired. Start it again."
+        case .githubRefused(let code):
+            return Self.githubRefusalMessage(code)
+        case .githubUpstream:
+            return "GitHub didn’t answer or refused the sign-in. Try again in a moment."
+        case .githubUnavailable:
+            return "Signing in with GitHub isn’t available on this server right now."
+        case .githubDeclined:
+            return "GitHub sign-in was cancelled."
+        case .accountDeactivated:
+            return "This account is deactivated."
+        }
+    }
+
+    /// The web's wording for the same codes (apps/web/messages/*/auth.json, github.landing.errors).
+    private static func githubRefusalMessage(_ code: String) -> LocalizedStringKey {
+        switch code {
+        case "auth.github_no_verified_email":
+            return "Your GitHub account’s primary email isn’t verified. Verify it in the GitHub settings, then try again."
+        case "auth.github_no_deliverable_email":
+            return "GitHub didn’t provide a verified email address that can receive mail. Make one of your verified addresses visible or add one in the GitHub settings, then try again."
+        case "auth.github_email_unverified":
+            return "An account with this email already exists, but the address isn’t confirmed. Sign in with an email link — that confirms it — and use GitHub afterwards."
+        case "auth.github_unlinked":
+            return "This GitHub account was unlinked. Link it again explicitly in the settings if you want to use it."
+        case "auth.github_account_taken":
+            return "This GitHub account is already linked to another user."
+        case "auth.github_email_ambiguous":
+            return "The email addresses of this GitHub account belong to more than one account here, so we can’t tell which one to sign in to. Sign in another way and link GitHub in the settings."
+        default:
+            return "GitHub didn’t answer or refused the sign-in. Try again in a moment."
         }
     }
 

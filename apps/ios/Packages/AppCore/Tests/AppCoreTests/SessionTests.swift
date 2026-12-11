@@ -25,6 +25,11 @@ actor ScriptedTransport: ClientTransport {
 
     func count(_ path: String) -> Int { sent.filter { $0.path == path }.count }
 
+    /// This server's answer, without recording a request: lets another transport delegate to it.
+    func answer(_ path: String, _ authorization: String?, _ body: String) async -> (Int, String) {
+        await handler(path, authorization, body)
+    }
+
     func send(
         _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String
     ) async throws -> (HTTPResponse, HTTPBody?) {
