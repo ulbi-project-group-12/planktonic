@@ -190,7 +190,7 @@ public final class WorkspaceStore {
 
     public func preview(_ invite: PendingInvite) async -> Result<InvitePreview, WorkspaceFailure> {
         do {
-            let answer = try await client.inviteGet(path: .init(token: invite.token)).ok.body.json
+            let answer = try await client.invitePreview(body: .json(.init(token: invite.token))).ok.body.json
             return .success(
                 InvitePreview(
                     workspaceName: answer.workspaceName, workspaceSlug: answer.workspaceSlug,
@@ -203,7 +203,7 @@ public final class WorkspaceStore {
     /// Joins (or finds the user already in) the invitation's workspace and makes it current.
     public func accept(_ invite: PendingInvite) async -> WorkspaceFailure? {
         do {
-            let answer = try await client.inviteAccept(path: .init(token: invite.token)).ok.body.json
+            let answer = try await client.inviteAccept(body: .json(.init(token: invite.token))).ok.body.json
             if pendingInvite == invite { pendingInvite = nil }
             // Current even if the reload fails; a later list settles it if the slug is missing.
             setCurrent(answer.workspaceSlug)
