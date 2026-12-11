@@ -63,6 +63,19 @@ struct RealtimeStoreTests {
         #expect(feed.messages.count == 11)
     }
 
+    @Test func eventsTheAppDoesNotShowYetAreIgnored() async {
+        let (store, _, feed) = await openChannel(server())
+        // Server events the app has no screen for yet (typing, pins, presence, threads), and an
+        // argument of an unexpected shape: the feed stays as it was.
+        await store.handle(event("typing", #"{"channelId":"\#(channel)","userId":"\#(grace)"}"#))
+        await store.handle(event("pin:added", #"{"channelId":"\#(channel)","messageId":"x"}"#))
+        await store.handle(event("presence:changed", #"[1,2,3]"#))
+        await store.handle(event("thread:reply:new", "null"))
+        await store.handle(event("message:new", #""not a message""#))
+        #expect(feed.messages.count == 10)
+        #expect(feed.messages.last?.seq == 10)
+    }
+
     @Test func editsAndDeletionsReplaceInPlace() async {
         let (store, _, feed) = await openChannel(server())
         await store.handle(event("message:updated", #"{"message":\#(wireMessage(seq: 5, body: "fixed", edited: true))}"#))
