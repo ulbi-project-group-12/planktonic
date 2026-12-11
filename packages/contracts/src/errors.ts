@@ -172,6 +172,11 @@ export const ERROR_MESSAGES = {
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
+  'standup.manage_forbidden': 'Standup settings change forbidden',
+  'standup.channel_invalid': 'Pick an active public channel of this project',
+  'standup.local_time_invalid': 'Expected a time like 09:30',
+  'standup.days_duplicate': 'Days must not repeat',
+
   'channel.not_found': 'Channel not found',
   'channel.dm_self': 'You cannot open a direct message with yourself',
   'channel.name_taken': 'This name is already taken',

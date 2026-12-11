@@ -22,6 +22,11 @@ import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { PushWorkerModule } from './modules/push/push.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
+import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
+import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
+import { StandupScheduleRepository } from './modules/standups/standup-schedule.repository.js';
+import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
+import { StandupSchedulerService } from './modules/standups/standup-scheduler.service.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
 
 /**
@@ -67,6 +72,11 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     FilesRepository,
     FilePreviewProcessor,
     QueueMetrics,
+    StandupRemindProcessor,
+    StandupRunRepository,
+    StandupScheduleRepository,
+    StandupSchedulerService,
+    StandupSchedulerReconciler,
   ],
 })
 export class WorkerModule {}

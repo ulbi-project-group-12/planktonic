@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
+import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { MessagesModule } from '../messages/messages.module.js';
 import { RealtimeModule } from '../realtime/realtime.module.js';
 import { ThreadsController } from './threads.controller.js';
@@ -11,7 +12,7 @@ import { ThreadsService } from './threads.service.js';
  * events (UL-245).
  */
 @Module({
-  imports: [AccessModule, MessagesModule, RealtimeModule],
+  imports: [AccessModule, MessagesModule, RateLimitModule, RealtimeModule],
   controllers: [ThreadsController],
   providers: [ThreadsService, ThreadsRepository],
 })
