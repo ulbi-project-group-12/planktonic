@@ -1,4 +1,5 @@
 import { PRESENCE_CHANGED_EVENT, type WorkspacePresenceResponse } from '@app/contracts';
+import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AppSocket, createQueryClient } from '@/shared/api';
 import { getWorkspacePresenceQueryKey } from '../api/use-workspace-presence';
@@ -125,9 +126,11 @@ describe('subscribeToPresence', () => {
     const { socket, emit } = fakeSocket();
     subscribeToPresence(queryClient, socket);
 
-    const loading = queryClient.query({ queryKey: key, queryFn }).catch(() => undefined);
+    // An observer, as in the app: only an observed snapshot is loaded again after an invalidate.
+    const observer = new QueryObserver(queryClient, { queryKey: key, queryFn });
+    const unobserve = observer.subscribe(() => undefined);
+    expect(queryClient.isFetching({ queryKey: key })).toBe(1);
     emit(PRESENCE_CHANGED_EVENT, { userId: ADA, status: 'online' });
-    await loading;
     await vi.waitFor(() => {
       expect(queryClient.getQueryData<WorkspacePresenceResponse>(key)?.onlineUserIds).toEqual([
         BOB,
@@ -135,6 +138,7 @@ describe('subscribeToPresence', () => {
       ]);
     });
     expect(queryFn).toHaveBeenCalledTimes(2);
+    unobserve();
   });
 
   it('reloads every snapshot on connect, since events may have been missed', async () => {
