@@ -376,6 +376,8 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [DIRECT_MESSAGES_CHANGED_EVENT]: DirectMessagesChangedEvent,
   [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
   [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
+  [PIN_ADDED_EVENT]: PinAddedEvent,
+  [PIN_REMOVED_EVENT]: PinRemovedEvent,
   [READ_UPDATED_EVENT]: ReadUpdatedEvent,
   [MENTION_NEW_EVENT]: MentionNewEvent,
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
