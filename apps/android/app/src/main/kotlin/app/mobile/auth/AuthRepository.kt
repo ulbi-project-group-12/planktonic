@@ -1,5 +1,6 @@
 package app.mobile.auth
 
+import app.mobile.api.apis.EmailLinkApi
 import app.mobile.api.apis.EmailVerificationApi
 import app.mobile.api.apis.LoginApi
 import app.mobile.api.apis.LogoutApi
@@ -10,8 +11,11 @@ import app.mobile.api.infrastructure.Serializer
 import app.mobile.api.models.AuthLoginRequest
 import app.mobile.api.models.AuthLogoutRequest
 import app.mobile.api.models.AuthRegisterRequest
+import app.mobile.api.models.AuthRequestEmailLinkRequest
 import app.mobile.api.models.AuthTwoFactorLoginRequest
+import app.mobile.api.models.AuthVerifyEmailLink200Response
 import app.mobile.api.models.AuthVerifyEmailLinkRequestAnyOf
+import app.mobile.api.models.AuthVerifyEmailLinkRequestAnyOf1
 import app.mobile.data.local.CurrentUserDao
 import app.mobile.data.local.CurrentUserEntity
 import kotlinx.coroutines.CancellationException
@@ -77,6 +81,62 @@ sealed interface AuthResult {
     data object Offline : AuthResult
 
     data object Unavailable : AuthResult
+
+    /** The user closed GitHub's page or declined the authorization (UL-514). */
+    data object GitHubCancelled : AuthResult
+
+    /** The flow's state is unknown, spent or expired, or the redirect is not this flow's: start again. */
+    data object GitHubExpired : AuthResult
+
+    /** GitHub sign-in is not set up on this server, or GitHub failed. */
+    data object GitHubUnavailable : AuthResult
+
+    /** GitHub proved the account, but it cannot sign in here; [code] says why (`auth.github_unlinked`, …). */
+    data class GitHubRefused(val code: String) : AuthResult
+
+    data object AccountDeactivated : AuthResult
+
+    /** No browser on the device can open GitHub's page. */
+    data object NoBrowser : AuthResult
+
+    /** The user closed the passkey prompt (UL-533): shown as nothing. */
+    data object PasskeyCancelled : AuthResult
+
+    /** No passkey for this app on the device. */
+    data object NoPasskey : AuthResult
+
+    /** Passkeys are off on the server, or the device cannot make or use one. */
+    data object PasskeyUnavailable : AuthResult
+
+    /** The server did not accept the passkey (removed elsewhere, or not this site's). */
+    data object PasskeyRejected : AuthResult
+
+    /** Adding a passkey: the password or code was wrong, or the new passkey did not verify. */
+    data object ReauthenticationFailed : AuthResult
+
+    /** The account already has the most passkeys it may hold. */
+    data object PasskeyLimit : AuthResult
+
+    /** The user closed the Google sheet (UL-529): shown as nothing. */
+    data object GoogleCancelled : AuthResult
+
+    /** No Google account on the device. */
+    data object NoGoogleAccount : AuthResult
+
+    /** Google sign-in is not set up in this build or on the server, or the sheet failed. */
+    data object GoogleUnavailable : AuthResult
+
+    /** The ID token or its nonce did not check out (expired, replayed): start again. */
+    data object ExternalTokenInvalid : AuthResult
+
+    /** The user closed Apple's page or cancelled there (UL-525). */
+    data object AppleCancelled : AuthResult
+
+    /** Sign in with Apple is not set up on this server, or Apple failed. */
+    data object AppleUnavailable : AuthResult
+
+    /** The provider proved the account, but it cannot sign in here; [code] says why (`auth.external_unlinked`, …). */
+    data class ExternalRefused(val code: String) : AuthResult
 }
 
 /**
@@ -94,6 +154,8 @@ class AuthRepository @Inject constructor(
     private val emailVerificationApi: EmailVerificationApi,
     private val logoutApi: LogoutApi,
     private val twoFactorApi: TwoFactorApi,
+    private val emailLinkApi: EmailLinkApi,
+    private val emailLinkSignInApi: EmailLinkSignInApi,
     private val signOutHooks: Set<@JvmSuppressWildcards SignOutHook>,
 ) {
     val session: Flow<Session> =
@@ -110,18 +172,58 @@ class AuthRepository @Inject constructor(
      * Second step of a sign-in with two-factor authentication (UL-512): the ticket from
      * [AuthResult.TwoFactorRequired] and a 6-digit authenticator code or a `XXXX-XXXX` recovery code.
      */
-    suspend fun completeTwoFactor(ticket: String, code: String): AuthResult = call {
+    suspend fun completeTwoFactor(ticket: String, code: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
         val answer = twoFactorApi.authTwoFactorLogin(AuthTwoFactorLoginRequest(code = code.trim(), ticket = ticket))
-        startSession(answer.accessToken, answer.refreshToken)
+        val result = startSession(answer.accessToken, answer.refreshToken)
+        // A sign-in by the letter keeps its `next` through the second step (two-factor.service.ts).
+        if (result == AuthResult.Success) onNext(AppDestination.parse(answer.next))
+        result
+    }
+
+    /**
+     * Emails a sign-in link and code (UL-513). The server answers the same for any well-formed
+     * address, registered or not, so success says only that the request was accepted.
+     */
+    suspend fun requestEmailLink(email: String): AuthResult = call {
+        emailLinkApi.authRequestEmailLink(AuthRequestEmailLinkRequest(email.trim()))
+        AuthResult.Success
+    }
+
+    /**
+     * Signs in with the token of the letter's link (UL-513). With two-factor authentication on, the
+     * result is [AuthResult.TwoFactorRequired], as for a password. [onNext] gets the `next` path
+     * the link was requested with, once the session has started.
+     */
+    suspend fun signInWithEmailLink(token: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
+        emailLinkSession(emailLinkSignInApi.verifyToken(AuthVerifyEmailLinkRequestAnyOf(token)), onNext)
+    }
+
+    /** The same with the address and the letter's 6-digit code, typed by hand. */
+    suspend fun signInWithEmailCode(email: String, code: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
+        emailLinkSession(emailLinkSignInApi.verifyCode(AuthVerifyEmailLinkRequestAnyOf1(code.trim(), email.trim())), onNext)
+    }
+
+    private suspend fun emailLinkSession(answer: AuthVerifyEmailLink200Response, onNext: (AppDestination) -> Unit): AuthResult {
+        val result = startSession(answer.accessToken, answer.refreshToken)
+        if (result == AuthResult.Success) onNext(AppDestination.parse(answer.next))
+        return result
     }
 
     private suspend fun startSession(accessToken: String, refreshToken: String?): AuthResult {
         // A native client always gets the refresh token in the body (X-Client, UL-492).
         refreshToken ?: return AuthResult.Unavailable
-        signOutHooks.forEach { it.onSignOut() }
-        store.save(Tokens(accessToken, refreshToken))
-        refreshProfile()
+        beginSession(Tokens(accessToken, refreshToken))
         return AuthResult.Success
+    }
+
+    /**
+     * Saves a new session from any way in (the password, a letter, GitHub, Google, Apple, a passkey).
+     * What the previous account left cached (workspaces, a pending push) goes first.
+     */
+    suspend fun beginSession(tokens: Tokens) {
+        signOutHooks.forEach { it.onSignOut() }
+        store.save(tokens)
+        refreshProfile()
     }
 
     /** Registers, then signs in with the same credentials: the server sends the confirmation letter. */

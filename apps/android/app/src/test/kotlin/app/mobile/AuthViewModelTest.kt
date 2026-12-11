@@ -1,10 +1,14 @@
 package app.mobile
 
+import androidx.lifecycle.SavedStateHandle
 import app.mobile.api.models.AuthLogin200Response
+import app.mobile.api.models.AuthVerifyEmailLink200Response
+import app.mobile.auth.AppDestination
 import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
 import app.mobile.auth.Session
-import app.mobile.ui.auth.AuthViewModel
+import app.mobile.auth.Tokens
+import app.mobile.ui.auth.Notice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
@@ -26,9 +30,12 @@ class AuthViewModelTest {
     private val store = MemoryTokenStore()
     private val login = FakeLoginApi { throw twoFactorRequired() }
     private val twoFactor = FakeTwoFactorApi()
+    private val emailLinkSignIn = FakeEmailLinkSignInApi()
     private val repository = AuthRepository(
-        store, FakeCurrentUserDao(), login, FakeRegisterApi(), FakeMeApi { me() }, FakeEmailVerificationApi(), FakeLogoutApi(), twoFactor, emptySet(),
+        store, FakeCurrentUserDao(), login, FakeRegisterApi(), FakeMeApi { me() }, FakeEmailVerificationApi(), FakeLogoutApi(), twoFactor,
+        FakeEmailLinkApi(), emailLinkSignIn, emptySet(),
     )
+    private val appLinks = appLinksFor()
 
     @Before
     fun mainDispatcher() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -38,7 +45,7 @@ class AuthViewModelTest {
 
     @Test
     fun aPasswordThatNeedsASecondFactorOpensTheSecondStepNotAnError() = runTest {
-        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         advanceUntilIdle()
 
@@ -57,7 +64,7 @@ class AuthViewModelTest {
     @Test
     fun aWrongCodeStaysOnTheSecondStep() = runTest {
         twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_invalid"}""") }
-        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         viewModel.completeTwoFactor("000000")
         advanceUntilIdle()
@@ -69,7 +76,7 @@ class AuthViewModelTest {
     @Test
     fun anExpiredTicketGoesBackToThePasswordAndIsNeverRetried() = runTest {
         twoFactor.answer = { throw httpError(401, """{"statusCode":401,"code":"auth.two_factor_challenge_invalid"}""") }
-        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         viewModel.completeTwoFactor("000000")
         advanceUntilIdle()
@@ -83,7 +90,7 @@ class AuthViewModelTest {
 
     @Test
     fun backToPasswordDropsTheTicket() = runTest {
-        val viewModel = AuthViewModel(repository, app.mobile.workspace.PendingInvite())
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.signIn("ada@example.com", "pw")
         advanceUntilIdle()
         viewModel.cancelTwoFactor()
@@ -93,5 +100,118 @@ class AuthViewModelTest {
         viewModel.completeTwoFactor("123456")
         advanceUntilIdle()
         assertEquals(0, twoFactor.sent.size)
+    }
+
+    private val link = "https://app.example.com/login/link#$LINK_TOKEN"
+
+    @Test
+    fun aSignInLinkThatOpenedTheAppSignsInOnce() = runTest {
+        appLinks.offer(link)
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
+        advanceUntilIdle()
+
+        assertEquals(listOf(LINK_TOKEN), emailLinkSignIn.tokens)
+        assertNull(appLinks.emailLinkToken.value)
+        assertEquals(Tokens("alink", "rlink"), store.tokens.value)
+        viewModel.session.launchIn(backgroundScope)
+        advanceUntilIdle()
+        assertTrue(viewModel.session.value is Session.SignedIn)
+
+        // The same token offered again by a stale intent is spent by nobody: the user is signed in.
+        appLinks.offer(link)
+        advanceUntilIdle()
+        assertEquals(1, emailLinkSignIn.tokens.size)
+        assertEquals(Notice.ALREADY_SIGNED_IN, viewModel.notice.value)
+    }
+
+    @Test
+    fun aLinkForAnAccountWithTwoFactorOpensTheSecondStep() = runTest {
+        emailLinkSignIn.answer = { throw twoFactorRequired() }
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
+        appLinks.offer(link)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.twoFactorPending.value)
+        assertNull(viewModel.form.value.result)
+        assertNull(store.tokens.value)
+
+        viewModel.completeTwoFactor("123456")
+        advanceUntilIdle()
+        assertEquals(TICKET, twoFactor.sent.single().ticket)
+        assertFalse(viewModel.twoFactorPending.value)
+    }
+
+    @Test
+    fun aUsedOrExpiredLinkSaysSo() = runTest {
+        emailLinkSignIn.answer = { throw httpError(400, """{"statusCode":400,"code":"auth.email_link_invalid"}""") }
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
+        appLinks.offer(link)
+        advanceUntilIdle()
+
+        assertEquals(AuthResult.Invalid("auth.email_link_invalid"), viewModel.form.value.result)
+        assertNull(store.tokens.value)
+    }
+
+    @Test
+    fun aLinkOfAnotherHostIsIgnored() = runTest {
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
+        appLinks.offer("https://evil.example.org/login/link#$LINK_TOKEN")
+        advanceUntilIdle()
+
+        assertTrue(emailLinkSignIn.tokens.isEmpty())
+        assertNull(viewModel.form.value.result)
+    }
+
+    @Test
+    fun theCodeFromTheLetterSignsInAndKeepsWhereToContinue() = runTest {
+        emailLinkSignIn.answer = { AuthVerifyEmailLink200Response("alink", next = "/invite/abc", refreshToken = "rlink") }
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
+        viewModel.requestEmailLink(" ada@example.com ")
+        advanceUntilIdle()
+        assertEquals("ada@example.com", viewModel.emailLinkSentTo.value)
+
+        viewModel.signInWithEmailCode("012345")
+        advanceUntilIdle()
+
+        assertEquals(listOf("ada@example.com" to "012345"), emailLinkSignIn.codes)
+        assertNull(viewModel.emailLinkSentTo.value)
+        assertEquals(AppDestination.Invite("abc"), viewModel.destination.value)
+        viewModel.consumeDestination()
+        assertNull(viewModel.destination.value)
+    }
+
+    @Test
+    fun noCodeIsSentBeforeALetterWasRequested() = runTest {
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
+        viewModel.signInWithEmailCode("012345")
+        advanceUntilIdle()
+
+        assertTrue(emailLinkSignIn.codes.isEmpty())
+    }
+
+    @Test
+    fun aLinkThroughTheSecondFactorStillKeepsWhereToContinue() = runTest {
+        emailLinkSignIn.answer = { throw twoFactorRequired() }
+        twoFactor.answer = { AuthLogin200Response("a2fa", next = "/invite/abc", refreshToken = "r2fa") }
+        val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
+        appLinks.offer(link)
+        advanceUntilIdle()
+        viewModel.completeTwoFactor("123456")
+        advanceUntilIdle()
+
+        assertEquals(AppDestination.Invite("abc"), viewModel.destination.value)
+    }
+
+    @Test
+    fun theAddressOfTheSentLetterSurvivesProcessDeath() = runTest {
+        val saved = SavedStateHandle()
+        authViewModel(repository, store, appLinks, saved).requestEmailLink("ada@example.com")
+        advanceUntilIdle()
+
+        val restored = authViewModel(repository, store, appLinks, SavedStateHandle(mapOf("emailLinkAddress" to saved.get<String>("emailLinkAddress"))))
+        assertEquals("ada@example.com", restored.emailLinkSentTo.value)
+        restored.signInWithEmailCode("012345")
+        advanceUntilIdle()
+        assertEquals(listOf("ada@example.com" to "012345"), emailLinkSignIn.codes)
     }
 }

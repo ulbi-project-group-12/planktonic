@@ -3,6 +3,7 @@ package app.mobile.di
 import android.content.Context
 import androidx.room.Room
 import app.mobile.BuildConfig
+import app.mobile.api.apis.EmailLinkApi
 import app.mobile.api.apis.EmailVerificationApi
 import app.mobile.api.apis.LoginApi
 import app.mobile.api.apis.LogoutApi
@@ -11,12 +12,21 @@ import app.mobile.api.apis.MobileConfigApi
 import app.mobile.api.apis.RefreshApi
 import app.mobile.api.apis.RegisterApi
 import app.mobile.api.apis.TwoFactorApi
+import app.mobile.api.infrastructure.Serializer
+import app.mobile.auth.AppleAndroidApi
 import app.mobile.auth.BearerTokenInterceptor
+import app.mobile.auth.EmailLinkSignInApi
+import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.EncryptedTokenStore
+import app.mobile.auth.GitHubNativeApi
+import app.mobile.auth.GoogleApi
+import app.mobile.auth.KeystoreCipher
+import app.mobile.auth.PasskeyApi
+import app.mobile.auth.PendingGitHubStore
+import app.mobile.auth.PreferencesSecretFile
 import app.mobile.auth.RefreshAuthenticator
 import app.mobile.auth.TokenRefresher
 import app.mobile.auth.TokenStore
-import app.mobile.api.infrastructure.Serializer
 import app.mobile.config.AppConfiguration
 import app.mobile.config.AppEnvironment
 import app.mobile.data.Clock
@@ -35,6 +45,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Qualifier
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -42,8 +54,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import javax.inject.Qualifier
-import javax.inject.Singleton
 
 /** A scope that lives as long as the process, for writes that must outlive a screen. */
 @Qualifier
@@ -54,6 +64,21 @@ annotation class ApplicationScope
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class RefreshClient
+
+/** Where Apple's pending flow waits, apart from GitHub's (UL-525). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class AppleFlowStore
+
+/** The web OAuth client id for Sign in with Google, empty when the build has none (UL-529). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class GoogleWebClientId
+
+/** The custom scheme GitHub's sign-in returns to in this build (UL-514, app/build.gradle.kts). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class OAuthRedirectScheme
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -166,6 +191,43 @@ object AppModule {
 
     @Provides
     fun twoFactorApi(retrofit: Retrofit): TwoFactorApi = retrofit.create(TwoFactorApi::class.java)
+
+    @Provides
+    fun emailLinkApi(retrofit: Retrofit): EmailLinkApi = retrofit.create(EmailLinkApi::class.java)
+
+    @Provides
+    fun emailLinkSignInApi(retrofit: Retrofit): EmailLinkSignInApi = retrofit.create(EmailLinkSignInApi::class.java)
+
+    @Provides
+    fun appleAndroidApi(retrofit: Retrofit): AppleAndroidApi = retrofit.create(AppleAndroidApi::class.java)
+
+    @Provides
+    @Singleton
+    @AppleFlowStore
+    fun appleFlowStore(@ApplicationContext context: Context): PendingGitHubStore =
+        EncryptedPendingGitHubStore(KeystoreCipher(), PreferencesSecretFile(context, "apple_flow"))
+
+    @Provides
+    fun googleApi(retrofit: Retrofit): GoogleApi = retrofit.create(GoogleApi::class.java)
+
+    @Provides
+    @GoogleWebClientId
+    fun googleWebClientId(): String = BuildConfig.GOOGLE_WEB_CLIENT_ID
+
+    @Provides
+    fun passkeyApi(retrofit: Retrofit): PasskeyApi = retrofit.create(PasskeyApi::class.java)
+
+    @Provides
+    fun gitHubNativeApi(retrofit: Retrofit): GitHubNativeApi = retrofit.create(GitHubNativeApi::class.java)
+
+    @Provides
+    @OAuthRedirectScheme
+    fun oauthRedirectScheme(): String = BuildConfig.OAUTH_REDIRECT_SCHEME
+
+    @Provides
+    @Singleton
+    fun pendingGitHubStore(@ApplicationContext context: Context): PendingGitHubStore =
+        EncryptedPendingGitHubStore(KeystoreCipher(), PreferencesSecretFile(context, "github_flow"))
 }
 
 @Module

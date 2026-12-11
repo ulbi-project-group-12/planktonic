@@ -123,11 +123,11 @@ class KeystoreCipher : SecretCipher {
 }
 
 /** One Base64 value in a private preferences file; commit() so a rotated pair survives a kill. */
-class PreferencesSecretFile(context: Context) : SecretFile {
+class PreferencesSecretFile(context: Context, private val key: String = KEY) : SecretFile {
     private val preferences = context.getSharedPreferences("session", Context.MODE_PRIVATE)
 
     override fun read(): ByteArray? =
-        preferences.getString(KEY, null)?.let {
+        preferences.getString(key, null)?.let {
             try {
                 Base64.decode(it, Base64.NO_WRAP)
             } catch (_: IllegalArgumentException) {
@@ -137,7 +137,7 @@ class PreferencesSecretFile(context: Context) : SecretFile {
 
     override fun write(bytes: ByteArray?) {
         preferences.edit().apply {
-            if (bytes == null) remove(KEY) else putString(KEY, Base64.encodeToString(bytes, Base64.NO_WRAP))
+            if (bytes == null) remove(key) else putString(key, Base64.encodeToString(bytes, Base64.NO_WRAP))
         }.commit()
     }
 

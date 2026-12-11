@@ -24,7 +24,10 @@ class AuthRepositoryTest {
     private val twoFactor = FakeTwoFactorApi()
     private val hookCalls = mutableListOf<String>()
     private val hook = app.mobile.auth.SignOutHook { hookCalls += "cleared:" + (store.tokens.value?.accessToken ?: "none") }
-    private val repository = AuthRepository(store, users, login, register, meApi, verification, logout, twoFactor, setOf(hook))
+    private val emailLink = FakeEmailLinkApi()
+    private val emailLinkSignIn = FakeEmailLinkSignInApi()
+    private val repository =
+        AuthRepository(store, users, login, register, meApi, verification, logout, twoFactor, emailLink, emailLinkSignIn, setOf(hook))
 
     @Test
     fun signInStoresThePairAndTheProfile() = runTest {
@@ -178,5 +181,51 @@ class AuthRepositoryTest {
         assertEquals("abc", AuthRepository.verificationToken("abc"))
         assertEquals("abc", AuthRepository.verificationToken("https://x.test/verify-email?token=abc#top"))
         assertEquals("https://x.test/verify-email?other=1", AuthRepository.verificationToken("https://x.test/verify-email?other=1"))
+    }
+
+    @Test
+    fun anEmailLinkTokenStartsASessionAndReportsWhereToContinue() = runTest {
+        emailLinkSignIn.answer = {
+            app.mobile.api.models.AuthVerifyEmailLink200Response("alink", next = "/channel-invite/team/c1/i1", refreshToken = "rlink")
+        }
+        var destination: app.mobile.auth.AppDestination? = null
+
+        assertEquals(AuthResult.Success, repository.signInWithEmailLink(LINK_TOKEN) { destination = it })
+
+        assertEquals(listOf(LINK_TOKEN), emailLinkSignIn.tokens)
+        assertEquals(Tokens("alink", "rlink"), store.tokens.value)
+        assertEquals(app.mobile.auth.AppDestination.ChannelInvite("team", "c1", "i1"), destination)
+    }
+
+    @Test
+    fun anEmailCodeIsSentWithTheTrimmedAddress() = runTest {
+        assertEquals(AuthResult.Success, repository.signInWithEmailCode(" ada@example.com ", " 012345 "))
+        assertEquals(listOf("ada@example.com" to "012345"), emailLinkSignIn.codes)
+    }
+
+    @Test
+    fun emailLinkFailuresMapToResults() = runTest {
+        emailLinkSignIn.answer = { throw twoFactorRequired() }
+        assertEquals(AuthResult.TwoFactorRequired(TICKET), repository.signInWithEmailLink(LINK_TOKEN))
+
+        emailLinkSignIn.answer = { throw httpError(400, """{"statusCode":400,"code":"auth.email_link_invalid"}""") }
+        assertEquals(AuthResult.Invalid("auth.email_link_invalid"), repository.signInWithEmailCode("ada@example.com", "000000"))
+
+        emailLinkSignIn.answer = { throw IOException("offline") }
+        assertEquals(AuthResult.Offline, repository.signInWithEmailLink(LINK_TOKEN))
+        assertNull(store.tokens.value)
+
+        emailLink.answer = { throw httpError(429, """{"statusCode":429,"code":"auth.too_many_email_link_requests","retryAfterSeconds":30}""") }
+        assertEquals(AuthResult.RateLimited(30), repository.requestEmailLink("ada@example.com"))
+
+        emailLink.answer = { throw httpError(503, """{"statusCode":503,"code":"auth.email_link_unavailable"}""") }
+        assertEquals(AuthResult.Unavailable, repository.requestEmailLink("ada@example.com"))
+    }
+
+    @Test
+    fun requestingALetterSendsTheTrimmedAddressOnly() = runTest {
+        assertEquals(AuthResult.Success, repository.requestEmailLink(" ada@example.com "))
+        assertEquals("ada@example.com", emailLink.requested.single().email)
+        assertNull(emailLink.requested.single().next)
     }
 }

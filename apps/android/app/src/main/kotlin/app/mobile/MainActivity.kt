@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.mobile.auth.AppLinks
 import app.mobile.ui.AppRoot
 import app.mobile.ui.AppViewModel
 import app.mobile.ui.theme.AppTheme
@@ -23,6 +24,9 @@ class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
 
     @Inject
+    lateinit var appLinks: AppLinks
+
+    @Inject
     lateinit var pendingInvite: PendingInvite
 
     @Inject
@@ -30,11 +34,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A recreated activity (rotation) gets the same intent again: the invitation was taken then.
-        if (savedInstanceState == null) {
-            takeInvite(intent)
-            takePushOpen(intent)
-        }
+        // A recreated activity (rotation, process restore) gets the same intent again: its link, its
+        // invitation and its tapped notification were handled then, and a sign-in token may be spent.
+        if (savedInstanceState == null) takeIntent(intent)
         // targetSdk 36 always draws edge to edge; the default bar styles follow the system's dark
         // mode, as AppTheme does, so the bar icons stay readable in both themes.
         enableEdgeToEdge()
@@ -46,10 +48,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** singleTask: a link or a tapped notification while the app runs arrives here (UL-513, UL-520). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        takeIntent(intent)
+    }
+
+    private fun takeIntent(intent: Intent?) {
+        offerLink(intent)
         takeInvite(intent)
         takePushOpen(intent)
+    }
+
+    private fun offerLink(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        // Reopened from Recents, the system hands back the original link, whose token is spent.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        appLinks.offer(intent.dataString)
     }
 
     /** A tapped message notification (UL-520): its conversation opens once the chats are shown. */

@@ -41,6 +41,18 @@ val productDisplayName = productConst("PRODUCT_DISPLAY_NAME")
 val productIdSegment = productConst("PRODUCT_SLUG").replace('-', '_')
     .let { if (it.first().isLetter()) it else "a$it" }
 
+// The custom scheme GitHub returns to after sign-in (UL-514), one per environment like the
+// application id: "app.<slug>" in release, ".staging" and ".dev" after it. A URI scheme allows
+// letters, digits, "+", "-" and "." (RFC 3986), so the slug keeps its hyphens. The server's
+// GITHUB_OAUTH_NATIVE_REDIRECT_URI for that environment must be "<scheme>:/oauth/github".
+val oauthSchemeBase = "app." + productConst("PRODUCT_SLUG").lowercase()
+
+fun com.android.build.api.dsl.ApplicationBuildType.oauthScheme(suffix: String) {
+    val scheme = oauthSchemeBase + suffix
+    manifestPlaceholders["oauthScheme"] = scheme
+    buildConfigField("String", "OAUTH_REDIRECT_SCHEME", quoted(scheme))
+}
+
 // The three environments (UL-510) are the three build types, as on iOS (Debug, Staging, Release):
 //
 // - debug   → dev: the api from `pnpm dev` on this machine. The emulator reaches the host at 10.0.2.2,
@@ -56,6 +68,15 @@ val appDomain: String = providers.gradleProperty("appDomain")
     .orElse(providers.environmentVariable("APP_DOMAIN")).getOrElse("").trim()
 require(appDomain.isEmpty() || Regex("""^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$""").matches(appDomain)) {
     "appDomain must be a lowercase host name such as example.com, got '$appDomain'"
+}
+// Sign in with Google (UL-529): the WEB OAuth client id of the Google Cloud project (Credential
+// Manager's serverClientId; the Android client id only binds the package and signing key). Never in
+// the repository: `-PgoogleWebClientId=…`, GOOGLE_WEB_CLIENT_ID, or ~/.gradle/gradle.properties.
+// Without it the build has no Google button.
+val googleWebClientId: String = providers.gradleProperty("googleWebClientId")
+    .orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).getOrElse("").trim()
+require(googleWebClientId.isEmpty() || Regex("""^[0-9A-Za-z_-]+\.apps\.googleusercontent\.com$""").matches(googleWebClientId)) {
+    "googleWebClientId must be an OAuth client id ending in .apps.googleusercontent.com"
 }
 val devApiUrl: String = providers.gradleProperty("devApiUrl")
     .orElse(providers.environmentVariable("DEV_API_URL")).getOrElse("http://10.0.2.2:3001").trim()
@@ -96,6 +117,13 @@ val appVersionCode = setting("versionCode", "ANDROID_VERSION_CODE").ifEmpty { "1
 require(appVersionCode != null && appVersionCode in 1..2_100_000_000) { "versionCode must be a number from 1 to 2100000000" }
 val uploadKeystore = setting("uploadKeystoreFile", "ANDROID_UPLOAD_KEYSTORE_FILE")
 
+// App Links (UL-513): the host of the sign-in links in letters, the same web origin the build's api
+// lives on. Without a domain (CI) or in the debug build (a local http server, which cannot verify)
+// the filter names a host that cannot exist, so no link is ever routed to that build.
+val noAppLinkHost = "app-links.invalid"
+
+fun appLinkHost(subdomain: String) = if (appDomain.isEmpty()) noAppLinkHost else "$subdomain.$appDomain"
+
 /** A Kotlin string literal for a BuildConfig field; the values above hold no quote or backslash. */
 fun quoted(value: String) = "\"$value\""
 
@@ -113,10 +141,12 @@ android {
         versionName = appVersionName
         resValue("string", "app_name", androidStringResource(productDisplayName))
         buildConfigField("String", "APP_DOMAIN", quoted(appDomain))
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quoted(googleWebClientId))
         buildConfigField("String", "DEV_API_URL", quoted(devApiUrl))
         buildConfigField("String", "FIREBASE_API_KEY", quoted(firebaseApiKey))
         buildConfigField("String", "FIREBASE_PROJECT_ID", quoted(firebaseProjectId))
         buildConfigField("String", "FIREBASE_SENDER_ID", quoted(firebaseSenderId))
+        manifestPlaceholders["appLinkHost"] = appLinkHost("app")
     }
 
     signingConfigs {
@@ -135,6 +165,8 @@ android {
             applicationIdSuffix = ".dev"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("dev"))
             buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("Dev")))
+            manifestPlaceholders["appLinkHost"] = noAppLinkHost
+            oauthScheme(".dev")
         }
         create("staging") {
             initWith(getByName("release"))
@@ -144,11 +176,14 @@ android {
             matchingFallbacks += "release"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("staging"))
             buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("Staging")))
+            manifestPlaceholders["appLinkHost"] = appLinkHost("staging")
+            oauthScheme(".staging")
         }
         release {
             signingConfig = signingConfigs.findByName("upload")
             buildConfigField("String", "APP_ENVIRONMENT", quoted("prod"))
             buildConfigField("String", "FIREBASE_APP_ID", quoted(firebaseAppId("")))
+            oauthScheme("")
         }
     }
 
@@ -219,6 +254,11 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidx.credentials)
+    // Passkeys on Android 13 and older go through Google Play services (UL-533).
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
