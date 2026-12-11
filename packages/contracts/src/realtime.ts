@@ -256,7 +256,9 @@ export type TypingRequest = z.infer<typeof TypingRequest>;
  * cannot take it right now simply misses it) to the live sessions of the channel's other readers
  * on every instance, never to the typing user's own sockets. Show it for
  * {@link TYPING_EXPIRES_AFTER_MS} after the last one; nothing is stored and nothing is caught up
- * after a reconnect.
+ * after a client reconnect. Between replicas it rides the adapter's Redis stream like every
+ * broadcast, so a replica whose stream reads stalled can still deliver one late once it resumes:
+ * the indicator then shows for at most the expiry window, and that user's `message:new` clears it.
  */
 export const TypingEvent = z.object({
   channelId: z.uuid(),

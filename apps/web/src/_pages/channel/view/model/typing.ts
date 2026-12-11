@@ -53,6 +53,22 @@ export function createTypingThrottle(
 }
 
 /**
+ * Whether a change of the draft is the user typing (UL-241). The edit's own kind decides when the
+ * browser reports it (`InputEvent.inputType`): any insertion counts, also one that replaces a
+ * selection with shorter or equal text; a deletion, a cut or an undo does not. Without a kind (a
+ * synthetic change) a longer draft counts. A draft left blank is never typing.
+ */
+export function isTypingChange(
+  inputType: string | undefined,
+  previous: string,
+  next: string,
+): boolean {
+  if (next.trim() === '') return false;
+  if (inputType === undefined || inputType === '') return next.length > previous.length;
+  return inputType.startsWith('insert');
+}
+
+/**
  * The composer's side: `typed()` on every change that adds text, `sent()` after a submit. Over an
  * offline socket nothing is sent or queued: a stale "typing" delivered after a reconnect would be
  * wrong, so `volatile` here too.

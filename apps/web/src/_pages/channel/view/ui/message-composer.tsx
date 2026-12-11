@@ -38,7 +38,7 @@ import {
   withMentionLabels,
 } from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
-import { useTypingSender } from '../model/typing';
+import { isTypingChange, useTypingSender } from '../model/typing';
 import { ComposerToolbar } from './composer-toolbar';
 import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
 
@@ -199,8 +199,10 @@ export function MessageComposer({
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = event.target.value;
-    // Only adding text counts as typing (UL-241): clearing the field is not.
-    if (next.length > draft.length && next.trim() !== '') typing.typed();
+    // Only adding text counts as typing (UL-241), a selection replaced by shorter text included;
+    // deleting or clearing the field does not.
+    const { inputType } = event.nativeEvent as Partial<InputEvent>;
+    if (isTypingChange(inputType, draft, next)) typing.typed();
     setChannelDraft(draftKey, next);
     setActiveFormat(null);
     setCaret({ key: draftKey, position: event.target.selectionStart });

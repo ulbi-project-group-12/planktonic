@@ -11,6 +11,7 @@ import {
   addTypist,
   createTypingThrottle,
   dropExpired,
+  isTypingChange,
   nextExpiry,
   removeTypist,
   useTypingSender,
@@ -61,6 +62,32 @@ describe('createTypingThrottle (UL-241)', () => {
     throttle.typed();
     throttle.typed();
     expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('isTypingChange (UL-241)', () => {
+  it('counts any insertion, also one that replaces a selection with shorter text', () => {
+    expect(isTypingChange('insertText', '', 'h')).toBe(true);
+    expect(isTypingChange('insertText', 'a cat', 'a dog')).toBe(true);
+    expect(isTypingChange('insertReplacementText', 'a long word', 'a w')).toBe(true);
+    expect(isTypingChange('insertFromPaste', 'x', 'y')).toBe(true);
+  });
+
+  it('does not count deleting, cutting or undoing', () => {
+    expect(isTypingChange('deleteContentBackward', 'hello', 'hell')).toBe(false);
+    expect(isTypingChange('deleteByCut', 'hello', 'he')).toBe(false);
+    expect(isTypingChange('historyUndo', 'he', 'hello')).toBe(false);
+  });
+
+  it('never counts a blank draft', () => {
+    expect(isTypingChange('insertText', '', ' ')).toBe(false);
+    expect(isTypingChange(undefined, '', '  ')).toBe(false);
+  });
+
+  it('falls back to a longer draft when the edit has no kind', () => {
+    expect(isTypingChange(undefined, 'he', 'hey')).toBe(true);
+    expect(isTypingChange(undefined, 'hey', 'he')).toBe(false);
+    expect(isTypingChange('', 'he', 'hey')).toBe(true);
   });
 });
 
