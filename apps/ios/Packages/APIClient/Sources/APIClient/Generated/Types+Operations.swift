@@ -2408,6 +2408,2746 @@ public enum Operations {
             }
         }
     }
+    /// List every system setting
+    ///
+    /// - Remark: HTTP `GET /api/admin/settings`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)`.
+    public enum AdminSettings {
+        public static let id: Swift.String = "Admin_settings"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/admin/settings/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminSettings.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminSettings.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AdminSettings.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.AdminSettings.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload`.
+                        public struct SettingsPayloadPayload: Codable, Hashable, Sendable {
+                            /// Category of the platform admin rights table (A Registration … O).
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/category`.
+                            @frozen public enum CategoryPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case a = "A"
+                                case b = "B"
+                                case c = "C"
+                                case d = "D"
+                                case e = "E"
+                                case f = "F"
+                                case g = "G"
+                                case h = "H"
+                                case i = "I"
+                                case j = "J"
+                                case k = "K"
+                                case l = "L"
+                                case m = "M"
+                                case n = "N"
+                                case o = "O"
+                            }
+                            /// Category of the platform admin rights table (A Registration … O).
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/category`.
+                            public var category: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.CategoryPayload
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/categoryName`.
+                            public var categoryName: Swift.String
+                            /// The default from code; null for ENV keys.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/defaultValue`.
+                            public var defaultValue: OpenAPIRuntime.OpenAPIValueContainer
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/description`.
+                            public var description: Swift.String
+                            /// The env variable that sets or locks it.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/env`.
+                            public var env: Swift.String?
+                            /// For ENV keys: the variable has a value.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/isSet`.
+                            public var isSet: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/key`.
+                            public var key: Swift.String
+                            /// An env variable sets the value: the admin cannot change it (PUT answers 409).
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/lockedByEnv`.
+                            public var lockedByEnv: Swift.Bool
+                            /// ENV keys and keys locked by env.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/readOnly`.
+                            public var readOnly: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/requiresReason`.
+                            public var requiresReason: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/secret`.
+                            public var secret: Swift.Bool
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/source`.
+                            @frozen public enum SourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case env = "env"
+                                case db = "db"
+                                case _default = "default"
+                            }
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/source`.
+                            public var source: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.SourcePayload
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/storage`.
+                            @frozen public enum StoragePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case env = "ENV"
+                                case db = "DB"
+                                case dbEnv = "DB+ENV"
+                            }
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/storage`.
+                            public var storage: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.StoragePayload
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/updatedAt`.
+                            public var updatedAt: Foundation.Date?
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/updatedBy`.
+                            public var updatedBy: Swift.String?
+                            /// Current value. A secret is never sent: null, with `isSet` telling if it exists.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/value`.
+                            public var value: OpenAPIRuntime.OpenAPIValueContainer
+                            /// Database override version.
+                            ///
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/SettingsPayload/version`.
+                            public var version: Swift.Int?
+                            /// Creates a new `SettingsPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - category: Category of the platform admin rights table (A Registration … O).
+                            ///   - categoryName:
+                            ///   - defaultValue: The default from code; null for ENV keys.
+                            ///   - description:
+                            ///   - env: The env variable that sets or locks it.
+                            ///   - isSet: For ENV keys: the variable has a value.
+                            ///   - key:
+                            ///   - lockedByEnv: An env variable sets the value: the admin cannot change it (PUT answers 409).
+                            ///   - readOnly: ENV keys and keys locked by env.
+                            ///   - requiresReason:
+                            ///   - secret:
+                            ///   - source:
+                            ///   - storage:
+                            ///   - updatedAt:
+                            ///   - updatedBy:
+                            ///   - value: Current value. A secret is never sent: null, with `isSet` telling if it exists.
+                            ///   - version: Database override version.
+                            public init(
+                                category: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.CategoryPayload,
+                                categoryName: Swift.String,
+                                defaultValue: OpenAPIRuntime.OpenAPIValueContainer,
+                                description: Swift.String,
+                                env: Swift.String? = nil,
+                                isSet: Swift.Bool,
+                                key: Swift.String,
+                                lockedByEnv: Swift.Bool,
+                                readOnly: Swift.Bool,
+                                requiresReason: Swift.Bool,
+                                secret: Swift.Bool,
+                                source: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.SourcePayload,
+                                storage: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.StoragePayload,
+                                updatedAt: Foundation.Date? = nil,
+                                updatedBy: Swift.String? = nil,
+                                value: OpenAPIRuntime.OpenAPIValueContainer,
+                                version: Swift.Int? = nil
+                            ) {
+                                self.category = category
+                                self.categoryName = categoryName
+                                self.defaultValue = defaultValue
+                                self.description = description
+                                self.env = env
+                                self.isSet = isSet
+                                self.key = key
+                                self.lockedByEnv = lockedByEnv
+                                self.readOnly = readOnly
+                                self.requiresReason = requiresReason
+                                self.secret = secret
+                                self.source = source
+                                self.storage = storage
+                                self.updatedAt = updatedAt
+                                self.updatedBy = updatedBy
+                                self.value = value
+                                self.version = version
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case category
+                                case categoryName
+                                case defaultValue
+                                case description
+                                case env
+                                case isSet
+                                case key
+                                case lockedByEnv
+                                case readOnly
+                                case requiresReason
+                                case secret
+                                case source
+                                case storage
+                                case updatedAt
+                                case updatedBy
+                                case value
+                                case version
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.category = try container.decode(
+                                    Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.CategoryPayload.self,
+                                    forKey: .category
+                                )
+                                self.categoryName = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .categoryName
+                                )
+                                self.defaultValue = try container.decode(
+                                    OpenAPIRuntime.OpenAPIValueContainer.self,
+                                    forKey: .defaultValue
+                                )
+                                self.description = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .description
+                                )
+                                self.env = try container.decodeIfPresent(
+                                    Swift.String.self,
+                                    forKey: .env
+                                )
+                                self.isSet = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .isSet
+                                )
+                                self.key = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .key
+                                )
+                                self.lockedByEnv = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .lockedByEnv
+                                )
+                                self.readOnly = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .readOnly
+                                )
+                                self.requiresReason = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .requiresReason
+                                )
+                                self.secret = try container.decode(
+                                    Swift.Bool.self,
+                                    forKey: .secret
+                                )
+                                self.source = try container.decode(
+                                    Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.SourcePayload.self,
+                                    forKey: .source
+                                )
+                                self.storage = try container.decode(
+                                    Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload.StoragePayload.self,
+                                    forKey: .storage
+                                )
+                                self.updatedAt = try container.decodeIfPresent(
+                                    Foundation.Date.self,
+                                    forKey: .updatedAt
+                                )
+                                self.updatedBy = try container.decodeIfPresent(
+                                    Swift.String.self,
+                                    forKey: .updatedBy
+                                )
+                                self.value = try container.decode(
+                                    OpenAPIRuntime.OpenAPIValueContainer.self,
+                                    forKey: .value
+                                )
+                                self.version = try container.decodeIfPresent(
+                                    Swift.Int.self,
+                                    forKey: .version
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "category",
+                                    "categoryName",
+                                    "defaultValue",
+                                    "description",
+                                    "env",
+                                    "isSet",
+                                    "key",
+                                    "lockedByEnv",
+                                    "readOnly",
+                                    "requiresReason",
+                                    "secret",
+                                    "source",
+                                    "storage",
+                                    "updatedAt",
+                                    "updatedBy",
+                                    "value",
+                                    "version"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/settings`.
+                        public typealias SettingsPayload = [Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/json/settings`.
+                        public var settings: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayload
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - settings:
+                        public init(settings: Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayload) {
+                            self.settings = settings
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case settings
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.settings = try container.decode(
+                                Operations.AdminSettings.Output.Ok.Body.JsonPayload.SettingsPayload.self,
+                                forKey: .settings
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "settings"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/200/content/application\/json`.
+                    case json(Operations.AdminSettings.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminSettings.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminSettings.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminSettings.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Every key of the settings registry
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AdminSettings.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AdminSettings.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/401/content/json/error`.
+                        public var error: Operations.AdminSettings.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            error: Operations.AdminSettings.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.error = try container.decode(
+                                Operations.AdminSettings.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "error",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/401/content/application\/json`.
+                    case json(Operations.AdminSettings.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminSettings.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminSettings.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminSettings.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AdminSettings.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AdminSettings.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json/params`.
+                        public var params: Operations.AdminSettings.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminSettings.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminSettings.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/GET/responses/403/content/application\/json`.
+                    case json(Operations.AdminSettings.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminSettings.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminSettings.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminSettings.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Two-factor authentication or Admin Mode required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.AdminSettings.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.AdminSettings.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Restore a setting to the value before an audit record
+    ///
+    /// - Remark: HTTP `POST /api/admin/settings/restore`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)`.
+    public enum AdminRestoreSetting {
+        public static let id: Swift.String = "Admin_restoreSetting"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminRestoreSetting.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminRestoreSetting.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AdminRestoreSetting.Input.Headers
+            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/requestBody/json/auditId`.
+                    public var auditId: Swift.String
+                    /// Why: required for keys with `requiresReason`; kept in the audit journal.
+                    ///
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/requestBody/json/reason`.
+                    public var reason: Swift.String?
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - auditId:
+                    ///   - reason: Why: required for keys with `requiresReason`; kept in the audit journal.
+                    public init(
+                        auditId: Swift.String,
+                        reason: Swift.String? = nil
+                    ) {
+                        self.auditId = auditId
+                        self.reason = reason
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case auditId
+                        case reason
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/requestBody/content/application\/json`.
+                case json(Operations.AdminRestoreSetting.Input.Body.JsonPayload)
+            }
+            public var body: Operations.AdminRestoreSetting.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.AdminRestoreSetting.Input.Headers = .init(),
+                body: Operations.AdminRestoreSetting.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// Category of the platform admin rights table (A Registration … O).
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/category`.
+                        @frozen public enum CategoryPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case a = "A"
+                            case b = "B"
+                            case c = "C"
+                            case d = "D"
+                            case e = "E"
+                            case f = "F"
+                            case g = "G"
+                            case h = "H"
+                            case i = "I"
+                            case j = "J"
+                            case k = "K"
+                            case l = "L"
+                            case m = "M"
+                            case n = "N"
+                            case o = "O"
+                        }
+                        /// Category of the platform admin rights table (A Registration … O).
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/category`.
+                        public var category: Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.CategoryPayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/categoryName`.
+                        public var categoryName: Swift.String
+                        /// The default from code; null for ENV keys.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/defaultValue`.
+                        public var defaultValue: OpenAPIRuntime.OpenAPIValueContainer
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/description`.
+                        public var description: Swift.String
+                        /// The env variable that sets or locks it.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/env`.
+                        public var env: Swift.String?
+                        /// For ENV keys: the variable has a value.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/isSet`.
+                        public var isSet: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/key`.
+                        public var key: Swift.String
+                        /// An env variable sets the value: the admin cannot change it (PUT answers 409).
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/lockedByEnv`.
+                        public var lockedByEnv: Swift.Bool
+                        /// ENV keys and keys locked by env.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/readOnly`.
+                        public var readOnly: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/requiresReason`.
+                        public var requiresReason: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/secret`.
+                        public var secret: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/source`.
+                        @frozen public enum SourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case env = "env"
+                            case db = "db"
+                            case _default = "default"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/source`.
+                        public var source: Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.SourcePayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/storage`.
+                        @frozen public enum StoragePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case env = "ENV"
+                            case db = "DB"
+                            case dbEnv = "DB+ENV"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/storage`.
+                        public var storage: Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.StoragePayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/updatedAt`.
+                        public var updatedAt: Foundation.Date?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/updatedBy`.
+                        public var updatedBy: Swift.String?
+                        /// Current value. A secret is never sent: null, with `isSet` telling if it exists.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/value`.
+                        public var value: OpenAPIRuntime.OpenAPIValueContainer
+                        /// Database override version.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/json/version`.
+                        public var version: Swift.Int?
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - category: Category of the platform admin rights table (A Registration … O).
+                        ///   - categoryName:
+                        ///   - defaultValue: The default from code; null for ENV keys.
+                        ///   - description:
+                        ///   - env: The env variable that sets or locks it.
+                        ///   - isSet: For ENV keys: the variable has a value.
+                        ///   - key:
+                        ///   - lockedByEnv: An env variable sets the value: the admin cannot change it (PUT answers 409).
+                        ///   - readOnly: ENV keys and keys locked by env.
+                        ///   - requiresReason:
+                        ///   - secret:
+                        ///   - source:
+                        ///   - storage:
+                        ///   - updatedAt:
+                        ///   - updatedBy:
+                        ///   - value: Current value. A secret is never sent: null, with `isSet` telling if it exists.
+                        ///   - version: Database override version.
+                        public init(
+                            category: Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.CategoryPayload,
+                            categoryName: Swift.String,
+                            defaultValue: OpenAPIRuntime.OpenAPIValueContainer,
+                            description: Swift.String,
+                            env: Swift.String? = nil,
+                            isSet: Swift.Bool,
+                            key: Swift.String,
+                            lockedByEnv: Swift.Bool,
+                            readOnly: Swift.Bool,
+                            requiresReason: Swift.Bool,
+                            secret: Swift.Bool,
+                            source: Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.SourcePayload,
+                            storage: Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.StoragePayload,
+                            updatedAt: Foundation.Date? = nil,
+                            updatedBy: Swift.String? = nil,
+                            value: OpenAPIRuntime.OpenAPIValueContainer,
+                            version: Swift.Int? = nil
+                        ) {
+                            self.category = category
+                            self.categoryName = categoryName
+                            self.defaultValue = defaultValue
+                            self.description = description
+                            self.env = env
+                            self.isSet = isSet
+                            self.key = key
+                            self.lockedByEnv = lockedByEnv
+                            self.readOnly = readOnly
+                            self.requiresReason = requiresReason
+                            self.secret = secret
+                            self.source = source
+                            self.storage = storage
+                            self.updatedAt = updatedAt
+                            self.updatedBy = updatedBy
+                            self.value = value
+                            self.version = version
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case category
+                            case categoryName
+                            case defaultValue
+                            case description
+                            case env
+                            case isSet
+                            case key
+                            case lockedByEnv
+                            case readOnly
+                            case requiresReason
+                            case secret
+                            case source
+                            case storage
+                            case updatedAt
+                            case updatedBy
+                            case value
+                            case version
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.category = try container.decode(
+                                Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.CategoryPayload.self,
+                                forKey: .category
+                            )
+                            self.categoryName = try container.decode(
+                                Swift.String.self,
+                                forKey: .categoryName
+                            )
+                            self.defaultValue = try container.decode(
+                                OpenAPIRuntime.OpenAPIValueContainer.self,
+                                forKey: .defaultValue
+                            )
+                            self.description = try container.decode(
+                                Swift.String.self,
+                                forKey: .description
+                            )
+                            self.env = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .env
+                            )
+                            self.isSet = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .isSet
+                            )
+                            self.key = try container.decode(
+                                Swift.String.self,
+                                forKey: .key
+                            )
+                            self.lockedByEnv = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .lockedByEnv
+                            )
+                            self.readOnly = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .readOnly
+                            )
+                            self.requiresReason = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .requiresReason
+                            )
+                            self.secret = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .secret
+                            )
+                            self.source = try container.decode(
+                                Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.SourcePayload.self,
+                                forKey: .source
+                            )
+                            self.storage = try container.decode(
+                                Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload.StoragePayload.self,
+                                forKey: .storage
+                            )
+                            self.updatedAt = try container.decodeIfPresent(
+                                Foundation.Date.self,
+                                forKey: .updatedAt
+                            )
+                            self.updatedBy = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .updatedBy
+                            )
+                            self.value = try container.decode(
+                                OpenAPIRuntime.OpenAPIValueContainer.self,
+                                forKey: .value
+                            )
+                            self.version = try container.decodeIfPresent(
+                                Swift.Int.self,
+                                forKey: .version
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "category",
+                                "categoryName",
+                                "defaultValue",
+                                "description",
+                                "env",
+                                "isSet",
+                                "key",
+                                "lockedByEnv",
+                                "readOnly",
+                                "requiresReason",
+                                "secret",
+                                "source",
+                                "storage",
+                                "updatedAt",
+                                "updatedBy",
+                                "value",
+                                "version"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/200/content/application\/json`.
+                    case json(Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminRestoreSetting.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminRestoreSetting.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminRestoreSetting.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The setting after the restore
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AdminRestoreSetting.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AdminRestoreSetting.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/code`.
+                        public var code: Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/issues`.
+                        public var issues: Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/400/content/application\/json`.
+                    case json(Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminRestoreSetting.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminRestoreSetting.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminRestoreSetting.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid request, or a reason is required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.AdminRestoreSetting.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.AdminRestoreSetting.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/401/content/json/error`.
+                        public var error: Operations.AdminRestoreSetting.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            error: Operations.AdminRestoreSetting.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.error = try container.decode(
+                                Operations.AdminRestoreSetting.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "error",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/401/content/application\/json`.
+                    case json(Operations.AdminRestoreSetting.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminRestoreSetting.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminRestoreSetting.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminRestoreSetting.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AdminRestoreSetting.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AdminRestoreSetting.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json/params`.
+                        public var params: Operations.AdminRestoreSetting.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminRestoreSetting.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminRestoreSetting.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/403/content/application\/json`.
+                    case json(Operations.AdminRestoreSetting.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminRestoreSetting.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminRestoreSetting.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminRestoreSetting.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Two-factor authentication or Admin Mode required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.AdminRestoreSetting.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.AdminRestoreSetting.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json/params`.
+                        public var params: Operations.AdminRestoreSetting.Output.Conflict.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminRestoreSetting.Output.Conflict.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminRestoreSetting.Output.Conflict.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/restore/POST/responses/409/content/application\/json`.
+                    case json(Operations.AdminRestoreSetting.Output.Conflict.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminRestoreSetting.Output.Conflict.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminRestoreSetting.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminRestoreSetting.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// Not a restorable settings record, or the key is locked
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.AdminRestoreSetting.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.AdminRestoreSetting.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Change a system setting
+    ///
+    /// - Remark: HTTP `PUT /api/admin/settings/{key}`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)`.
+    public enum AdminUpdateSetting {
+        public static let id: Swift.String = "Admin_updateSetting"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/path/key`.
+                public var key: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - key:
+                public init(key: Swift.String) {
+                    self.key = key
+                }
+            }
+            public var path: Operations.AdminUpdateSetting.Input.Path
+            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminUpdateSetting.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.AdminUpdateSetting.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.AdminUpdateSetting.Input.Headers
+            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// Why: required for keys with `requiresReason`; kept in the audit journal.
+                    ///
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/requestBody/json/reason`.
+                    public var reason: Swift.String?
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/requestBody/json/value`.
+                    public var value: OpenAPIRuntime.OpenAPIValueContainer
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - reason: Why: required for keys with `requiresReason`; kept in the audit journal.
+                    ///   - value:
+                    public init(
+                        reason: Swift.String? = nil,
+                        value: OpenAPIRuntime.OpenAPIValueContainer
+                    ) {
+                        self.reason = reason
+                        self.value = value
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case reason
+                        case value
+                    }
+                }
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/requestBody/content/application\/json`.
+                case json(Operations.AdminUpdateSetting.Input.Body.JsonPayload)
+            }
+            public var body: Operations.AdminUpdateSetting.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            ///   - body:
+            public init(
+                path: Operations.AdminUpdateSetting.Input.Path,
+                headers: Operations.AdminUpdateSetting.Input.Headers = .init(),
+                body: Operations.AdminUpdateSetting.Input.Body
+            ) {
+                self.path = path
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// Category of the platform admin rights table (A Registration … O).
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/category`.
+                        @frozen public enum CategoryPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case a = "A"
+                            case b = "B"
+                            case c = "C"
+                            case d = "D"
+                            case e = "E"
+                            case f = "F"
+                            case g = "G"
+                            case h = "H"
+                            case i = "I"
+                            case j = "J"
+                            case k = "K"
+                            case l = "L"
+                            case m = "M"
+                            case n = "N"
+                            case o = "O"
+                        }
+                        /// Category of the platform admin rights table (A Registration … O).
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/category`.
+                        public var category: Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.CategoryPayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/categoryName`.
+                        public var categoryName: Swift.String
+                        /// The default from code; null for ENV keys.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/defaultValue`.
+                        public var defaultValue: OpenAPIRuntime.OpenAPIValueContainer
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/description`.
+                        public var description: Swift.String
+                        /// The env variable that sets or locks it.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/env`.
+                        public var env: Swift.String?
+                        /// For ENV keys: the variable has a value.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/isSet`.
+                        public var isSet: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/key`.
+                        public var key: Swift.String
+                        /// An env variable sets the value: the admin cannot change it (PUT answers 409).
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/lockedByEnv`.
+                        public var lockedByEnv: Swift.Bool
+                        /// ENV keys and keys locked by env.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/readOnly`.
+                        public var readOnly: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/requiresReason`.
+                        public var requiresReason: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/secret`.
+                        public var secret: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/source`.
+                        @frozen public enum SourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case env = "env"
+                            case db = "db"
+                            case _default = "default"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/source`.
+                        public var source: Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.SourcePayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/storage`.
+                        @frozen public enum StoragePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case env = "ENV"
+                            case db = "DB"
+                            case dbEnv = "DB+ENV"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/storage`.
+                        public var storage: Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.StoragePayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/updatedAt`.
+                        public var updatedAt: Foundation.Date?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/updatedBy`.
+                        public var updatedBy: Swift.String?
+                        /// Current value. A secret is never sent: null, with `isSet` telling if it exists.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/value`.
+                        public var value: OpenAPIRuntime.OpenAPIValueContainer
+                        /// Database override version.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/json/version`.
+                        public var version: Swift.Int?
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - category: Category of the platform admin rights table (A Registration … O).
+                        ///   - categoryName:
+                        ///   - defaultValue: The default from code; null for ENV keys.
+                        ///   - description:
+                        ///   - env: The env variable that sets or locks it.
+                        ///   - isSet: For ENV keys: the variable has a value.
+                        ///   - key:
+                        ///   - lockedByEnv: An env variable sets the value: the admin cannot change it (PUT answers 409).
+                        ///   - readOnly: ENV keys and keys locked by env.
+                        ///   - requiresReason:
+                        ///   - secret:
+                        ///   - source:
+                        ///   - storage:
+                        ///   - updatedAt:
+                        ///   - updatedBy:
+                        ///   - value: Current value. A secret is never sent: null, with `isSet` telling if it exists.
+                        ///   - version: Database override version.
+                        public init(
+                            category: Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.CategoryPayload,
+                            categoryName: Swift.String,
+                            defaultValue: OpenAPIRuntime.OpenAPIValueContainer,
+                            description: Swift.String,
+                            env: Swift.String? = nil,
+                            isSet: Swift.Bool,
+                            key: Swift.String,
+                            lockedByEnv: Swift.Bool,
+                            readOnly: Swift.Bool,
+                            requiresReason: Swift.Bool,
+                            secret: Swift.Bool,
+                            source: Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.SourcePayload,
+                            storage: Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.StoragePayload,
+                            updatedAt: Foundation.Date? = nil,
+                            updatedBy: Swift.String? = nil,
+                            value: OpenAPIRuntime.OpenAPIValueContainer,
+                            version: Swift.Int? = nil
+                        ) {
+                            self.category = category
+                            self.categoryName = categoryName
+                            self.defaultValue = defaultValue
+                            self.description = description
+                            self.env = env
+                            self.isSet = isSet
+                            self.key = key
+                            self.lockedByEnv = lockedByEnv
+                            self.readOnly = readOnly
+                            self.requiresReason = requiresReason
+                            self.secret = secret
+                            self.source = source
+                            self.storage = storage
+                            self.updatedAt = updatedAt
+                            self.updatedBy = updatedBy
+                            self.value = value
+                            self.version = version
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case category
+                            case categoryName
+                            case defaultValue
+                            case description
+                            case env
+                            case isSet
+                            case key
+                            case lockedByEnv
+                            case readOnly
+                            case requiresReason
+                            case secret
+                            case source
+                            case storage
+                            case updatedAt
+                            case updatedBy
+                            case value
+                            case version
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.category = try container.decode(
+                                Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.CategoryPayload.self,
+                                forKey: .category
+                            )
+                            self.categoryName = try container.decode(
+                                Swift.String.self,
+                                forKey: .categoryName
+                            )
+                            self.defaultValue = try container.decode(
+                                OpenAPIRuntime.OpenAPIValueContainer.self,
+                                forKey: .defaultValue
+                            )
+                            self.description = try container.decode(
+                                Swift.String.self,
+                                forKey: .description
+                            )
+                            self.env = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .env
+                            )
+                            self.isSet = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .isSet
+                            )
+                            self.key = try container.decode(
+                                Swift.String.self,
+                                forKey: .key
+                            )
+                            self.lockedByEnv = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .lockedByEnv
+                            )
+                            self.readOnly = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .readOnly
+                            )
+                            self.requiresReason = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .requiresReason
+                            )
+                            self.secret = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .secret
+                            )
+                            self.source = try container.decode(
+                                Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.SourcePayload.self,
+                                forKey: .source
+                            )
+                            self.storage = try container.decode(
+                                Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload.StoragePayload.self,
+                                forKey: .storage
+                            )
+                            self.updatedAt = try container.decodeIfPresent(
+                                Foundation.Date.self,
+                                forKey: .updatedAt
+                            )
+                            self.updatedBy = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .updatedBy
+                            )
+                            self.value = try container.decode(
+                                OpenAPIRuntime.OpenAPIValueContainer.self,
+                                forKey: .value
+                            )
+                            self.version = try container.decodeIfPresent(
+                                Swift.Int.self,
+                                forKey: .version
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "category",
+                                "categoryName",
+                                "defaultValue",
+                                "description",
+                                "env",
+                                "isSet",
+                                "key",
+                                "lockedByEnv",
+                                "readOnly",
+                                "requiresReason",
+                                "secret",
+                                "source",
+                                "storage",
+                                "updatedAt",
+                                "updatedBy",
+                                "value",
+                                "version"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/200/content/application\/json`.
+                    case json(Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminUpdateSetting.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminUpdateSetting.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminUpdateSetting.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The setting after the change
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.AdminUpdateSetting.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.AdminUpdateSetting.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/code`.
+                        public var code: Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/issues`.
+                        public var issues: Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/400/content/application\/json`.
+                    case json(Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminUpdateSetting.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminUpdateSetting.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminUpdateSetting.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid value, or a reason is required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.AdminUpdateSetting.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.AdminUpdateSetting.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/401/content/json/error`.
+                        @frozen public enum _ErrorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case unauthorized = "Unauthorized"
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/401/content/json/error`.
+                        public var error: Operations.AdminUpdateSetting.Output.Unauthorized.Body.JsonPayload._ErrorPayload
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - error:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            error: Operations.AdminUpdateSetting.Output.Unauthorized.Body.JsonPayload._ErrorPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.error = error
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case error
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.error = try container.decode(
+                                Operations.AdminUpdateSetting.Output.Unauthorized.Body.JsonPayload._ErrorPayload.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "error",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/401/content/application\/json`.
+                    case json(Operations.AdminUpdateSetting.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminUpdateSetting.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminUpdateSetting.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminUpdateSetting.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.AdminUpdateSetting.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.AdminUpdateSetting.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json/params`.
+                        public var params: Operations.AdminUpdateSetting.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminUpdateSetting.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminUpdateSetting.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/403/content/application\/json`.
+                    case json(Operations.AdminUpdateSetting.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminUpdateSetting.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminUpdateSetting.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminUpdateSetting.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Two-factor authentication or Admin Mode required
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.AdminUpdateSetting.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.AdminUpdateSetting.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json/params`.
+                        public var params: Operations.AdminUpdateSetting.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminUpdateSetting.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminUpdateSetting.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/404/content/application\/json`.
+                    case json(Operations.AdminUpdateSetting.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminUpdateSetting.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminUpdateSetting.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminUpdateSetting.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Unknown setting
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.AdminUpdateSetting.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.AdminUpdateSetting.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json/params`.
+                        public var params: Operations.AdminUpdateSetting.Output.Conflict.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.AdminUpdateSetting.Output.Conflict.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.AdminUpdateSetting.Output.Conflict.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/admin/settings/{key}/PUT/responses/409/content/application\/json`.
+                    case json(Operations.AdminUpdateSetting.Output.Conflict.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.AdminUpdateSetting.Output.Conflict.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.AdminUpdateSetting.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.AdminUpdateSetting.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// Set only in the environment, or locked by env
+            ///
+            /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.AdminUpdateSetting.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.AdminUpdateSetting.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.

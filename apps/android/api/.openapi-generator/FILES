@@ -1,4 +1,5 @@
 src/main/kotlin/app/mobile/api/apis/AdminModeApi.kt
+src/main/kotlin/app/mobile/api/apis/AdminSettingsApi.kt
 src/main/kotlin/app/mobile/api/apis/AuditLogApi.kt
 src/main/kotlin/app/mobile/api/apis/ChannelsApi.kt
 src/main/kotlin/app/mobile/api/apis/EmailLinkApi.kt
@@ -44,6 +45,10 @@ src/main/kotlin/app/mobile/api/models/AdminAudit403Response.kt
 src/main/kotlin/app/mobile/api/models/AdminEnterMode429Response.kt
 src/main/kotlin/app/mobile/api/models/AdminEnterModeRequest.kt
 src/main/kotlin/app/mobile/api/models/AdminMode200Response.kt
+src/main/kotlin/app/mobile/api/models/AdminRestoreSettingRequest.kt
+src/main/kotlin/app/mobile/api/models/AdminSettings200Response.kt
+src/main/kotlin/app/mobile/api/models/AdminSettings200ResponseSettingsInner.kt
+src/main/kotlin/app/mobile/api/models/AdminUpdateSettingRequest.kt
 src/main/kotlin/app/mobile/api/models/AppUpdateRequiredResponse.kt
 src/main/kotlin/app/mobile/api/models/AuthCompleteGithubLink200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthCompleteGithubLink409Response.kt

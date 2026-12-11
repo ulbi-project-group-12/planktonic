@@ -29,6 +29,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/admin/mode`.
     /// - Remark: Generated from `#/paths//api/admin/mode/delete(Admin_exitMode)`.
     func adminExitMode(_ input: Operations.AdminExitMode.Input) async throws -> Operations.AdminExitMode.Output
+    /// List every system setting
+    ///
+    /// - Remark: HTTP `GET /api/admin/settings`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)`.
+    func adminSettings(_ input: Operations.AdminSettings.Input) async throws -> Operations.AdminSettings.Output
+    /// Restore a setting to the value before an audit record
+    ///
+    /// - Remark: HTTP `POST /api/admin/settings/restore`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)`.
+    func adminRestoreSetting(_ input: Operations.AdminRestoreSetting.Input) async throws -> Operations.AdminRestoreSetting.Output
+    /// Change a system setting
+    ///
+    /// - Remark: HTTP `PUT /api/admin/settings/{key}`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)`.
+    func adminUpdateSetting(_ input: Operations.AdminUpdateSetting.Input) async throws -> Operations.AdminUpdateSetting.Output
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
@@ -424,6 +439,41 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/admin/mode/delete(Admin_exitMode)`.
     public func adminExitMode(headers: Operations.AdminExitMode.Input.Headers = .init()) async throws -> Operations.AdminExitMode.Output {
         try await adminExitMode(Operations.AdminExitMode.Input(headers: headers))
+    }
+    /// List every system setting
+    ///
+    /// - Remark: HTTP `GET /api/admin/settings`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/get(Admin_settings)`.
+    public func adminSettings(headers: Operations.AdminSettings.Input.Headers = .init()) async throws -> Operations.AdminSettings.Output {
+        try await adminSettings(Operations.AdminSettings.Input(headers: headers))
+    }
+    /// Restore a setting to the value before an audit record
+    ///
+    /// - Remark: HTTP `POST /api/admin/settings/restore`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/restore/post(Admin_restoreSetting)`.
+    public func adminRestoreSetting(
+        headers: Operations.AdminRestoreSetting.Input.Headers = .init(),
+        body: Operations.AdminRestoreSetting.Input.Body
+    ) async throws -> Operations.AdminRestoreSetting.Output {
+        try await adminRestoreSetting(Operations.AdminRestoreSetting.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Change a system setting
+    ///
+    /// - Remark: HTTP `PUT /api/admin/settings/{key}`.
+    /// - Remark: Generated from `#/paths//api/admin/settings/{key}/put(Admin_updateSetting)`.
+    public func adminUpdateSetting(
+        path: Operations.AdminUpdateSetting.Input.Path,
+        headers: Operations.AdminUpdateSetting.Input.Headers = .init(),
+        body: Operations.AdminUpdateSetting.Input.Body
+    ) async throws -> Operations.AdminUpdateSetting.Output {
+        try await adminUpdateSetting(Operations.AdminUpdateSetting.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
     }
     /// Email a sign-in link and code
     ///
