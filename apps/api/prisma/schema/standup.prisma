@@ -1,0 +1,53 @@
+// Async standups (phase 12). UL-370 adds the per-project configuration; the daily run with its
+// thread (UL-371) and the answers (UL-373) come as StandupRun and StandupAnswer (ADR-0003).
+
+model StandupConfig {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// One configuration per project: the standup page edits it in place.
+  projectId String   @unique @map("project_id") @db.Uuid
+  /// The active PUBLIC channel of the project where the day's thread is posted.
+  channelId String   @map("channel_id") @db.Uuid
+  /// `[{ id, text }]`, in the order asked. Ids survive edits, so old answers keep their meaning.
+  questions Json
+  /// Wall-clock start, `HH:mm`, in `tz`: not a UTC instant, so it stays put across daylight saving.
+  localTime String   @map("local_time")
+  /// ISO weekdays, 1 = Monday … 7 = Sunday, sorted and distinct.
+  days      Int[]
+  /// IANA zone name (`Europe/Moscow`), passed unchanged to the scheduler's `tz` (UL-371).
+  tz        String
+  enabled   Boolean  @default(true)
+  /// Who saved the settings last (UL-371): the day's thread is posted in their name. Null when
+  /// that account is gone; the run is then skipped until an admin saves the settings again.
+  updatedById String? @map("updated_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  updatedBy User? @relation("StandupConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  runs    StandupRun[]
+
+  @@index([channelId])
+  @@map("standup_configs")
+}
+
+/// One standup day of a configuration (UL-371). The unique `(configId, localDate)` is the guard
+/// against a second thread: a scheduler job cannot carry its own id, a Redis key disappears with
+/// the job, so a repeated or duplicated job is stopped by the database.
+model StandupRun {
+  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  configId     String   @map("config_id") @db.Uuid
+  /// `YYYY-MM-DD` in the configuration's time zone at the scheduled moment, not the server's date.
+  localDate    String   @map("local_date")
+  /// The questions as asked that day: later edits of the settings do not rewrite old runs.
+  questions    Json
+  /// The day's thread: the root message posted in the standup channel.
+  threadRootId String?  @unique @map("thread_root_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  config     StandupConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  threadRoot Message?      @relation("StandupRunThread", fields: [threadRootId], references: [id], onDelete: Restrict)
+
+  @@unique([configId, localDate])
+  @@map("standup_runs")
+}

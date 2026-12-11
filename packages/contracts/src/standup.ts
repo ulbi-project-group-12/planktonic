@@ -1,0 +1,174 @@
+import { z } from 'zod';
+import { ChannelId } from './channel.js';
+import { TimeZone } from './user.js';
+
+/** Most questions one standup asks (UL-370). */
+export const STANDUP_QUESTIONS_MAX = 10;
+
+/** Longest question, in characters (after trimming). */
+export const STANDUP_QUESTION_MAX_LENGTH = 200;
+
+/** `HH:mm`, 24-hour clock, local to the standup's time zone. */
+export const STANDUP_LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Days of the week, ISO 8601 numbering: 1 is Monday, 7 is Sunday. A cron expression numbers
+ * Sunday 0; `standupCronPattern` converts.
+ */
+export const STANDUP_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+
+const NUL = '\u0000';
+
+export const StandupQuestionText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(STANDUP_QUESTION_MAX_LENGTH)
+  .refine((text) => !text.includes(NUL), {
+    error: 'Question must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
+
+/**
+ * The wall-clock time the standup starts at, in its own time zone. Stored as `HH:mm` next to the
+ * zone, not as a UTC instant: "10:00 in Europe/Berlin" stays 10:00 across daylight saving, while
+ * a UTC instant would move by an hour twice a year.
+ */
+export const StandupLocalTime = z
+  .string()
+  .refine((time) => STANDUP_LOCAL_TIME_PATTERN.test(time), {
+    error: 'Expected a time like 09:30',
+    params: { code: 'standup.local_time_invalid' },
+  })
+  .meta({ description: 'Local start time, `HH:mm`, 24-hour clock.', example: '10:00' });
+
+export const StandupWeekday = z
+  .int()
+  .min(1)
+  .max(7)
+  .meta({ description: 'ISO weekday: 1 is Monday, 7 is Sunday.' });
+
+/**
+ * A question keeps its `id` across edits: a later answer (UL-373) points at the id and the
+ * question text in force when the run was created, so rewording a question does not rewrite
+ * the meaning of answers already given.
+ */
+export const StandupQuestionSchema = z.object({
+  id: z.uuid(),
+  text: z.string(),
+});
+
+export type StandupQuestion = z.infer<typeof StandupQuestionSchema>;
+
+export const StandupConfigSchema = z
+  .object({
+    channelId: ChannelId,
+    questions: z.array(StandupQuestionSchema),
+    localTime: z.string(),
+    days: z.array(z.int()),
+    tz: z.string(),
+    enabled: z.boolean(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: 'StandupConfig' });
+
+export type StandupConfig = z.infer<typeof StandupConfigSchema>;
+
+/** A channel the standup can be posted in, as the standup page lists it. */
+export const StandupChannelSchema = z
+  .object({ id: ChannelId, name: z.string(), archivedAt: z.iso.datetime().nullable() })
+  .meta({ id: 'StandupChannel' });
+
+export type StandupChannel = z.infer<typeof StandupChannelSchema>;
+
+/**
+ * The standup page of a project. `config` is `null` until someone saves it the first time; the
+ * client then fills the form with its own defaults (the default questions are translated).
+ */
+export const StandupSettingsResponseSchema = z.object({
+  config: StandupConfigSchema.nullable(),
+  /**
+   * The channels the form offers: the project's active PUBLIC channels, plus the configured one
+   * even when it is archived since (so the page can name it and ask for another). Listed here, not
+   * through the channel list, because a workspace admin outside the project manages the standup
+   * without reading its channels (ADR-0002 §3).
+   */
+  channels: z.array(StandupChannelSchema),
+  /** Whether the caller may change the settings (`project.standup.manage`, ADR-0002 §3). */
+  canManage: z.boolean(),
+});
+
+export type StandupSettingsResponse = z.infer<typeof StandupSettingsResponseSchema>;
+
+/**
+ * The whole configuration, replaced at once. A question without `id` is new; an `id` the saved
+ * configuration does not have is treated as new too, so a client cannot pick ids.
+ */
+export const UpdateStandupConfigRequestSchema = z.strictObject({
+  channelId: ChannelId,
+  questions: z
+    .array(z.strictObject({ id: z.uuid().optional(), text: StandupQuestionText }))
+    .min(1)
+    .max(STANDUP_QUESTIONS_MAX),
+  localTime: StandupLocalTime,
+  days: z
+    .array(StandupWeekday)
+    .min(1)
+    .max(7)
+    .refine((days) => new Set(days).size === days.length, {
+      error: 'Days must not repeat',
+      params: { code: 'standup.days_duplicate' },
+    }),
+  tz: TimeZone.meta({ description: 'IANA time zone id.', example: 'Europe/Berlin' }),
+  enabled: z.boolean(),
+});
+
+export type UpdateStandupConfigRequest = z.infer<typeof UpdateStandupConfigRequestSchema>;
+
+/**
+ * The cron expression of a schedule (minute hour day-of-month month day-of-week), to be run in
+ * the standup's time zone: BullMQ's Job Scheduler takes it with `tz` (UL-371). Weekdays are
+ * ISO numbered here and cron numbered there, so Sunday 7 becomes 0; consecutive days collapse
+ * into a range: 10:00 on Monday–Friday is `0 10 * * 1-5`.
+ */
+export function standupCronPattern(localTime: string, days: readonly number[]): string {
+  if (!STANDUP_LOCAL_TIME_PATTERN.test(localTime)) {
+    throw new RangeError(`Invalid standup time: ${localTime}`);
+  }
+  if (days.length === 0 || days.some((day) => !Number.isInteger(day) || day < 1 || day > 7)) {
+    throw new RangeError(`Invalid standup days: ${days.join(',')}`);
+  }
+  const cronDays = [...new Set(days.map((day) => day % 7))].sort((a, b) => a - b);
+  const hour = Number(localTime.slice(0, 2));
+  const minute = Number(localTime.slice(3, 5));
+  return `${String(minute)} ${String(hour)} * * ${cronDayField(cronDays)}`;
+}
+
+/** Sorted distinct cron weekdays (0–6) as a day-of-week field: `1-5`, `0,6`, `1-3,5`, `*`. */
+function cronDayField(cronDays: readonly number[]): string {
+  if (cronDays.length === 7) return '*';
+  const runs: [number, number][] = [];
+  for (const day of cronDays) {
+    const last = runs.at(-1);
+    if (last && day === last[1] + 1) last[1] = day;
+    else runs.push([day, day]);
+  }
+  return runs
+    .flatMap(([start, end]) => {
+      if (start === end) return [String(start)];
+      if (end === start + 1) return [String(start), String(end)];
+      return [`${String(start)}-${String(end)}`];
+    })
+    .join(',');
+}
+
+/**
+ * Whether a local time falls into the hours daylight saving shifts in most zones that observe it
+ * (01:00–02:59). A run there may be skipped or happen twice on the night of the switch, so the
+ * form suggests another time.
+ */
+export function isDaylightSavingRiskTime(localTime: string): boolean {
+  if (!STANDUP_LOCAL_TIME_PATTERN.test(localTime)) return false;
+  const hour = Number(localTime.slice(0, 2));
+  return hour >= 1 && hour < 3;
+}

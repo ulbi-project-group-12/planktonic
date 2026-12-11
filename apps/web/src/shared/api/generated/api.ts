@@ -480,6 +480,16 @@ import type {
   SearchMessages401,
   SearchMessages404,
   SearchMessagesParams,
+  StandupGetSettings200,
+  StandupGetSettings400,
+  StandupGetSettings401,
+  StandupGetSettings404,
+  StandupUpdateSettings200,
+  StandupUpdateSettings400,
+  StandupUpdateSettings401,
+  StandupUpdateSettings403,
+  StandupUpdateSettings404,
+  StandupUpdateSettingsBody,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -12030,6 +12040,270 @@ export const useChannelMarkRead = <
   TContext
 > => {
   return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
+};
+
+export const getStandupGetSettingsUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup`;
+};
+
+/**
+ * @summary Get the standup settings of a project
+ */
+export const standupGetSettings = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupGetSettings200> => {
+  return apiFetch<StandupGetSettings200>(getStandupGetSettingsUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getStandupGetSettingsQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/standup`] as const;
+};
+
+export const getStandupGetSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getStandupGetSettingsQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof standupGetSettings>>> = ({ signal }) =>
+    standupGetSettings(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type StandupGetSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof standupGetSettings>>
+>;
+export type StandupGetSettingsQueryError = ErrorType<
+  StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404
+>;
+
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetSettings>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetSettings>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the standup settings of a project */
+export function useStandupGetSettings<
+  TData = Awaited<ReturnType<typeof standupGetSettings>>,
+  TError = ErrorType<StandupGetSettings400 | StandupGetSettings401 | StandupGetSettings404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetSettings>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getStandupGetSettingsQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getStandupUpdateSettingsUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup`;
+};
+
+/**
+ * @summary Create or replace the standup settings of a project
+ */
+export const standupUpdateSettings = async (
+  slug: string,
+  key: string,
+  standupUpdateSettingsBody: StandupUpdateSettingsBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupUpdateSettings200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<StandupUpdateSettings200>(getStandupUpdateSettingsUrl(slug, key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(standupUpdateSettingsBody),
+  });
+};
+
+export const getStandupUpdateSettingsMutationKey = () => ['standupUpdateSettings'] as const;
+
+export const getStandupUpdateSettingsMutationOptions = <
+  TError = ErrorType<
+    | StandupUpdateSettings400
+    | StandupUpdateSettings401
+    | StandupUpdateSettings403
+    | StandupUpdateSettings404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof standupUpdateSettings>>,
+    TError,
+    StandupUpdateSettingsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof standupUpdateSettings>>,
+  TError,
+  StandupUpdateSettingsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStandupUpdateSettingsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof standupUpdateSettings>>,
+    StandupUpdateSettingsMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return standupUpdateSettings(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StandupUpdateSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof standupUpdateSettings>>
+>;
+export type StandupUpdateSettingsMutationBody = StandupUpdateSettingsBody;
+export type StandupUpdateSettingsMutationError = ErrorType<
+  | StandupUpdateSettings400
+  | StandupUpdateSettings401
+  | StandupUpdateSettings403
+  | StandupUpdateSettings404
+>;
+export type StandupUpdateSettingsMutationVariables = {
+  slug: string;
+  key: string;
+  data: StandupUpdateSettingsBody;
+};
+
+/** @summary Create or replace the standup settings of a project */
+export const useStandupUpdateSettings = <
+  TError = ErrorType<
+    | StandupUpdateSettings400
+    | StandupUpdateSettings401
+    | StandupUpdateSettings403
+    | StandupUpdateSettings404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof standupUpdateSettings>>,
+      TError,
+      StandupUpdateSettingsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof standupUpdateSettings>>,
+  TError,
+  StandupUpdateSettingsMutationVariables,
+  TContext
+> => {
+  return useMutation(getStandupUpdateSettingsMutationOptions(options), queryClient);
 };
 
 export const getSearchMessagesUrl = (slug: string, params: SearchMessagesParams) => {

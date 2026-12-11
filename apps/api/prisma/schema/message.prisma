@@ -1,4 +1,12 @@
 // Messages table
+/// What posted a message (UL-371): a person, or the standup of the day.
+enum MessageKind {
+  USER
+  STANDUP
+
+  @@map("message_kind")
+}
+
 model Message {
   id          String                   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   channelId   String                   @map("channel_id") @db.Uuid
@@ -40,6 +48,11 @@ model Message {
   replyCount  Int       @default(0) @map("reply_count")
   /// Root only: when the newest reply was posted, or null without replies.
   lastReplyAt DateTime? @map("last_reply_at") @db.Timestamptz(3)
+
+  /// USER for everything people post; STANDUP for the root of a standup day's thread (UL-371).
+  kind        MessageKind @default(USER)
+  /// The standup run whose thread this message opens (UL-371).
+  standupRun  StandupRun? @relation("StandupRunThread")
 
   /// Forwarding (UL-200): the copy's own `body` is the forwarder's note (may be empty); these are an
   /// immutable snapshot of the original, taken once. Edits or deletion of the original never reach

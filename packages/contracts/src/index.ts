@@ -150,6 +150,27 @@ export {
   UpdateTaskRequestSchema,
 } from './task.js';
 export {
+  isDaylightSavingRiskTime,
+  STANDUP_LOCAL_TIME_PATTERN,
+  STANDUP_QUESTION_MAX_LENGTH,
+  STANDUP_QUESTIONS_MAX,
+  STANDUP_WEEKDAYS,
+  type StandupChannel,
+  StandupChannelSchema,
+  type StandupConfig,
+  StandupConfigSchema,
+  standupCronPattern,
+  StandupLocalTime,
+  type StandupQuestion,
+  StandupQuestionSchema,
+  StandupQuestionText,
+  type StandupSettingsResponse,
+  StandupSettingsResponseSchema,
+  StandupWeekday,
+  type UpdateStandupConfigRequest,
+  UpdateStandupConfigRequestSchema,
+} from './standup.js';
+export {
   type ListTaskEventsQuery,
   type ListTaskEventsQueryInput,
   ListTaskEventsQuerySchema,

@@ -91,6 +91,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/columns BoardColumn_list',
       'get /api/workspaces/{slug}/projects/{key}/decisions Decision_list',
       'get /api/workspaces/{slug}/projects/{key}/decisions/{decisionId} Decision_getById',
+      'get /api/workspaces/{slug}/projects/{key}/standup Standup_getSettings',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
@@ -165,6 +166,7 @@ describe('pnpm openapi:export', () => {
       'put /api/push/subscriptions Push_subscribe',
       'put /api/users/me/dnd Dnd_set',
       'put /api/users/me/work-hours WorkHours_set',
+      'put /api/workspaces/{slug}/projects/{key}/standup Standup_updateSettings',
     ]);
   });
 

@@ -24,11 +24,12 @@ import {
   postMessage,
   postReply,
 } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
 const PARALLEL_REPLIES = 20;
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+// Parallel reply races send faster than a user may (the UL-417 send limit covers replies too).
+const stand = useStand({ instances: ['test-api-1'], realtime: false, rateLimits: NO_RATE_LIMITS });
 const app = () => stand.apps[0]!;
 
 async function root(channelId: string, body = 'root'): Promise<MessageResponse> {
