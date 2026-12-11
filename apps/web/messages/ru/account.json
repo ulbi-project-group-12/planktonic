@@ -18,7 +18,9 @@
       "openTitle": "Откройте бота и нажмите «Start»",
       "openHint": "Ссылка срабатывает один раз и действует до {time}. Страница обновится, как только Telegram будет привязан.",
       "open": "Открыть Telegram",
-      "linkedNow": "Telegram привязан"
+      "linkedNow": "Telegram привязан",
+      "unlink": "Отвязать",
+      "unlinkFailed": "Не удалось отвязать Telegram"
     }
   },
   "profile": {

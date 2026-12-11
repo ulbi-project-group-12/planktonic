@@ -50,4 +50,17 @@ export class TelegramLinkService {
   async linkedAt(userId: string): Promise<Date | null> {
     return (await this.links.linkedAt(userId)) ?? null;
   }
+
+  /**
+   * `/stop` or a blocked bot: unlinks the chat's user, if any. `linkedBefore` keeps a link made
+   * after that moment (a late blocked-bot update).
+   */
+  async unlinkChat(chatId: number, linkedBefore?: Date): Promise<boolean> {
+    return this.links.unlinkChat(BigInt(chatId), linkedBefore);
+  }
+
+  /** The settings' Unlink: the chat that was linked and the user's language, or null. */
+  async unlinkUser(userId: string): Promise<{ chatId: bigint; locale: string | null } | null> {
+    return this.links.unlinkUser(userId);
+  }
 }

@@ -1,5 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
-import { telegramStartLink, useTelegramStatus } from '@/shared/api';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  getTelegramStatusQueryKey,
+  telegramStartLink,
+  telegramUnlink,
+  useTelegramStatus,
+} from '@/shared/api';
 
 // While a link is open the status is polled, so the page shows "linked" soon after the person
 // presses Start in Telegram; the bot answers there, and nothing else tells this tab.
@@ -24,4 +29,15 @@ export function useTelegramLinkStatus(waitingSince: string | null | undefined) {
 /** POST /api/users/me/telegram/link: a one-time t.me address, valid for ten minutes. */
 export function useStartTelegramLink() {
   return useMutation({ mutationFn: () => telegramStartLink() });
+}
+
+// The status reloads on failure too: a request whose answer was lost may still have unlinked, and
+// the screen must show what the server has.
+/** DELETE /api/users/me/telegram: idempotent; the bot confirms in the chat. */
+export function useUnlinkTelegram() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => telegramUnlink(),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: getTelegramStatusQueryKey() }),
+  });
 }

@@ -10,4 +10,6 @@ export interface BotRepliesCopy {
   alreadyLinked: string;
   /** `/start <token>` with an unknown, used or expired token: one text for all, no oracle. */
   linkInvalid: string;
+  /** `/stop`, the settings' Unlink button or nothing to unlink: the chat gets no more messages. */
+  unlinked: string;
 }

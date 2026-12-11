@@ -52,7 +52,18 @@ to a user (UL-354, below). Notification delivery arrives with UL-356.
 5. `GET /api/users/me/telegram` answers `{ available, linked, linkedAt }`. The settings page polls
    it while a link is open, so "linked" appears a few seconds after Start.
 
-Unlinking (`/stop` and a button) is UL-355.
+## Unlinking (UL-355)
+
+- **`/stop`** in the bot unlinks the chat's user and confirms. A chat that was never linked gets
+  the same answer, without an error.
+- **Settings → Notifications → Unlink** calls `DELETE /api/users/me/telegram`. It is idempotent
+  and answers 204. The bot then confirms in the chat in the user's language. This runs in the
+  background and is best effort: a user who blocked the bot (403) just doesn't get the message.
+- **Blocking the bot** sends a `my_chat_member` update with status `kicked`, which unlinks the chat
+  too. Telegram sends it only if `my_chat_member` is in the webhook's `allowed_updates` (see the
+  `setWebhook` command below).
+- Unlinking does not touch notifications that are already queued. The delivery job (UL-356, not
+  built yet) must read the link again right before sending and skip the message when it is gone.
 
 ## Variables
 
@@ -96,7 +107,7 @@ Do not set `DEBUG=grammy*` on a server.
    curl -sS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
      --data-urlencode "url=https://<domain>/api/telegram/webhook" \
      --data-urlencode "secret_token=${TELEGRAM_WEBHOOK_SECRET}" \
-     --data-urlencode 'allowed_updates=["message"]' \
+     --data-urlencode 'allowed_updates=["message","my_chat_member"]' \
      -d drop_pending_updates=true
    ```
 

@@ -88,4 +88,48 @@ export class TelegramLinkRepository {
       throw error;
     }
   }
+
+  /**
+   * Unlinks whichever user this chat belongs to (`/stop`, or the user blocked the bot) and drops
+   * that user's pending link tokens, so an open `t.me` link cannot relink right after. Nothing to
+   * unlink is not an error. `linkedBefore` (a blocked-bot update's time) keeps a link made after
+   * that update: Telegram may deliver it late, after the user unblocked and linked again.
+   * Returns whether a link was removed.
+   */
+  async unlinkChat(chatId: bigint, linkedBefore?: Date): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const unlinked = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE "users" SET "telegram_chat_id" = NULL, "telegram_linked_at" = NULL
+        WHERE "telegram_chat_id" = ${chatId}
+        ${linkedBefore ? Prisma.sql`AND "telegram_linked_at" <= ${linkedBefore}` : Prisma.empty}
+        RETURNING "id"`;
+      if (unlinked.length === 0) return false;
+      await tx.telegramLinkToken.deleteMany({
+        where: { userId: { in: unlinked.map(({ id }) => id) } },
+      });
+      return true;
+    });
+  }
+
+  /**
+   * Unlinks the user's chat (the settings' Unlink button) and drops their pending link tokens.
+   * Returns the chat that was linked, with the user's language, so the bot can confirm there;
+   * null when nothing was linked. One statement reads the old chat and clears it, so a concurrent
+   * relink is either fully before (and unlinked) or fully after (and kept).
+   */
+  async unlinkUser(userId: string): Promise<{ chatId: bigint; locale: string | null } | null> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.telegramLinkToken.deleteMany({ where: { userId } });
+      const [old] = await tx.$queryRaw<{ chat_id: bigint; locale: string | null }[]>`
+        UPDATE "users" AS u SET "telegram_chat_id" = NULL, "telegram_linked_at" = NULL
+        FROM (
+          SELECT "id", "telegram_chat_id", "locale" FROM "users"
+          WHERE "id" = ${userId}::uuid AND "telegram_chat_id" IS NOT NULL
+          FOR UPDATE
+        ) AS old
+        WHERE u."id" = old."id"
+        RETURNING old."telegram_chat_id" AS chat_id, old."locale" AS locale`;
+      return old ? { chatId: old.chat_id, locale: old.locale } : null;
+    });
+  }
 }

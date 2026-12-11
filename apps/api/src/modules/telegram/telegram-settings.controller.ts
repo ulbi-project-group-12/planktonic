@@ -1,5 +1,5 @@
-import { Controller, Get, HttpCode, Logger, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { Controller, Delete, Get, HttpCode, Logger, Post } from '@nestjs/common';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
   HttpErrorResponse,
   type TelegramLinkStartResponse,
@@ -73,5 +73,21 @@ export class TelegramSettingsController {
     const url = new URL(`https://t.me/${encodeURIComponent(username)}`);
     url.searchParams.set('start', token);
     return { url: url.toString(), expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * Unlinks Telegram (UL-355). Idempotent: 204 whether or not a chat was linked. The bot then
+   * confirms in that chat, in the background and best effort, so a slow or blocked Telegram never
+   * delays or fails the answer.
+   */
+  @Delete()
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Unlink Telegram', operationId: 'Telegram_unlink' })
+  @ApiNoContentResponse({ description: 'Unlinked, or nothing was linked' })
+  @ApiZodResponse(401, 'Authentication required', UNAUTHORIZED)
+  async unlink(@CurrentUser() user: AuthenticatedUser): Promise<void> {
+    const unlinked = await this.links.unlinkUser(user.id);
+    if (unlinked) void this.bot.confirmUnlinked(unlinked.chatId, unlinked.locale);
   }
 }
