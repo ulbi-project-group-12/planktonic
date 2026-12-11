@@ -98,6 +98,8 @@ export class VoiceService {
       ttl: VOICE_TOKEN_TTL_SECONDS,
     });
     token.addGrant(voiceGrant(room));
+    // toJwt() stamps `nbf` with the signing time (the spec checks it): LiveKit's token revocation
+    // refuses a token whose `nbf` is before the cutoff of a removal (UL-442), so it relies on it.
     // Async since SDK v2: without `await` the response would carry a Promise.
     const jwt = await token.toJwt();
 
