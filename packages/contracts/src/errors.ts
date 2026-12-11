@@ -163,6 +163,7 @@ export const ERROR_MESSAGES = {
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
+  'pin.forbidden': 'Pinning messages in this channel is forbidden',
 
   'thread.nested_reply': 'A thread reply cannot have replies of its own',
 

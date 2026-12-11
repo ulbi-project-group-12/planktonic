@@ -67,6 +67,22 @@
     "forwarded": "Forwarded",
     "forwardedOpen": "Open original"
   },
+  "pins": {
+    "open": "Pinned",
+    "openWithCount": "Pinned ({count})",
+    "title": "Pinned messages",
+    "loading": "Loading pinned messages",
+    "loadFailed": "Couldn't load the pinned messages.",
+    "empty": "No pinned messages yet. Pin one from its menu to keep it here for everyone in the channel.",
+    "jump": "Go to the message by {author}",
+    "pinAction": "Pin",
+    "unpinAction": "Unpin",
+    "unpinFrom": "Unpin the message by {author}",
+    "pinned": "pinned",
+    "pinFailed": "Couldn't pin the message.",
+    "unpinFailed": "Couldn't unpin the message.",
+    "notLoaded": "This message is further back than the loaded history. Scroll up to load it."
+  },
   "composer": {
     "form": "Send a message",
     "label": "Message",

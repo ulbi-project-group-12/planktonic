@@ -63,6 +63,7 @@ function toFields(row: MessageRow) {
 /**
  * A channel message on the wire. The channel routes read roots only (`seq` set, `parent_id` null),
  * and the `messages_thread_shape` CHECK keeps the two together, so a null here is a broken invariant.
+ * Without task plaques; pins (UL-248) use it too.
  */
 export function toResponse(row: MessageRow): MessageResponse {
   if (row.seq === null) {

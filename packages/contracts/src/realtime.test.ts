@@ -260,6 +260,8 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'thread:reply:new',
         'thread:reply:updated',
         'thread:reply:deleted',
+        'pin:added',
+        'pin:removed',
         READ_UPDATED_EVENT,
         'mention:new',
         'task:created',

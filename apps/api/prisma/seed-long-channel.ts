@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { ChannelRole, ChannelType } from '../src/generated/prisma/client.js';
+import { argon2id, hash } from 'argon2';
+import { ChannelRole, ChannelType, ProjectRole, WsRole } from '../src/generated/prisma/client.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { mayReadEnvFile, ROOT_ENV_FILE } from '../src/core/config/env-file.js';
 import {
@@ -10,12 +11,20 @@ import {
   PROJECT_ID,
   WORKSPACE_ID,
 } from './seed-ids.js';
+import { uuidv5 } from './seed-uuid.js';
 
-// Long-history channel seed (UL-188): a PUBLIC channel `long-history` in workspace `dev` /
+// Long-history channel seed (UL-188, UL-425): a PUBLIC channel `long-history` in workspace `dev` /
 // project `DEV` filled with SEED_MESSAGE_COUNT messages (default 5000) so the virtualization
 // spike and, later, UL-199's demo and UL-425's load seed have a realistic long feed. Requires
 // `pnpm db:seed` first — it reuses that seed's workspace, project and users and never creates
 // them itself.
+//
+// Load seed (UL-425): `--load` (`pnpm db:seed:load`) switches the defaults to 10 000 messages and
+// 50 extra users `load-01@users.invalid`.. — separate accounts, because rate limits count per user
+// and 50 clients under one account would hit RATE_LIMITED. Every extra user is a member of
+// workspace `dev`, project `DEV` and the channel (without those the channel answers 404, ADR-0002),
+// and the messages are spread over all members. SEED_MESSAGE_COUNT / SEED_USER_COUNT override
+// either preset. Users are only ever added: a later run with fewer users leaves the others alone.
 //
 // Safety rules (a wrong row here deletes real-looking history):
 // - the channel id is fixed; if a channel with that id exists but is not our `long-history`
@@ -25,7 +34,13 @@ import {
 //   `last_seq` update, so a failure leaves the channel untouched.
 
 const CHANNEL_NAME = 'long-history';
-const DEFAULT_MESSAGE_COUNT = 5000;
+/** `--load` is the load-test preset (UL-426, UL-428); without it the UL-188 defaults apply. */
+const LOAD_PRESET = process.argv.slice(2).includes('--load');
+const DEFAULT_MESSAGE_COUNT = LOAD_PRESET ? 10_000 : 5000;
+const DEFAULT_USER_COUNT = LOAD_PRESET ? 50 : 0;
+const MAX_USER_COUNT = 999;
+/** Development-only password of every load user, documented in the README next to the dev seed's. */
+const DEFAULT_LOAD_PASSWORD = 'load-dev-password';
 const INSERT_BATCH = 500;
 /** Messages sit one minute apart, newest last; a deterministic jitter keeps heights of the feed realistic. */
 const MINUTE_MS = 60_000;
@@ -56,6 +71,35 @@ if (!Number.isInteger(count) || count < 1) {
   throw new Error(
     `SEED_MESSAGE_COUNT must be a positive integer, got "${process.env.SEED_MESSAGE_COUNT ?? ''}"`,
   );
+}
+
+const userCount = Number(process.env.SEED_USER_COUNT ?? DEFAULT_USER_COUNT);
+if (!Number.isInteger(userCount) || userCount < 0 || userCount > MAX_USER_COUNT) {
+  throw new Error(
+    `SEED_USER_COUNT must be an integer from 0 to ${String(MAX_USER_COUNT)}, ` +
+      `got "${process.env.SEED_USER_COUNT ?? ''}"`,
+  );
+}
+
+const loadPassword = process.env.SEED_USER_PASSWORD ?? DEFAULT_LOAD_PASSWORD;
+if (loadPassword.length < 8) {
+  throw new Error('SEED_USER_PASSWORD must be at least 8 characters');
+}
+
+interface LoadUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** Load user n (1-based): the id is a UUIDv5 of its number, so every run upserts the same row. */
+function loadUser(n: number): LoadUser {
+  const label = String(n).padStart(2, '0');
+  return {
+    id: uuidv5(`seed:user:load-${String(n)}`),
+    name: `Load User ${label}`,
+    email: `load-${label}@users.invalid`,
+  };
 }
 
 /** Deterministic PRNG (mulberry32): the same bodies and timestamps on every run. */
@@ -104,9 +148,13 @@ function messageBody(rng: () => number, seq: number): string {
   return (BODY_TEMPLATES[Math.floor(rng() * BODY_TEMPLATES.length)] ?? firstTemplate)(seq);
 }
 
-/** Deterministic UUID-shaped key: unique per index, stable across runs. */
-function clientMsgId(index: number): string {
-  return `00000000-0000-7000-8000-${index.toString(16).padStart(12, '0')}`;
+/**
+ * Idempotency key of the seeded message `seq` (decision of 2026-12-04): a UUIDv5 in the seed's
+ * own namespace, the same on every run. A run replaces the channel's messages wholesale, so keys
+ * of an earlier format (UL-188's zero-time v7) are deleted with their rows, never duplicated.
+ */
+function clientMsgId(channelId: string, seq: number): string {
+  return uuidv5(`seed:${channelId}:${String(seq)}`);
 }
 
 function assertLongChannel(channel: {
@@ -131,6 +179,69 @@ function assertLongChannel(channel: {
   }
 }
 
+/**
+ * Upserts the load users with their workspace and project memberships. One argon2id hash is
+ * shared by all of them: 50 separate hashes would add seconds to every run.
+ */
+async function upsertLoadUsers(
+  prisma: PrismaClient,
+  users: readonly LoadUser[],
+  workspaceId: string,
+  projectId: string,
+): Promise<void> {
+  if (users.length === 0) {
+    return;
+  }
+  // Emails are unique case-insensitively (users_email_lower_key). An address taken by a different
+  // account (someone registered it by hand) must stop the seed, not be taken over.
+  const taken = await prisma.user.findMany({
+    where: {
+      OR: users.map((user) => ({ email: { equals: user.email, mode: 'insensitive' as const } })),
+      id: { notIn: users.map((user) => user.id) },
+    },
+    select: { id: true, email: true },
+  });
+  if (taken.length > 0) {
+    throw new Error(
+      `Load user emails already belong to other accounts: ${taken.map((user) => user.email).join(', ')} ` +
+        '— refusing to continue',
+    );
+  }
+
+  const passwordHash = await hash(loadPassword, { type: argon2id });
+  for (const user of users) {
+    await prisma.user.upsert({
+      where: { id: user.id },
+      update: {
+        name: user.name,
+        email: user.email,
+        passwordHash,
+        deactivatedAt: null,
+        // `.invalid` addresses cannot receive letters, so the accounts are confirmed here, as in
+        // seed.ts.
+        emailVerifiedAt: new Date(),
+      },
+      create: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        passwordHash,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    await prisma.workspaceMember.upsert({
+      where: { workspaceId_userId: { workspaceId, userId: user.id } },
+      update: { role: WsRole.MEMBER },
+      create: { workspaceId, userId: user.id, role: WsRole.MEMBER },
+    });
+    await prisma.projectMember.upsert({
+      where: { projectId_userId: { projectId, userId: user.id } },
+      update: { role: ProjectRole.MEMBER },
+      create: { projectId, userId: user.id, role: ProjectRole.MEMBER },
+    });
+  }
+}
+
 async function main(): Promise<void> {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
   try {
@@ -151,6 +262,9 @@ async function main(): Promise<void> {
     if (project.workspaceId !== workspace.id) {
       throw new Error(`Project ${PROJECT_ID} does not belong to workspace ${WORKSPACE_ID}`);
     }
+
+    const loadUsers = Array.from({ length: userCount }, (_, i) => loadUser(i + 1));
+    await upsertLoadUsers(prisma, loadUsers, workspace.id, project.id);
 
     const started = Date.now();
     await prisma.$transaction(
@@ -196,11 +310,13 @@ async function main(): Promise<void> {
           update: { role: ChannelRole.ADMIN },
           create: { channelId: channel.id, userId: owner.id, role: ChannelRole.ADMIN },
         });
-        await tx.channelMember.upsert({
-          where: { channelId_userId: { channelId: channel.id, userId: member.id } },
-          update: { role: ChannelRole.MEMBER },
-          create: { channelId: channel.id, userId: member.id, role: ChannelRole.MEMBER },
-        });
+        for (const user of [member, ...loadUsers]) {
+          await tx.channelMember.upsert({
+            where: { channelId_userId: { channelId: channel.id, userId: user.id } },
+            update: { role: ChannelRole.MEMBER },
+            create: { channelId: channel.id, userId: user.id, role: ChannelRole.MEMBER },
+          });
+        }
 
         // tasks.source_message_id is RESTRICT: a re-run would fail the delete as soon as a task
         // was created from one of these messages. The fixture channel is regenerated wholesale,
@@ -215,8 +331,13 @@ async function main(): Promise<void> {
           where: { threadRoot: { channelId: channel.id } },
           data: { threadRootId: null },
         });
+        // Mentions go with their messages (Cascade) and forwards elsewhere keep their copy
+        // (SetNull). Read pointers would point into the old feed, so every member starts unread.
         await tx.message.deleteMany({ where: { channelId: channel.id } });
+        await tx.channelReadState.deleteMany({ where: { channelId: channel.id } });
 
+        // Authors take turns: owner, member, load-01, load-02, … — every member has messages.
+        const authors = [owner.id, member.id, ...loadUsers.map((user) => user.id)];
         const rng = mulberry32(188);
         const base = Date.now() - count * MINUTE_MS;
         for (let offset = 0; offset < count; offset += INSERT_BATCH) {
@@ -224,12 +345,12 @@ async function main(): Promise<void> {
           for (let i = offset; i < Math.min(offset + INSERT_BATCH, count); i++) {
             const seq = BigInt(i + 1);
             const body = messageBody(rng, i + 1);
-            const authorId = i % 2 === 0 ? owner.id : member.id;
+            const authorId = authors[i % authors.length] ?? owner.id;
             batch.push({
               channelId: channel.id,
               seq,
               authorId,
-              clientMsgId: clientMsgId(i + 1),
+              clientMsgId: clientMsgId(channel.id, i + 1),
               body,
               bodyText: body,
               createdAt: new Date(base + i * MINUTE_MS + Math.floor(rng() * 50) * 1000),
@@ -248,7 +369,7 @@ async function main(): Promise<void> {
 
     console.log(
       `Seeded channel "${CHANNEL_NAME}" (${LONG_CHANNEL_ID}) with ${String(count)} messages ` +
-        `in ${String(Date.now() - started)}ms`,
+        `and ${String(userCount)} load users in ${String(Date.now() - started)}ms`,
     );
   } finally {
     await prisma.$disconnect();
