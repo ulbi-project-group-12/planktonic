@@ -371,6 +371,9 @@ import type {
   TaskListEvents401,
   TaskListEvents403,
   TaskListEvents404,
+  TaskMentions200Item,
+  TaskMentions400,
+  TaskMentions401,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -6095,6 +6098,56 @@ export const getTaskListResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskMentionsResponseMock = (): TaskMentions200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  }));
+
+export const getTaskMentionsResponseMock200 = (): TaskMentions200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  }));
+
+export const getTaskMentionsResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskMentions400, object>> = {},
+): TaskMentions400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskMentionsResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskMentions401, object>> = {},
+): TaskMentions401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -16588,6 +16641,102 @@ export const getTaskListMockHandler404 = (
   );
 };
 
+export const getTaskMentionsMockHandler = (
+  overrideResponse?:
+    | TaskMentions200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskMentions200Item[]> | TaskMentions200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMentionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMentionsMockHandler200 = (
+  overrideResponse?:
+    | TaskMentions200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskMentions200Item[]> | TaskMentions200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMentionsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMentionsMockHandler400 = (
+  overrideResponse?:
+    | TaskMentions400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskMentions400> | TaskMentions400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMentionsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMentionsMockHandler401 = (
+  overrideResponse?:
+    | TaskMentions401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<TaskMentions401> | TaskMentions401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMentionsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskUpdateMockHandler = (
   overrideResponse?:
     | TaskUpdate200
@@ -20355,6 +20504,7 @@ export const getApiMock = () => [
   getMessagesDeleteMockHandler(),
   getTaskCreateMockHandler(),
   getTaskListMockHandler(),
+  getTaskMentionsMockHandler(),
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
   getBoardColumnListMockHandler(),

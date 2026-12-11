@@ -384,6 +384,10 @@ import type {
   TaskListEvents403,
   TaskListEvents404,
   TaskListEventsParams,
+  TaskMentions200Item,
+  TaskMentions400,
+  TaskMentions401,
+  TaskMentionsParams,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -7599,6 +7603,157 @@ export function useTaskList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getTaskListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskMentionsUrl = (slug: string, key: string, params: TaskMentionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions`;
+};
+
+/**
+ * @summary Key, title and status of the tasks among the given keys (task mentions)
+ */
+export const taskMentions = async (
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskMentions200Item[]> => {
+  return apiFetch<TaskMentions200Item[]>(getTaskMentionsUrl(slug, key, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskMentionsQueryKey = (slug: string, key: string, params?: TaskMentionsParams) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/tasks/mentions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getTaskMentionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskMentionsQueryKey(slug, key, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskMentions>>> = ({ signal }) =>
+    taskMentions(slug, key, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskMentionsQueryResult = NonNullable<Awaited<ReturnType<typeof taskMentions>>>;
+export type TaskMentionsQueryError = ErrorType<TaskMentions400 | TaskMentions401>;
+
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskMentionsQueryOptions(slug, key, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
