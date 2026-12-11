@@ -12,7 +12,3 @@
 // Local.xcconfig or the command line; unset, it is empty and a staging or prod build says so.
 // The api root. Empty: derived from APP_DOMAIN (staging.<domain>, app.<domain>).
 API_BASE_URL =
-
-// Merged into the generated Info.plist: the environment keys and the localizations. Dev.xcconfig
-// points Debug at App/Info-Dev.plist, the one file with an ATS exception (scripts/check-ats.sh).
-INFOPLIST_FILE = App/Info.plist

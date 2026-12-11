@@ -5,5 +5,3 @@
 APP_ENVIRONMENT = dev
 API_BASE_URL = http:/$()/localhost:3001
 APP_BUNDLE_ID = app.$(APP_SLUG).dev
-// Info.plist plus NSAllowsLocalNetworking: plain http to the api on this Mac. Debug only.
-INFOPLIST_FILE = App/Info-Dev.plist
