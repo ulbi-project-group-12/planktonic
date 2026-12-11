@@ -20,6 +20,9 @@ import { LoginRepository } from '../../src/modules/auth/login/login.repository.j
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { GoogleAccountRepository } from '../../src/modules/auth/google/google.repository.js';
+import { AppleAuthClient } from '../../src/modules/auth/apple/apple.client.js';
+import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
@@ -95,6 +98,13 @@ beforeAll(async () => {
       findRevokedUnexpiredOwnedIds,
     })
     .overrideProvider(GithubOAuthRepository)
+    .useValue({})
+    .overrideProvider(GoogleAccountRepository)
+    .useValue({})
+    .overrideProvider(AppleAccountRepository)
+    .useValue({})
+    // The config fake answers every other key with a secret, which is no Apple private key.
+    .overrideProvider(AppleAuthClient)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
     .useValue({})

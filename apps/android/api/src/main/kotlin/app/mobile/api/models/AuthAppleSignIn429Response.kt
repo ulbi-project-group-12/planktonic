@@ -23,7 +23,6 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.AuthRequestEmailLink400ResponseIssuesInner
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -35,22 +34,22 @@ import kotlinx.serialization.encoding.Encoder
 
 /**
  * @param code
- * @param issues
  * @param message
+ * @param retryAfterSeconds
  * @param statusCode
  */
 @Serializable
 
-data class AuthRequestEmailLink400Response (
+data class AuthAppleSignIn429Response (
 
     @SerialName(value = "code")
-    val code: AuthRequestEmailLink400Response.Code,
-
-    @SerialName(value = "issues")
-    val issues: kotlin.collections.List<AuthRequestEmailLink400ResponseIssuesInner>,
+    val code: AuthAppleSignIn429Response.Code,
 
     @SerialName(value = "message")
     val message: kotlin.String,
+
+    @SerialName(value = "retryAfterSeconds")
+    val retryAfterSeconds: kotlin.Int,
 
     @SerialName(value = "statusCode")
     val statusCode: kotlin.Int
@@ -58,11 +57,11 @@ data class AuthRequestEmailLink400Response (
 ) {
 
     /**
-     * Values: VALIDATION_PERIOD_FAILED
+     * Values: AUTH_PERIOD_TOO_MANY_EXTERNAL_REQUESTS
      */
     @Serializable
     enum class Code(val value: kotlin.String) {
-        @SerialName(value = "validation.failed") VALIDATION_PERIOD_FAILED("validation.failed");
+        @SerialName(value = "auth.too_many_external_requests") AUTH_PERIOD_TOO_MANY_EXTERNAL_REQUESTS("auth.too_many_external_requests");
     }
 
 }

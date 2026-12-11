@@ -7,9 +7,9 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+import app.mobile.api.models.AuthAppleSignIn400Response
+import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf2
 import app.mobile.api.models.AuthListSessions401Response
-import app.mobile.api.models.AuthRequestEmailLink400Response
-import app.mobile.api.models.AuthRequestEmailLink503Response
 import app.mobile.api.models.ChannelCreateGroupConversation400Response
 import app.mobile.api.models.ChannelCreateGroupConversationRequest
 import app.mobile.api.models.ChannelCreateInvite201Response

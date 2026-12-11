@@ -21,6 +21,28 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuthAppleAndroidComplete200,
+  AuthAppleAndroidComplete400,
+  AuthAppleAndroidComplete401,
+  AuthAppleAndroidComplete403,
+  AuthAppleAndroidComplete429,
+  AuthAppleAndroidComplete503,
+  AuthAppleAndroidCompleteBody,
+  AuthAppleAndroidStart200,
+  AuthAppleAndroidStart400,
+  AuthAppleAndroidStart429,
+  AuthAppleAndroidStart503,
+  AuthAppleAndroidStartBody,
+  AuthAppleNonce200,
+  AuthAppleNonce429,
+  AuthAppleNonce503,
+  AuthAppleSignIn200,
+  AuthAppleSignIn400,
+  AuthAppleSignIn401,
+  AuthAppleSignIn403,
+  AuthAppleSignIn429,
+  AuthAppleSignIn503,
+  AuthAppleSignInBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
@@ -46,6 +68,16 @@ import type {
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
+  AuthGoogleNonce200,
+  AuthGoogleNonce429,
+  AuthGoogleNonce503,
+  AuthGoogleSignIn200,
+  AuthGoogleSignIn400,
+  AuthGoogleSignIn401,
+  AuthGoogleSignIn403,
+  AuthGoogleSignIn429,
+  AuthGoogleSignIn503,
+  AuthGoogleSignInBody,
   AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
@@ -3260,6 +3292,649 @@ export const useAuthCompleteGithubLink = <
   TContext
 > => {
   return useMutation(getAuthCompleteGithubLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthGoogleNonceUrl = () => {
+  return `/api/auth/google/nonce`;
+};
+
+/**
+ * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+ * @summary Get a nonce for sign-in with Google
+ */
+export const authGoogleNonce = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthGoogleNonce200> => {
+  return apiFetch<AuthGoogleNonce200>(getAuthGoogleNonceUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthGoogleNonceMutationKey = () => ['authGoogleNonce'] as const;
+
+export const getAuthGoogleNonceMutationOptions = <
+  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authGoogleNonce>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
+  const mutationKey = getAuthGoogleNonceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authGoogleNonce>>, void> = () => {
+    return authGoogleNonce(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthGoogleNonceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authGoogleNonce>>
+>;
+
+export type AuthGoogleNonceMutationError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>;
+
+/**
+ * A single-use nonce, valid for ten minutes, to pass to Google Sign-In; the ID token carries it back.
+ * @summary Get a nonce for sign-in with Google
+ */
+export const useAuthGoogleNonce = <
+  TError = ErrorType<AuthGoogleNonce429 | AuthGoogleNonce503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authGoogleNonce>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authGoogleNonce>>, TError, void, TContext> => {
+  return useMutation(getAuthGoogleNonceMutationOptions(options), queryClient);
+};
+
+export const getAuthGoogleSignInUrl = () => {
+  return `/api/auth/google`;
+};
+
+/**
+ * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with a Google ID token
+ */
+export const authGoogleSignIn = async (
+  authGoogleSignInBody: AuthGoogleSignInBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthGoogleSignIn200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthGoogleSignIn200>(getAuthGoogleSignInUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authGoogleSignInBody),
+  });
+};
+
+export const getAuthGoogleSignInMutationKey = () => ['authGoogleSignIn'] as const;
+
+export const getAuthGoogleSignInMutationOptions = <
+  TError = ErrorType<
+    | AuthGoogleSignIn400
+    | AuthGoogleSignIn401
+    | AuthGoogleSignIn403
+    | AuthGoogleSignIn429
+    | AuthGoogleSignIn503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authGoogleSignIn>>,
+    TError,
+    AuthGoogleSignInMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authGoogleSignIn>>,
+  TError,
+  AuthGoogleSignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthGoogleSignInMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authGoogleSignIn>>,
+    AuthGoogleSignInMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authGoogleSignIn(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthGoogleSignInMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authGoogleSignIn>>
+>;
+export type AuthGoogleSignInMutationBody = AuthGoogleSignInBody;
+export type AuthGoogleSignInMutationError = ErrorType<
+  | AuthGoogleSignIn400
+  | AuthGoogleSignIn401
+  | AuthGoogleSignIn403
+  | AuthGoogleSignIn429
+  | AuthGoogleSignIn503
+>;
+export type AuthGoogleSignInMutationVariables = { data: AuthGoogleSignInBody };
+
+/**
+ * Verifies the ID token (signature, issuer, audience, expiry, nonce) and signs the Google account in: by its link, else by a verified matching address, else as a new account. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with a Google ID token
+ */
+export const useAuthGoogleSignIn = <
+  TError = ErrorType<
+    | AuthGoogleSignIn400
+    | AuthGoogleSignIn401
+    | AuthGoogleSignIn403
+    | AuthGoogleSignIn429
+    | AuthGoogleSignIn503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authGoogleSignIn>>,
+      TError,
+      AuthGoogleSignInMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authGoogleSignIn>>,
+  TError,
+  AuthGoogleSignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthGoogleSignInMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleNonceUrl = () => {
+  return `/api/auth/apple/nonce`;
+};
+
+/**
+ * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+ * @summary Get a nonce for Sign in with Apple
+ */
+export const authAppleNonce = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleNonce200> => {
+  return apiFetch<AuthAppleNonce200>(getAuthAppleNonceUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthAppleNonceMutationKey = () => ['authAppleNonce'] as const;
+
+export const getAuthAppleNonceMutationOptions = <
+  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
+  const mutationKey = getAuthAppleNonceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authAppleNonce>>, void> = () => {
+    return authAppleNonce(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleNonceMutationResult = NonNullable<Awaited<ReturnType<typeof authAppleNonce>>>;
+
+export type AuthAppleNonceMutationError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>;
+
+/**
+ * A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+ * @summary Get a nonce for Sign in with Apple
+ */
+export const useAuthAppleNonce = <
+  TError = ErrorType<AuthAppleNonce429 | AuthAppleNonce503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleNonce>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authAppleNonce>>, TError, void, TContext> => {
+  return useMutation(getAuthAppleNonceMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleSignInUrl = () => {
+  return `/api/auth/apple`;
+};
+
+/**
+ * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with an Apple identity token
+ */
+export const authAppleSignIn = async (
+  authAppleSignInBody: AuthAppleSignInBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleSignIn200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleSignIn200>(getAuthAppleSignInUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleSignInBody),
+  });
+};
+
+export const getAuthAppleSignInMutationKey = () => ['authAppleSignIn'] as const;
+
+export const getAuthAppleSignInMutationOptions = <
+  TError = ErrorType<
+    | AuthAppleSignIn400
+    | AuthAppleSignIn401
+    | AuthAppleSignIn403
+    | AuthAppleSignIn429
+    | AuthAppleSignIn503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleSignIn>>,
+    TError,
+    AuthAppleSignInMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleSignIn>>,
+  TError,
+  AuthAppleSignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleSignInMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleSignIn>>,
+    AuthAppleSignInMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleSignIn(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleSignInMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleSignIn>>
+>;
+export type AuthAppleSignInMutationBody = AuthAppleSignInBody;
+export type AuthAppleSignInMutationError = ErrorType<
+  | AuthAppleSignIn400
+  | AuthAppleSignIn401
+  | AuthAppleSignIn403
+  | AuthAppleSignIn429
+  | AuthAppleSignIn503
+>;
+export type AuthAppleSignInMutationVariables = { data: AuthAppleSignInBody };
+
+/**
+ * Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+ * @summary Sign in with an Apple identity token
+ */
+export const useAuthAppleSignIn = <
+  TError = ErrorType<
+    | AuthAppleSignIn400
+    | AuthAppleSignIn401
+    | AuthAppleSignIn403
+    | AuthAppleSignIn429
+    | AuthAppleSignIn503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleSignIn>>,
+      TError,
+      AuthAppleSignInMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleSignIn>>,
+  TError,
+  AuthAppleSignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleSignInMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleAndroidStartUrl = () => {
+  return `/api/auth/apple/android/start`;
+};
+
+/**
+ * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+ * @summary Start Sign in with Apple on Android
+ */
+export const authAppleAndroidStart = async (
+  authAppleAndroidStartBody: AuthAppleAndroidStartBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleAndroidStart200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleAndroidStart200>(getAuthAppleAndroidStartUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleAndroidStartBody),
+  });
+};
+
+export const getAuthAppleAndroidStartMutationKey = () => ['authAppleAndroidStart'] as const;
+
+export const getAuthAppleAndroidStartMutationOptions = <
+  TError = ErrorType<
+    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleAndroidStart>>,
+    TError,
+    AuthAppleAndroidStartMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>,
+  TError,
+  AuthAppleAndroidStartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleAndroidStartMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleAndroidStart>>,
+    AuthAppleAndroidStartMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleAndroidStart(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleAndroidStartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>
+>;
+export type AuthAppleAndroidStartMutationBody = AuthAppleAndroidStartBody;
+export type AuthAppleAndroidStartMutationError = ErrorType<
+  AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+>;
+export type AuthAppleAndroidStartMutationVariables = { data: AuthAppleAndroidStartBody };
+
+/**
+ * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+ * @summary Start Sign in with Apple on Android
+ */
+export const useAuthAppleAndroidStart = <
+  TError = ErrorType<
+    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleAndroidStart>>,
+      TError,
+      AuthAppleAndroidStartMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>,
+  TError,
+  AuthAppleAndroidStartMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleAndroidStartMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleAndroidCompleteUrl = () => {
+  return `/api/auth/apple/android/complete`;
+};
+
+/**
+ * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+ * @summary Finish Sign in with Apple on Android
+ */
+export const authAppleAndroidComplete = async (
+  authAppleAndroidCompleteBody: AuthAppleAndroidCompleteBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleAndroidComplete200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleAndroidComplete200>(getAuthAppleAndroidCompleteUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleAndroidCompleteBody),
+  });
+};
+
+export const getAuthAppleAndroidCompleteMutationKey = () => ['authAppleAndroidComplete'] as const;
+
+export const getAuthAppleAndroidCompleteMutationOptions = <
+  TError = ErrorType<
+    | AuthAppleAndroidComplete400
+    | AuthAppleAndroidComplete401
+    | AuthAppleAndroidComplete403
+    | AuthAppleAndroidComplete429
+    | AuthAppleAndroidComplete503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+    TError,
+    AuthAppleAndroidCompleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+  TError,
+  AuthAppleAndroidCompleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleAndroidCompleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+    AuthAppleAndroidCompleteMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleAndroidComplete(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleAndroidCompleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>
+>;
+export type AuthAppleAndroidCompleteMutationBody = AuthAppleAndroidCompleteBody;
+export type AuthAppleAndroidCompleteMutationError = ErrorType<
+  | AuthAppleAndroidComplete400
+  | AuthAppleAndroidComplete401
+  | AuthAppleAndroidComplete403
+  | AuthAppleAndroidComplete429
+  | AuthAppleAndroidComplete503
+>;
+export type AuthAppleAndroidCompleteMutationVariables = { data: AuthAppleAndroidCompleteBody };
+
+/**
+ * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+ * @summary Finish Sign in with Apple on Android
+ */
+export const useAuthAppleAndroidComplete = <
+  TError = ErrorType<
+    | AuthAppleAndroidComplete400
+    | AuthAppleAndroidComplete401
+    | AuthAppleAndroidComplete403
+    | AuthAppleAndroidComplete429
+    | AuthAppleAndroidComplete503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+      TError,
+      AuthAppleAndroidCompleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+  TError,
+  AuthAppleAndroidCompleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleAndroidCompleteMutationOptions(options), queryClient);
 };
 
 export const getAuthListLinkedAccountsUrl = () => {

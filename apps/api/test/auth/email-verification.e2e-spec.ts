@@ -18,6 +18,8 @@ import { LoginRepository } from '../../src/modules/auth/login/login.repository.j
 import { RegisterRepository } from '../../src/modules/auth/register/register.repository.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { GoogleAccountRepository } from '../../src/modules/auth/google/google.repository.js';
+import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
@@ -64,6 +66,10 @@ beforeAll(async () => {
     .overrideProvider(SessionRepository)
     .useValue({ findActiveByIdWithUser: findSession })
     .overrideProvider(GithubOAuthRepository)
+    .useValue({})
+    .overrideProvider(GoogleAccountRepository)
+    .useValue({})
+    .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
     .useValue({})
