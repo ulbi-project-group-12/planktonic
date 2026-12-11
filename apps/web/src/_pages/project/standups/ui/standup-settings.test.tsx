@@ -6,6 +6,17 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { StandupSettings } from './standup-settings';
 
+// The weekday checkboxes are Radix, which sizes its hidden native input with ResizeObserver;
+// jsdom lacks it.
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
 
 const slug = 'my-team';
