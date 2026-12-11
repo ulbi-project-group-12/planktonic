@@ -213,6 +213,8 @@ extension Components {
             case dnd_untilInPast = "dnd.until_in_past"
             case dnd_untilTooFar = "dnd.until_too_far"
             case dnd_untilNotAllowed = "dnd.until_not_allowed"
+            case workHours_daysRepeated = "work_hours.days_repeated"
+            case workHours_endBeforeStart = "work_hours.end_before_start"
             case platform_twoFactorRequired = "platform.two_factor_required"
             case platform_adminHasNoWorkspaceRoles = "platform.admin_has_no_workspace_roles"
             case platform_adminModeRequired = "platform.admin_mode_required"

@@ -23,6 +23,7 @@ src/main/kotlin/app/mobile/api/apis/TaskEventsApi.kt
 src/main/kotlin/app/mobile/api/apis/TasksApi.kt
 src/main/kotlin/app/mobile/api/apis/TwoFactorApi.kt
 src/main/kotlin/app/mobile/api/apis/UsersApi.kt
+src/main/kotlin/app/mobile/api/apis/WorkHoursApi.kt
 src/main/kotlin/app/mobile/api/apis/WorkspaceApi.kt
 src/main/kotlin/app/mobile/api/auth/HttpBearerAuth.kt
 src/main/kotlin/app/mobile/api/infrastructure/AtomicBooleanAdapter.kt
@@ -169,6 +170,10 @@ src/main/kotlin/app/mobile/api/models/TaskListEvents200ResponseEventsInnerActor.
 src/main/kotlin/app/mobile/api/models/TaskUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/UsersUpdateMeRequest.kt
+src/main/kotlin/app/mobile/api/models/WorkHoursGet200Response.kt
+src/main/kotlin/app/mobile/api/models/WorkHoursGet200ResponseWorkHours.kt
+src/main/kotlin/app/mobile/api/models/WorkHoursSetRequest.kt
+src/main/kotlin/app/mobile/api/models/WorkHoursSetRequestWorkHours.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreate409Response.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreate409ResponseIssuesInner.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreateRequest.kt

@@ -276,6 +276,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/users/me/dnd`.
     /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
     func dndClear(_ input: Operations.DndClear.Input) async throws -> Operations.DndClear.Output
+    /// Read the working hours of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/get(WorkHours_get)`.
+    func workHoursGet(_ input: Operations.WorkHoursGet.Input) async throws -> Operations.WorkHoursGet.Output
+    /// Set or clear the working hours of the current user
+    ///
+    /// Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/put(WorkHours_set)`.
+    func workHoursSet(_ input: Operations.WorkHoursSet.Input) async throws -> Operations.WorkHoursSet.Output
     /// List the current user’s workspaces
     ///
     /// - Remark: HTTP `GET /api/workspaces`.
@@ -1003,6 +1015,28 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
     public func dndClear(headers: Operations.DndClear.Input.Headers = .init()) async throws -> Operations.DndClear.Output {
         try await dndClear(Operations.DndClear.Input(headers: headers))
+    }
+    /// Read the working hours of the current user
+    ///
+    /// - Remark: HTTP `GET /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/get(WorkHours_get)`.
+    public func workHoursGet(headers: Operations.WorkHoursGet.Input.Headers = .init()) async throws -> Operations.WorkHoursGet.Output {
+        try await workHoursGet(Operations.WorkHoursGet.Input(headers: headers))
+    }
+    /// Set or clear the working hours of the current user
+    ///
+    /// Times are wall-clock times in the user time zone. Outside them Telegram and push wait; the in-app notification center fills as usual. null clears them ("always allowed").
+    ///
+    /// - Remark: HTTP `PUT /api/users/me/work-hours`.
+    /// - Remark: Generated from `#/paths//api/users/me/work-hours/put(WorkHours_set)`.
+    public func workHoursSet(
+        headers: Operations.WorkHoursSet.Input.Headers = .init(),
+        body: Operations.WorkHoursSet.Input.Body
+    ) async throws -> Operations.WorkHoursSet.Output {
+        try await workHoursSet(Operations.WorkHoursSet.Input(
+            headers: headers,
+            body: body
+        ))
     }
     /// List the current user’s workspaces
     ///
