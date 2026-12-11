@@ -12,6 +12,7 @@ import {
 import { deriveName, GithubOAuthService } from './github.service.js';
 import { GithubOAuthStore } from './github.store.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const APP_URL = 'http://localhost:3000';
 const GH_USER = { id: 42, login: 'octocat', name: 'The Octocat' };
@@ -135,6 +136,7 @@ function harness(): Harness {
     config as never,
     limiter as never,
     mail as never,
+    settingsStub(),
   );
   return { service, redis, connection, client, repository, sessionIssuer, mail };
 }

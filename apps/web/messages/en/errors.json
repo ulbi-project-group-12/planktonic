@@ -35,7 +35,8 @@
       "internal": "The server answered with an error. Try again a little later."
     },
     "service": {
-      "unavailable": "The service is temporarily unavailable. Try again a little later."
+      "unavailable": "The service is temporarily unavailable. Try again a little later.",
+      "maintenance": "Maintenance is in progress: changes are paused for now. Reading still works."
     },
     "validation": {
       "failed": "Check the highlighted fields.",
@@ -149,6 +150,12 @@
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again."
     },
+    "platform": {
+      "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
+      "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that.",
+      "admin_mode_required": "Enter your authentication code to open the platform admin.",
+      "two_factor_locked": "Two-factor authentication stays on while the account is a platform admin."
+    },
     "invite": {
       "not_found": "Invitation not found",
       "expired": "The link has expired",
@@ -165,6 +172,22 @@
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message."
+    },
+    "settings": {
+      "unknown_key": "There is no such setting.",
+      "env_only": "This setting is set only on the server, in its environment.",
+      "locked_by_env": "This setting is set in the server environment and cannot be changed here.",
+      "reason_required": "Give a reason for this change.",
+      "invalid_value": "Check the value of this setting.",
+      "not_restorable": "This journal record cannot be restored."
+    },
+    "impersonation": {
+      "read_only": "You are signed in as this user for support. Nothing can be changed.",
+      "forbidden": "This is not available while signed in as the user for support.",
+      "target_forbidden": "Support cannot sign in as this account.",
+      "already_active": "You are already signed in as a user. Stop that session first.",
+      "handoff_invalid": "This sign-in ticket has expired or was already used.",
+      "not_found": "There is no such active sign-in as a user."
     }
   }
 }
