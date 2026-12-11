@@ -12,14 +12,30 @@ const config = {
   tz: 'Europe/Moscow',
 };
 
-function service(rows: { current?: typeof config | null; enabled?: (typeof config)[] } = {}) {
+function service(
+  rows: {
+    current?: typeof config | null;
+    enabled?: (typeof config)[];
+    /** The settings as the locked read sees them, by id; defaults to `current` (or `config`). */
+    byId?: Record<string, typeof config | null>;
+  } = {},
+) {
   const queue = {
     upsertJobScheduler: vi.fn().mockResolvedValue(undefined),
     removeJobScheduler: vi.fn().mockResolvedValue(true),
     getJobSchedulers: vi.fn().mockResolvedValue([]),
   };
   const configs = {
-    findSchedule: vi.fn().mockResolvedValue(rows.current === undefined ? config : rows.current),
+    withLockedSchedule: vi.fn(
+      async (id: string, apply: (row: typeof config | null) => Promise<unknown>) =>
+        apply(
+          rows.byId && id in rows.byId
+            ? (rows.byId[id] ?? null)
+            : rows.current === undefined
+              ? config
+              : rows.current,
+        ),
+    ),
     listEnabledSchedules: vi.fn().mockResolvedValue(rows.enabled ?? []),
   };
   const scheduler = new StandupSchedulerService(
@@ -63,7 +79,8 @@ describe('StandupSchedulerService (UL-371)', () => {
 
   it('reconciles: every enabled standup scheduled, stray standup schedulers removed', async () => {
     const other = { ...config, id: '019a8f00-0000-7000-8000-000000000002' };
-    const { queue, scheduler } = service({ enabled: [config, other] });
+    const dead = '019a8f00-0000-7000-8000-00000000dead';
+    const { queue, scheduler } = service({ enabled: [config, other], byId: { [dead]: null } });
     queue.getJobSchedulers.mockResolvedValue([
       { key: `standup:${config.id}` },
       { key: 'standup:019a8f00-0000-7000-8000-00000000dead' },
@@ -75,5 +92,29 @@ describe('StandupSchedulerService (UL-371)', () => {
     expect(queue.removeJobScheduler).toHaveBeenCalledExactlyOnceWith(
       'standup:019a8f00-0000-7000-8000-00000000dead',
     );
+  });
+
+  it('keeps a scheduler whose standup was switched on after the reconcile listed the enabled ones', async () => {
+    const late = { ...config, id: '019a8f00-0000-7000-8000-000000000003' };
+    const { queue, configs, scheduler } = service({ enabled: [], byId: { [late.id]: late } });
+    queue.getJobSchedulers.mockResolvedValue([{ key: `standup:${late.id}` }]);
+
+    await expect(scheduler.reconcile()).resolves.toEqual({ upserted: 0, removed: 0 });
+    expect(configs.withLockedSchedule).toHaveBeenCalledWith(late.id, expect.any(Function));
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
+    expect(queue.upsertJobScheduler).toHaveBeenCalledWith(
+      `standup:${late.id}`,
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('removes a stray scheduler whose key is not a configuration id without reading anything', async () => {
+    const { queue, configs, scheduler } = service();
+    queue.getJobSchedulers.mockResolvedValue([{ key: 'standup:not-an-id' }]);
+
+    await expect(scheduler.reconcile()).resolves.toEqual({ upserted: 0, removed: 1 });
+    expect(configs.withLockedSchedule).not.toHaveBeenCalled();
+    expect(queue.removeJobScheduler).toHaveBeenCalledExactlyOnceWith('standup:not-an-id');
   });
 });

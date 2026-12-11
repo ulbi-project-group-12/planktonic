@@ -370,7 +370,7 @@ export class MessagesService {
       ...(newer.length > after ? newer.slice(0, after) : newer),
     ];
     return {
-      messages: await this.withTasks(page, user, toResponse),
+      messages: await this.present(page, user),
       hasMore: older.length > before,
       hasMoreAfter: newer.length > after,
     };

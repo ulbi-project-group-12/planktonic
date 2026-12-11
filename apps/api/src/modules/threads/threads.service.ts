@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { GetThreadQuery, GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import type { MessageRow } from '../messages/messages.repository.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
 import { MessagesService, toReplyResponse } from '../messages/messages.service.js';
@@ -26,6 +27,7 @@ export class ThreadsService {
     private readonly messages: MessagesRepository,
     private readonly messagesService: MessagesService,
     private readonly access: AccessService,
+    private readonly limits: UserRateLimits,
   ) {}
 
   /**
@@ -49,6 +51,9 @@ export class ThreadsService {
     // A retry is answered before the send permission, as for a channel send (UL-126).
     const earlier = await this.messages.findByKey(authorId, clientMsgId);
     if (earlier !== null) return this.retried(earlier, channelId, rootId);
+    // A reply is a message send: the same per-user limit as a channel send (UL-417), after the
+    // retry so a lost response stays recoverable however fast the user was sending.
+    await this.limits.enforce('message.send', authorId);
     if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }

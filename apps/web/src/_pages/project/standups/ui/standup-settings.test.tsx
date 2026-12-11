@@ -147,7 +147,7 @@ it('warns about the hours daylight saving shifts', async () => {
   server.use(
     http.get(url, () =>
       HttpResponse.json({
-        config: { ...savedConfig, localTime: '02:30' },
+        config: { ...savedConfig, localTime: '02:30', tz: 'Europe/Berlin' },
         channels,
         canManage: true,
       }),
@@ -156,6 +156,22 @@ it('warns about the hours daylight saving shifts', async () => {
   renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
 
   expect(await screen.findByText(/С 01:00 до 03:00 переводят часы/)).toBeInTheDocument();
+});
+
+it('does not warn about daylight saving in a zone that never moves its clocks', async () => {
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({
+        config: { ...savedConfig, localTime: '02:30', tz: 'UTC' },
+        channels,
+        canManage: true,
+      }),
+    ),
+  );
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
+
+  expect(await screen.findByRole('heading', { name: 'Стендап' })).toBeInTheDocument();
+  expect(screen.queryByText(/переводят часы/)).not.toBeInTheDocument();
 });
 
 it('shows the settings read-only to a member without the admin role', async () => {
@@ -222,6 +238,9 @@ it('puts the server’s channel refusal next to the channel and a 403 over the f
       'Настраивать стендап могут только администраторы проекта и пространства.',
     ),
   ).toBeInTheDocument();
+  // The settings stay on screen, read-only, under the refusal.
+  expect(screen.getByDisplayValue('Что сделал?')).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
 });
 
 it('speaks English in English', async () => {
@@ -284,4 +303,34 @@ it('shows a server refusal of the time zone next to the field', async () => {
 
   expect(await screen.findByText('Выберите часовой пояс из списка.')).toBeInTheDocument();
   expect(screen.queryByText('Не удалось сохранить настройки стендапа')).not.toBeInTheDocument();
+});
+
+it('locks the fields while a save is in flight, so nothing typed meanwhile is lost', async () => {
+  let release: () => void = () => undefined;
+  server.use(
+    http.get(url, () => HttpResponse.json({ config: savedConfig, channels, canManage: true })),
+    http.put(url, async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return HttpResponse.json({
+        config: { ...savedConfig, updatedAt: '2026-12-10T12:00:00.000Z' },
+        channels,
+        canManage: true,
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
+
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  await waitFor(() => {
+    expect(screen.getByDisplayValue('Что сделал?')).toBeDisabled();
+  });
+  release();
+  await waitFor(() => {
+    expect(screen.getByDisplayValue('Что сделал?')).toBeEnabled();
+  });
 });

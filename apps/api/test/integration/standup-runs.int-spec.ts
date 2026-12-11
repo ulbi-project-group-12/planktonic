@@ -171,10 +171,13 @@ describe('standup runs (UL-371)', () => {
     workers.push(worker);
     await worker.init();
 
-    // Two jobs as if the schedule fired twice for the same moment (a retry, a duplicate).
+    // Two jobs as if the schedule fired twice for the same moment (a retry, a duplicate). Both
+    // carry the same due instant, as a scheduler's jobs do, so they name the same local day even
+    // if processing crosses midnight in the configuration's time zone.
     const queue = remindQueue();
+    const due = Date.now();
     const jobs = await Promise.all(
-      [1, 2].map(() => queue.add(STANDUP_REMIND_JOB, { configId: config.id })),
+      [1, 2].map(() => queue.add(STANDUP_REMIND_JOB, { configId: config.id }, { prevMillis: due })),
     );
     await Promise.all(
       jobs.map(async (job) => {

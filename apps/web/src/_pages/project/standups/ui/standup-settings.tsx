@@ -26,7 +26,7 @@ import {
   useApiErrorText,
 } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { getBrowserTimeZone, TIMEZONE_OPTIONS } from '@/shared/lib';
+import { getBrowserTimeZone, observesDaylightSaving, TIMEZONE_OPTIONS } from '@/shared/lib';
 import {
   Alert,
   Button,
@@ -126,7 +126,13 @@ function StandupForm({
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const update = useUpdateStandupSettings(workspaceSlug, projectKey);
-  const readOnly = !settings.canManage;
+  // A 403 on save means the role went since the page loaded: the settings stay on screen, read-only,
+  // with the refusal over them (the refetched settings say canManage: false as well).
+  const forbidden = hasApiStatus(update.error, 403);
+  const readOnly = !settings.canManage || forbidden;
+  // While a save is in flight nothing can be edited: its answer remounts the form from what was
+  // sent, and an edit made meanwhile would be dropped without a word.
+  const locked = readOnly || update.isPending;
 
   // The api lists the project's active public channels (the only ones every member can read)
   // and the configured one even once archived, so the field can still name it.
@@ -171,6 +177,7 @@ function StandupForm({
   });
   const questions = useFieldArray({ control, name: 'questions' });
   const localTime = watch('localTime');
+  const timeZone = watch('tz');
 
   const fieldError = (error: FieldError | undefined) => {
     if (!error?.message) return undefined;
@@ -191,13 +198,11 @@ function StandupForm({
     if (update.isError) update.reset();
   };
 
-  if (hasApiStatus(update.error, 403)) {
-    return <Alert palette="danger" title={errorText({ code: 'standup.manage_forbidden' })} />;
-  }
-
   // A refusal the form shows next to its fields needs no banner on top.
   const saveFailed =
-    update.isError && !getApiIssues(update.error).some((issue) => isFormPath(issue.path));
+    update.isError &&
+    !forbidden &&
+    !getApiIssues(update.error).some((issue) => isFormPath(issue.path));
 
   return (
     <form
@@ -223,6 +228,9 @@ function StandupForm({
         );
       })}
     >
+      {forbidden && (
+        <Alert palette="danger" title={errorText({ code: 'standup.manage_forbidden' })} />
+      )}
       {saveFailed && <Alert palette="danger" title={t('saveFailed')} />}
 
       <Controller
@@ -232,7 +240,7 @@ function StandupForm({
           <Switch
             label={t('enabled')}
             checked={field.value}
-            disabled={readOnly}
+            disabled={locked}
             onCheckedChange={(checked) => {
               field.onChange(checked);
               onChange();
@@ -260,7 +268,7 @@ function StandupForm({
               options={channelOptions}
               aria-label={t('channel')}
               placeholder={t('channelPlaceholder')}
-              disabled={readOnly}
+              disabled={locked}
               value={field.value ? [field.value] : []}
               onValueChange={(values) => {
                 field.onChange(values[0] ?? '');
@@ -283,7 +291,7 @@ function StandupForm({
                   key={day}
                   label={t(`weekdays.${String(day)}` as 'weekdays.1')}
                   checked={field.value.includes(day)}
-                  disabled={readOnly}
+                  disabled={locked}
                   onCheckedChange={(checked) => {
                     field.onChange(
                       checked
@@ -307,10 +315,14 @@ function StandupForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[160px_1fr]">
         <Field
           label={t('time')}
-          hint={isDaylightSavingRiskTime(localTime) ? t('timeDaylightSaving') : undefined}
+          hint={
+            isDaylightSavingRiskTime(localTime) && observesDaylightSaving(timeZone)
+              ? t('timeDaylightSaving')
+              : undefined
+          }
           error={fieldError(errors.localTime)}
         >
-          <Input type="time" step={60} disabled={readOnly} {...register('localTime')} />
+          <Input type="time" step={60} disabled={locked} {...register('localTime')} />
         </Field>
         <Controller
           name="tz"
@@ -321,7 +333,7 @@ function StandupForm({
                 searchable
                 options={TIMEZONE_OPTIONS}
                 aria-label={t('timeZone')}
-                disabled={readOnly}
+                disabled={locked}
                 value={field.value ? [field.value] : []}
                 onValueChange={(values) => {
                   field.onChange(values[0] ?? '');
@@ -343,7 +355,7 @@ function StandupForm({
               error={fieldError(errors.questions?.[index]?.text)}
             >
               <Input
-                disabled={readOnly}
+                disabled={locked}
                 {...register(`questions.${String(index)}.text` as `questions.${number}.text`)}
               />
             </Field>
@@ -354,7 +366,7 @@ function StandupForm({
                   variant="subtle"
                   size="icon"
                   aria-label={t('moveUp', { n: index + 1 })}
-                  disabled={index === 0}
+                  disabled={locked || index === 0}
                   onClick={() => {
                     questions.move(index, index - 1);
                     onChange();
@@ -367,7 +379,7 @@ function StandupForm({
                   variant="subtle"
                   size="icon"
                   aria-label={t('moveDown', { n: index + 1 })}
-                  disabled={index === questions.fields.length - 1}
+                  disabled={locked || index === questions.fields.length - 1}
                   onClick={() => {
                     questions.move(index, index + 1);
                     onChange();
@@ -380,7 +392,7 @@ function StandupForm({
                   variant="subtle"
                   size="icon"
                   aria-label={t('remove', { n: index + 1 })}
-                  disabled={questions.fields.length === 1}
+                  disabled={locked || questions.fields.length === 1}
                   onClick={() => {
                     questions.remove(index);
                     onChange();
@@ -402,7 +414,7 @@ function StandupForm({
             type="button"
             variant="secondary"
             className="w-fit"
-            disabled={questions.fields.length >= STANDUP_QUESTIONS_MAX}
+            disabled={locked || questions.fields.length >= STANDUP_QUESTIONS_MAX}
             onClick={() => {
               questions.append({ text: '' });
               onChange();

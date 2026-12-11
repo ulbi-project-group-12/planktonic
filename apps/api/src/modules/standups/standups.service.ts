@@ -103,7 +103,8 @@ export class StandupsService {
 
   /**
    * After the commit: the database is the source of truth, so a Redis failure does not undo or
-   * fail the save. The next save repairs the scheduler (UL-371).
+   * fail the save. The worker's periodic reconcile (StandupSchedulerReconciler) or the next save
+   * repairs the scheduler (UL-371).
    */
   private async syncScheduler(config: StandupConfigRow): Promise<void> {
     try {

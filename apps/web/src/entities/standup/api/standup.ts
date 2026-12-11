@@ -27,7 +27,10 @@ export function useUpdateStandupSettings(slug: string, key: string) {
   const queryKey = standupKeys.settings(slug, key);
   return useStandupUpdateSettings({
     mutation: {
-      onSuccess: (saved) => {
+      onSuccess: async (saved) => {
+        // A GET that started before the save would land afterwards with the older settings and
+        // remount the form from them; cancelled first, it cannot overwrite the saved answer.
+        await queryClient.cancelQueries({ queryKey });
         queryClient.setQueryData<StandupGetSettings200>(queryKey, saved);
       },
       onError: async (error) => {

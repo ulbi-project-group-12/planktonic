@@ -26,6 +26,9 @@ interface ConfigRow {
   updated_by_id: string | null;
 }
 
+/** Reads of the configuration in `openRun` before a channel that keeps moving counts as unavailable. */
+const OPEN_RUN_ATTEMPTS = 3;
+
 /** The root message of a standup day. Server text is English; the questions are the team's own. */
 export function standupThreadBody(localDate: string, questions: readonly { text: string }[]) {
   const list = questions.map((question, index) => `${String(index + 1)}. ${question.text}`);
@@ -50,12 +53,22 @@ export class StandupRunRepository {
    * so the two cannot deadlock.
    */
   async openRun(configId: string, at: Date): Promise<OpenRunResult> {
+    // A save that moves the standup to another channel between the peek and the locks is not a
+    // reason to skip the day: read again and open it in the new channel, for the same `at`.
+    for (let attempt = 1; ; attempt += 1) {
+      const result = await this.tryOpenRun(configId, at);
+      if (result !== 'channel_moved') return result;
+      if (attempt === OPEN_RUN_ATTEMPTS) return { status: 'channel_unavailable' };
+    }
+  }
+
+  private async tryOpenRun(configId: string, at: Date): Promise<OpenRunResult | 'channel_moved'> {
     const [peek] = await this.prisma.$queryRaw<{ channel_id: string }[]>`
       SELECT channel_id FROM standup_configs WHERE id = ${configId}::uuid
     `;
     if (!peek) return { status: 'config_missing' };
 
-    return this.prisma.$transaction(async (tx): Promise<OpenRunResult> => {
+    return this.prisma.$transaction(async (tx): Promise<OpenRunResult | 'channel_moved'> => {
       const [channel] = await tx.$queryRaw<
         { type: ChannelType; project_id: string | null; archived_at: Date | null }[]
       >`
@@ -71,8 +84,8 @@ export class StandupRunRepository {
       `;
       if (!config) return { status: 'config_missing' };
       if (!config.enabled) return { status: 'disabled' };
-      // The channel was changed between the peek and the lock: the next job uses the new one.
-      if (config.channel_id !== peek.channel_id) return { status: 'channel_unavailable' };
+      // The channel was changed between the peek and the lock: `openRun` reads it again.
+      if (config.channel_id !== peek.channel_id) return 'channel_moved';
 
       const localDate = standupLocalDate(at, config.tz);
       if (!config.days.includes(standupLocalWeekday(at, config.tz))) {

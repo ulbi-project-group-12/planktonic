@@ -91,10 +91,11 @@ export class StandupsRepository {
   }
 
   /**
-   * Creates or replaces the project's configuration. The caller's roles are read again under row
-   * locks (the lock order of `updateProject`), so a demotion that commits first is seen here, and
-   * the channel is locked for share, so it cannot be archived or moved between the check and the
-   * write.
+   * Creates or replaces the project's configuration. The caller's roles are read again `FOR SHARE`,
+   * so a demotion that commits first is seen here and one that comes later waits for the commit;
+   * share locks, as in a message send or a channel update, never wait on those transactions, which
+   * lock the channel before the roles. The project row then serializes saves, and the channel is
+   * locked for share, so it cannot be archived or moved between the check and the write.
    */
   saveConfig(
     workspaceId: string,
@@ -107,13 +108,13 @@ export class StandupsRepository {
       const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
         SELECT role FROM workspace_members
         WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
-        FOR UPDATE
+        FOR SHARE
       `;
       if (!workspaceMember) return { status: 'not_found' as const };
       const [projectMember] = await tx.$queryRaw<{ role: ProjectRole }[]>`
         SELECT role FROM project_members
         WHERE project_id = ${projectId}::uuid AND user_id = ${userId}::uuid
-        FOR UPDATE
+        FOR SHARE
       `;
       const projectRole = projectMember?.role ?? null;
       if (!canManage(workspaceMember.role, projectRole)) {
