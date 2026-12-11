@@ -90,13 +90,13 @@ export function resolveSetting(
 ): ResolvedSetting {
   const definition = definitionOf(key);
   if (definition.storage === 'ENV') {
-    return {
-      value: env[definition.env] ?? null,
-      source: 'env',
-      lockedByEnv: true,
-      isSet: envText(raw, definition.env) !== undefined,
-      override: null,
-    };
+    const value =
+      env[definition.env] ?? (definition.legacyEnv ? env[definition.legacyEnv] : undefined) ?? null;
+    // The deprecated spelling sets the key too while it is the one in use (UL-482).
+    const isSet =
+      envText(raw, definition.env) !== undefined ||
+      (definition.legacyEnv !== undefined && envText(raw, definition.legacyEnv) !== undefined);
+    return { value, source: 'env', lockedByEnv: true, isSet, override: null };
   }
   const name = envNameOf(key);
   const text = envText(raw, name);

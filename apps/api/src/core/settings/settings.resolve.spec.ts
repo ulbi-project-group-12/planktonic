@@ -41,6 +41,17 @@ describe('resolveSetting (ADR-0007 §5: env → database → default)', () => {
     });
   });
 
+  it('reads the legacy singular 2FA key when the ring is unset (UL-482)', () => {
+    const key = Buffer.alloc(32, 7).toString('base64');
+    const legacy = validateEnv({ ...BASE_ENV, TWO_FACTOR_ENCRYPTION_KEY: key });
+    expect(resolveSetting('security.two_factor_encryption_key', legacy, {}, undefined).value).toBe(
+      key,
+    );
+    expect(resolveSetting('security.two_factor_encryption_key', env, {}, undefined).value).toBe(
+      null,
+    );
+  });
+
   it('lets env win over the database and lock the key', () => {
     const resolved = resolveSetting(
       'access.invite_ttl_hours',
@@ -164,6 +175,18 @@ describe('resolveSetting isSet (UL-588)', () => {
       });
     },
   );
+
+  it('counts the deprecated spelling of an ENV key as set while it is the one in use', () => {
+    const key = 'security.two_factor_encryption_key';
+    expect(resolveSetting(key, env, {}, undefined).isSet).toBe(false);
+    const legacy = { TWO_FACTOR_ENCRYPTION_KEY: 'any-text' };
+    expect(resolveSetting(key, env, legacy, undefined).isSet).toBe(true);
+    const current = { TWO_FACTOR_ENCRYPTION_KEYS: 'any-text', TWO_FACTOR_ENCRYPTION_KEY: '' };
+    expect(resolveSetting(key, env, current, undefined).isSet).toBe(true);
+    expect(resolveSetting(key, env, { TWO_FACTOR_ENCRYPTION_KEY: '  ' }, undefined).isSet).toBe(
+      false,
+    );
+  });
 
   it('is false for an unset secret ENV key', () => {
     expect(

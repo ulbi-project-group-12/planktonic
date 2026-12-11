@@ -18,6 +18,16 @@ const BUNDLE = 'com.example.ios';
 const SERVICES = 'com.example.web';
 const REDIRECT = 'https://app.example.com/login';
 const MASTER_KEY = Buffer.alloc(32, 3);
+const OLD_KEY = Buffer.alloc(32, 4);
+// The configured ring: v2 is current while v1 still reads tokens stored before a rotation.
+const RING = {
+  currentVersion: 'v2',
+  keys: new Map([
+    ['v2', MASTER_KEY],
+    ['v1', OLD_KEY],
+  ]),
+};
+const OLD_RING = { currentVersion: 'v1', keys: new Map([['v1', OLD_KEY]]) };
 const IDENTITY: AppleIdentity = {
   sub: '001234.abcdef.1234',
   audience: BUNDLE,
@@ -80,7 +90,7 @@ function harness(env: Record<string, string | undefined> = {}) {
   const twoFactor = { createExternalLoginChallenge: vi.fn(() => Promise.resolve('t'.repeat(43))) };
   const limiter = { consume: vi.fn(() => Promise.resolve({ allowed: true, retryAfterMs: 0 })) };
   const values: Record<string, string | undefined> = {
-    TWO_FACTOR_ENCRYPTION_KEY: MASTER_KEY.toString('base64'),
+    TWO_FACTOR_ENCRYPTION_KEYS: `v2:${MASTER_KEY.toString('base64')},v1:${OLD_KEY.toString('base64')}`,
     APPLE_SIGNIN_WEB_REDIRECT_URI: REDIRECT,
     ...env,
   };
@@ -197,7 +207,8 @@ describe('AppleSignInService', () => {
     };
     expect(saved).toMatchObject({ userId: 'new-user', clientId: BUNDLE });
     expect(saved.tokenEncrypted).not.toContain('apple-refresh');
-    expect(decryptAppleToken(saved.tokenEncrypted, MASTER_KEY)).toBe('apple-refresh');
+    expect(saved.tokenEncrypted.startsWith('v2:')).toBe(true);
+    expect(decryptAppleToken(saved.tokenEncrypted, RING)).toBe('apple-refresh');
   });
 
   it('exchanges a web code with the registered return URL', async () => {
@@ -321,8 +332,8 @@ describe('AppleSignInService', () => {
     it('revokes every stored authorization and forgets the revoked ones', async () => {
       const h = harness();
       h.repository.findRefreshTokens.mockResolvedValue([
-        { id: 't1', clientId: BUNDLE, tokenEncrypted: encryptAppleToken('r1', MASTER_KEY) },
-        { id: 't2', clientId: SERVICES, tokenEncrypted: encryptAppleToken('r2', MASTER_KEY) },
+        { id: 't1', clientId: BUNDLE, tokenEncrypted: encryptAppleToken('r1', RING) },
+        { id: 't2', clientId: SERVICES, tokenEncrypted: encryptAppleToken('r2', OLD_RING) },
       ]);
       h.client.revoke.mockResolvedValueOnce('revoked').mockResolvedValueOnce('failed');
 
@@ -341,7 +352,7 @@ describe('AppleSignInService', () => {
       const h = harness();
       h.repository.findRefreshTokens.mockResolvedValue([
         { id: 't1', clientId: BUNDLE, tokenEncrypted: 'v1:broken' },
-        { id: 't2', clientId: BUNDLE, tokenEncrypted: encryptAppleToken('r2', MASTER_KEY) },
+        { id: 't2', clientId: BUNDLE, tokenEncrypted: encryptAppleToken('r2', RING) },
       ]);
       h.client.revoke.mockRejectedValueOnce(new Error('network'));
 
@@ -354,7 +365,7 @@ describe('AppleSignInService', () => {
     });
 
     it('does nothing for a user without Apple', async () => {
-      const h = harness({ TWO_FACTOR_ENCRYPTION_KEY: undefined });
+      const h = harness({ TWO_FACTOR_ENCRYPTION_KEYS: undefined });
       expect(await h.service.revokeForUser('u')).toEqual({
         revoked: 0,
         failed: 0,
