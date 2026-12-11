@@ -14,6 +14,7 @@ import {
   createMigration,
   nextStamp,
   normalizeName,
+  parseNameStatus,
   stampOf,
 } from './migrations.mjs';
 
@@ -92,6 +93,34 @@ describe('checkMigrations', () => {
     const [problem] = check(base, [...base, '20261211220000_push_devices']);
     assert.match(problem ?? '', /name is shared with 20261211140000_push_devices/);
     assert.match(problem ?? '', /_push_devices_2$/);
+  });
+
+  it('suggests a name suffix that no other migration uses', () => {
+    const head = [...base, '20261211150000_push_devices_2', '20261211220000_push_devices'];
+    const problems = check(base, head);
+    assert.match(problems.at(-1) ?? '', /_push_devices_3$/);
+  });
+
+  it('rejects edits, deletions and renames inside a folder already on the base', () => {
+    const problems = checkMigrations({
+      base,
+      head: base,
+      hasSql: () => true,
+      now: NOW,
+      changed: parseNameStatus(
+        [
+          `M\t${MIGRATIONS_DIR}/20261210090000_a/migration.sql`,
+          `D\t${MIGRATIONS_DIR}/20261210090000_b/migration.sql`,
+          `R100\t${MIGRATIONS_DIR}/20261211140000_push_devices/migration.sql\t${MIGRATIONS_DIR}/20261211220000_push_devices/migration.sql`,
+          `M\t${MIGRATIONS_DIR}/migration_lock.toml`,
+          `A\t${MIGRATIONS_DIR}/20261211220500_new/migration.sql`,
+        ].join('\n'),
+      ),
+    });
+    assert.equal(problems.length, 3);
+    assert.match(problems[0] ?? '', /^20261210090000_a: this change modifies migration\.sql/);
+    assert.match(problems[1] ?? '', /^20261210090000_b: this change deletes migration\.sql/);
+    assert.match(problems[2] ?? '', /^20261211140000_push_devices: this change renames/);
   });
 
   it('rejects a stamp from the future', () => {
@@ -198,6 +227,54 @@ describe('CLI', () => {
     assert.match(run.stderr, /::error title=Migration name::20261115000000_older/);
     assert.match(run.stderr, /git mv apps\/api\/prisma\/migrations\/20261115000000_older /);
     assert.match(run.stderr, /pnpm db:new/);
+  });
+
+  it('check passes a change that touches no migration', () => {
+    const dir = repo(['20261112211458_init']);
+    writeFileSync(join(dir, 'README.md'), 'x\n');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-qm', 'docs']);
+    const run = cli(dir, ['check', 'HEAD^1', 'HEAD']);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /Migrations OK/);
+  });
+
+  for (const [label, change] of /** @type {const} */ ([
+    ['edits', 'modifies'],
+    ['deletes', 'deletes'],
+    ['renames', 'renames'],
+  ])) {
+    it(`check fails a change that ${label} a migration already on the base`, () => {
+      const dir = repo(['20261112211458_init', '20261113000000_next']);
+      const folder = join(dir, MIGRATIONS_DIR, '20261113000000_next');
+      if (label === 'edits') writeFileSync(join(folder, 'migration.sql'), 'SELECT 2;\n');
+      if (label === 'deletes') rmSync(folder, { recursive: true });
+      if (label === 'renames')
+        git(dir, ['mv', folder, join(dir, MIGRATIONS_DIR, '20261114000000_next')]);
+      git(dir, ['add', '-A']);
+      git(dir, ['commit', '-qm', label]);
+      const run = cli(dir, ['check', 'HEAD^1']);
+      assert.equal(run.status, 1);
+      assert.match(
+        run.stderr,
+        new RegExp(`20261113000000_next: this change ${change} migration\\.sql`),
+      );
+    });
+  }
+
+  it('check does not blame a branch behind the base for its newer migrations', () => {
+    const dir = repo(['20261112211458_init']);
+    git(dir, ['switch', '-qc', 'feature']);
+    writeFileSync(join(dir, 'README.md'), 'x\n');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-qm', 'feature work']);
+    git(dir, ['switch', '-q', 'main']);
+    add(dir, '20261113000000_on_main');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-qm', 'main moves on']);
+    git(dir, ['switch', '-q', 'feature']);
+    const run = cli(dir, ['check', 'main']);
+    assert.equal(run.status, 0, run.stderr);
   });
 
   it('check fails a new folder that has no migration.sql', () => {

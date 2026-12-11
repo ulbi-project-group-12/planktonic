@@ -135,7 +135,11 @@ another one, has a stamp from the future, or has no `migration.sql`. That happen
 with a migration merged first: the error prints the `git mv` that gives the folder a fresh stamp.
 Run it, commit and push; the SQL does not change. If you had applied the old name to your local
 database, `pnpm --filter @app/api exec prisma migrate reset` rebuilds it. Locally,
-`pnpm check:migrations` runs the same check against `origin/main`.
+`pnpm check:migrations` fetches `origin/main` and runs the same check against it.
+
+Migrations already on `main` are frozen: the check also fails a PR that edits, deletes or renames
+anything inside one of their folders (only `migration_lock.toml` may change). Put the change in a
+new migration instead.
 
 ## Dependencies
 

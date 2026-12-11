@@ -13,6 +13,10 @@
 //       - does not sort strictly after the newest folder in <base>,
 //       - shares its stamp or its name with another folder,
 //       - carries a stamp from the future.
+//     It also fails when <head> modifies, deletes or renames anything inside a migration folder
+//     that <base> already has (Prisma has applied it; its checksum must not change). The diff is
+//     taken from the merge base of <base> and <head>, so a branch behind main is not blamed for
+//     main's newer migrations. migration_lock.toml may change.
 //     CI (the lint job) runs it with HEAD^1 HEAD: a pull request's merge commit, a merge queue
 //     entry or a push to main, each against the commit it lands on. Locally:
 //     `pnpm check:migrations` (against origin/main). Each failure prints the rename command.
@@ -76,12 +80,56 @@ export function normalizeName(raw) {
 }
 
 /**
- * Judges the folders `head` adds over `base`.
- * @param {{ base: string[], head: string[], hasSql: (folder: string) => boolean, now: Date }} input
+ * One line of `git diff --name-status`: the status letter and the path it is about (for a rename
+ * or copy, the old path).
+ * @typedef {{ status: string, path: string }} Change
+ */
+
+/**
+ * Parses `git diff --name-status` output.
+ * @param {string} output
+ * @returns {Change[]}
+ */
+export function parseNameStatus(output) {
+  return output
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [status = '', path = ''] = line.split('\t');
+      return { status: status.charAt(0), path };
+    });
+}
+
+/**
+ * Judges the folders `head` adds over `base`, and the changes to folders `base` already has.
+ * @param {{ base: string[], head: string[], hasSql: (folder: string) => boolean, now: Date,
+ *   changed?: Change[] }} input
  * @returns {string[]} one message per problem; empty when all is well
  */
-export function checkMigrations({ base, head, hasSql, now }) {
+export function checkMigrations({ base, head, hasSql, now, changed = [] }) {
   const baseSet = new Set(base);
+  /** @type {string[]} */
+  const problems = [];
+  const verbs = /** @type {Record<string, string>} */ ({
+    M: 'modifies',
+    D: 'deletes',
+    R: 'renames',
+    T: 'changes the type of',
+    A: 'adds',
+  });
+  for (const { status, path } of changed) {
+    const rel = path.startsWith(`${MIGRATIONS_DIR}/`)
+      ? path.slice(MIGRATIONS_DIR.length + 1)
+      : path;
+    const [folder, ...rest] = rel.split('/');
+    if (!folder || rest.length === 0 || !baseSet.has(folder)) continue;
+    problems.push(
+      `${folder}: this change ${verbs[status] ?? 'changes'} ${rest.join('/')} in a migration ` +
+        'that is already on main, and Prisma has applied it. Restore it ' +
+        `(git checkout <base> -- ${MIGRATIONS_DIR}/${folder}) and put the change in a new ` +
+        'migration: pnpm db:new <name>',
+    );
+  }
   const added = head.filter((f) => !baseSet.has(f)).sort();
   const newestBase =
     base
@@ -98,8 +146,15 @@ export function checkMigrations({ base, head, hasSql, now }) {
     return target;
   };
 
-  /** @type {string[]} */
-  const problems = [];
+  // Every migration name in head, plus the ones suggested below, so no suggestion collides.
+  const usedNames = new Set(head.map((f) => FOLDER_RE.exec(f)?.[2]).filter(Boolean));
+  /** @param {string} name */
+  const uniqueName = (name) => {
+    let n = 2;
+    while (usedNames.has(`${name}_${n}`)) n += 1;
+    usedNames.add(`${name}_${n}`);
+    return `${name}_${n}`;
+  };
   for (const folder of added) {
     const match = FOLDER_RE.exec(folder);
     if (!match) {
@@ -124,7 +179,7 @@ export function checkMigrations({ base, head, hasSql, now }) {
     const sameName = head.filter((f) => f !== folder && FOLDER_RE.exec(f)?.[2] === name);
     if (sameName.length > 0) why.push(`its name is shared with ${sameName.join(', ')}`);
     if (why.length > 0) {
-      const target = sameName.length > 0 ? `${name}_2` : name;
+      const target = sameName.length > 0 ? uniqueName(name) : name;
       problems.push(
         `${folder}: ${why.join('; ')}. Rename it with a stamp from now` +
           `${sameName.length > 0 ? ' and a unique name' : ''}:\n` +
@@ -179,7 +234,12 @@ function main(argv, root) {
   if (command === 'check' && rest.length >= 1 && rest.length <= 2) {
     const [base, head = 'HEAD'] = rest;
     const headFolders = foldersAt(root, head);
+    const forkPoint = git(root, ['merge-base', base, head]).trim();
+    const changed = parseNameStatus(
+      git(root, ['diff', '--name-status', '-M', forkPoint, head, '--', MIGRATIONS_DIR]),
+    );
     const problems = checkMigrations({
+      changed,
       base: foldersAt(root, base),
       head: headFolders,
       hasSql: (folder) =>
