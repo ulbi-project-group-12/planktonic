@@ -93,8 +93,10 @@ export class RealtimeGateway implements OnGatewayInit {
       // Per-user limits on client events (UL-417), before any handler sees them.
       socket.use(socketRateLimit(this.limits, socket.data.userId));
       this.countConnection(socket);
-      this.trackPresence(socket);
+      // The re-check first: it sends its query before presence does any work (UL-237), so it
+      // reads the session as soon after the handshake as it can.
       void this.confirm(socket);
+      this.trackPresence(socket);
     });
     // The heartbeat refreshes this replica's own sockets only; the others refresh theirs.
     this.presence.startHeartbeat(() => server.of('/').sockets.values());

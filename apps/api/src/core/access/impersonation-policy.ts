@@ -33,6 +33,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/direct-messages',
   'GET /api/workspaces/{slug}/group-conversations',
   'GET /api/workspaces/{slug}/members',
+  'GET /api/workspaces/{slug}/presence',
   'GET /api/workspaces/{slug}/projects',
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
