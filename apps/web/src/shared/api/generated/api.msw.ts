@@ -290,6 +290,12 @@ import type {
   MessagesDelete400,
   MessagesDelete403,
   MessagesDelete404,
+  MessagesForward201,
+  MessagesForward400,
+  MessagesForward403,
+  MessagesForward404,
+  MessagesForward409,
+  MessagesForwardBody,
   MessagesList200,
   MessagesList400,
   MessagesList404,
@@ -4969,6 +4975,15 @@ export const getMessagesCreateResponseMock = (
     })),
     undefined,
   ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -4993,6 +5008,15 @@ export const getMessagesCreateResponseMock201 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -5130,6 +5154,15 @@ export const getMessagesListResponseMock = (
         })),
         undefined,
       ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        },
+        undefined,
+      ]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -5166,6 +5199,15 @@ export const getMessagesListResponseMock200 = (
           title: faker.string.alpha({ length: { min: 10, max: 20 } }),
           status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
         })),
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        },
         undefined,
       ]),
     }),
@@ -5223,6 +5265,166 @@ export const getMessagesListResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getMessagesForwardResponseMock = (
+  overrideResponse: Partial<Extract<MessagesForward201, object>> = {},
+): MessagesForward201 => ({
+  id: faker.string.uuid(),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock201 = (
+  overrideResponse: Partial<Extract<MessagesForward201, object>> = {},
+): MessagesForward201 => ({
+  id: faker.string.uuid(),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock400 = (
+  overrideResponse: Partial<Extract<MessagesForward400, object>> = {},
+): MessagesForward400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock403 = (
+  overrideResponse: Partial<Extract<MessagesForward403, object>> = {},
+): MessagesForward403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock404 = (
+  overrideResponse: Partial<Extract<MessagesForward404, object>> = {},
+): MessagesForward404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock409 = (
+  overrideResponse: Partial<Extract<MessagesForward409, object>> = {},
+): MessagesForward409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getMessagesUpdateResponseMock = (
   overrideResponse: Partial<Extract<MessagesUpdate200, object>> = {},
 ): MessagesUpdate200 => ({
@@ -5244,6 +5446,15 @@ export const getMessagesUpdateResponseMock = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -5270,6 +5481,15 @@ export const getMessagesUpdateResponseMock200 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -5388,6 +5608,15 @@ export const getMessagesDeleteResponseMock = (
     })),
     undefined,
   ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -5412,6 +5641,15 @@ export const getMessagesDeleteResponseMock200 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -15230,6 +15468,186 @@ export const getMessagesListMockHandler404 = (
   );
 };
 
+export const getMessagesForwardMockHandler = (
+  overrideResponse?:
+    | MessagesForward201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward201> | MessagesForward201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler201 = (
+  overrideResponse?:
+    | MessagesForward201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward201> | MessagesForward201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler400 = (
+  overrideResponse?:
+    | MessagesForward400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward400> | MessagesForward400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler403 = (
+  overrideResponse?:
+    | MessagesForward403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward403> | MessagesForward403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler404 = (
+  overrideResponse?:
+    | MessagesForward404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward404> | MessagesForward404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler409 = (
+  overrideResponse?:
+    | MessagesForward409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward409> | MessagesForward409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getMessagesUpdateMockHandler = (
   overrideResponse?:
     | MessagesUpdate200
@@ -19070,6 +19488,7 @@ export const getApiMock = () => [
   getHealthReadyMockHandler(),
   getMessagesCreateMockHandler(),
   getMessagesListMockHandler(),
+  getMessagesForwardMockHandler(),
   getMessagesUpdateMockHandler(),
   getMessagesDeleteMockHandler(),
   getTaskCreateMockHandler(),
