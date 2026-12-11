@@ -24,6 +24,7 @@ import {
   MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
+  type ThreadSummary,
   TASK_CREATED_EVENT,
   TASK_UPDATED_EVENT,
   TaskCreatedEvent,
@@ -1135,6 +1136,46 @@ export interface EditMessageCallbacks {
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
+/** The server's copy of a message, with the history-only fields of the cached one it replaces. */
+function keepReadOnlyFields(cached: MessageResponse, message: MessageResponse): MessageResponse {
+  let next = message;
+  if (next.tasks === undefined && cached.tasks !== undefined) {
+    next = { ...next, tasks: cached.tasks };
+  }
+  if (next.thread === undefined && cached.thread !== undefined) {
+    next = { ...next, thread: cached.thread };
+  }
+  return next;
+}
+
+/**
+ * Puts a root's thread summary from a `thread:reply:new` event (UL-245) on its cached copy in the
+ * feed, whichever page holds it, so the thread line under it counts the reply without a refetch.
+ * Summaries of concurrent replies can arrive out of order and `replyCount` never goes down, so a
+ * cached summary with a greater count is kept. A root that is not loaded is left alone: it comes
+ * with its summary when its page is read.
+ */
+export function applyThreadSummary(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  thread: ThreadSummary,
+): void {
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (data) => {
+    if (!data) return data;
+    const pages = data.pages.map((page) => {
+      const cached = page.messages.find((item) => item.id === rootId);
+      if (cached === undefined) return page;
+      if (cached.thread !== undefined && cached.thread.replyCount > thread.replyCount) return page;
+      return {
+        ...page,
+        messages: page.messages.map((item) => (item.id === rootId ? { ...item, thread } : item)),
+      };
+    });
+    return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+  });
+}
+
 /**
  * Replaces cached messages with the server's copies of them, in whichever page holds each one. A
  * cached copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. A message
@@ -1153,10 +1194,9 @@ function applyMessageChanges(
       if (message === undefined || message === item || isStaleCopy(item, message)) return item;
       // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
       // wholesale replacement would drop the plaques on every edit or delete. The cached list
-      // survives the replacement; a stale one is re-read with the next history page anyway.
-      return message.tasks === undefined && item.tasks !== undefined
-        ? { ...message, tasks: item.tasks }
-        : message;
+      // survives the replacement; a stale one is re-read with the next history page anyway. The
+      // thread summary (UL-242) is the same: an edit or delete of a root must keep its thread line.
+      return keepReadOnlyFields(item, message);
     });
     return rows.some((row, index) => row !== page.messages[index])
       ? { ...page, messages: rows }

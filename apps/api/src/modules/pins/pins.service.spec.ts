@@ -41,6 +41,10 @@ const pinRow: PinRow = {
     forwardedChannelId: null,
     forwardedBody: null,
     forwardedCreatedAt: null,
+    parentId: null,
+    threadSeq: null,
+    replyCount: 0,
+    lastReplyAt: null,
   },
 };
 
