@@ -42,6 +42,18 @@ describe('bullmq_queue_jobs', () => {
     expect(queue.getJobCounts).toHaveBeenCalledWith('waiting', 'active', 'failed', 'delayed');
   });
 
+  it('looks the queues up at scrape time, not while Nest builds the module', async () => {
+    // ModuleRef.get answers null for a provider Nest has not created yet (the worker's module
+    // under construction); the queue exists by the time anyone scrapes.
+    const queue = { getJobCounts: vi.fn(() => Promise.resolve({ waiting: 1 })) };
+    const get = vi.fn((): typeof queue | null => null);
+    const metrics = new MetricsService();
+    new QueueMetrics(metrics, { get } as unknown as ModuleRef);
+    get.mockImplementation(() => queue);
+
+    expect((await series(metrics))[0]).toMatchObject({ value: 1 });
+  });
+
   it('follows the queue between scrapes', async () => {
     let waiting = 0;
     const { metrics } = setup(() => Promise.resolve({ waiting }));

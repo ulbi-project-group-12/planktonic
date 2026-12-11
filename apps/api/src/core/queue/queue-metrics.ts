@@ -28,10 +28,13 @@ export class QueueMetrics {
   private readonly logger = new Logger(QueueMetrics.name);
 
   constructor(metrics: MetricsService, moduleRef: ModuleRef) {
-    const queues = Object.values(QUEUES).map((name) => ({
-      name,
-      queue: moduleRef.get<Queue>(getQueueToken(name), { strict: false }),
-    }));
+    // Looked up on every scrape, not here: while Nest is still building the module the queue
+    // providers may not exist yet, and `get` hands back null for them.
+    const queues = (): { name: QueueName; queue: Queue }[] =>
+      Object.values(QUEUES).map((name) => ({
+        name,
+        queue: moduleRef.get<Queue>(getQueueToken(name), { strict: false }),
+      }));
     const logger = this.logger;
 
     new Gauge({
@@ -43,15 +46,16 @@ export class QueueMetrics {
         this.reset();
         let timer: NodeJS.Timeout | undefined;
         try {
+          const current = queues();
           const counts = await Promise.race([
-            Promise.all(queues.map(({ queue }) => queue.getJobCounts(...QUEUE_JOB_STATES))),
+            Promise.all(current.map(({ queue }) => queue.getJobCounts(...QUEUE_JOB_STATES))),
             new Promise<never>((_, reject) => {
               timer = setTimeout(() => {
                 reject(new Error(`Redis did not answer in ${String(QUEUE_METRICS_TIMEOUT_MS)} ms`));
               }, QUEUE_METRICS_TIMEOUT_MS);
             }),
           ]);
-          queues.forEach(({ name }, index) => {
+          current.forEach(({ name }, index) => {
             setCounts(this, name, counts[index] ?? {});
           });
         } catch (error) {
