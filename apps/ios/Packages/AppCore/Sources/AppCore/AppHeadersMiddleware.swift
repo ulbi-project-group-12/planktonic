@@ -40,7 +40,17 @@ public struct AppHeadersMiddleware: ClientMiddleware {
         let (response, responseBody) = try await next(request, body, baseURL)
         guard response.status.code == 426, let responseBody else { return (response, responseBody) }
 
-        let data = try await Data(collecting: responseBody, upTo: Self.maxUpdateBodyBytes)
+        // A body too big to be a refusal is not one: the 426 still reaches the caller, never an
+        // error. When its length is known up front it is passed on unread.
+        if case .known(let length) = responseBody.length, length > Self.maxUpdateBodyBytes {
+            return (response, responseBody)
+        }
+        var data = Data()
+        for try await chunk in responseBody {
+            data.append(contentsOf: chunk)
+            // Only partly read, so it cannot be handed on whole: the caller gets the status alone.
+            if data.count > Self.maxUpdateBodyBytes { return (response, nil) }
+        }
         if let requirement = Self.requirement(from: data) {
             await onUpdateRequired(requirement)
         }

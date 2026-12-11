@@ -7,13 +7,13 @@ behind sign-in arrive with the later phase A tickets.
 
 ## Layout
 
-| Path                 | What                                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------- |
-| `App/`               | the app target: SwiftUI screens, `Assets.xcassets`, `Localizable.xcstrings`, `Info.plist` |
-| `Packages/AppCore`   | logic without a screen: environments, app version, the update gate, request headers       |
-| `Packages/APIClient` | the generated API client (below)                                                          |
-| `Config/*.xcconfig`  | build settings per environment                                                            |
-| `project.yml`        | the XcodeGen definition                                                                   |
+| Path                 | What                                                                                                                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `App/`               | the app target: SwiftUI screens, `Assets.xcassets`, `Localizable.xcstrings`, `Info.plist` (Staging, Release) and `Info-Dev.plist` (Debug: plus the ATS exception for the local api, `scripts/check-ats.sh`) |
+| `Packages/AppCore`   | logic without a screen: environments, app version, the update gate, request headers                                                                                                                         |
+| `Packages/APIClient` | the generated API client (below)                                                                                                                                                                            |
+| `Config/*.xcconfig`  | build settings per environment                                                                                                                                                                              |
+| `project.yml`        | the XcodeGen definition                                                                                                                                                                                     |
 
 Logic goes into `AppCore`, where `make test` runs it on the Mac without a simulator.
 

@@ -39,14 +39,15 @@ targets:
     type: application
     platform: iOS
     sources:
-      - App
+      - path: App
+        # The Info.plist files are build settings, never resources (INFOPLIST_FILE, Config/*.xcconfig).
+        excludes:
+          - 'Info*.plist'
     dependencies:
       - package: AppCore
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        # Merged into the generated one: the environment keys and the localizations.
-        INFOPLIST_FILE: App/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: $(APP_DISPLAY_NAME)
