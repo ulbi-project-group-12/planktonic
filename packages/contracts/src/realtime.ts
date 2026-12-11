@@ -374,6 +374,31 @@ export interface ServerToClientEvents {
 }
 
 /**
+ * The payload schema of every server → client event (UL-259). A process that has no sockets (the
+ * worker) sends events to the api replicas over Redis; each replica parses the payload with the
+ * schema of its event before emitting, so only an event named here, in its contract shape, ever
+ * reaches a socket. A new event goes into {@link ServerToClientEvents} and here; the `satisfies`
+ * fails the build if one is missing or its schema does not match.
+ */
+export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
+  [MESSAGE_NEW_EVENT]: MessageNewEvent,
+  [MESSAGE_UPDATED_EVENT]: MessageUpdatedEvent,
+  [MESSAGE_DELETED_EVENT]: MessageDeletedEvent,
+  [CHANNEL_REMOVED_EVENT]: ChannelRemovedEvent,
+  [DIRECT_MESSAGES_CHANGED_EVENT]: DirectMessagesChangedEvent,
+  [CHANNEL_CHANGED_EVENT]: ChannelChangedEvent,
+  [CHANNEL_UPDATED_EVENT]: ChannelUpdatedEvent,
+  [READ_UPDATED_EVENT]: ReadUpdatedEvent,
+  [MENTION_NEW_EVENT]: MentionNewEvent,
+  [TASK_CREATED_EVENT]: TaskCreatedEvent,
+  [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [TYPING_EVENT]: TypingEvent,
+  [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
+} as const satisfies {
+  [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
+};
+
+/**
  * Client → server events: transient signals only, never data that is stored (that goes over
  * REST). The payload is `unknown` on the server, which validates it with the schema.
  */

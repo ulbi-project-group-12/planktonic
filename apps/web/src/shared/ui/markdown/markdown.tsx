@@ -1,5 +1,6 @@
-import { useId } from 'react';
-import type { ReactNode } from 'react';
+import NextLink from 'next/link';
+import { useId, useMemo } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import type { Components } from 'react-markdown';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -10,6 +11,28 @@ import { remarkLinkedImages } from './remark-linked-images';
 import { Mention } from './mention';
 import { prepareMentionSource, remarkMentions } from './remark-mentions';
 import { remarkSoftBreaks } from './remark-soft-breaks';
+import {
+  isTaskKey,
+  remarkTaskMentions,
+  TASK_KEY_ATTRIBUTE,
+  TASK_KEY_PROPERTY,
+  type TaskMentionOptions,
+} from './remark-task-mentions';
+
+/** A task key found in the text, with the card address the caller gave for it. */
+interface TaskMention {
+  taskKey: string;
+  href: string;
+  children: ReactNode;
+}
+
+interface TaskMentions extends TaskMentionOptions {
+  /**
+   * Draws a mention instead of the plain link: the extension point for a mention that shows
+   * the task status (UL-291). It must keep `href` as the link target.
+   */
+  render?: (mention: TaskMention) => ReactNode;
+}
 
 interface MarkdownProps {
   content: string;
@@ -18,6 +41,8 @@ interface MarkdownProps {
   softBreaks?: boolean;
   /** `<@userId>` and `<!here>` render as mentions (chat messages, UL-253); off for documents. */
   mentions?: boolean;
+  /** Turns keys of the channel's project (`WEB-123`) into links to the task card (UL-290). */
+  taskMentions?: TaskMentions;
 }
 
 // Same colors as the Link atom: the base brand color gives only 3.78:1 on the dark background.
@@ -25,6 +50,56 @@ const linkClassName =
   'text-brand-primary underline break-all hover:opacity-80 dark:text-brand-text';
 
 const headingClassName = 'mt-3 mb-1 font-bold break-words first:mt-0 last:mb-0';
+
+/** A path on this site, not a protocol-relative `//host` or `/\\host` that leaves it. */
+function isSitePath(href: string): boolean {
+  return href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/\\');
+}
+
+function DefaultTaskMention({ taskKey, href, children }: TaskMention) {
+  return (
+    <NextLink href={href} data-task-key={taskKey} className={linkClassName}>
+      {children}
+    </NextLink>
+  );
+}
+
+type AnchorProps = ComponentProps<'a'> & { [TASK_KEY_ATTRIBUTE]?: unknown };
+
+/**
+ * Links. A task mention is told apart by the `data-task-key` marker that only the mention
+ * plugin sets (Markdown has no syntax for attributes, and raw HTML is dropped); it opens in
+ * the same tab, and only if the sanitizer left it a key-shaped marker and a path on this site.
+ */
+function linkComponent(renderTaskMention: (mention: TaskMention) => ReactNode) {
+  return function MarkdownLink({
+    href,
+    id,
+    'aria-label': ariaLabel,
+    'aria-describedby': ariaDescribedBy,
+    [TASK_KEY_ATTRIBUTE]: taskKey,
+    children,
+  }: AnchorProps) {
+    // The sanitizer drops a URL with a scheme outside the allow-list; what is left is not a link.
+    if (!href) return <span>{children}</span>;
+    if (typeof taskKey === 'string' && isTaskKey(taskKey) && isSitePath(href)) {
+      return renderTaskMention({ taskKey, href, children });
+    }
+    if (!href.startsWith('#')) return <ExternalLink href={href}>{children}</ExternalLink>;
+    return (
+      // Footnote references and back-links: they find each other by `id`.
+      <a
+        id={id}
+        href={href}
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        className={linkClassName}
+      >
+        {children}
+      </a>
+    );
+  };
+}
 
 /** A link that leaves the page: always a new tab, never a handle on our window. */
 function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
@@ -36,6 +111,7 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
 }
 
 const markdownComponents: Components = {
+  a: linkComponent(DefaultTaskMention),
   p: ({ children }) => <p className="mb-2 last:mb-0 break-words">{children}</p>,
   h1: ({ children }) => <h1 className={cn(headingClassName, 'text-body-l')}>{children}</h1>,
   h2: ({ id, className, children }) => (
@@ -99,23 +175,6 @@ const markdownComponents: Components = {
       {children}
     </td>
   ),
-  a: ({ href, id, 'aria-label': ariaLabel, 'aria-describedby': ariaDescribedBy, children }) => {
-    // The sanitizer drops a URL with a scheme outside the allow-list; what is left is not a link.
-    if (!href) return <span>{children}</span>;
-    if (!href.startsWith('#')) return <ExternalLink href={href}>{children}</ExternalLink>;
-    return (
-      // Footnote references and back-links: they find each other by `id`.
-      <a
-        id={id}
-        href={href}
-        aria-label={ariaLabel}
-        aria-describedby={ariaDescribedBy}
-        className={linkClassName}
-      >
-        {children}
-      </a>
-    );
-  },
   // Remote images are not loaded: the request would tell a third-party server who read the
   // message and when. The image stays reachable as an ordinary link.
   img: ({ src, alt }) => {
@@ -150,9 +209,28 @@ const markdownComponents: Components = {
   ),
 };
 
-function Markdown({ content, className, softBreaks = false, mentions = false }: MarkdownProps) {
+/** A `[plugin, options]` pair as `PluggableList` takes it. */
+function taskMentionsPlugin(options: TaskMentions): [typeof remarkTaskMentions, TaskMentions] {
+  return [remarkTaskMentions, options];
+}
+
+function Markdown({
+  content,
+  className,
+  softBreaks = false,
+  mentions = false,
+  taskMentions,
+}: MarkdownProps) {
   // Footnote ids must be unique on a page that shows many messages, each with its own `[^1]`.
   const idPrefix = `${useId()}-`;
+  const renderTaskMention = taskMentions?.render;
+  const components = useMemo<Components>(
+    () =>
+      renderTaskMention
+        ? { ...markdownComponents, a: linkComponent(renderTaskMention) }
+        : markdownComponents,
+    [renderTaskMention],
+  );
 
   return (
     <div data-slot="markdown" className={cn('min-w-0 text-body-s leading-5', className)}>
@@ -164,6 +242,8 @@ function Markdown({ content, className, softBreaks = false, mentions = false }: 
           // After the depth limit, which prints over-deep subtrees back as source and knows no
           // mention nodes.
           ...(mentions ? [remarkMentions] : []),
+          // After the depth limit: it cuts by source offsets, and mention links have none.
+          ...(taskMentions ? [taskMentionsPlugin(taskMentions)] : []),
           // After the depth limit: it turns over-deep subtrees back into source text, newlines
           // included, which would drop break nodes made earlier.
           ...(softBreaks ? [remarkSoftBreaks] : []),
@@ -179,6 +259,8 @@ function Markdown({ content, className, softBreaks = false, mentions = false }: 
               protocols: { ...defaultSchema.protocols, href: ['http', 'https', 'mailto'] },
               attributes: {
                 ...defaultSchema.attributes,
+                // The task-mention marker on links, and nothing more.
+                a: [...(defaultSchema.attributes?.a ?? []), TASK_KEY_PROPERTY],
                 span: [
                   ...(defaultSchema.attributes?.span ?? []),
                   ['dataMention', 'user', 'here'],
@@ -192,7 +274,7 @@ function Markdown({ content, className, softBreaks = false, mentions = false }: 
         urlTransform={(url) =>
           url.startsWith('#') ? `#${idPrefix}${url.slice(1)}` : defaultUrlTransform(url)
         }
-        components={markdownComponents}
+        components={components}
       >
         {mentions ? prepareMentionSource(content) : content}
       </ReactMarkdown>
@@ -200,4 +282,4 @@ function Markdown({ content, className, softBreaks = false, mentions = false }: 
   );
 }
 
-export { Markdown, type MarkdownProps };
+export { Markdown, type MarkdownProps, type TaskMention, type TaskMentions };

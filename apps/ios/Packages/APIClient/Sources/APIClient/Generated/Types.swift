@@ -228,6 +228,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/delete(Messages_delete)`.
     func messagesDelete(_ input: Operations.MessagesDelete.Input) async throws -> Operations.MessagesDelete.Output
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    func messagesForward(_ input: Operations.MessagesForward.Input) async throws -> Operations.MessagesForward.Output
     /// Mark a channel read up to a seq
     ///
     /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
@@ -428,6 +431,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/tasks`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/post(Task_create)`.
     func taskCreate(_ input: Operations.TaskCreate.Input) async throws -> Operations.TaskCreate.Output
+    /// Key, title and status of the tasks among the given keys (task mentions)
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/mentions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/mentions/get(Task_mentions)`.
+    func taskMentions(_ input: Operations.TaskMentions.Input) async throws -> Operations.TaskMentions.Output
     /// Get a task by its project key
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
@@ -904,6 +912,19 @@ extension APIProtocol {
         try await messagesDelete(Operations.MessagesDelete.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    public func messagesForward(
+        path: Operations.MessagesForward.Input.Path,
+        headers: Operations.MessagesForward.Input.Headers = .init(),
+        body: Operations.MessagesForward.Input.Body
+    ) async throws -> Operations.MessagesForward.Output {
+        try await messagesForward(Operations.MessagesForward.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// Mark a channel read up to a seq
@@ -1424,6 +1445,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Key, title and status of the tasks among the given keys (task mentions)
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/mentions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/mentions/get(Task_mentions)`.
+    public func taskMentions(
+        path: Operations.TaskMentions.Input.Path,
+        query: Operations.TaskMentions.Input.Query,
+        headers: Operations.TaskMentions.Input.Headers = .init()
+    ) async throws -> Operations.TaskMentions.Output {
+        try await taskMentions(Operations.TaskMentions.Input(
+            path: path,
+            query: query,
+            headers: headers
         ))
     }
     /// Get a task by its project key

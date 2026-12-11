@@ -130,6 +130,20 @@ describe('scrubText', () => {
   it('bounds a long message', () => {
     expect(scrubText('x'.repeat(1000))).toHaveLength(301);
   });
+
+  // UL-312: an env file may carry the GitHub App key on one line with `\n` escapes.
+  it.each([
+    [
+      'one line with escapes',
+      '-----BEGIN RSA PRIVATE KEY-----\\nMIIEunit5e18body\\n-----END RSA PRIVATE KEY-----',
+    ],
+    ['PKCS#8', '-----BEGIN PRIVATE KEY-----\\nMIIEunit5e18body\\n-----END PRIVATE KEY-----'],
+    ['cut off', '-----BEGIN RSA PRIVATE KEY-----\\nMIIEunit5e18body'],
+  ])('removes a PEM private key (%s)', (_label, key) => {
+    const scrubbed = scrubText(`bad key ${key} after`);
+    expect(scrubbed).not.toContain('MIIEunit5e18body');
+    expect(scrubbed).toContain('bad key [redacted]');
+  });
 });
 
 it('drops every breadcrumb', () => {
