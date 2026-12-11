@@ -51,6 +51,16 @@
         }
       }
     },
+    "An account with this email already exists, but the address isn’t confirmed. Sign in with an email link — that confirms it — and use GitHub afterwards.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт с такой почтой уже есть, но адрес не подтверждён. Сначала войдите по ссылке из письма — это подтвердит адрес — а затем используйте GitHub."
+          }
+        }
+      }
+    },
     "Appearance": {
       "localizations": {
         "ru": {
@@ -191,6 +201,16 @@
         }
       }
     },
+    "Continue with GitHub": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти через GitHub"
+          }
+        }
+      }
+    },
     "Create": {
       "localizations": {
         "ru": {
@@ -327,6 +347,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Окружение"
+          }
+        }
+      }
+    },
+    "GitHub didn’t answer or refused the sign-in. Try again in a moment.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub не ответил или отклонил вход. Попробуйте ещё раз через минуту."
+          }
+        }
+      }
+    },
+    "GitHub didn’t provide a verified email address that can receive mail. Make one of your verified addresses visible or add one in the GitHub settings, then try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub не предоставил подтверждённый адрес, на который можно получать письма. Сделайте один из подтверждённых адресов видимым или добавьте его в настройках GitHub, затем попробуйте снова."
+          }
+        }
+      }
+    },
+    "GitHub sign-in was cancelled.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход через GitHub был отменён."
           }
         }
       }
@@ -752,6 +802,16 @@
         }
       }
     },
+    "Signing in with GitHub isn’t available on this server right now.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход через GitHub сейчас недоступен на этом сервере."
+          }
+        }
+      }
+    },
     "Signing in…": {
       "localizations": {
         "ru": {
@@ -812,6 +872,16 @@
         }
       }
     },
+    "The email addresses of this GitHub account belong to more than one account here, so we can’t tell which one to sign in to. Sign in another way and link GitHub in the settings.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адреса этого аккаунта GitHub принадлежат нескольким аккаунтам здесь, поэтому непонятно, в какой из них войти. Войдите другим способом и привяжите GitHub в настройках."
+          }
+        }
+      }
+    },
     "The password is too short.": {
       "localizations": {
         "ru": {
@@ -842,6 +912,16 @@
         }
       }
     },
+    "The sign-in was interrupted or has expired. Start it again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход был прерван или истёк. Начните его заново."
+          }
+        }
+      }
+    },
     "The update will be available in the App Store soon.": {
       "localizations": {
         "ru": {
@@ -858,6 +938,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Тема"
+          }
+        }
+      }
+    },
+    "This GitHub account is already linked to another user.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт GitHub уже привязан к другому пользователю."
+          }
+        }
+      }
+    },
+    "This GitHub account was unlinked. Link it again explicitly in the settings if you want to use it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт GitHub был отвязан. Если хотите использовать его, привяжите заново в настройках."
+          }
+        }
+      }
+    },
+    "This account is deactivated.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт деактивирован."
           }
         }
       }
@@ -1258,6 +1368,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вы станете администратором."
+          }
+        }
+      }
+    },
+    "Your GitHub account’s primary email isn’t verified. Verify it in the GitHub settings, then try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Основная почта вашего GitHub-аккаунта не подтверждена. Подтвердите её в настройках GitHub и попробуйте снова."
           }
         }
       }
