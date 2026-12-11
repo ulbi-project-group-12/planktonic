@@ -7,6 +7,7 @@
 import type { TaskUpdate200Author } from './taskUpdate200Author';
 import type { TaskUpdate200SourceMessage } from './taskUpdate200SourceMessage';
 import type { TaskUpdate200Status } from './taskUpdate200Status';
+import type { TaskUpdate200Thread } from './taskUpdate200Thread';
 
 export type TaskUpdate200 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -31,4 +32,5 @@ export type TaskUpdate200 = {
   createdAt: string;
   /** @nullable */
   sourceMessage?: TaskUpdate200SourceMessage;
+  thread?: TaskUpdate200Thread;
 };
