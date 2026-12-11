@@ -15,7 +15,7 @@
 // `stand.link(app)` + `connect(app, label, { through: link })` give a client whose network the
 // test can drop and restore (support/network.ts, UL-133).
 // Teardown always goes clients → links → apps → Redis → Prisma and reports every failure together.
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createClient } from 'redis';
@@ -24,6 +24,11 @@ import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { AppModule } from '../../../src/app.module.js';
 import { configureApp } from '../../../src/app.setup.js';
 import { INSTANCE_ID } from '../../../src/core/instance/instance-id.provider.js';
+import {
+  RATE_LIMIT_POLICIES,
+  RATE_LIMIT_POLICIES_TOKEN,
+  type RateLimitPolicies,
+} from '../../../src/core/rate-limit/rate-limit.policies.js';
 import { configureRealtime } from '../../../src/core/realtime/realtime.setup.js';
 import { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { cancelWaits, describeAs, EVENT_TIMEOUT_MS } from './events.js';
@@ -45,7 +50,24 @@ export interface StandOptions {
    * false gives the plain Socket.IO adapter, so apps do not see each other's broadcasts.
    */
   realtime?: boolean;
+  /**
+   * Extra modules loaded next to AppModule, for a spec that needs a route the app does not serve
+   * yet (for example a probe behind an access rule no production route uses so far).
+   */
+  modules?: readonly Type[];
+  /**
+   * The per-user limits (UL-417) of every app. Default: the production ones. A spec that sends
+   * faster than a user may on purpose (bulk history, parallel races) passes {@link NO_RATE_LIMITS}.
+   */
+  rateLimits?: RateLimitPolicies;
 }
+
+/** Limits no test reaches: for specs whose point is not the limit. */
+const UNREACHABLE = [{ limit: 1_000_000, windowMs: 60_000 }] as const;
+export const NO_RATE_LIMITS: RateLimitPolicies = {
+  'message.send': UNREACHABLE,
+  typing: UNREACHABLE,
+};
 
 export interface StartOptions {
   realtime?: boolean;
@@ -273,11 +295,16 @@ export function useStand(options: StandOptions): Stand {
 
     async startApp(instanceId, start = {}) {
       // INSTANCE_ID is a provider, not env: ConfigModule caches one process.env for both apps.
-      const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      const moduleRef = await Test.createTestingModule({
+        imports: [AppModule, ...(options.modules ?? [])],
+      })
         .overrideProvider(INSTANCE_ID)
         .useValue(instanceId)
+        .overrideProvider(RATE_LIMIT_POLICIES_TOKEN)
+        .useValue(options.rateLimits ?? RATE_LIMIT_POLICIES)
         .compile();
-      const app = configureApp(moduleRef.createNestApplication({ logger: false }));
+      // rawBody as main.ts creates the app: the GitHub webhook signature is checked over it.
+      const app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));
       current.apps.push(app);
       instanceIds.set(app, instanceId);
       const realtime = start.realtime ?? realtimeDefault;

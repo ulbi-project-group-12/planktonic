@@ -4,6 +4,7 @@ import {
   ClientMsgId,
   CreateMessageBody,
   GetMessagesQuery,
+  aroundSplit,
   MessageResponse,
   MessageSeq,
   UpdateMessageBody,
@@ -137,6 +138,16 @@ describe('CreateMessageBody', () => {
   });
 });
 
+describe('aroundSplit', () => {
+  it.each([
+    [100, 50, 50],
+    [51, 25, 26],
+    [1, 0, 1],
+  ])('splits %i into %i before and %i from the seq on', (limit, before, after) => {
+    expect(aroundSplit(limit)).toEqual({ before, after });
+  });
+});
+
 describe('GetMessagesQuery', () => {
   it('defaults limit to 100 and leaves afterSeq out', () => {
     expect(GetMessagesQuery.parse({})).toEqual({ limit: 100 });
@@ -163,6 +174,22 @@ describe('GetMessagesQuery', () => {
       expect(GetMessagesQuery.safeParse({ beforeSeq: value }).success).toBe(false);
     },
   );
+
+  it('accepts a positive aroundSeq (UL-233)', () => {
+    expect(GetMessagesQuery.parse({ aroundSeq: '42' }).aroundSeq).toBe('42');
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '9223372036854775808'])('rejects aroundSeq %j', (value) => {
+    expect(GetMessagesQuery.safeParse({ aroundSeq: value }).success).toBe(false);
+  });
+
+  it.each([
+    { afterSeq: '10', aroundSeq: '20' },
+    { beforeSeq: '10', aroundSeq: '20' },
+    { afterSeq: '1', beforeSeq: '10', aroundSeq: '5' },
+  ])('rejects aroundSeq together with another cursor: %j', (query) => {
+    expect(GetMessagesQuery.safeParse(query).success).toBe(false);
+  });
 
   it('rejects afterSeq and beforeSeq together', () => {
     expect(GetMessagesQuery.safeParse({ afterSeq: '10', beforeSeq: '20' }).success).toBe(false);

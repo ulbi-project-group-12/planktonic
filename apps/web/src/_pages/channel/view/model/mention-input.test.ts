@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import {
+  codeRanges,
+  encodeMentions,
+  filterMentionCandidates,
+  findMentionTrigger,
+  HERE_PICK_ID,
+  insertMention,
+  keepPresentPicks,
+} from './mention-input';
+
+const IVAN = '0190a6f2-7c4e-7a10-8b2a-0123456789ab';
+const ANN = '0190a6f2-7c4e-7a10-8b2a-ba9876543210';
+const ANN_LEE = '0190a6f2-7c4e-7a10-8b2a-aaaaaaaaaaaa';
+
+describe('findMentionTrigger', () => {
+  it('finds the @ being typed at the caret', () => {
+    expect(findMentionTrigger('hi @Iv', 6)).toEqual({ start: 3, query: 'Iv' });
+    expect(findMentionTrigger('@', 1)).toEqual({ start: 0, query: '' });
+    expect(findMentionTrigger('(@a', 3)).toEqual({ start: 1, query: 'a' });
+  });
+
+  it('is null after a space, inside a word or in code', () => {
+    expect(findMentionTrigger('hi @Iv ', 7)).toBeNull();
+    expect(findMentionTrigger('ann@example', 11)).toBeNull();
+    expect(findMentionTrigger('`@Iv', 4)).toBeNull();
+    expect(findMentionTrigger('```\n@Iv', 7)).toBeNull();
+  });
+
+  it('reads only the text before the caret', () => {
+    expect(findMentionTrigger('@Iv and more', 3)).toEqual({ start: 0, query: 'Iv' });
+  });
+});
+
+describe('filterMentionCandidates', () => {
+  const people = [
+    { userId: IVAN, name: 'Иван Петров' },
+    { userId: ANN, name: 'Ann' },
+    { userId: ANN_LEE, name: 'Ann Lee' },
+  ];
+
+  it('narrows by the start of the name or of any word, case ignored', () => {
+    expect(filterMentionCandidates(people, 'пет', false).map((p) => p.userId)).toEqual([IVAN]);
+    expect(filterMentionCandidates(people, 'ann', false).map((p) => p.userId)).toEqual([
+      ANN,
+      ANN_LEE,
+    ]);
+    expect(filterMentionCandidates(people, 'van', false)).toEqual([]);
+  });
+
+  it('offers @here last while the query fits it', () => {
+    expect(filterMentionCandidates(people, '', true).at(-1)?.userId).toBe(HERE_PICK_ID);
+    expect(filterMentionCandidates(people, 'he', true).map((p) => p.userId)).toEqual([
+      HERE_PICK_ID,
+    ]);
+    expect(filterMentionCandidates(people, 'he', false)).toEqual([]);
+  });
+});
+
+describe('insertMention', () => {
+  it('replaces the typed query with the label and a space', () => {
+    const text = 'hi @Iv';
+    const trigger = findMentionTrigger(text, 6);
+    if (!trigger) throw new Error('no trigger');
+    expect(insertMention(text, trigger, 6, 'Иван Петров')).toEqual({
+      value: 'hi @Иван Петров ',
+      caret: 16,
+    });
+  });
+
+  it('reuses a space already after the caret', () => {
+    const text = '@I next';
+    const trigger = findMentionTrigger(text, 2);
+    if (!trigger) throw new Error('no trigger');
+    expect(insertMention(text, trigger, 2, 'Ivan')).toEqual({ value: '@Ivan next', caret: 6 });
+  });
+});
+
+describe('encodeMentions', () => {
+  it('turns picked names into tokens and @here into <!here>', () => {
+    const picks = [
+      { label: 'Иван Петров', userId: IVAN },
+      { label: HERE_PICK_ID, userId: HERE_PICK_ID },
+    ];
+    expect(encodeMentions('@Иван Петров, глянь. @here', picks)).toBe(`<@${IVAN}>, глянь. <!here>`);
+  });
+
+  it('leaves a name typed by hand as text', () => {
+    expect(encodeMentions('@Ann hi', [])).toBe('@Ann hi');
+    expect(encodeMentions('@Ann and @Bob', [{ label: 'Ann', userId: ANN }])).toBe(
+      `<@${ANN}> and @Bob`,
+    );
+    expect(encodeMentions('@here', [])).toBe('@here');
+  });
+
+  it('prefers the longest label and keeps other words intact', () => {
+    const picks = [
+      { label: 'Ann', userId: ANN },
+      { label: 'Ann Lee', userId: ANN_LEE },
+    ];
+    expect(encodeMentions('@Ann Lee, @Ann, @Annabel, x@Ann', picks)).toBe(
+      `<@${ANN_LEE}>, <@${ANN}>, @Annabel, x@Ann`,
+    );
+  });
+
+  it('does not encode inside code', () => {
+    const picks = [{ label: 'Ann', userId: ANN }];
+    expect(encodeMentions('`@Ann` @Ann\n```\n@Ann\n```', picks)).toBe(
+      `\`@Ann\` <@${ANN}>\n\`\`\`\n@Ann\n\`\`\``,
+    );
+  });
+
+  it('escapes regex characters in names', () => {
+    expect(encodeMentions('@A.B (QA)', [{ label: 'A.B (QA)', userId: ANN }])).toBe(`<@${ANN}>`);
+  });
+});
+
+describe('keepPresentPicks', () => {
+  it('forgets mentions whose @label left the text', () => {
+    const picks = [
+      { label: 'Ann', userId: ANN },
+      { label: 'Ivan', userId: IVAN },
+    ];
+    expect(keepPresentPicks('hi @Ann', picks)).toEqual([{ label: 'Ann', userId: ANN }]);
+    expect(keepPresentPicks('hi @Annabel', picks)).toEqual([]);
+  });
+});
+
+describe('codeRanges', () => {
+  it('covers inline spans and fenced blocks, unclosed fences to the end', () => {
+    expect(codeRanges('a `b` c')).toEqual([[2, 5]]);
+    expect(codeRanges('a ``b`c`` d')).toEqual([[2, 9]]);
+    expect(codeRanges('x\n```\ny\n```\nz')).toEqual([[2, 11]]);
+    expect(codeRanges('~~~\nopen')).toEqual([[0, 8]]);
+    expect(codeRanges('a `b')).toEqual([]);
+  });
+});

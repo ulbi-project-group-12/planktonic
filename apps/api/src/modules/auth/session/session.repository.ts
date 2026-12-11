@@ -10,7 +10,7 @@ interface ActiveSessionJoinRow {
   user_id: string;
   browser: string | null;
   os: string | null;
-  refresh_token_hash: string;
+  refresh_token_hash: string | null;
   previous_refresh_token_hash: string | null;
   refresh_rotated_at: Date | null;
   client: SessionClient;
@@ -26,6 +26,10 @@ interface ActiveSessionJoinRow {
   u_password_hash: string;
   u_email_verified_at: Date | null;
   u_deactivated_at: Date | null;
+  impersonator_id: string | null;
+  parent_session_id: string | null;
+  i_id: string | null;
+  impersonation_live: boolean;
 }
 
 /** The session of the consistency join, its owner nested as prisma's `include` would shape it. */
@@ -34,7 +38,7 @@ export interface ActiveSessionWithUser {
   userId: string;
   browser: string | null;
   os: string | null;
-  refreshTokenHash: string;
+  refreshTokenHash: string | null;
   previousRefreshTokenHash: string | null;
   refreshRotatedAt: Date | null;
   client: SessionClient;
@@ -42,6 +46,17 @@ export interface ActiveSessionWithUser {
   lastUsedAt: Date;
   expiresAt: Date;
   revokedAt: Date | null;
+  /**
+   * An impersonation session (UL-550): the admin, the admin's own session, the `impersonations`
+   * row, and whether everything it hangs on still holds (ADR-0007 §7.9).
+   * Absent or null for an ordinary session.
+   */
+  impersonation?: {
+    id: string | null;
+    adminUserId: string;
+    parentSessionId: string | null;
+    live: boolean;
+  } | null;
   user: {
     id: string;
     name: string;
@@ -252,8 +267,20 @@ export class SessionRepository {
              s.created_at, s.last_used_at, s.expires_at, s.revoked_at,
              u.id AS u_id, u.name AS u_name, u.email AS u_email, u.tz AS u_tz, u.locale AS u_locale,
              u.password_hash AS u_password_hash,
-             u.email_verified_at AS u_email_verified_at, u.deactivated_at AS u_deactivated_at
+             u.email_verified_at AS u_email_verified_at, u.deactivated_at AS u_deactivated_at,
+             s.impersonator_id, s.parent_session_id, i.id AS i_id,
+             -- ADR-0007 §7.9: an impersonation session lives only while its row is open, the
+             -- admin's own session is alive and in Admin Mode, and the admin still holds the role.
+             (s.impersonator_id IS NULL OR (
+               i.id IS NOT NULL AND i.ended_at IS NULL
+               AND p.revoked_at IS NULL AND p.expires_at > clock_timestamp()
+               AND p.admin_mode_until > clock_timestamp()
+               AND a.deactivated_at IS NULL AND a.platform_role IS NOT NULL
+             )) AS impersonation_live
       FROM sessions s JOIN users u ON u.id = s.user_id
+      LEFT JOIN impersonations i ON i.session_id = s.id
+      LEFT JOIN sessions p ON p.id = s.parent_session_id
+      LEFT JOIN users a ON a.id = s.impersonator_id
       WHERE s.id = ${id}::uuid AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()`;
     const row = rows[0];
     if (!row) return null;
@@ -270,6 +297,14 @@ export class SessionRepository {
       lastUsedAt: row.last_used_at,
       expiresAt: row.expires_at,
       revokedAt: row.revoked_at,
+      impersonation: row.impersonator_id
+        ? {
+            id: row.i_id,
+            adminUserId: row.impersonator_id,
+            parentSessionId: row.parent_session_id,
+            live: row.impersonation_live,
+          }
+        : null,
       user: {
         id: row.u_id,
         name: row.u_name,

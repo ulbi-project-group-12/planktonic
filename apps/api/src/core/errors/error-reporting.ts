@@ -32,10 +32,13 @@ const DROPPED_INTEGRATIONS = new Set([
 // `X-Amz-*` query param, no invite token in the path.
 const KEPT_REQUEST_FIELDS = ['method', 'url'] as const;
 
-// A value that authenticates: a bearer header value or a JWT (our access and refresh tokens).
+// A value that authenticates: a bearer header value, a JWT (our access and refresh tokens, a
+// GitHub App JWT) or a PEM private key (the GitHub App's, UL-312), whose one-line `\n` form
+// would otherwise survive the first-line cut below; an unterminated one is cut to the end.
 const CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /\bBearer\s+[\w.~+/-]+=*/gi,
   /\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]*/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
 ];
 
 // An exception message keeps its first line only, and at most this much of it. Prisma's

@@ -5,8 +5,12 @@ import { APP_VERSION_PATTERN } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { productNameFromFile } from '../mail/product-name.js';
+import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-key.js';
 
 /** `.env.example` documents `NAME=` (empty) as "use the default", so empty means unset. */
+/** Admin Mode lasts one hour unless ADMIN_MODE_TTL_MINUTES says otherwise (ADR-0007 §4). */
+export const DEFAULT_ADMIN_MODE_TTL_MINUTES = 60;
+
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
 
 /**
@@ -60,6 +64,12 @@ export const envSchema = z.object({
     z.coerce.number().int().min(1).max(65535).default(9464),
   ),
   API_METRICS_HOST: z.preprocess(emptyAsUnset, z.string().trim().min(1).default('127.0.0.1')),
+  // The worker's own metrics listener (UL-258): same switch and host as the api's, its own port,
+  // so an api and a worker started together on one host (`pnpm dev`) do not collide.
+  WORKER_METRICS_PORT: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(65535).default(9465),
+  ),
   // Enable only when the API is reachable through exactly one trusted reverse proxy.
   API_BEHIND_TRAEFIK: z.preprocess(emptyAsUnset, z.enum(['true', 'false']).optional()),
   // Required: the app has no database default. Only postgres:// and postgresql:// URLs pass.
@@ -95,6 +105,40 @@ export const envSchema = z.object({
   // OAuth app must name exactly `<APP_PUBLIC_URL>/api/auth/github/callback`.
   GITHUB_OAUTH_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // GitHub App (UL-312, apps/api/README.md "GitHub App for development"): the integration's own
+  // identity, separate from the OAuth sign-in app above. All three or none (checked below); none
+  // disables the integration, which then answers 503.
+  // The numeric App ID from the App's settings page.
+  GITHUB_APP_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^\d{1,12}$/, { message: 'must be the numeric App ID' })
+      .optional(),
+  ),
+  // The App's private key, PEM, either multi-line or on one line with `\n` escapes; stored
+  // normalized to real line breaks. Never logged, never part of an error message.
+  GITHUB_APP_PRIVATE_KEY: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .refine(isGithubPrivateKey, {
+        message: 'must be the PEM RSA private key GitHub generated for the App',
+      })
+      .transform(canonicalGithubPrivateKey)
+      .optional(),
+  ),
+  // The secret every webhook delivery is signed with (X-Hub-Signature-256), as entered in the
+  // App's settings. Generate with: openssl rand -hex 32
+  GITHUB_APP_WEBHOOK_SECRET: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .min(32, { message: 'must be at least 32 characters (openssl rand -hex 32)' })
+      .optional(),
+  ),
   // Mail (UL-458, docs/mail.md). The transport that sends letters: `resend` (HTTP API, servers),
   // `smtp` (any SMTP server; Mailpit locally), `log` (writes one line per letter without its body
   // or recipient; development and tests only) or `disabled` (nothing is sent and email sign-in
@@ -161,10 +205,46 @@ export const envSchema = z.object({
       .regex(APP_VERSION_PATTERN, { message: 'must be a version like 1.4.0' })
       .default('0.0.0'),
   ),
+  // Admin Mode (UL-544, ADR-0007 §4/§5): how long one fresh TOTP opens the platform admin, in
+  // minutes. Env only by decision, never a system setting: a hijacked admin account must not be able
+  // to lengthen its own window. Bounded so a typo cannot open the admin for days.
+  ADMIN_MODE_TTL_MINUTES: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(5).max(240).default(DEFAULT_ADMIN_MODE_TTL_MINUTES),
+  ),
   // The apps' store pages, sent with the 426 and by GET /api/config/mobile so an outdated app can
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Platform admin, env only by decision (ADR-0007 §5): what a hijacked admin account must not be
+  // able to loosen from the admin. Read-only in GET /admin/settings.
+  // Whether the admin may start a support session as a user (UL-550); off unless set to true.
+  IMPERSONATION_ENABLED: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+  ),
+  // Comma-separated IPs or CIDRs that may reach /admin; empty means no restriction.
+  ADMIN_IP_ALLOWLIST: z.preprocess(emptyAsUnset, z.string().trim().max(2000).optional()),
+  // How long audit_log rows are kept, in days; empty means forever.
+  AUDIT_LOG_RETENTION_DAYS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(30).max(3650).optional(),
+  ),
+  // The infrastructure ceiling of one upload in MB (the proxy and S3 set it): the admin setting
+  // files.max_size_mb may lower it, never raise it.
+  FILE_MAX_SIZE_MB_CEILING: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(5120).default(100),
+  ),
+  // System settings snapshot (UL-545): the longest a process keeps it without a reload when a
+  // settings:changed message is lost. Pub/sub makes a change visible in well under 2 s.
+  SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(60).default(30),
+  ),
   // Opt-in diagnostic room and `POST /api/debug/realtime/ping` for the two-replica stand. Always
   // on under NODE_ENV=test; deployments leave it unset.
   REALTIME_DEBUG: z.preprocess(
@@ -183,6 +263,16 @@ export const envSchema = z.object({
       .default('false')
       .transform((value) => value === 'true'),
   ),
+  // How long the worker waits for its jobs in flight after SIGTERM before it exits anyway (UL-255).
+  // Below the container's stop_grace_period (30 s in compose), so the process ends on its own terms
+  // before Docker sends SIGKILL. A job cut off by it is retried after the restart as a stalled job.
+  WORKER_SHUTDOWN_TIMEOUT_MS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1000).max(600_000).default(25_000),
+  ),
+  // Worker only (UL-257): a file the worker rewrites every 10 s once it has started, for the
+  // container healthcheck (it has no HTTP port). Unset: no heartbeat (host development).
+  WORKER_HEARTBEAT_FILE: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
 });
 
 export type Env = z.output<typeof envSchema>;
@@ -305,9 +395,31 @@ const twoFactorKeyed = githubOAuthPaired.refine(
   },
 );
 
+const GITHUB_APP_VARIABLES = [
+  'GITHUB_APP_ID',
+  'GITHUB_APP_PRIVATE_KEY',
+  'GITHUB_APP_WEBHOOK_SECRET',
+] as const;
+
+// The integration needs all three: a partial set would start an api whose webhooks or
+// installation tokens fail on first use, so it is a startup error naming what is missing. None
+// at all is allowed for now, production included: the servers get their App with UL-321, which
+// then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
+const githubAppConfigured = twoFactorKeyed.superRefine((env, context) => {
+  const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
+  if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;
+  for (const name of missing) {
+    context.addIssue({
+      code: 'custom',
+      path: [name],
+      message: 'is required together with the other GITHUB_APP_* variables',
+    });
+  }
+});
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = twoFactorKeyed.safeParse(raw);
+  const result = githubAppConfigured.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,
