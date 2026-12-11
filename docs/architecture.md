@@ -1,0 +1,113 @@
+# Architecture overview
+
+A short map of the system as the code on `main` builds it today. The decisions behind it are in
+the [ADRs](adr/README.md); how to run the production stack is in
+[prod-compose.md](prod-compose.md) and [server-setup.md](server-setup.md); how to run it locally
+is in the [README](../README.md). Parts that are planned but not on `main` yet are marked with the
+ticket that brings them.
+
+## What runs
+
+```mermaid
+flowchart LR
+  browser["Browser<br/>(apps/web, Socket.IO client)"]
+  native["Native apps<br/>(apps/ios, apps/android)"]
+  cf["Cloudflare"]
+  edge["Edge Traefik<br/>TLS, Let's Encrypt<br/>(compose.edge.yml)"]
+  traefik["Stack Traefik<br/>sticky cookie io_srv"]
+  web["web<br/>Next.js 16"]
+  api1["api #1<br/>NestJS: REST + Socket.IO"]
+  api2["api #2<br/>NestJS: REST + Socket.IO"]
+  worker["worker<br/>BullMQ processors"]
+  pg[("Postgres 18<br/>+ pgvector")]
+  redis[("Redis 8<br/>Socket.IO streams, BullMQ")]
+  s3[("SeaweedFS<br/>S3")]
+  obs["Prometheus, Loki, Alloy,<br/>Grafana, GlitchTip"]
+
+  browser --> cf
+  native --> cf
+  cf --> edge --> traefik
+  traefik -- "everything else" --> web
+  traefik -- "/api, /socket.io" --> api1 & api2
+  api1 & api2 --> pg
+  api1 & api2 <--> redis
+  worker <--> redis
+  worker --> pg
+  api1 & api2 -.-> s3
+  api1 & api2 -.-> obs
+  web -.-> obs
+```
+
+| Part           | Where in the repo                                                               | Notes                                                                                                                                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edge           | `compose.edge.yml`, `infra/edge/routes.yml`                                     | One Traefik on 80/443 for every stack on the server (staging, production): TLS, trusts `X-Forwarded-For` from Cloudflare only, sends each host to its stack. [server-setup.md](server-setup.md).                                                         |
+| Stack Traefik  | `compose.prod.yml`, `compose.prod.server.yml`                                   | One origin (`APP_HOST`): `/api`, `/api/*`, `/socket.io/*` go to the api replicas, the rest to web. Pins a client to one replica with the `io_srv` cookie, which Socket.IO long-polling needs; `scripts/check-sticky.sh` proves it.                       |
+| web            | `apps/web` (FSD: `_app`, `_pages`, `widgets`, `features`, `entities`, `shared`) | Next.js standalone server. One Socket.IO client per tab, on the page's own origin (`shared/api/socket.ts`).                                                                                                                                              |
+| api × 2        | `apps/api/src/main.ts`, `app.module.ts`                                         | REST under `/api` and the Socket.IO gateway in one process. Two replicas by default (`API_REPLICAS`). Neither migrates on start: the one-shot `migrate` service runs `prisma migrate deploy` first.                                                      |
+| worker         | `apps/api/src/worker.ts`, `worker.module.ts`, `core/queue`                      | The api image with another entry point: a Nest application context with no HTTP listener. Today it runs one diagnostic queue, `debug.ping` (UL-254). Not in `compose.prod.yml` yet: that arrives in UL-257; events from the worker to sockets in UL-259. |
+| Postgres       | `apps/api/prisma`                                                               | Postgres 18 with pgvector. The data model is [ADR-0003](adr/0003-data-model.md).                                                                                                                                                                         |
+| Redis          | `core/realtime`, `core/queue`                                                   | The Socket.IO Redis Streams adapter between the replicas, and BullMQ. On the internal `data` network, with a password.                                                                                                                                   |
+| S3 (SeaweedFS) | `compose.prod.yml` (`seaweedfs`, `s3-init`)                                     | Runs and has its bucket, but the api does not use it yet: the S3 client arrives in UL-260, uploads in UL-261, browser access on production in UL-274.                                                                                                    |
+| Observability  | `compose.prod.observability*.yml`, `compose.prod.errors.yml`, `infra/`          | Metrics (Prometheus, node_exporter, cAdvisor, api `/metrics`), logs (Alloy → Loki), dashboards (Grafana), errors (GlitchTip). [ADR-0004](adr/0004-observability-alloy-glitchtip.md), [prod-compose.md](prod-compose.md#metrics).                         |
+| Contracts      | `packages/contracts`                                                            | zod schemas shared by web and api: REST bodies, socket events (`ServerToClientEvents`), error codes.                                                                                                                                                     |
+
+Networks: `edge` (Traefik, web, api; has a route out) and `data` (Postgres, Redis, S3 and their
+clients; `internal`, nothing on it publishes a port). Details: [prod-compose.md](prod-compose.md#ports-and-networks).
+
+## The path of a message
+
+How `POST /api/channels/:channelId/messages` reaches a reader whose socket is on the other replica.
+The protocol is [ADR-0001](adr/0001-realtime-protocol.md); who receives channel events is
+[ADR-0006](adr/0006-channel-event-delivery.md), which replaces the channel rooms of ADR-0001 §4.
+
+1. **Request.** The client sends the body with its own `clientMsgId`. Traefik routes it to either
+   replica (REST does not need the sticky cookie).
+2. **Checks** in `MessagesService.create` (`apps/api/src/modules/messages/messages.service.ts`):
+   the channel must be readable (`AccessService.assertCanRead`, else `404`), a retry with the same
+   `(authorId, clientMsgId)` returns the stored message and spends nothing, a new message needs
+   `channel.message.send` (else `403`).
+3. **Commit.** `MessagesRepository.create` locks the channel row, checks the send rule again under
+   the lock, takes the next `seq` from `channels.last_seq` and inserts the message in one
+   transaction. So `seq` has no gaps and no duplicates within a channel (UL-125).
+4. **Publish, after the commit.** `RealtimePublisher.publishToChannel`
+   (`core/realtime/realtime-publisher.ts`, bound to `RealtimeService`) reads, in a statement of
+   its own, the live sessions of the users who may read the channel now
+   (`AccessService.listReaderSessionIds`), and emits `message:new` to their `session:{id}` rooms.
+   There are no `channel:{id}` rooms, so a stale room membership cannot leak an event.
+5. **Other replica.** The emit goes through the Redis Streams adapter (`redis-streams.adapter.ts`)
+   to every replica; each one delivers to its own sockets in those rooms.
+6. **Client.** The web client applies `message:new` by `seq`. A gap in `seq`, or a reconnect, makes
+   it fetch `GET …/messages?afterSeq=` and merge by id (`_pages/channel/view/model/messages.ts`,
+   UL-130). Delivery over the socket is at most once; this catch-up is what makes the feed complete.
+
+Edits and deletes follow the same path (`message:updated`, `message:deleted`).
+
+## Where access is checked
+
+The model is [ADR-0002](adr/0002-permission-model.md): deny by default, code asks for permissions,
+not roles, and a resource the user cannot see answers `404`, not `403` (rule P-4).
+
+- **HTTP.** `AuthGuard` is global (`modules/auth/auth.module.ts`). Every route declares
+  exactly one of `@RequireAccess(...)` or `@Public()`. Any rule other than `authenticated`
+  (a permission, a workspace permission, a platform permission) adds `AccessGuard`
+  (`core/access/access.guard.ts`). `core/access/route-access.spec.ts` fails the build if a route
+  has neither or both.
+- **Services.** Channel, message and task rules need the row itself, so services call
+  `AccessService` (`can`, `assertCanRead`) and repositories re-check under row locks inside the
+  write transaction.
+- **Sockets.** The handshake checks the access token and joins only `user:{id}` and
+  `session:{id}`; the `connection` handler checks the session again after registration. Channel
+  content reaches only the readers read after the commit (step 4 above), so a revoked session or
+  a removed member gets nothing more even if its socket is still open.
+- **Platform admin.** Routes with `kind: 'platform'` check `users.platform_role` and hide
+  themselves as `404` from everyone else ([ADR-0007](adr/0007-platform-admin.md), still Proposed).
+- **Not on `main` yet:** search, files and the AI assistant have no endpoints yet, so they have no
+  checks yet. Their negative access tests are UL-423 (search, files).
+
+## Further reading
+
+- [README](../README.md): local setup, environment variables, scripts, CI, releases.
+- [ADR index](adr/README.md).
+- [prod-compose.md](prod-compose.md): the production stack, metrics, logs, dashboards.
+- [server-setup.md](server-setup.md): the server, the edge, deploys, GlitchTip.
+- [api-openapi.md](api-openapi.md), [i18n.md](i18n.md), [mail.md](mail.md).

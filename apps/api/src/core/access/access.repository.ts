@@ -23,14 +23,31 @@ export class AccessRepository {
   }
 
   /**
-   * The platform facts of an active account (ADR-0007 §2), read fresh on every check so a revoked
-   * role stops working with the next request. `null` for an unknown or deactivated account.
+   * The platform facts of an active account and of the session making the request (ADR-0007 §2,
+   * §4), read fresh on every check in one statement so a revoked role or a closed Admin Mode stops
+   * working with the next request. `null` for an unknown or deactivated account; `adminModeUntil`
+   * is null unless that very session, still live, has the mode open.
    */
-  findPlatformAccount(userId: string) {
-    return this.prisma.user.findUnique({
+  async findPlatformAccount(userId: string, sessionId: string | undefined) {
+    const account = await this.prisma.user.findUnique({
       where: { id: userId, deactivatedAt: null },
-      select: { platformRole: true, totpEnabledAt: true },
+      select: {
+        platformRole: true,
+        totpEnabledAt: true,
+        sessions: {
+          // An empty id list matches nothing: no session, no Admin Mode.
+          where: { id: { in: sessionId ? [sessionId] : [] }, revokedAt: null },
+          select: { adminModeUntil: true, expiresAt: true },
+        },
+      },
     });
+    if (!account) return null;
+    const session = account.sessions[0];
+    return {
+      platformRole: account.platformRole,
+      totpEnabledAt: account.totpEnabledAt,
+      adminModeUntil: session ? session.adminModeUntil : null,
+    };
   }
 
   async findProjectRole(userId: string, workspaceId: string, projectId: string) {
@@ -109,12 +126,17 @@ export class AccessRepository {
   }
 
   /** Readable channels of one workspace. The workspace membership is checked by the caller. */
-  async listReadableChannelIds(userId: string, workspaceId: string, projectId?: string) {
+  async listReadableChannelIds(
+    userId: string,
+    workspaceId: string,
+    projectId?: string,
+    publicOnly = false,
+  ) {
     const inProject = projectId ? Prisma.sql`AND c.project_id = ${projectId}::uuid` : Prisma.empty;
     return this.prisma.$queryRaw<{ id: string }[]>`
       SELECT c.id FROM channels c
       WHERE c.workspace_id = ${workspaceId}::uuid ${inProject}
-        AND ${this.readableBy(userId)}
+        AND ${this.readableBy(userId)} ${this.onlyPublic(publicOnly)}
     `;
   }
 
@@ -123,20 +145,27 @@ export class AccessRepository {
    * the account being active are part of the query: a channel of a workspace the user has left
    * is not listed even if their project or channel rows are still there.
    */
-  async listAllReadableChannelIds(userId: string) {
+  /** ADR-0007 §7.4: an impersonation session lists PUBLIC channels only. */
+  private onlyPublic(publicOnly: boolean) {
+    return publicOnly ? Prisma.sql`AND c.type = 'PUBLIC'` : Prisma.empty;
+  }
+
+  async listAllReadableChannelIds(userId: string, publicOnly = false) {
     return this.prisma.$queryRaw<{ id: string }[]>`
       SELECT c.id FROM channels c
       JOIN workspace_members wm
         ON wm.workspace_id = c.workspace_id AND wm.user_id = ${userId}::uuid
       JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
-      WHERE ${this.readableBy(userId)}
+      WHERE ${this.readableBy(userId)} ${this.onlyPublic(publicOnly)}
     `;
   }
 
   /**
    * The live sessions of the active workspace members who may read the channel, by the same SQL
    * rule as the channel lists: a session neither revoked nor expired (`sessions` index on
-   * `user_id, revoked_at, expires_at`).
+   * `user_id, revoked_at, expires_at`). An impersonation session (ADR-0007 §7.5) gets events of
+   * PUBLIC channels only, and only while its row is open and the admin's own session is alive and
+   * in Admin Mode: revoking the parent stops the events, not just the REST calls.
    */
   async listReaderSessionIds(channelId: string) {
     return this.prisma.$queryRaw<{ id: string }[]>`
@@ -145,6 +174,79 @@ export class AccessRepository {
       JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
       JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
       WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
+        AND (s.impersonator_id IS NULL OR (c.type = 'PUBLIC' AND ${this.liveImpersonation()}))
+    `;
+  }
+
+  /**
+   * The impersonation session `s` (ADR-0007 §7.5) is open, its parent session is alive and in
+   * Admin Mode, and the admin is active: revoking the parent stops the events, not just the REST
+   * calls.
+   */
+  private liveImpersonation() {
+    return Prisma.sql`EXISTS (
+          SELECT 1 FROM impersonations i
+          JOIN sessions parent ON parent.id = s.parent_session_id
+          JOIN users a ON a.id = s.impersonator_id
+          WHERE i.session_id = s.id AND i.ended_at IS NULL
+            AND parent.revoked_at IS NULL AND parent.expires_at > now()
+            AND parent.admin_mode_until > now()
+            AND a.deactivated_at IS NULL AND a.platform_role IS NOT NULL
+        )`;
+  }
+
+  /**
+   * The live sessions of the users who may read the tasks of a project (UL-285): active workspace
+   * members who are members of the project, the `project.task.read` rule (`canReadTaskFacts`).
+   * With `channelId`, only those who may also read that channel, by the same `readableBy` rule,
+   * in the same query: one snapshot, so a membership change cannot fall between two reads.
+   * Same session filter as `listReaderSessionIds`: an impersonation session gets the event only
+   * with a PUBLIC `channelId` and a live impersonation; without a channel (`task:updated`) there is
+   * no PUBLIC channel to allow it by, so it gets none. The project member is `task_member`, not
+   * `pm`: `readableBy` declares its own `project_members pm`, which would shadow an outer `pm`
+   * and turn the reader check into `pm.user_id = pm.user_id`.
+   */
+  async listProjectTaskReaderSessionIds(projectId: string, channelId?: string) {
+    const inChannel = channelId
+      ? Prisma.sql`AND EXISTS (
+          SELECT 1 FROM channels c
+          WHERE c.id = ${channelId}::uuid AND c.workspace_id = p.workspace_id
+            AND ${this.readableBy(Prisma.raw('task_member.user_id'))}
+        )`
+      : Prisma.empty;
+    const impersonationAllowed = channelId
+      ? Prisma.sql`(EXISTS (
+          SELECT 1 FROM channels pc WHERE pc.id = ${channelId}::uuid AND pc.type = 'PUBLIC'
+        ) AND ${this.liveImpersonation()})`
+      : Prisma.sql`FALSE`;
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id FROM projects p
+      JOIN project_members task_member ON task_member.project_id = p.id
+      JOIN workspace_members wm
+        ON wm.workspace_id = p.workspace_id AND wm.user_id = task_member.user_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
+      WHERE p.id = ${projectId}::uuid ${inChannel}
+        AND (s.impersonator_id IS NULL OR ${impersonationAllowed})
+    `;
+  }
+
+  /**
+   * Which of `userIds` may read the channel: active workspace members, by the same SQL rule as
+   * the channel lists and event recipients. `client` is a transaction's, to decide inside it.
+   */
+  async filterChannelReaders(
+    channelId: string,
+    userIds: readonly string[],
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    return client.$queryRaw<{ id: string }[]>`
+      SELECT wm.user_id AS id FROM channels c
+      JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE c.id = ${channelId}::uuid
+        AND wm.user_id = ANY(${userIds}::uuid[])
+        AND ${this.readableBy(Prisma.raw('wm.user_id'))}
     `;
   }
 }

@@ -14,6 +14,8 @@ export const ERROR_MESSAGES = {
   'request.invalid': 'Bad request',
   'request.conflict': 'Conflict',
   'request.too_many': 'Too many requests',
+  // A per-user rate limit (UL-417): the body carries `retryAfterMs`, see `RateLimitedResponse`.
+  'request.rate_limited': 'Too many requests, retry later',
   'request.too_large': 'Payload too large',
   'request.failed': 'Request failed',
   'resource.not_found': 'Not found',
@@ -21,6 +23,7 @@ export const ERROR_MESSAGES = {
   'access.forbidden': 'Forbidden',
   'server.internal': 'Internal server error',
   'service.unavailable': 'Service unavailable',
+  'service.maintenance': 'The service is in maintenance; changes are paused',
 
   // A request that failed its contract: the top-level code of every validation 400.
   'validation.failed': 'Validation failed',
@@ -97,6 +100,23 @@ export const ERROR_MESSAGES = {
   'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
   'platform.admin_has_no_workspace_roles':
     'A platform admin account cannot create or join workspaces',
+  'platform.admin_mode_required':
+    'Confirm with your authentication code to open the platform admin',
+  'settings.unknown_key': 'Unknown setting',
+  'settings.env_only': 'This setting is set only in the environment',
+  'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',
+  'settings.reason_required': 'Give a reason for this change',
+  'settings.invalid_value': 'Invalid setting value',
+  'settings.not_restorable': 'This journal record cannot be restored',
+  'impersonation.read_only': 'Signed in as the user for support: nothing can be changed',
+  'impersonation.forbidden': 'Not available while signed in as the user for support',
+  'impersonation.target_forbidden':
+    'Support cannot sign in as this account (a platform admin, yourself or a deactivated user)',
+  'impersonation.already_active': 'You are already signed in as a user; stop that first',
+  'impersonation.handoff_invalid': 'This sign-in ticket is unknown, used or expired',
+  'impersonation.not_found': 'No such active sign-in as a user',
+  'platform.two_factor_locked':
+    'Two-factor authentication cannot be turned off while the account is a platform admin',
 
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
@@ -118,6 +138,8 @@ export const ERROR_MESSAGES = {
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
+  'task.column_not_in_project': 'The column does not belong to the project of the task',
+  'task.assignee_not_member': 'The assignee must be a member of the project',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
@@ -140,6 +162,7 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'message.forward_forbidden': 'Forwarding this message there is forbidden',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

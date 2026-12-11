@@ -12,6 +12,7 @@ import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { MailService } from '../../../core/mail/mail.service.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { SessionIssuer } from '../session/session-issuer.js';
 import { GithubClient, GithubUpstreamError } from './github.client.js';
@@ -53,16 +54,9 @@ const LINK_DONE_PATH = '/settings/linked-accounts';
 /** State is generated as 32 random bytes in unpadded base64url; reject anything else before key/cookie use. */
 const OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-const MINUTE = 60_000;
-
-/**
- * Flow abuse tuning: a start spends a Redis record and a GitHub redirect, a completion spends the
- * upstream exchange, so both are bounded per client IP.
- */
-export const GITHUB_OAUTH_LIMITS = {
-  startPerIp: [{ limit: 20, windowMs: 15 * MINUTE }],
-  completePerIp: [{ limit: 30, windowMs: 15 * MINUTE }],
-} as const;
+// Flow abuse tuning lives in the `rate_limits.github_oauth` system setting (UL-545): a start
+// spends a Redis record and a GitHub redirect, a completion spends the upstream exchange, so both
+// are bounded per client IP.
 
 function buckets(
   scope: string,
@@ -134,6 +128,7 @@ export class GithubOAuthService {
     private readonly config: ConfigService<Env, true>,
     private readonly limiter: RateLimiter,
     private readonly mail: MailService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** Throws the contract-shaped 429 when the client is over the given limit. */
@@ -149,14 +144,22 @@ export class GithubOAuthService {
   /** `GET /api/auth/github`: the start of a sign-in flow, or null when OAuth is not configured. */
   async startLogin(next: string | null, locale: Locale, ip: string): Promise<FlowStart | null> {
     if (!this.client.isConfigured()) return null;
-    await this.consumeLimit(ip, 'github:start:ip', GITHUB_OAUTH_LIMITS.startPerIp);
+    await this.consumeLimit(
+      ip,
+      'github:start:ip',
+      this.settings.get('rate_limits.github_oauth').startPerIp,
+    );
     return this.prepareFlow('login', next, null, locale);
   }
 
   /** `POST /api/auth/github/link`: a signed-in user starts linking; null when not configured. */
   async startLink(userId: string, locale: Locale, ip: string): Promise<FlowStart | null> {
     if (!this.client.isConfigured()) return null;
-    await this.consumeLimit(ip, 'github:start:ip', GITHUB_OAUTH_LIMITS.startPerIp);
+    await this.consumeLimit(
+      ip,
+      'github:start:ip',
+      this.settings.get('rate_limits.github_oauth').startPerIp,
+    );
     return this.prepareFlow('link', null, userId, locale);
   }
 
@@ -333,7 +336,11 @@ export class GithubOAuthService {
     locale: Locale,
     ip: string,
   ): Promise<CompletedLogin> {
-    await this.consumeLimit(ip, 'github:complete:ip', GITHUB_OAUTH_LIMITS.completePerIp);
+    await this.consumeLimit(
+      ip,
+      'github:complete:ip',
+      this.settings.get('rate_limits.github_oauth').completePerIp,
+    );
     const data = await this.connection.run((store) => store.takeSigninTicket(ticket));
     // The ticket alone must not sign a browser in: the landing page spends it automatically,
     // so a ticket link carried into another browser would be a login CSRF — the victim would
@@ -384,7 +391,11 @@ export class GithubOAuthService {
     cookieHeader: string | undefined,
     ip: string,
   ): Promise<{ account: LinkedAccount; cookieState: string }> {
-    await this.consumeLimit(ip, 'github:complete:ip', GITHUB_OAUTH_LIMITS.completePerIp);
+    await this.consumeLimit(
+      ip,
+      'github:complete:ip',
+      this.settings.get('rate_limits.github_oauth').completePerIp,
+    );
     const data = await this.connection.run((store) => store.takeLinkTicket(ticket));
     // `data?.userId !== userId` is true when the ticket is gone too: the userId is never empty.
     if (data?.userId !== userId || parseOauthNonceCookie(cookieHeader, data.state) !== data.nonce) {
