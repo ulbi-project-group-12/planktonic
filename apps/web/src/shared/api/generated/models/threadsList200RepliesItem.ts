@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ThreadsList200RepliesItemForwarded } from './threadsList200RepliesItemForwarded';
 import type { ThreadsList200RepliesItemTasksItem } from './threadsList200RepliesItemTasksItem';
 
 export type ThreadsList200RepliesItem = {
@@ -35,6 +36,7 @@ export type ThreadsList200RepliesItem = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: ThreadsList200RepliesItemTasksItem[];
+  forwarded?: ThreadsList200RepliesItemForwarded;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   parentId: string;
   /**

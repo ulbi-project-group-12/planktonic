@@ -231,6 +231,9 @@ export {
   type ThreadSummary,
   ThreadSummarySchema,
   UpdateMessageBody,
+  ForwardedMessage,
+  ForwardMessageBody,
+  type ForwardMessageBodyInput,
 } from './message.js';
 export {
   GetThreadQuery,

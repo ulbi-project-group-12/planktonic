@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesUpdate200Forwarded } from './messagesUpdate200Forwarded';
 import type { MessagesUpdate200TasksItem } from './messagesUpdate200TasksItem';
 import type { MessagesUpdate200Thread } from './messagesUpdate200Thread';
 
@@ -36,6 +37,7 @@ export type MessagesUpdate200 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: MessagesUpdate200TasksItem[];
+  forwarded?: MessagesUpdate200Forwarded;
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: MessagesUpdate200Thread;

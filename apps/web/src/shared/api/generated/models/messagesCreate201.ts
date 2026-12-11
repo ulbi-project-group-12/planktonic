@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesCreate201Forwarded } from './messagesCreate201Forwarded';
 import type { MessagesCreate201TasksItem } from './messagesCreate201TasksItem';
 import type { MessagesCreate201Thread } from './messagesCreate201Thread';
 
@@ -36,6 +37,7 @@ export type MessagesCreate201 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: MessagesCreate201TasksItem[];
+  forwarded?: MessagesCreate201Forwarded;
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: MessagesCreate201Thread;
