@@ -20,6 +20,7 @@
     "request": {
       "invalid": "The request is invalid.",
       "conflict": "The data has changed. Refresh the page and try again.",
+      "rate_limited": "You are going too fast. Try again in a few seconds.",
       "too_many": "Too many requests. Try again a little later.",
       "too_large": "The request is too large.",
       "failed": "The request failed. Try again a little later."
