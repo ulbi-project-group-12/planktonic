@@ -58,6 +58,15 @@ services:
       - prometheus.job=api
       - prometheus.port=${API_METRICS_PORT:-9464}
 
+  # The worker's own listener (UL-258): bullmq_queue_jobs and the Node.js defaults. It inherits
+  # API_METRICS_ENABLED from the api environment; WORKER_METRICS_PORT is its port.
+  worker:
+    networks:
+      - metrics
+    labels:
+      - prometheus.job=worker
+      - prometheus.port=${WORKER_METRICS_PORT:-9465}
+
   prometheus:
     <<: *defaults
     image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 # built 2026-11-05
