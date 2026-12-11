@@ -50,6 +50,7 @@ catalog:
   '@nestjs/testing': 12.3.2
   '@nestjs/websockets': 12.3.2
   '@next/eslint-plugin-next': 16.4.5
+  '@octokit/app': 16.1.4
   '@playwright/test': 1.65.0
   '@prisma/adapter-pg': 7.10.1
   '@prisma/client': 7.10.1

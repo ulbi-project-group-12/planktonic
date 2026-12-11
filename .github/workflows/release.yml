@@ -162,8 +162,8 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 
   # UL-164: deploy the release tag to production. deploy.yml checks the tagged commit out on
-  # the server and runs scripts/deploy.sh: pull, migrate as a separate gate, replace the
-  # replicas one generation at a time, check /api/health.
+  # the server and runs scripts/deploy.sh: pull, migrate as a separate gate, replace the api
+  # replicas, the worker (UL-257) and web one generation at a time, check /api/health.
   deploy:
     needs: images
     uses: ./.github/workflows/deploy.yml
