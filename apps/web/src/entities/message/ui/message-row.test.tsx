@@ -1,7 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithIntl } from '@/shared/lib/testing';
+import { HttpResponse, http } from 'msw';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi, renderWithIntl } from '@/shared/lib/testing';
 import { MessageRow, type MessageRowAction } from './message-row';
 
 const message = {
@@ -241,5 +243,65 @@ describe('MessageRow task plaques (UL-284)', () => {
 
     rerender(row({ message: { ...message, tasks } }));
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('links task keys of the channel project to the task card (UL-290)', () => {
+    // The mention reads its status through the query cache (UL-291), so the row needs a client;
+    // the task exists, so the link stays once the status arrives too.
+    server.use(
+      http.get('*/api/workspaces/acme/projects/WEB/tasks/mentions', () =>
+        HttpResponse.json([{ key: 'WEB-12', title: 'Took', status: 'TODO' }]),
+      ),
+    );
+    renderWithApi(
+      row({
+        message: { ...message, body: 'Took WEB-12, API-3 is theirs' },
+        workspaceSlug: 'acme',
+        projectKey: 'WEB',
+      }),
+    );
+
+    expect(screen.getByRole('link', { name: 'WEB-12' })).toHaveAttribute(
+      'href',
+      '/workspaces/acme/projects/WEB/tasks/WEB-12',
+    );
+    expect(screen.queryByRole('link', { name: 'API-3' })).not.toBeInTheDocument();
+  });
+
+  it('keeps task keys as text in a DM or without the workspace slug', () => {
+    const body = { ...message, body: 'Took WEB-12' };
+    const { rerender } = renderWithIntl(row({ message: body, workspaceSlug: 'acme' }));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+
+    rerender(row({ message: body, projectKey: 'WEB' }));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  describe('forwarded copy (UL-200)', () => {
+    const forwarded = {
+      messageId: '019a8f00-0000-7000-8000-000000000399',
+      channelId: '019a8f00-0000-7000-8000-000000000398',
+      body: 'The **original** text',
+      createdAt: '2026-11-29T08:00:00.000Z',
+    };
+
+    it('shows the note, the snapshot and a link to the original', () => {
+      renderWithIntl(
+        row({ message: { ...message, body: 'FYI', forwarded }, workspaceSlug: 'team' }),
+      );
+      expect(screen.getByText('FYI')).toBeInTheDocument();
+      expect(screen.getByText('Forwarded')).toBeInTheDocument();
+      expect(screen.getByText('original').tagName).toBe('STRONG');
+      expect(screen.getByRole('link', { name: 'Open original' })).toHaveAttribute(
+        'href',
+        `/workspaces/team/channels/${forwarded.channelId}?message=${forwarded.messageId}`,
+      );
+    });
+
+    it('shows only the card when there is no note, and no link without a workspace', () => {
+      const { container } = renderWithIntl(row({ message: { ...message, body: '', forwarded } }));
+      expect(container.querySelectorAll('[data-testid="forwarded-message"]')).toHaveLength(1);
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
   });
 });
