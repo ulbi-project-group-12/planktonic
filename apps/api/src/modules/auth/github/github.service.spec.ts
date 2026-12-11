@@ -13,6 +13,7 @@ import {
 import { deriveName, GithubOAuthService } from './github.service.js';
 import { GithubOAuthStore } from './github.store.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
+import type { TwoFactorService } from '../two-factor/two-factor.service.js';
 import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const APP_URL = 'http://localhost:3000';
@@ -64,7 +65,9 @@ interface Harness {
     listLinks: ReturnType<typeof vi.fn>;
     deleteLink: ReturnType<typeof vi.fn>;
     findTombstone: ReturnType<typeof vi.fn>;
+    findSignInState: ReturnType<typeof vi.fn>;
   };
+  twoFactor: { createExternalLoginChallenge: ReturnType<typeof vi.fn> };
   sessionIssuer: {
     issueIfActive: ReturnType<typeof vi.fn>;
     issueForExternalAccount: ReturnType<typeof vi.fn>;
@@ -121,6 +124,12 @@ function harness(): Harness {
     listLinks: vi.fn(() => Promise.resolve([])),
     deleteLink: vi.fn(() => Promise.resolve('deleted')),
     findTombstone: vi.fn(() => Promise.resolve(false)),
+    findSignInState: vi.fn((): Promise<{ totpEnabled: boolean } | null> =>
+      Promise.resolve({ totpEnabled: false }),
+    ),
+  };
+  const twoFactor = {
+    createExternalLoginChallenge: vi.fn(() => Promise.resolve('two-factor-ticket')),
   };
   const issued = {
     accessToken: 'access-token',
@@ -143,8 +152,9 @@ function harness(): Harness {
     limiter as never,
     mail as never,
     settingsStub(),
+    twoFactor as unknown as TwoFactorService,
   );
-  return { service, redis, connection, client, repository, sessionIssuer, mail };
+  return { service, redis, connection, client, repository, twoFactor, sessionIssuer, mail };
 }
 
 const LOCALE: Locale = 'en';
@@ -908,6 +918,43 @@ describe('completeLogin', () => {
       'en',
     );
     expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
+    // Without TOTP the GitHub proof alone is the sign-in: no second-factor challenge.
+    expect(h.repository.findSignInState).toHaveBeenCalledWith('new-user-id');
+    expect(h.twoFactor.createExternalLoginChallenge).not.toHaveBeenCalled();
+  });
+
+  it('stops an account with TOTP at the second-factor challenge, with the return address', async () => {
+    const h = harness();
+    h.repository.findSignInState.mockResolvedValue({ totpEnabled: true });
+    const { ticket, flow } = await signinTicket(h);
+
+    const error = (await h.service
+      .completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1')
+      .catch((caught: unknown) => caught)) as {
+      getStatus: () => number;
+      getResponse: () => object;
+    };
+
+    expect(error.getStatus()).toBe(401);
+    expect(error.getResponse()).toEqual({
+      statusCode: 401,
+      code: 'auth.two_factor_required',
+      message: 'Two-factor authentication required',
+      error: 'Unauthorized',
+      twoFactorTicket: 'two-factor-ticket',
+    });
+    expect(h.twoFactor.createExternalLoginChallenge).toHaveBeenCalledWith(
+      'new-user-id',
+      '/invite/abc',
+    );
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
+    // The sign-in ticket is spent with the challenge: it cannot be replayed into a session.
+    await expectApiError(
+      h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1'),
+      400,
+      'auth.github_ticket_invalid',
+    );
   });
 
   it('binds the ticket to the exact link row of a known link and of an automatic link', async () => {
@@ -1199,6 +1246,38 @@ describe('native sign-in (UL-495)', () => {
       'en',
       'IOS',
     );
+    expect(h.repository.findSignInState).toHaveBeenCalledWith('new-user-id');
+    expect(h.twoFactor.createExternalLoginChallenge).not.toHaveBeenCalled();
+  });
+
+  it('answers the 401 second-factor challenge of Google and Apple to an account with TOTP', async () => {
+    const h = harness();
+    h.repository.findSignInState.mockResolvedValue({ totpEnabled: true });
+    const state = await beginNative(h);
+
+    const error = (await h.service
+      .completeNativeLogin(
+        { code: 'c', state, codeVerifier: VERIFIER },
+        'App/1.0',
+        '127.0.0.1',
+        'IOS',
+      )
+      .catch((caught: unknown) => caught)) as {
+      getStatus: () => number;
+      getResponse: () => object;
+    };
+
+    expect(error.getStatus()).toBe(401);
+    expect(error.getResponse()).toEqual({
+      statusCode: 401,
+      code: 'auth.two_factor_required',
+      message: 'Two-factor authentication required',
+      error: 'Unauthorized',
+      twoFactorTicket: 'two-factor-ticket',
+    });
+    expect(h.twoFactor.createExternalLoginChallenge).toHaveBeenCalledWith('new-user-id', null);
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
   });
 
   it('refuses a foreign state before the code reaches GitHub', async () => {

@@ -38,3 +38,25 @@ model ExternalAccountTombstone {
   @@id([userId, provider, providerAccountId])
   @@map("external_account_tombstones")
 }
+
+// Apple's refresh token of a Sign in with Apple authorization (UL-522), kept only to revoke the
+// authorization when the account is deleted (App Store guideline 5.1.1(v)); never used to call
+// Apple otherwise. AES-256-GCM under a key derived from TWO_FACTOR_ENCRYPTION_KEY. One row per
+// Apple account and client id (the iOS bundle id and the Services ID authorize separately); a
+// newer authorization replaces the token of its row.
+model AppleRefreshToken {
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  /// Apple's `sub` of the authorization.
+  providerAccountId String   @map("provider_account_id")
+  /// The `aud` the code was issued to: the client id of the revoke call.
+  clientId          String   @map("client_id")
+  tokenEncrypted    String   @map("token_encrypted")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, providerAccountId, clientId])
+  @@map("apple_refresh_tokens")
+}

@@ -3,8 +3,7 @@ import { HttpException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   errorMessage,
-  USER_NAME_MAX_LENGTH,
-  USER_NAME_MIN_LENGTH,
+  type LoginTwoFactorRequiredResponse,
   type GithubNativeRefusedResponse,
   type GithubRateLimitResponse,
   type LinkedAccount,
@@ -17,6 +16,7 @@ import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
+import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import type { SessionClient } from '../session/session-client.js';
 import {
   GithubClient,
@@ -25,11 +25,12 @@ import {
   GithubUpstreamError,
 } from './github.client.js';
 import { GithubOAuthConnection } from './github.connection.js';
+import { GITHUB_PROVIDER, GithubOAuthRepository } from './github.repository.js';
 import {
-  GITHUB_PROVIDER,
-  GithubAccountTakenError,
-  GithubOAuthRepository,
-} from './github.repository.js';
+  type ExternalLoginLink,
+  type ExternalLoginRefusal,
+  resolveExternalLogin,
+} from '../external/external-signin.js';
 import {
   clearOauthNonceCookie,
   generateCodeVerifier,
@@ -91,11 +92,18 @@ function tooManyRequests(retryAfterMs: number): HttpException {
   return new HttpException(body, 429);
 }
 
-/** The exact link row that authorized a sign-in; null for a verified-email basis without one. */
-interface LoginLink {
-  id: string;
-  providerAccountId: string;
-}
+type LoginLink = ExternalLoginLink;
+
+/** The GitHub error code of each shared refusal (the codes the web fragment already knows). */
+const GITHUB_REFUSAL_CODES = {
+  deactivated: 'auth.unauthorized',
+  no_verified_email: 'auth.github_no_verified_email',
+  no_deliverable_email: 'auth.github_no_deliverable_email',
+  email_unverified: 'auth.github_email_unverified',
+  email_ambiguous: 'auth.github_email_ambiguous',
+  unlinked: 'auth.github_unlinked',
+  account_taken: 'auth.github_account_taken',
+} as const satisfies Record<ExternalLoginRefusal, GithubLoginRefusal>;
 
 /** Why a GitHub identity cannot sign in here (`auth.unauthorized`: a deactivated account). */
 type GithubLoginRefusal = GithubNativeRefusedResponse['code'] | 'auth.unauthorized';
@@ -156,7 +164,35 @@ export class GithubOAuthService {
     private readonly limiter: RateLimiter,
     private readonly mail: MailService,
     private readonly settings: SettingsService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
+
+  /**
+   * GitHub proves who the person is, never how: its OAuth answer carries no amr/acr, and the
+   * `two_factor_authentication` flag of `/user` only says 2FA is enabled there, not that it was
+   * used (NIST SP 800-63C-4). So an account with this app's TOTP gets the same second-factor
+   * challenge as after a password, Google or Apple: a 401 with the ticket that the shared
+   * `/auth/login/two-factor` route completes, and no session before it. `nextPath` travels with
+   * the challenge, so the web still lands where the flow started.
+   */
+  private async requireNoSecondFactorDue(userId: string, nextPath: string | null): Promise<void> {
+    const state = await this.repository.findSignInState(userId);
+    if (!state) {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
+    if (!state.totpEnabled) return;
+    const twoFactorTicket = await this.twoFactor.createExternalLoginChallenge(userId, nextPath);
+    const body: LoginTwoFactorRequiredResponse = {
+      statusCode: 401,
+      code: 'auth.two_factor_required',
+      message: 'Two-factor authentication required',
+      error: 'Unauthorized',
+      twoFactorTicket,
+    };
+    throw new HttpException(body, 401);
+  }
 
   /** Throws the contract-shaped 429 when the client is over the given limit. */
   private async consumeLimit(
@@ -404,6 +440,7 @@ export class GithubOAuthService {
       }
       throw apiError(403, resolution.code);
     }
+    await this.requireNoSecondFactorDue(resolution.userId, null);
 
     const session = resolution.link
       ? await this.sessionIssuer.issueForExternalAccount(
@@ -462,6 +499,9 @@ export class GithubOAuthService {
         message: 'The account is deactivated or no longer exists',
       });
     }
+    // The ticket is spent and bound to this browser; an account with TOTP stops here at the
+    // second factor instead of a session (see requireNoSecondFactorDue).
+    await this.requireNoSecondFactorDue(data.userId, data.next);
     const session =
       data.providerAccountId && data.linkId
         ? await this.sessionIssuer.issueForExternalAccount(
@@ -570,112 +610,49 @@ export class GithubOAuthService {
   }
 
   /**
-   * The identity matrix of a sign-in, in order: known link → verified match → new account. Both
-   * the browser callback and the native completion end here, so they cannot disagree about who a
-   * GitHub account is. GitHub failures throw GithubUpstreamError; refusals are values.
+   * GitHub's side of the shared identity matrix (external-signin.ts): the profile, and the
+   * addresses only when no link exists. Both the browser callback and the native completion end
+   * here, so they cannot disagree about who a GitHub account is. GitHub failures throw
+   * GithubUpstreamError; refusals are values.
    */
   private async resolveLogin(
     token: string,
     ghUser: GithubUser,
     locale: Locale,
   ): Promise<LoginResolution> {
-    const providerAccountId = String(ghUser.id);
-    const refuse = (code: GithubLoginRefusal): LoginResolution => ({ ok: false, code });
-    const signIn = (userId: string, link: LoginLink | null): LoginResolution => ({
-      ok: true,
-      userId,
-      link,
-    });
-
-    // An already linked GitHub identity proves itself by the stable provider id. In particular,
-    // a repeat sign-in does not depend on the current state of the account's email list: the
-    // owner may later make every address private without losing the link they explicitly created.
-    const known = await this.repository.findLinkWithUser(providerAccountId);
-    if (known) {
-      if (known.user.deactivatedAt) return refuse('auth.unauthorized');
-      return signIn(known.userId, { id: known.id, providerAccountId });
-    }
-
-    const emails = await this.client.fetchEmails(token);
-    // The primary address must be verified: it is what GitHub itself vouches for first.
-    const primary = emails.find((row) => row.primary);
-    if (!primary?.verified) return refuse('auth.github_no_verified_email');
-
-    // A sign-in may create an account or match one, so it needs real mailboxes. GitHub's privacy
-    // setting replaces the primary with an undeliverable `users.noreply.github.com` alias: such an
-    // address proves the GitHub account but cannot receive the email-link sign-in this product
-    // relies on. Every verified deliverable address is a candidate for matching a local account;
-    // the primary one (else the first other) is the identity of a new account. With none, the
-    // flow refuses instead of creating an account nobody can recover.
-    const deliverable = emails.filter((row) => row.verified && !isGithubNoreplyEmail(row.email));
-    const identityEmail = deliverable.find((row) => row.primary) ?? deliverable[0];
-    if (!identityEmail) return refuse('auth.github_no_deliverable_email');
-    const candidateEmails = deliverable.map((row) => row.email);
-
-    /**
-     * The local accounts holding any of the GitHub addresses. One verified account is the match;
-     * an unverified one never is — linking it would hand the account to whoever controls the
-     * GitHub, the pre-hijacking the ticket asks about (the owner proves the address first with
-     * an email-link sign-in and links afterwards). Several verified accounts cannot be told
-     * apart, so the flow refuses rather than guessing whose they are.
-     */
-    const signinMatching = async (
-      matches: { id: string; email: string; emailVerifiedAt: Date | null }[],
-    ): Promise<LoginResolution> => {
-      const verified = matches.filter((user) => user.emailVerifiedAt !== null);
-      const [existing] = verified;
-      if (!existing) return refuse('auth.github_email_unverified');
-      if (verified.length > 1) return refuse('auth.github_email_ambiguous');
-      // Automatic linking is insert-only. It must neither resurrect a tombstoned account nor
-      // replace a different GitHub account the owner deliberately linked in the settings. The
-      // repository checks both under the unlink lock; `already-linked` still signs the person in
-      // because the verified addresses match, it just leaves the existing link untouched.
-      const linked = await this.repository.autoLinkIfAbsent(
-        existing.id,
-        providerAccountId,
-        ghUser.login,
-        existing.email,
-      );
-      if (linked.outcome === 'tombstoned') return refuse('auth.github_unlinked');
-      if (linked.outcome === 'taken') return refuse('auth.github_account_taken');
-      if (linked.outcome === 'created' || linked.outcome === 'exists') {
-        return signIn(existing.id, { id: linked.row.id, providerAccountId });
-      }
-      return signIn(existing.id, null);
-    };
-
-    const matches = await this.repository.findActiveUsersByEmails(candidateEmails);
-    if (matches.length > 0) return signinMatching(matches);
-
-    let created: { id: string; linkId: string } | null;
-    try {
-      created = await this.repository.createUserWithLink({
-        name: deriveName(ghUser.login, ghUser.name, providerAccountId),
-        email: identityEmail.email,
-        locale,
-        providerAccountId,
-        providerLogin: ghUser.login,
-      });
-    } catch (error) {
-      // The user row itself uses ON CONFLICT, so the unique race that can still escape is the
-      // external-account insert: another person's deliberate link of the same GitHub account won.
-      if (error instanceof GithubAccountTakenError) return refuse('auth.github_account_taken');
-      throw error;
-    }
-    // The insert conflict can also be the benign race of two sign-ins for the same GitHub
-    // identity: the winner may already have committed both the user and the link. Re-read that
-    // state once instead of mistaking the winner's success for a deactivated account.
-    if (!created) {
-      const racedLink = await this.repository.findLinkWithUser(providerAccountId);
-      if (racedLink) {
-        if (racedLink.user.deactivatedAt) return refuse('auth.unauthorized');
-        return signIn(racedLink.userId, { id: racedLink.id, providerAccountId });
-      }
-      const racedUsers = await this.repository.findActiveUsersByEmails(candidateEmails);
-      if (racedUsers.length > 0) return signinMatching(racedUsers);
-      return refuse('auth.unauthorized');
-    }
-    return signIn(created.id, { id: created.linkId, providerAccountId });
+    const resolution = await resolveExternalLogin(
+      this.repository,
+      {
+        providerAccountId: String(ghUser.id),
+        login: ghUser.login,
+        name: ghUser.name,
+        namePrefix: 'gh',
+        emails: async () => {
+          const emails = await this.client.fetchEmails(token);
+          // The primary address must be verified: it is what GitHub itself vouches for first.
+          const primary = emails.find((row) => row.primary);
+          if (!primary?.verified) return 'no_verified_email';
+          // A sign-in may create an account or match one, so it needs real mailboxes. GitHub's
+          // privacy setting replaces the primary with an undeliverable `users.noreply.github.com`
+          // alias: such an address proves the GitHub account but cannot receive the email-link
+          // sign-in this product relies on. Every verified deliverable address is a candidate for
+          // matching a local account; the primary one (else the first other) names a new account.
+          const deliverable = emails.filter(
+            (row) => row.verified && !isGithubNoreplyEmail(row.email),
+          );
+          const identityEmail = deliverable.find((row) => row.primary) ?? deliverable[0];
+          if (!identityEmail) return 'no_deliverable_email';
+          return {
+            identityEmail: identityEmail.email,
+            candidateEmails: deliverable.map((row) => row.email),
+          };
+        },
+      },
+      locale,
+    );
+    return resolution.ok
+      ? resolution
+      : { ok: false, code: GITHUB_REFUSAL_CODES[resolution.reason] };
   }
 
   /** The end of a linking callback: never links directly, only issues the confirmation ticket. */
@@ -798,32 +775,4 @@ function isGithubNoreplyEmail(email: string): boolean {
   return email.toLowerCase().endsWith('@users.noreply.github.com');
 }
 
-/**
- * The display name of a GitHub-created account. GitHub names are free-form (up to the users
- * table's limit of 15 characters they often are not), so the profile name, then the login, then
- * a synthetic fallback are tried until one fits the contract's rules.
- */
-export function deriveName(login: string, ghName: string | null, accountId: string): string {
-  const fallback = `gh${accountId}`;
-  for (const candidate of [ghName?.trim(), login, fallback]) {
-    if (!candidate) continue;
-    const clean = truncateUtf16(
-      candidate.replaceAll('\u0000', '').trim(),
-      USER_NAME_MAX_LENGTH,
-    ).trim();
-    if (clean.length >= USER_NAME_MIN_LENGTH) return clean;
-  }
-  return fallback.slice(0, USER_NAME_MAX_LENGTH);
-}
-
-/**
- * At most `max` UTF-16 code units (the contract's length unit), never ending in half of a
- * surrogate pair: a cut through an emoji would leave a lone surrogate that the database either
- * refuses or stores as U+FFFD.
- */
-function truncateUtf16(value: string, max: number): string {
-  if (value.length <= max) return value;
-  const cut = value.slice(0, max);
-  const last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
-}
+export { deriveName } from '../external/external-signin.js';
