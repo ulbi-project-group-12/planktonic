@@ -25,8 +25,8 @@ interface SearchResultRowProps {
 /**
  * One found message: author, channel, time and the text with the matched words highlighted
  * (UL-365). Each fragment the server sent is rendered as a React text node, a matched one inside
- * `<mark>`, never as HTML, so `<script>` in a message stays text. The jump to the message (UL-366)
- * builds on this row.
+ * `<mark>`, never as HTML, so `<script>` in a message stays text. The text links to the message in
+ * its channel (UL-366).
  */
 export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
   const t = useTranslations('search.result');
@@ -67,6 +67,15 @@ export function SearchResultRow({ workspaceSlug, hit }: SearchResultRowProps) {
                 ),
               )}
         </p>
+        {/* Opens the channel on this message (UL-366); "back" returns to these results, whose
+            query and filters live in the URL. */}
+        <NextLink
+          href={routes.channel(workspaceSlug, hit.channel.id, { aroundSeq: hit.seq })}
+          prefetch={false}
+          className="self-start text-caption text-brand-text underline-offset-2 hover:underline"
+        >
+          {t('open')}
+        </NextLink>
       </div>
     </li>
   );
