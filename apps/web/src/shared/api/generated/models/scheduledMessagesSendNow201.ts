@@ -6,6 +6,7 @@
  */
 import type { ScheduledMessagesSendNow201AttachmentsItem } from './scheduledMessagesSendNow201AttachmentsItem';
 import type { ScheduledMessagesSendNow201Forwarded } from './scheduledMessagesSendNow201Forwarded';
+import type { ScheduledMessagesSendNow201ReactionsItem } from './scheduledMessagesSendNow201ReactionsItem';
 import type { ScheduledMessagesSendNow201TasksItem } from './scheduledMessagesSendNow201TasksItem';
 import type { ScheduledMessagesSendNow201Thread } from './scheduledMessagesSendNow201Thread';
 
@@ -43,4 +44,5 @@ export type ScheduledMessagesSendNow201 = {
   thread?: ScheduledMessagesSendNow201Thread;
   attachments?: ScheduledMessagesSendNow201AttachmentsItem[];
   forwarded?: ScheduledMessagesSendNow201Forwarded;
+  reactions?: ScheduledMessagesSendNow201ReactionsItem[];
 };

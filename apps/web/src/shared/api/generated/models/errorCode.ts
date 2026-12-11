@@ -161,6 +161,7 @@ export const ErrorCode = {
   messagedelete_forbidden: 'message.delete_forbidden',
   messageversion_conflict: 'message.version_conflict',
   messageattachment_invalid: 'message.attachment_invalid',
+  messagereact_forbidden: 'message.react_forbidden',
   messageforward_forbidden: 'message.forward_forbidden',
   pinforbidden: 'pin.forbidden',
   scheduled_messagenot_found: 'scheduled_message.not_found',

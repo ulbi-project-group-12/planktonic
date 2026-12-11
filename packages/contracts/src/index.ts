@@ -345,6 +345,14 @@ export {
   UpdateScheduledMessageBody,
 } from './scheduled-message.js';
 export {
+  MessageReactionParams,
+  MessageReactionSchema,
+  type MessageReaction,
+  MessageReactionsResponse,
+  REACTION_EMOJI_MAX_LENGTH,
+  ReactionEmoji,
+} from './reaction.js';
+export {
   applyCatchUp,
   catchUp,
   type CatchUpPage,
@@ -388,6 +396,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  REACTION_CHANGED_EVENT,
+  ReactionChangedEvent,
   PIN_ADDED_EVENT,
   PIN_REMOVED_EVENT,
   PinAddedEvent,

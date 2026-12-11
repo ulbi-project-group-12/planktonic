@@ -341,6 +341,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         TYPING_EVENT,
         'presence:changed',
         'scheduled-messages:changed',
+        'reaction:changed',
       ].sort(),
     );
   });

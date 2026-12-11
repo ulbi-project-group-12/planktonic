@@ -6,6 +6,8 @@ import { QueueModule } from '../../core/queue/queue.module.js';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
 import { MessagesService } from '../messages/messages.service.js';
+import { PushProducerModule } from '../push/push.module.js';
+import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { ScheduledMessageQueue } from './scheduled-message-queue.js';
 import { ScheduledMessageSender } from './scheduled-message-sender.js';
@@ -27,12 +29,15 @@ import { ScheduledMessagesRepository } from './scheduled-messages.repository.js'
     // The per-user send limit counts a scheduled send like a typed one (UL-417); over it, a 429 is
     // transient and the job retries.
     RateLimitModule,
+    // A scheduled message notifies like a typed one: the same push job per new message (UL-497).
+    PushProducerModule,
     QueueModule.forFeature(QUEUES.scheduledMessages),
   ],
   providers: [
     MessagesService,
     MessagesRepository,
     TasksRepository,
+    ReactionsRepository,
     ScheduledMessagesRepository,
     ScheduledMessageQueue,
     ScheduledMessageSender,

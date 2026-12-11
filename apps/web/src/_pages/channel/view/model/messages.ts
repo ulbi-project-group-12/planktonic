@@ -531,7 +531,9 @@ async function refreshHistoryWindow(
     // The reader may have returned to the latest page meanwhile: its rows are read on their own.
     if (signal?.aborted) return;
     queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
-      current && isViewingHistory(current) ? applyMessageChanges(current, page.messages) : current,
+      current && isViewingHistory(current)
+        ? applyMessageChanges(current, page.messages, true)
+        : current,
     );
     if (!isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
     const first = page.messages[0];
@@ -619,7 +621,7 @@ export function returnToLatestMessages(queryClient: QueryClient, channelId: stri
 }
 
 /** Drops any older in-flight read, then refetches the newest page. */
-function refetchMessages(queryClient: QueryClient, channelId: string): void {
+export function refetchMessages(queryClient: QueryClient, channelId: string): void {
   const queryKey = messagesQueryKey(channelId);
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
   // Before the first page arrives an invalidation would join that in-flight request, which may
@@ -920,7 +922,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         state?.fetchStatus === 'fetching'
       ) {
         const fresh = incoming.pages.flatMap((page) => page.messages);
-        return replaceEqualDeep(current, applyMessageChanges(current, fresh));
+        return replaceEqualDeep(current, applyMessageChanges(current, fresh, true));
       }
       const checked = keepNewerCopies(current, incoming);
       const settled = fetchingOlder ? checked : boundLivePage(preserveLiveTail(current, checked));
@@ -1147,14 +1149,32 @@ export interface EditMessageCallbacks {
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
-/** The server's copy of a message, with the history-only fields of the cached one it replaces. */
-function keepReadOnlyFields(cached: MessageResponse, message: MessageResponse): MessageResponse {
+/**
+ * The server's copy of a message, with the history-only fields of the cached one it replaces:
+ * task plaques (UL-284), the thread summary (UL-242) and reaction chips (UL-246). A tombstone
+ * shows no chips, so they are not carried onto one. Nor onto a copy from a history read
+ * (`fromHistory`): a history read always has the chips, so a missing list means the last reaction
+ * was taken back.
+ */
+function keepReadOnlyFields(
+  cached: MessageResponse,
+  message: MessageResponse,
+  fromHistory = false,
+): MessageResponse {
   let next = message;
   if (next.tasks === undefined && cached.tasks !== undefined) {
     next = { ...next, tasks: cached.tasks };
   }
   if (next.thread === undefined && cached.thread !== undefined) {
     next = { ...next, thread: cached.thread };
+  }
+  if (
+    !fromHistory &&
+    next.reactions === undefined &&
+    cached.reactions !== undefined &&
+    next.deletedAt === null
+  ) {
+    next = { ...next, reactions: cached.reactions };
   }
   return next;
 }
@@ -1191,11 +1211,13 @@ export function applyThreadSummary(
  * Replaces cached messages with the server's copies of them, in whichever page holds each one. A
  * cached copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. A message
  * that is not loaded is not added, so the pages, their cursors and `hasMore` stay as they are; with
- * nothing to replace, the data is returned unchanged.
+ * nothing to replace, the data is returned unchanged. `fromHistory` marks copies from a history
+ * read, which carry the full chips (see `keepReadOnlyFields`). Exported for its tests.
  */
-function applyMessageChanges(
+export function applyMessageChanges(
   data: ChannelMessagesData,
   messages: readonly MessageResponse[],
+  fromHistory = false,
 ): ChannelMessagesData {
   if (messages.length === 0) return data;
   const fresh = new Map(messages.map((message) => [message.id, message]));
@@ -1203,11 +1225,11 @@ function applyMessageChanges(
     const rows = page.messages.map((item) => {
       const message = fresh.get(item.id);
       if (message === undefined || message === item || isStaleCopy(item, message)) return item;
-      // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
-      // wholesale replacement would drop the plaques on every edit or delete. The cached list
-      // survives the replacement; a stale one is re-read with the next history page anyway. The
-      // thread summary (UL-242) is the same: an edit or delete of a root must keep its thread line.
-      return keepReadOnlyFields(item, message);
+      // `tasks`, `thread` and `reactions` ride only on history reads (UL-284, UL-242, UL-246): a
+      // mutation answer never carries them, so a wholesale replacement would drop the plaques, the
+      // thread line and the chips on every edit or delete. The cached ones survive the replacement;
+      // stale ones are re-read with the next history page anyway.
+      return keepReadOnlyFields(item, message, fromHistory);
     });
     return rows.some((row, index) => row !== page.messages[index])
       ? { ...page, messages: rows }

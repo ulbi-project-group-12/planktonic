@@ -6,6 +6,7 @@
  */
 import type { ThreadsList200RootAttachmentsItem } from './threadsList200RootAttachmentsItem';
 import type { ThreadsList200RootForwarded } from './threadsList200RootForwarded';
+import type { ThreadsList200RootReactionsItem } from './threadsList200RootReactionsItem';
 import type { ThreadsList200RootTasksItem } from './threadsList200RootTasksItem';
 import type { ThreadsList200RootThread } from './threadsList200RootThread';
 
@@ -43,4 +44,5 @@ export type ThreadsList200Root = {
   thread?: ThreadsList200RootThread;
   attachments?: ThreadsList200RootAttachmentsItem[];
   forwarded?: ThreadsList200RootForwarded;
+  reactions?: ThreadsList200RootReactionsItem[];
 };
