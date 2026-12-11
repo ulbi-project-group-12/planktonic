@@ -211,6 +211,52 @@ describe('MessageComposer mentions (UL-253)', () => {
     });
   });
 
+  it('keeps an Escape for one channel out of another', async () => {
+    capturePosts();
+    const user = userEvent.setup();
+    const { rerender } = renderComposer();
+
+    await user.type(composer(), '@');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    rerender(
+      <MessageComposer
+        channelId={OTHER_CHANNEL}
+        channelName="other"
+        isArchived={false}
+        mentionSource={people}
+      />,
+    );
+    await user.type(composer(), '@');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
+  it('tells apart and mentions the right one of two people with the same name', async () => {
+    const posts = capturePosts();
+    const user = userEvent.setup();
+    renderComposer({
+      kind: 'people',
+      people: [
+        { userId: IVAN, name: 'Ann' },
+        { userId: IRINA, name: 'Ann' },
+      ],
+      offerHere: false,
+    });
+
+    await user.type(composer(), '@An');
+    expect(optionNames()).toEqual(['Ann (1)', 'Ann (2)']);
+    await user.keyboard('{Enter}');
+    await user.type(composer(), 'and @An');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(composer()).toHaveValue('@Ann (1) and @Ann (2) ');
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(posts).toEqual([`<@${IVAN}> and <@${IRINA}> `]);
+    });
+  });
+
   it('does not suggest inside code', async () => {
     capturePosts();
     const user = userEvent.setup();
@@ -246,6 +292,11 @@ describe('MessageComposer mentions (UL-253)', () => {
     await waitFor(() => {
       expect(optionNames()).toEqual(['Иван Петров', '@here']);
     });
+    expect(rosterReads).toBe(1);
+
+    // A second mention reuses the roster it just read.
+    await user.type(composer(), '{Escape} and @');
+    expect(optionNames()).toEqual(['Иван Петров', '@here']);
     expect(rosterReads).toBe(1);
   });
 });

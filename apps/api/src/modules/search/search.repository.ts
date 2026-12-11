@@ -1,0 +1,232 @@
+import { Injectable } from '@nestjs/common';
+import { type ChannelType, Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+
+/** One found message with what a result row shows: its channel and author. */
+
+/**
+ * `word_similarity` a fallback hit needs (UL-367), as text for `set_config`. Below the 0.6
+ * default so a letter dropped inside a short word is still found; lower pulls in noise.
+ */
+export const WORD_SIMILARITY_THRESHOLD = '0.5';
+
+export interface MessageHitRow {
+  id: string;
+  seq: bigint;
+  channel_id: string;
+  channel_name: string | null;
+  channel_type: ChannelType;
+  project_key: string | null;
+  author_id: string;
+  author_name: string;
+  body_text: string;
+  created_at: Date;
+  edited_at: Date | null;
+  /** `ts_rank_cd` of the hit, a Postgres `real`: also the first half of the page keyset. */
+  rank: number;
+  /**
+   * `body_text` with the matched words between `HIGHLIGHT_START` and `HIGHLIGHT_STOP`, cut to the
+   * fragments around them when the text is long (UL-365); `null` for the trigram branch, which
+   * has no tsquery to highlight with.
+   */
+  headline: string | null;
+}
+
+/**
+ * Markers `ts_headline` puts around a matched word (UL-365): ASCII control characters, removed
+ * from the text before highlighting, so they cannot come from a message. The service splits the
+ * headline on them into plain-text fragments: no HTML is ever built from message text.
+ */
+export const HIGHLIGHT_START = '\u0002';
+export const HIGHLIGHT_STOP = '\u0003';
+
+/** A text up to this many characters is shown whole, longer ones as fragments around matches. */
+const HEADLINE_WHOLE_MAX = 280;
+
+const HEADLINE_MARKERS = `StartSel="${HIGHLIGHT_START}", StopSel="${HIGHLIGHT_STOP}"`;
+const HEADLINE_WHOLE = `HighlightAll=true, ${HEADLINE_MARKERS}`;
+const HEADLINE_FRAGMENTS = `MaxFragments=2, MaxWords=30, MinWords=12, ShortWord=2, FragmentDelimiter=" … ", ${HEADLINE_MARKERS}`;
+
+/** Where the previous page ended: its last hit's rank and id. */
+export interface SearchKeyset {
+  rank: number;
+  id: string;
+}
+
+export interface MessageSearch {
+  /**
+   * The channels the caller may read, from `AccessService.listReadableChannelIds` (ADR-0002 §4).
+   * The only access input: nothing outside this list can match, whatever else the query says.
+   */
+  readableChannelIds: string[];
+  /** The user's text, verbatim: `websearch_to_tsquery` parses any input without failing. */
+  text: string;
+  after: SearchKeyset | null;
+  take: number;
+  /** Only messages of this author (UL-364). */
+  authorId?: string;
+  /** Only messages created at or after this moment (UL-364). */
+  from?: Date;
+  /** Only messages created before this moment (UL-364): the interval is half-open. */
+  to?: Date;
+}
+
+/**
+ * Full-text search over messages (STACK §6). Raw SQL, because Prisma's own `search` filter calls
+ * `to_tsvector` without a configuration and never uses the GIN index (prisma/orm#23627).
+ */
+@Injectable()
+export class SearchRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findWorkspaceBySlug(slug: string) {
+    return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
+  }
+
+  /**
+   * The access part of every search query, written once (STACK §6): the channel must be one of
+   * `readableChannelIds` and the message must not be soft-deleted. Every branch — full-text, the
+   * trigram fallback, the filters of UL-364 — starts its `WHERE` with this, so none can forget it.
+   */
+  private accessible(readableChannelIds: string[]): Prisma.Sql {
+    return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL`;
+  }
+
+  /**
+   * The user's filters (UL-364) that are not about channels: the author and the date interval.
+   * Channel and project filters are applied before the query, by narrowing `readableChannelIds`,
+   * so they can never widen access. Every branch adds this right after `accessible`.
+   */
+  private filters({ authorId, from, to }: MessageSearch): Prisma.Sql {
+    const conditions = [
+      authorId === undefined ? null : Prisma.sql`m.author_id = ${authorId}::uuid`,
+      from === undefined ? null : Prisma.sql`m.created_at >= ${from}`,
+      to === undefined ? null : Prisma.sql`m.created_at < ${to}`,
+    ].filter((condition) => condition !== null);
+    return conditions.length === 0
+      ? Prisma.empty
+      : Prisma.sql`AND ${Prisma.join(conditions, ' AND ')}`;
+  }
+
+  /**
+   * The hits of one branch, joined with what a result row shows and cut to one keyset page.
+   * `hits` must select `id, seq, channel_id, author_id, body_text, created_at, edited_at, rank`.
+   *
+   * `headlineQuery` (the user's text, for the full-text branch) adds the highlighted headline. It
+   * is computed in the outer query, over the page only: `ts_headline` parses the text again and is
+   * the expensive part, so it must never run for rows the `LIMIT` drops.
+   */
+  private page(
+    hits: Prisma.Sql,
+    after: SearchKeyset | null,
+    take: number,
+    headlineQuery: string | null,
+    client: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
+  ) {
+    const afterKeyset =
+      after === null
+        ? Prisma.empty
+        : Prisma.sql`AND (hit.rank, hit.id) < (${after.rank}::real, ${after.id}::uuid)`;
+    const clean = Prisma.sql`translate(page.body_text, ${HIGHLIGHT_START + HIGHLIGHT_STOP}, '')`;
+    const headline =
+      headlineQuery === null
+        ? Prisma.sql`NULL::text`
+        : Prisma.sql`CASE WHEN char_length(page.body_text) <= ${HEADLINE_WHOLE_MAX}
+            THEN ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_WHOLE})
+            ELSE ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_FRAGMENTS})
+          END`;
+    return client.$queryRaw<MessageHitRow[]>`
+      WITH hit AS (${hits}),
+      page AS (
+        SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
+               p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
+               hit.created_at, hit.edited_at, hit.rank
+        FROM hit
+        JOIN channels c ON c.id = hit.channel_id
+        LEFT JOIN projects p ON p.id = c.project_id
+        JOIN users u ON u.id = hit.author_id
+        WHERE TRUE ${afterKeyset}
+        ORDER BY hit.rank DESC, hit.id DESC
+        LIMIT ${take}
+      )
+      SELECT page.*, ${headline} AS headline
+      FROM page
+      ORDER BY page.rank DESC, page.id DESC`;
+  }
+
+  /**
+   * Messages matching `text`, best first (`ts_rank_cd`, ties newest first by the UUIDv7 id), at
+   * most `take` of them, after the keyset `after`.
+   *
+   * The access conditions come first and are not optional (`accessible`); only then the text
+   * condition and the ranking.
+   *
+   * `websearch_to_tsquery('russian', …)` repeats the configuration of the generated
+   * `search_tsv` column (migration 20261210120000_message_search_tsv), so the GIN index serves the
+   * `@@`. A query of stop words only gives an empty tsquery, which matches nothing: an empty page,
+   * not an error.
+   */
+  async searchMessages(search: MessageSearch): Promise<MessageHitRow[]> {
+    const { readableChannelIds, text, after, take } = search;
+    if (readableChannelIds.length === 0) return [];
+    return this.page(
+      Prisma.sql`
+        SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
+               ts_rank_cd(m.search_tsv, query.tsquery) AS rank
+        FROM messages m,
+             (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
+        WHERE ${this.accessible(readableChannelIds)}
+          ${this.filters(search)}
+          AND m.search_tsv @@ query.tsquery`,
+      after,
+      take,
+      text,
+    );
+  }
+
+  /**
+   * The fallback for typos and parts of identifiers (UL-367): messages whose text contains
+   * something similar to `text` — `migrtion` finds `migration`, `ConnectionStore` finds
+   * `useConnectionStore`. Best first by `word_similarity`, ties newest first.
+   *
+   * `text <% body_text` is true when some extent of `body_text` has a `word_similarity` with
+   * `text` of at least `pg_trgm.word_similarity_threshold`. The default 0.6 misses a letter
+   * dropped inside a short word (in the middle of an 8-letter word it scores about 0.55), so the
+   * query runs in a transaction with the threshold set to `WORD_SIMILARITY_THRESHOLD` for that
+   * transaction only.
+   * Trigrams are case-insensitive. The GIN index `messages_body_text_trgm_idx` (`gin_trgm_ops`,
+   * migration 20261211090000_message_search_trgm) serves the operator.
+   *
+   * A query of stop words only (`the`, `and`) gives an empty tsquery: full text found nothing
+   * because there is nothing to look for, not because of a typo, and similarity would match
+   * every word that starts the same. The `numnode` guard makes that an empty page.
+   *
+   * Known limit: a fragment from the middle of an identifier needs about six letters or more to
+   * reach the threshold (`Vault` in `useSecretVaultClient` does not).
+   *
+   * Same access conditions as the full-text branch, first (`accessible`).
+   */
+  async searchMessagesBySimilarity(search: MessageSearch): Promise<MessageHitRow[]> {
+    const { readableChannelIds, text, after, take } = search;
+    if (readableChannelIds.length === 0) return [];
+    return this.prisma.$transaction(async (tx) => {
+      // `true`: local to this transaction, so no other query on the pooled connection sees it.
+      await tx.$queryRaw`
+        SELECT set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`;
+      return this.page(
+        Prisma.sql`
+          SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
+                 word_similarity(${text}::text, m.body_text) AS rank
+          FROM messages m
+          WHERE ${this.accessible(readableChannelIds)}
+            ${this.filters(search)}
+            AND numnode(websearch_to_tsquery('russian', ${text})) > 0
+            AND ${text}::text <% m.body_text`,
+        after,
+        take,
+        null,
+        tx,
+      );
+    });
+  }
+}

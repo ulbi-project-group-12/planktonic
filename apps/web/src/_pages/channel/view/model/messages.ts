@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-query';
 import {
   catchUp,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   isSeqGap,
   isStaleCopy,
   maxSeq,
@@ -24,6 +26,7 @@ import {
   MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
+  type ThreadSummary,
   TASK_CREATED_EVENT,
   TASK_UPDATED_EVENT,
   TaskCreatedEvent,
@@ -49,6 +52,7 @@ import {
   useMessagesDelete,
 } from '@/shared/api';
 import { invalidateChannelDetail } from '@/entities/channel';
+import { markFileSettled } from '@/entities/message';
 import {
   addPendingChannelSend,
   confirmPendingChannelSend,
@@ -492,6 +496,51 @@ async function catchUpHistoryCount(
 }
 
 /**
+ * Brings the rows of a pinned or evicted history window up to date by `id` (UL-489). Its recovery
+ * cannot be the query's own refetch: TanStack reads the pages one after another and derives each
+ * cursor from the page before, so the window would move. Instead the seq range the window covers
+ * is read from its newest end down, one regular page at a time, and every loaded row takes the
+ * server's copy (`applyMessageChanges`): an edit or a delete whose live event was lost shows up,
+ * while the rows, page boundaries and cursors stay. A message the window does not hold is not
+ * added: a newer one is counted by `catchUpHistoryCount`. Tombstones come back on these reads, so
+ * a delete is seen like an edit.
+ */
+async function refreshHistoryWindow(
+  queryClient: QueryClient,
+  channelId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const queryKey = messagesQueryKey(channelId);
+  const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
+  if (!data || !isViewingHistory(data)) return;
+  const rows = data.pages.flatMap((page) => page.messages);
+  const newest = maxSeq(rows);
+  if (newest === null) return;
+  const oldest = rows.reduce(
+    (min, message) => (BigInt(message.seq) < min ? BigInt(message.seq) : min),
+    BigInt(newest),
+  );
+
+  let beforeSeq = (BigInt(newest) + 1n).toString();
+  for (;;) {
+    const page = await messagesList(
+      channelId,
+      { beforeSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
+      { signal },
+    );
+    // The reader may have returned to the latest page meanwhile: its rows are read on their own.
+    if (signal?.aborted) return;
+    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
+      current && isViewingHistory(current) ? applyMessageChanges(current, page.messages) : current,
+    );
+    if (!isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
+    const first = page.messages[0];
+    if (!page.hasMore || !first || BigInt(first.seq) <= oldest) return;
+    beforeSeq = first.seq;
+  }
+}
+
+/**
  * Brings one channel's cached feed up to date after a reconnect or a seq gap (STACK §4.4).
  * The request is seq-based so a hole older than the newest page can still be filled. Messages go
  * into the cached pages through `mergeIntoPages`: a copy that arrived meanwhile, on any page, is
@@ -760,6 +809,9 @@ export function subscribeToChannelMessages(
   const onMessageDeleted = (payload: unknown) => {
     applyMessageDeletedEvent(queryClient, channelId, payload);
   };
+  const onFileReady = (payload: unknown) => {
+    applyFileReadyEvent(queryClient, channelId, payload);
+  };
   const onTaskCreated = (payload: unknown) => {
     void applyTaskCreatedEvent(queryClient, channelId, payload);
   };
@@ -773,6 +825,7 @@ export function subscribeToChannelMessages(
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
   socket.on(MESSAGE_DELETED_EVENT, onMessageDeleted);
+  socket.on(FILE_READY_EVENT, onFileReady);
   socket.on(TASK_CREATED_EVENT, onTaskCreated);
   socket.on(TASK_UPDATED_EVENT, onTaskUpdated);
 
@@ -790,6 +843,7 @@ export function subscribeToChannelMessages(
     socket.off(MESSAGE_NEW_EVENT, onMessage);
     socket.off(MESSAGE_UPDATED_EVENT, onMessageUpdated);
     socket.off(MESSAGE_DELETED_EVENT, onMessageDeleted);
+    socket.off(FILE_READY_EVENT, onFileReady);
     socket.off(TASK_CREATED_EVENT, onTaskCreated);
     socket.off(TASK_UPDATED_EVENT, onTaskUpdated);
   };
@@ -853,6 +907,21 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
       if (current && isViewingHistory(current) && !isViewingHistory(incoming)) {
         return current;
       }
+      // A refetch of a pinned or evicted window (an edit conflict, say) reads its pages again by
+      // cursors TanStack derives from each page before. A gap in the numbering the window skipped
+      // (live `52` came before `51`) moves those reads: `3..52` would replace `2..50, 52`. The
+      // window keeps its rows and cursors and only takes the server's copy of each (UL-489); a
+      // message it does not hold is counted, not added (`catchUpHistoryCount`).
+      if (
+        current &&
+        isViewingHistory(current) &&
+        isViewingHistory(incoming) &&
+        !fetchingOlder &&
+        state?.fetchStatus === 'fetching'
+      ) {
+        const fresh = incoming.pages.flatMap((page) => page.messages);
+        return replaceEqualDeep(current, applyMessageChanges(current, fresh));
+      }
       const checked = keepNewerCopies(current, incoming);
       const settled = fetchingOlder ? checked : boundLivePage(preserveLiveTail(current, checked));
       return replaceEqualDeep(current, settled);
@@ -912,14 +981,17 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     }
   }, [channelId, currentUserId, feed.data]);
 
-  // A pinned or evicted window turns the query's own recovery off (a refetch would replace the
-  // open rows), so the same interval and focus recovery count missed messages instead.
+  // A pinned or evicted window turns the query's own recovery off (a refetch would read its pages
+  // by moving cursors), so the same interval and focus recovery count missed messages and bring
+  // the open rows up to date by id instead.
   const viewingHistory = feed.data?.isViewingHistory ?? false;
   useEffect(() => {
     if (!viewingHistory) return;
     const controller = new AbortController();
     const recover = () => {
       catchUpHistoryCount(queryClient, channelId, controller.signal).catch(() => undefined);
+      // Edits and deletes of the open rows whose live events were lost (UL-489).
+      refreshHistoryWindow(queryClient, channelId, controller.signal).catch(() => undefined);
     };
     const interval = setInterval(() => {
       if (focusManager.isFocused()) recover();
@@ -999,7 +1071,10 @@ export function useSendMessage() {
       onMutate: (variables) => {
         addPendingChannelSend(variables.channelId, {
           clientMsgId: variables.data.clientMsgId,
-          body: variables.data.body,
+          body: variables.data.body ?? '',
+          ...(variables.data.attachmentIds === undefined
+            ? {}
+            : { attachmentIds: variables.data.attachmentIds }),
           createdAt: Date.now(),
           status: 'pending',
         });
@@ -1072,33 +1147,80 @@ export interface EditMessageCallbacks {
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
+/** The server's copy of a message, with the history-only fields of the cached one it replaces. */
+function keepReadOnlyFields(cached: MessageResponse, message: MessageResponse): MessageResponse {
+  let next = message;
+  if (next.tasks === undefined && cached.tasks !== undefined) {
+    next = { ...next, tasks: cached.tasks };
+  }
+  if (next.thread === undefined && cached.thread !== undefined) {
+    next = { ...next, thread: cached.thread };
+  }
+  return next;
+}
+
 /**
- * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
- * copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. If the
- * message is not loaded, the data is returned unchanged.
+ * Puts a root's thread summary from a `thread:reply:new` event (UL-245) on its cached copy in the
+ * feed, whichever page holds it, so the thread line under it counts the reply without a refetch.
+ * Summaries of concurrent replies can arrive out of order and `replyCount` never goes down, so a
+ * cached summary with a greater count is kept. A root that is not loaded is left alone: it comes
+ * with its summary when its page is read.
  */
+export function applyThreadSummary(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  thread: ThreadSummary,
+): void {
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (data) => {
+    if (!data) return data;
+    const pages = data.pages.map((page) => {
+      const cached = page.messages.find((item) => item.id === rootId);
+      if (cached === undefined) return page;
+      if (cached.thread !== undefined && cached.thread.replyCount > thread.replyCount) return page;
+      return {
+        ...page,
+        messages: page.messages.map((item) => (item.id === rootId ? { ...item, thread } : item)),
+      };
+    });
+    return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+  });
+}
+
+/**
+ * Replaces cached messages with the server's copies of them, in whichever page holds each one. A
+ * cached copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. A message
+ * that is not loaded is not added, so the pages, their cursors and `hasMore` stay as they are; with
+ * nothing to replace, the data is returned unchanged.
+ */
+function applyMessageChanges(
+  data: ChannelMessagesData,
+  messages: readonly MessageResponse[],
+): ChannelMessagesData {
+  if (messages.length === 0) return data;
+  const fresh = new Map(messages.map((message) => [message.id, message]));
+  const pages = data.pages.map((page) => {
+    const rows = page.messages.map((item) => {
+      const message = fresh.get(item.id);
+      if (message === undefined || message === item || isStaleCopy(item, message)) return item;
+      // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
+      // wholesale replacement would drop the plaques on every edit or delete. The cached list
+      // survives the replacement; a stale one is re-read with the next history page anyway. The
+      // thread summary (UL-242) is the same: an edit or delete of a root must keep its thread line.
+      return keepReadOnlyFields(item, message);
+    });
+    return rows.some((row, index) => row !== page.messages[index])
+      ? { ...page, messages: rows }
+      : page;
+  });
+  return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+}
+
 function applyMessageChange(
   data: ChannelMessagesData,
   message: MessageResponse,
 ): ChannelMessagesData {
-  const pages = data.pages.map((page) => {
-    const cached = page.messages.find((item) => item.id === message.id);
-    if (cached === undefined || isStaleCopy(cached, message)) return page;
-    return {
-      ...page,
-      // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
-      // wholesale replacement would drop the plaques on every edit or delete. The cached list
-      // survives the replacement; a stale one is re-read with the next history page anyway.
-      messages: page.messages.map((item) =>
-        item.id === message.id
-          ? message.tasks === undefined && item.tasks !== undefined
-            ? { ...message, tasks: item.tasks }
-            : message
-          : item,
-      ),
-    };
-  });
-  return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+  return applyMessageChanges(data, [message]);
 }
 
 /**
@@ -1140,6 +1262,54 @@ export function applyMessageUpdatedEvent(
     current ? applyMessageChange(current, message) : current,
   );
   patchUnreadWindows(queryClient, channelId, message, isStaleCopy);
+}
+
+/**
+ * Applies one live `file:ready` (UL-268): the worker settled an image. The attachment of the
+ * cached row turns READY with its size (its box takes the real proportions and the image asks for
+ * its links, `POST /files/sign`) or REJECTED, in place. The result is also recorded by file id
+ * (`markFileSettled`): the event may come before `message:new` brings the row. Invalid payloads
+ * and other channels are ignored; an attachment no longer PENDING is left as it is.
+ */
+export function applyFileReadyEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+): void {
+  const parsed = FileReadyEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('file:ready: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const event = parsed.data;
+  if (event.channelId !== channelId) return;
+  const settled =
+    event.status === 'READY'
+      ? { status: 'READY' as const, width: event.width, height: event.height }
+      : { status: 'REJECTED' as const };
+  markFileSettled(queryClient, event.fileId, settled);
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) => {
+    if (!current) return current;
+    const pages = current.pages.map((page) => {
+      const messages = page.messages.map((message) => {
+        if (message.id !== event.messageId || !message.attachments) return message;
+        const attachments = message.attachments.map((attachment) =>
+          attachment.fileId === event.fileId && attachment.status === 'PENDING'
+            ? { ...attachment, ...settled }
+            : attachment,
+        );
+        return attachments.some((attachment, index) => attachment !== message.attachments?.[index])
+          ? { ...message, attachments }
+          : message;
+      });
+      return messages.some((message, index) => message !== page.messages[index])
+        ? { ...page, messages }
+        : page;
+    });
+    return pages.some((page, index) => page !== current.pages[index])
+      ? { ...current, pages }
+      : current;
+  });
 }
 
 /**

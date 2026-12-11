@@ -64,6 +64,17 @@ instead of overwriting it. A missing or inaccessible message is `404`; editing a
 did not author is `403 message.edit_forbidden`. A successful edit increments `version`, fills
 `editedAt` and updates `body`/`bodyText` without touching `seq` or `channels.last_seq`.
 
+`GET /api/workspaces/:slug/search/messages?q=` searches the messages of the channels the caller
+may read in the workspace (UL-363, STACK §6). `bodyText` is the body without Markdown markup and
+link addresses (`messagePlainText`, written on send and edit, cleared on delete); Postgres
+generates `search_tsv` from it (`to_tsvector('russian', …)`, which stems Russian words with the
+Russian stemmer and Latin ones with the English stemmer) and indexes it with GIN. The query in
+`search.repository.ts` filters by `channel_id = ANY(readable channels)` and `deleted_at IS NULL`
+first, then matches `websearch_to_tsquery('russian', q)` and ranks by `ts_rank_cd`. Pages go by an
+opaque `cursor` (the rank and id of the previous page's last hit). Messages sent before UL-363 are
+searchable right after the migration; `pnpm --filter @app/api db:backfill:body-text` re-projects
+their `bodyText` (idempotent, safe next to a running app).
+
 Rows that existed before the migration got their own `id` as the key.
 
 Two compiled replicas behind Traefik start only with the compose profile `realtime`:
@@ -133,30 +144,41 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable                     | Rule                                                           | Default                                                  |
-| ---------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| `NODE_ENV`                   | `development`, `test` or `production`                          | `development`                                            |
-| `API_PORT`                   | integer 1–65535                                                | `3001`                                                   |
-| `API_HOST`                   | interface to bind; image: `0.0.0.0`                            | `127.0.0.1`                                              |
-| `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
-| `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
-| `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
-| `WORKER_METRICS_PORT`        | worker's metrics port (UL-258); same switch and host as above  | `9465`                                                   |
-| `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
-| `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
-| `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
-| `SENTRY_ENVIRONMENT`         | environment the events are filed under                         | `NODE_ENV`                                               |
-| `DATABASE_URL`               | `postgres://` or `postgresql://` URL                           | required                                                 |
-| `REDIS_URL`                  | Redis connection URL (`redis://` or `rediss://`)               | required                                                 |
-| `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                    | required                                                 |
-| `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
-| `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
-| `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
-| `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
-| `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
-| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
-| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the 426                  | none                                                     |
+| Variable                                                                      | Rule                                                                                                                                                                                                                                | Default                                                   |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `NODE_ENV`                                                                    | `development`, `test` or `production`                                                                                                                                                                                               | `development`                                             |
+| `API_PORT`                                                                    | integer 1–65535                                                                                                                                                                                                                     | `3001`                                                    |
+| `API_HOST`                                                                    | interface to bind; image: `0.0.0.0`                                                                                                                                                                                                 | `127.0.0.1`                                               |
+| `API_METRICS_ENABLED`                                                         | `true` or `false`: metrics listener; image: `true`                                                                                                                                                                                  | `false`                                                   |
+| `API_METRICS_PORT`                                                            | integer 1–65535; not `API_PORT` while metrics are on                                                                                                                                                                                | `9464`                                                    |
+| `API_METRICS_HOST`                                                            | metrics interface to bind; image: `0.0.0.0`                                                                                                                                                                                         | `127.0.0.1`                                               |
+| `WORKER_METRICS_PORT`                                                         | worker's metrics port (UL-258); same switch and host as above                                                                                                                                                                       | `9465`                                                    |
+| `API_LOG_LEVEL`                                                               | pino level name or `silent` (the default in tests)                                                                                                                                                                                  | `info`                                                    |
+| `API_BEHIND_TRAEFIK`                                                          | `true`: behind Traefik; alone, trusts one Docker-network proxy                                                                                                                                                                      | `false`                                                   |
+| `API_TRUSTED_PROXIES`                                                         | proxies that may name the visitor: IPs, CIDRs, `uniquelocal`…                                                                                                                                                                       | unset (`loopback,uniquelocal` behind Traefik)             |
+| `API_TRUSTED_PROXY_HOPS`                                                      | integer 1–10: at most this many trusted proxies                                                                                                                                                                                     | `1`; the server sets `3`                                  |
+| `SENTRY_DSN`                                                                  | http(s) DSN of the GlitchTip `api` project ([Errors](#errors))                                                                                                                                                                      | off                                                       |
+| `SENTRY_ENVIRONMENT`                                                          | environment the events are filed under                                                                                                                                                                                              | `NODE_ENV`                                                |
+| `DATABASE_URL`                                                                | `postgres://` or `postgresql://` URL                                                                                                                                                                                                | required                                                  |
+| `REDIS_URL`                                                                   | Redis connection URL (`redis://` or `rediss://`)                                                                                                                                                                                    | required                                                  |
+| `JWT_ACCESS_SECRET`                                                           | at least 32 characters, signs access tokens                                                                                                                                                                                         | required                                                  |
+| `JWT_REFRESH_SECRET`                                                          | at least 32 characters, not the access secret                                                                                                                                                                                       | required                                                  |
+| `TWO_FACTOR_ENCRYPTION_KEY`                                                   | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`), the key pair that signs join tokens (secret ≥ 32 chars) and the environment prefix of room names (`staging` → `staging:ch_<id>`; lowercase letters, digits, `-`, up to 32) | all four or none; unset: `POST …/voice/token` answers 503 |
+| `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
+| `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
+| `GITHUB_APP_WEBHOOK_SECRET`                                                   | at least 32 characters: `openssl rand -hex 32`                                                                                                                                                                                      | all three or none                                         |
+| `FILE_DOWNLOAD_URL_TTL_SECONDS`                                               | Lifetime of a file download link, 1–300 s (the e2e stand uses 5)                                                                                                                                                                    | `120`                                                     |
+| `REALTIME_DEBUG`                                                              | `true` or `false`: diagnostic room and ping endpoint                                                                                                                                                                                | `false`                                                   |
+| `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
+| `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
+| `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
+| `MOBILE_MIN_VERSION_ANDROID`                                                  | `major.minor.patch`: lowest Android app version served                                                                                                                                                                              | `0.0.0` (no minimum)                                      |
+| `MOBILE_STORE_URL_IOS`                                                        | `https://` App Store page sent with the 426                                                                                                                                                                                         | none                                                      |
+| `MOBILE_STORE_URL_ANDROID`                                                    | `https://` Google Play page sent with the 426                                                                                                                                                                                       | none                                                      |
+| `VAPID_PUBLIC_KEY`                                                            | base64url P-256 public key (`npx web-push generate-vapid-keys`)                                                                                                                                                                     | none: web push off (all three VAPID variables or none)    |
+| `VAPID_PRIVATE_KEY`                                                           | the matching base64url private key; a secret                                                                                                                                                                                        | none                                                      |
+| `VAPID_SUBJECT`                                                               | `mailto:` address or `https://` URL the push services may contact                                                                                                                                                                   | none                                                      |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
@@ -224,6 +246,10 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   tabs refetch the channel and the workspace's channel lists: a rename, a new description and the
   archive (which disables the composer) show without a reload. Nothing is sent for a refused or
   failed patch;
+- a committed pin or unpin (`PinsService`, UL-249) sends `pin:added { pin }` or
+  `pin:removed { channelId, messageId }` through `publishToChannel`, so every reader's open tabs
+  update the pinned marks and the "Pinned" panel. A repeated pin or an unpin of a message that is
+  not pinned sends nothing; a deleted message loses its pin with `message:deleted` alone;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -254,6 +280,173 @@ On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 sec
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open
 once the publisher is done, so shutdown never waits on Redis longer than that deadline, even when a
 duplicate is still connecting to an unreachable Redis.
+
+## GitHub App for development
+
+The GitHub integration (phase 10, architecture §8) talks to GitHub as a **GitHub App**:
+`src/modules/github`, `GithubAppService` on `@octokit/app`. Every developer registers their own
+test App on their own account and installs it on an empty repository: there is no shared App
+secret in the repository or in CI. The production App is the lead's (UL-321).
+
+### Why an App, not an OAuth app or a personal token
+
+- **The installer picks the repositories.** An App is installed on chosen repositories and sees
+  nothing else. OAuth's `repo` scope and a classic personal token open every private repository
+  the user can read.
+- **Fine-grained, read-only permissions** (below), fixed by the App, not by whoever connects it.
+- **It does not belong to a person.** Tokens are minted for the installation, so the integration
+  keeps working when the member who connected the repository leaves the project.
+- **Short-lived credentials.** The api signs a JWT with the App's private key (valid at most
+  10 minutes) and exchanges it for an installation token (1 hour) through
+  `POST /app/installations/{id}/access_tokens`. `@octokit/app` issues, caches and renews those
+  tokens itself: `GithubAppService.getInstallationOctokit(installationId)` returns a ready client,
+  and the api keeps no token cache of its own.
+- **One webhook for every installation**, signed with the App's webhook secret.
+
+### Permissions and events
+
+Repository permissions, **read-only**, nothing else (everything not listed stays "No access"):
+
+| Permission    | Access    | Why                                               |
+| ------------- | --------- | ------------------------------------------------- |
+| Pull requests | Read-only | PR state, title, branch, reviews                  |
+| Checks        | Read-only | CI results of a PR (`check_suite`)                |
+| Actions       | Read-only | workflow runs behind those checks                 |
+| Metadata      | Read-only | mandatory for every App; repository names and ids |
+
+Subscribe to these events (architecture §8 "Events"):
+
+- **Pull request**: opened, reopened, edited, ready_for_review, converted_to_draft, synchronize,
+  review_requested, closed (`merged: true` means merged);
+- **Pull request review**: submitted;
+- **Check suite**: completed.
+
+`installation` and `installation_repositories` (an App is uninstalled or loses a repository) are
+delivered to every App without a checkbox; the integration uses them to disconnect.
+
+### Register your test App
+
+1. Create an empty repository on your own account (private is fine), e.g. `gh-app-sandbox`.
+2. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**:
+   - **GitHub App name**: unique on GitHub, e.g. `<your-login>-dev-app`;
+   - **Homepage URL**: this repository's GitHub page;
+   - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
+   - **Setup URL**: empty for now (the install return flow comes with UL-313);
+   - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
+     (see [Webhook](#webhook) for forwarding it to your local api);
+   - **Webhook secret**: `openssl rand -hex 32`, and keep the value for `.env`;
+   - **Permissions** and **Subscribe to events**: exactly the tables above;
+   - **Where can this GitHub App be installed?**: Only on this account.
+3. **Create GitHub App**. On its page note the **App ID** (a number; not the Client ID).
+4. **Private keys → Generate a private key**: GitHub downloads a `.pem` file once. Keep it out of
+   the repository (e.g. `~/.config/github-app/dev.pem`).
+5. **Install App** → your account → **Only select repositories** → the empty repository. The
+   number at the end of the installation page URL (`…/settings/installations/<id>`) is the
+   installation id the integration stores per project.
+
+### Put it in `.env`
+
+In the repo-root `.env` (git-ignored; `.env.example` lists the names with empty values):
+
+```dotenv
+GITHUB_APP_ID=123456
+GITHUB_APP_WEBHOOK_SECRET=<the value from step 2>
+GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----
+...
+-----END RSA PRIVATE KEY-----"
+```
+
+The key may also sit on one line with `\n` escapes, which is how a CI secret or a single-line
+env file usually carries it:
+
+```bash
+printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' ~/.config/github-app/dev.pem)" >> .env
+```
+
+The api normalizes both forms. All three variables or none: a partial set, a value that is not an
+RSA private key, a non-numeric App ID or a webhook secret under 32 characters stop the api at
+startup with the variable's name, never its value. With none set the integration is off and its
+endpoints answer 503. The key is never logged: pino redacts `privateKey` and `secret` fields
+([Logs](#logs)), and error reports cut any PEM block ([Errors](#errors)).
+
+### Webhook
+
+GitHub posts every event to `POST /api/github/webhooks` (`GithubWebhookController`, UL-317). The
+route is public to the session guard, since GitHub has no session, and trusts only the
+signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body under
+`GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
+created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
+never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
+wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
+signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
+route answers 503.
+
+A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
+answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
+
+- the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
+  (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
+- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+  `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
+  writes), 5 attempts with exponential backoff; the worker reads the payload from the row
+  (UL-319);
+- **202** for new work; **200** for a redelivery of a delivery that is already queued or
+  `DONE` or `IGNORED`, with no new row and no new job, also when two arrive at once; a manual
+  redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202);
+- **503** when Redis is unreachable: the row stays `PENDING` and GitHub shows the delivery as
+  failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`
+  row is always queued again under the same job id (a no-op while the job exists).
+
+The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWorkerModule`,
+imported by `WorkerModule` only):
+
+- **`IGNORED`**: the event or action is not in architecture §8 "Events"
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+- **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
+  yet is `DONE` too);
+- **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
+  BullMQ's `UnrecoverableError`; the row keeps `last_error` and `attempts`. An earlier failure
+  stays `PENDING` and BullMQ retries it.
+
+A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', ['closed'])`
+(actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
+`GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
+change to the processor. A handler of an event or action §8 does not list stops the worker at
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+
+### Webhooks locally
+
+Three ways to get deliveries into a local api (`pnpm dev`, port `API_PORT`):
+
+1. **Fixtures** (no GitHub at all): `pnpm --filter @app/api webhook:send <fixture>` signs a stored
+   delivery with your `GITHUB_APP_WEBHOOK_SECRET` and posts it
+   ([`test/fixtures/github-webhooks`](test/fixtures/github-webhooks/README.md); `--list` names
+   them, `--new-delivery` makes a resend a new delivery instead of a redelivery).
+2. **smee.io** (live deliveries of your test App): open a channel on https://smee.io, put its URL
+   in the App's **Webhook URL**, and forward it:
+
+   ```bash
+   npx smee-client --url https://smee.io/<channel> --target http://127.0.0.1:3001/api/github/webhooks
+   ```
+
+   smee passes the body and the `X-Hub-Signature-256` header through, so the signature check
+   runs as in production. A channel URL is public: anyone who has it sees your deliveries, so use
+   it with a test repository only.
+
+3. **`gh webhook forward`** (a repository's own webhook, not the App's): needs admin rights on
+   the repository and the `gh-webhook` extension (`gh extension install cli/gh-webhook`):
+
+   ```bash
+   gh webhook forward --repo=<you>/<sandbox> --events=pull_request,pull_request_review,check_suite \
+     --url=http://127.0.0.1:3001/api/github/webhooks --secret="$GITHUB_APP_WEBHOOK_SECRET"
+   ```
+
+   These are repository webhook deliveries: they carry no `installation`, so they check the
+   route, not the installation lookups of later handlers. (Not tried in this repository yet.)
+
+GitHub's **Recent Deliveries** on the App's **Advanced** page shows every delivery and can
+redeliver it (same `X-GitHub-Delivery`: a duplicate for the api unless it failed).
 
 ## Background jobs (BullMQ)
 
@@ -306,6 +499,25 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
+
+**Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
+takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
+and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the
+container's `stop_grace_period` (30 s in compose; Docker's default is 10 s). A job still running at
+the deadline is cut off: the process exits with code 1, the job keeps its lock until it expires
+(`lockDuration`, 30 s by default), and the next worker finds it stalled and runs it again. A job
+can therefore run twice, so **every processor must be idempotent**: a second run of the same job
+must change nothing more than the first.
+
 **Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
 is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
 service writes an event inside its transaction, and the worker relays it:
@@ -313,7 +525,7 @@ service writes an event inside its transaction, and the worker relays it:
 ```ts
 await this.prisma.$transaction(async (tx) => {
   // …the change, through repositories that take tx…
-  await this.outbox.add(tx, 'debug.ping', { requestedBy, requestedAt }); // OutboxService
+  await this.outbox.add(tx, 'file.uploaded', { fileId }); // OutboxService
 });
 ```
 
@@ -323,6 +535,16 @@ The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their 
 workers never relay the same row. One row gives one job; the job itself can still run twice
 (UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
 effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
+
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
 
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
@@ -336,6 +558,102 @@ curl -X POST http://127.0.0.1:3001/api/debug/queue/ping
 curl -X POST http://127.0.0.1:58080/api/debug/queue/ping
 docker compose --profile realtime logs worker
 ```
+
+## Files (object storage)
+
+`core/storage` (UL-260) is the one module that talks to S3; uploads, downloads, previews and the
+worker all use `StorageService`. It is global and registered in both `AppModule` and
+`WorkerModule`. Nothing connects at startup, but the api and the worker refuse to start without
+the whole `S3_*` set (`core/config/env.ts`).
+
+| Method                                                           | What it does                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `presignPut({ key, contentType, contentLength })`                | Link the browser PUTs the file to; another length or type gets `403`                 |
+| `presignGet({ key, downloadName?, disposition?, contentType? })` | Link the browser GETs the object from; `inline` or `attachment` (default) when named |
+| `head(key)`                                                      | `{ size, contentType }`, or `null` when there is no object                           |
+| `read(key)` / `write(key, body, contentType)`                    | The whole object in memory, for the worker (previews)                                |
+| `copy(from, to)` / `remove(key)`                                 | Server-side CopyObject (`false` when `from` is missing) / DeleteObject               |
+
+Links live 900 s unless `expiresIn` (seconds, under a week) says otherwise.
+
+**Download (UL-264).** `GET /files/:fileId/download` checks, on every call, that the caller may
+read the channel of the file's message (403 `file.download_forbidden` otherwise) and answers
+`{ url, expiresAt }`: a presigned GET for `FILE_DOWNLOAD_URL_TTL_SECONDS` (120 s unless the environment sets it). It is JSON,
+not a redirect, because the web client sends its token in `Authorization`, which a plain link
+would not carry. A link cannot be revoked, hence the short life. Raster images (`INLINE_FILE_TYPES`)
+come back `inline`; everything else, SVG included, as `attachment`, with the type the api checked.
+`?as=attachment` forces `attachment` for an image too: the lightbox's "Download original" (UL-269),
+since browsers ignore `<a download>` on another origin.
+A file not attached to a live message is 404, even to its uploader.
+
+**Batch links (UL-265).** `POST /files/sign { ids }` (at most `FILE_SIGN_MAX_IDS` = 100) answers one
+entry per distinct id, in order: `signed` with `url`, and for a raster image `thumbUrl` and
+`previewUrl` (the worker's webp previews once it recorded the size, the original until then), or
+`unavailable`, which is the same for a missing, foreign, unattached or not READY file. The links
+live `FILE_SIGN_URL_TTL_SECONDS` (600 s). The same rule as a download, without N+1: one query for
+the files with their messages and one for the channels the caller may read.
+
+**Two addresses.** `S3_ENDPOINT` is what the api and the worker call: on a server
+`http://seaweedfs:8333` inside the `data` network. `S3_PUBLIC_ENDPOINT` is what the browser calls,
+and every link is signed for it: a SigV4 signature covers the `Host` header, so a link signed for
+the internal address and rewritten afterwards is refused (`storage.int-spec.ts` checks it).
+Locally both are `http://127.0.0.1:58333`; how the public one reaches the gateway in production
+is UL-274.
+
+**What is signed.** The object key, the method, the lifetime, and for a PUT the `Content-Type`
+and `Content-Length` headers. The browser must send exactly the signed type, and the body
+length is fixed, so a client cannot store a bigger or differently typed object than the api
+allowed. The SDK's default CRC32 checksum on uploads is switched off
+(`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
+
+**Upload key and served key.** The PUT link stays valid for `FILE_UPLOAD_URL_TTL_SECONDS` (300 s)
+after `complete`, and a same-length, same-type body passes its signature, so it never points at a
+key a file is served from. It writes `uploads/<storage key>` (`uploadKeyOf`, from the key the row
+holds when the link is made). Each `complete` attempt copies that object inside the store
+(CopyObject) to a key of its own (`storageKeyOf`, a fresh random tail in the file's folder), runs
+the size and magic-byte checks on that copy, and its settle writes it as `storage_key`. The upload
+object is deleted, best effort, only after the settle, so a retry still finds it. Bytes PUT again
+later land in the upload key only and are never signed for a GET.
+
+One attempt at a time: `complete` first claims a lease on the row (`completing_until`,
+`COMPLETE_LEASE_SECONDS` = 60 s, by the database clock) with one conditional `UPDATE`, and the
+settle, which writes `status` and `storage_key` together, applies only while that lease is still
+its own. Another call meanwhile gets 409 `file.completing`, which a client retries; a call whose
+lease ran out settles nothing and answers the same, never READY. No connection is held during the
+S3 calls, which share an abort budget of half the lease. Since every attempt copies to its own
+key, a copy that finishes in the store after its call gave up (an aborted CopyObject is cancelled
+on the client only) lands on an orphan key, never on the served one. A check that refuses the file
+frees the lease at once; a storage failure or an abort keeps it until it runs out.
+
+Leftovers: uploads a failed delete leaves expire, since `s3-init` sets a 1-day TTL on `uploads/`
+(`docs/prod-compose.md`). An attempt that loses its lease or is rejected deletes its copy, best
+effort; the copy of an attempt that never returned stays as an orphan in the file's folder until a
+cleanup job removes it (not built yet).
+
+**Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
+GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and
+the same transaction writes a `file.uploaded` outbox event. The worker's `files.process` job
+(`modules/files/file-preview.processor.ts`, 3 attempts, exponential backoff) reads the original,
+renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
+(`ws/{ws}/ch/{ch}/{fileId}/thumb_320.webp`), records the upright `width`/`height` and sets READY.
+
+- `.rotate()` applies the EXIF orientation; the output keeps no EXIF, XMP or ICC (GPS stays out).
+- `limitInputPixels` (40 MP) refuses a "pixel bomb" from its header, before decoding.
+- An image sharp cannot decode, one over the limit, or one of another format than `complete`
+  detected (the object may have been replaced since) is set REJECTED and the job fails without
+  retries. Any other error (S3, Postgres, a worker out of memory) throws and is retried; after the
+  last attempt the file stays PENDING with `completed_at` set and the job stays in the failed set,
+  where it can be retried by hand. There is no automatic recovery yet.
+- Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
+  set only from a completed PENDING row, so a second run finds the file settled and does nothing.
+  A repeated `complete` returns the PENDING file and writes no second event.
+- A completed image may be sent with a message while still PENDING (UL-268): the feed shows a
+  placeholder. Once READY (or REJECTED) is stored, the job sends `file:ready` (`publishToChannel`,
+  through `rt:relay`) to the readers of that message's channel, and the client updates the
+  attachment in its cached feed. A repeated job that finds the image settled sends it again. An
+  image settled before its message is sent gets no event; a client that missed the event reads
+  the status with the message. Known gap: after three failed attempts (S3 or Postgres down) the
+  image stays PENDING, so its placeholder stays until someone retries the job.
 
 ## Prisma 7
 
@@ -503,21 +821,24 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script             | What it does                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `dev`              | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`       | the worker in watch mode, built into `dist-worker/`             |
-| `build`            | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`            | `node dist/main.js`                                             |
-| `start:worker`     | `node dist/worker.js`                                           |
-| `generate`         | `prisma generate`                                               |
-| `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `typecheck`        | `tsc --noEmit`                                                  |
-| `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`             | `vitest run`                                                    |
-| `test:integration` | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                  | What it does                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| `dev`                   | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`            | the worker in watch mode, built into `dist-worker/`             |
+| `build`                 | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                 | `node dist/main.js`                                             |
+| `start:worker`          | `node dist/worker.js`                                           |
+| `generate`              | `prisma generate`                                               |
+| `db:migrate`            | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`        | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
+| `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
+| `typecheck`             | `tsc --noEmit`                                                  |
+| `lint`                  | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                  | `vitest run`                                                    |
+| `test:integration`      | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.
@@ -543,9 +864,9 @@ pnpm --filter @app/api exec vitest run test/health.e2e-spec.ts
 
 ### Integration tests (real services)
 
-Specs in `test/integration/` as `*.int-spec.ts` run against real Postgres and Redis.
-`vitest.integration.config.ts` runs them one file at a time; `pnpm test` never does and needs no
-services. Both URLs must be set: under `NODE_ENV` `test` nothing reads `.env`, and a missing
+Specs in `test/integration/` as `*.int-spec.ts` run against real Postgres, Redis and S3
+(SeaweedFS). `vitest.integration.config.ts` runs them one file at a time; `pnpm test` never does
+and needs no services. The three URLs must be set: under `NODE_ENV` `test` nothing reads `.env`, and a missing
 URL fails the run rather than skipping it.
 
 The stand wipes both stores before every test, so it only accepts a database whose name ends with
@@ -558,8 +879,14 @@ pnpm --filter @app/contracts build
 pnpm --filter @app/api generate
 DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test pnpm db:migrate
 DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test \
-REDIS_URL=redis://127.0.0.1:56379/1 pnpm --filter @app/api test:integration
+REDIS_URL=redis://127.0.0.1:56379/1 S3_ENDPOINT=http://127.0.0.1:58333 \
+pnpm --filter @app/api test:integration
 ```
+
+The S3 specs use their own bucket, `app-test` (`S3_TEST_BUCKET`), and create it if it is missing;
+the keys default to the dev stand's. The signed links name the gateway as `localhost` while the
+api calls `127.0.0.1` (`S3_PUBLIC_ENDPOINT` overrides it), so a test proves that a link carries
+the public address and not the internal one.
 
 The URLs are set per command, not exported, so a later `pnpm dev` or `pnpm db:migrate` in the
 same shell still uses the dev database.
@@ -567,7 +894,7 @@ same shell still uses the dev database.
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
 The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers.
+same commands against Postgres and Redis service containers and a SeaweedFS container.
 
 #### The stand (`test/integration/support/`)
 

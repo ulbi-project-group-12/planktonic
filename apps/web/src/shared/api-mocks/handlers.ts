@@ -22,11 +22,16 @@ import {
   ProjectKeyParamsSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   TaskKeyParamsSchema,
+  TaskMentionsQuerySchema,
   type TaskResponse,
   type TaskStatus,
   UpdateChannelMemberRoleRequestSchema,
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
+  SetDndRequestSchema,
+  WorkHoursRequestSchema,
+  type WorkHours,
+  DND_MORNING_HOUR,
   UpdateProjectRequestSchema,
   UpdateTaskRequestSchema,
   UpdateMessageBody,
@@ -34,6 +39,7 @@ import {
   type ValidationErrorResponse,
   type WorkspaceMember,
 } from '@app/contracts';
+import { TZDate } from '@date-fns/tz';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
 import {
@@ -192,6 +198,14 @@ function unavailableMockInvite(invite: MockInvite | undefined) {
   );
 }
 
+/** The token from the body of the invite preview or accept call; '' when there is none. */
+async function mockInviteToken(request: Request): Promise<string> {
+  const body: unknown = await request.json().catch(() => null);
+  const token =
+    typeof body === 'object' && body !== null ? (body as { token?: unknown }).token : '';
+  return typeof token === 'string' ? token : '';
+}
+
 function mockInviteIsActive(invite: MockInvite): boolean {
   return !invite.used && !invite.revoked && Date.parse(invite.expiresAt) > Date.now();
 }
@@ -207,6 +221,7 @@ const PROJECTS_KEY = 'api-mocks.projects';
 const TASKS_KEY = 'api-mocks.tasks';
 const CHANNELS_KEY = 'api-mocks.channels';
 const MESSAGES_KEY = 'api-mocks.messages';
+const PINS_KEY = 'api-mocks.pins';
 const MEMBERS_KEY = 'api-mocks.members';
 const CHANNEL_ROSTERS_KEY = 'api-mocks.channel-rosters';
 const CHANNEL_INVITES_KEY = 'api-mocks.channel-invites';
@@ -378,8 +393,9 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       saveMap(INVITES_KEY, invites);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.get('*/api/invites/:token', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    // UL-477: the token travels in the body, as with the real api.
+    http.post('*/api/invites/preview', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       return HttpResponse.json({
         workspaceName: workspaces.get(invite.workspaceSlug)?.name ?? invite.workspaceSlug,
@@ -387,8 +403,8 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
         role: invite.role,
       });
     }),
-    http.post('*/api/invites/:token/accept', ({ params }) => {
-      const invite = invites.get(String(params.token));
+    http.post('*/api/invites/accept', async ({ request }) => {
+      const invite = invites.get(await mockInviteToken(request));
       if (!invite || !mockInviteIsActive(invite)) return unavailableMockInvite(invite);
       invite.used = true;
       saveMap(INVITES_KEY, invites);
@@ -807,6 +823,34 @@ function createTaskHandlers(
         return HttpResponse.json(items);
       },
     ),
+    // Before `tasks/:taskKey`, like the api route: `mentions` is not a task key (UL-291).
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/mentions',
+      ({ params, request }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsedQuery = TaskMentionsQuerySchema.safeParse({
+          keys: new URL(request.url).searchParams.get('keys') ?? undefined,
+        });
+        if (!parsedQuery.success) {
+          return validationFailed(parsedQuery.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        // Missing and hidden tasks are both just absent, and so is an unknown project.
+        if (!findProject(slug, key)) return HttpResponse.json([]);
+        const found = parsedQuery.data.keys
+          .map((taskKey) => findTask(slug, key, taskKey))
+          .filter((task) => task !== undefined)
+          .sort((a, b) => a.number - b.number)
+          .map((task) => {
+            const { key: taskKey, title, status } = toTaskResponse(task);
+            return { key: taskKey, title, status };
+          });
+        return HttpResponse.json(found);
+      },
+    ),
     http.get<{ slug: string; key: string; taskKey: string }>(
       '*/api/workspaces/:slug/projects/:key/tasks/:taskKey',
       ({ params }) => {
@@ -1008,6 +1052,14 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
             (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0),
         );
       return HttpResponse.json(items);
+    }),
+    // UL-237 snapshot: the signed-in user and every second member (in list order) are online.
+    http.get<{ slug: string }>('*/api/workspaces/:slug/presence', ({ params }) => {
+      if (!workspaces.get(params.slug)) return workspaceNotFound();
+      const onlineUserIds = membersOf(params.slug)
+        .filter((member, index) => member.userId === currentUser.id || index % 2 === 0)
+        .map((member) => member.userId);
+      return HttpResponse.json({ onlineUserIds });
     }),
     http.patch<{ slug: string; userId: string }>(
       '*/api/workspaces/:slug/members/:userId/role',
@@ -1881,8 +1933,97 @@ function createMessageHandlers(
       { status: 404 },
     );
   const allMessages = () => [...messagesByChannel.values()].flat();
+  // Pins per channel (UL-248), newest first, as `{ messageId, pinnedById, pinnedAt }`.
+  const pinsByChannel =
+    loadMap<{ messageId: string; pinnedById: string; pinnedAt: string }[]>(PINS_KEY);
+  const savePins = () => {
+    saveMap(PINS_KEY, pinsByChannel);
+  };
+  const pinForbidden = () =>
+    HttpResponse.json(
+      {
+        statusCode: 403,
+        code: 'pin.forbidden',
+        message: 'Pinning messages in this channel is forbidden',
+        error: 'Forbidden',
+      },
+      { status: 403 },
+    );
+  const pinResponse = (
+    channelId: string,
+    pin: { messageId: string; pinnedById: string; pinnedAt: string },
+    message: MockMessage,
+  ) => ({ channelId, ...pin, message: toMessageResponse(message) });
+  /** The channel the mock user may change pins in, or the error response (like the api). */
+  const pinChannel = (params: { channelId: string; messageId: string }) => {
+    const parsed = ChannelMessageParams.safeParse(params);
+    if (!parsed.success) return { error: validationFailed(parsed.error.issues) };
+    const channel = channels.get(parsed.data.channelId);
+    if (!channel || !canReadMockChannel(channel)) return { error: channelNotFound() };
+    if (channel.archivedAt !== null) return { error: pinForbidden() };
+    return { ...parsed.data };
+  };
 
   return [
+    http.get<{ channelId: string }>('*/api/channels/:channelId/pins', ({ params }) => {
+      const channel = channels.get(params.channelId);
+      if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+      const list = messagesByChannel.get(params.channelId) ?? [];
+      const pins = (pinsByChannel.get(params.channelId) ?? []).flatMap((pin) => {
+        const message = list.find((item) => item.id === pin.messageId);
+        return message?.deletedAt === null ? [pinResponse(params.channelId, pin, message)] : [];
+      });
+      return HttpResponse.json({ pins });
+    }),
+
+    http.put<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/pins/:messageId',
+      ({ params }) => {
+        const target = pinChannel(params);
+        if ('error' in target) return target.error;
+        const { channelId, messageId } = target;
+        const message = (messagesByChannel.get(channelId) ?? []).find(
+          (item) => item.id === messageId && item.deletedAt === null,
+        );
+        if (!message) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const pins = pinsByChannel.get(channelId) ?? [];
+        // Like the api: a second pin is no duplicate and keeps the first author and time.
+        let pin = pins.find((item) => item.messageId === messageId);
+        if (!pin) {
+          pin = { messageId, pinnedById: currentUser.id, pinnedAt: new Date().toISOString() };
+          pinsByChannel.set(channelId, [pin, ...pins]);
+          savePins();
+        }
+        return HttpResponse.json(pinResponse(channelId, pin, message));
+      },
+    ),
+
+    http.delete<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/pins/:messageId',
+      ({ params }) => {
+        const target = pinChannel(params);
+        if ('error' in target) return target.error;
+        const { channelId, messageId } = target;
+        const pins = pinsByChannel.get(channelId) ?? [];
+        pinsByChannel.set(
+          channelId,
+          pins.filter((item) => item.messageId !== messageId),
+        );
+        savePins();
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+
     http.get<{ channelId: string }>('*/api/channels/:channelId/messages', ({ params, request }) => {
       const channelId = params.channelId;
       if (!channels.has(channelId)) return channelNotFound();
@@ -2121,6 +2262,15 @@ function createMessageHandlers(
         const next = list.map((item) => (item.id === message.id ? deleted : item));
         messagesByChannel.set(channelId, next);
         saveMessages();
+        // Like the api (UL-248): a deleted message loses its pin.
+        const pins = pinsByChannel.get(channelId);
+        if (pins?.some((item) => item.messageId === message.id)) {
+          pinsByChannel.set(
+            channelId,
+            pins.filter((item) => item.messageId !== message.id),
+          );
+          savePins();
+        }
         return HttpResponse.json(toMessageResponse(deleted));
       },
     ),
@@ -2324,7 +2474,44 @@ function createEmailLinkHandlers() {
  * checked against the same contract schema the real API applies.
  */
 function createUserHandlers(user: typeof currentUser) {
+  // "Do not disturb" (UL-351): off until a story or test switches it on.
+  let dndUntil: Date | null = null;
+  let workHours: WorkHours | null = null;
+  const dndStatus = () =>
+    HttpResponse.json({
+      until: dndUntil && dndUntil.getTime() > Date.now() ? dndUntil.toISOString() : null,
+    });
   return [
+    http.get('*/api/users/me/dnd', dndStatus),
+    http.put('*/api/users/me/dnd', async ({ request }) => {
+      const parsed = SetDndRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const now = new Date();
+      if (parsed.data.preset === 'until') dndUntil = new Date(parsed.data.until ?? '');
+      else if (parsed.data.preset === 'hour') dndUntil = new Date(now.getTime() + 60 * 60 * 1000);
+      else {
+        // The api's rule: the nearest DND_MORNING_HOUR:00 of the user's zone after now.
+        const morning = new TZDate(now.getTime(), user.tz);
+        morning.setHours(DND_MORNING_HOUR, 0, 0, 0);
+        if (morning.getTime() <= now.getTime()) morning.setDate(morning.getDate() + 1);
+        dndUntil = new Date(morning.getTime());
+      }
+      return dndStatus();
+    }),
+    // Working hours (UL-352): not set until a story or test saves them.
+    http.get('*/api/users/me/work-hours', () => HttpResponse.json({ workHours })),
+    http.put('*/api/users/me/work-hours', async ({ request }) => {
+      const parsed = WorkHoursRequestSchema.safeParse(await request.json(), { reportInput: true });
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      workHours = parsed.data.workHours
+        ? { ...parsed.data.workHours, days: [...parsed.data.workHours.days].sort((a, b) => a - b) }
+        : null;
+      return HttpResponse.json({ workHours });
+    }),
+    http.delete('*/api/users/me/dnd', () => {
+      dndUntil = null;
+      return dndStatus();
+    }),
     http.patch('*/api/users/me', async ({ request }) => {
       const parsed = UpdateMeRequestSchema.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) {

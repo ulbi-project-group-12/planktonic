@@ -37,6 +37,9 @@ export interface TaskRow {
   version: number;
   createdAt: Date;
   sourceMessageId: string | null;
+  threadRootId: string | null;
+  threadRoot: { channelId: string } | null;
+  sourceMessage: { id: string; parentId: string | null; channelId: string } | null;
   priority: TaskPriority;
   dueAt: Date | null;
   project: { key: string };
@@ -50,6 +53,9 @@ const taskInclude = {
   author: { select: { id: true, name: true } },
   column: { select: { id: true, name: true, category: true } },
   assignee: { select: { id: true, name: true } },
+  threadRoot: { select: { channelId: true } },
+  // The thread root of a task created before its root was stored (UL-288, rolling deploys).
+  sourceMessage: { select: { id: true, parentId: true, channelId: true } },
 } as const;
 
 export type UpdateTaskRepositoryResult =
@@ -113,6 +119,18 @@ export class TasksRepository {
   }
 
   /**
+   * The mention facts of the project's tasks among `numbers` (UL-291): one query for a whole
+   * screen of mentions. Numbers nobody took are simply absent.
+   */
+  findMentionsByNumbers(projectId: string, numbers: number[]) {
+    return this.prisma.task.findMany({
+      where: { projectId, number: { in: numbers } },
+      orderBy: { number: 'asc' },
+      select: { number: true, title: true, column: { select: { category: true } } },
+    });
+  }
+
+  /**
    * The people a task may be assigned to (UL-278), by the rule the PATCH enforces in
    * `findAssignableMember`: active users holding both the project and the workspace membership.
    */
@@ -147,6 +165,8 @@ export class TasksRepository {
       select: {
         id: true,
         channelId: true,
+        // A reply's thread is its root's: the task joins that thread, not a nested one (UL-288).
+        parentId: true,
         deletedAt: true,
         bodyText: true,
         author: { select: { id: true, name: true } },
@@ -261,6 +281,8 @@ export class TasksRepository {
     { title, description, sourceMessageId }: CreateTaskRequest,
     userId: string,
     canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
+    /** The discussion thread the task joins (UL-288): the source message's thread root. */
+    threadRootId?: string,
   ): Promise<TaskRow | undefined | 'forbidden'> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readMembershipFacts(tx, workspaceId, projectId, userId);
@@ -318,6 +340,7 @@ export class TasksRepository {
           authorId: userId,
           columnId: todo.id,
           ...(sourceMessageId === undefined ? {} : { sourceMessageId }),
+          ...(threadRootId === undefined ? {} : { threadRootId }),
         },
         include: taskInclude,
       });

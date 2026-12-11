@@ -420,16 +420,20 @@ it('keeps an invite usable across a fresh handler set (a new page load)', async 
   // A full page load starts mocks from scratch; the invite must survive it.
   server.resetHandlers(...createApiHandlers());
   try {
-    const invite = await fetch(`http://api.example.invalid/api/invites/${token}`);
+    const call = (route: 'preview' | 'accept') =>
+      fetch(`http://api.example.invalid/api/invites/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+    const invite = await call('preview');
     expect(invite.status).toBe(200);
     expect(await invite.json()).toMatchObject({ workspaceName: 'Invite Team', role: 'MEMBER' });
 
-    const accept = await fetch(`http://api.example.invalid/api/invites/${token}/accept`, {
-      method: 'POST',
-    });
+    const accept = await call('accept');
     expect(accept.status).toBe(200);
     expect(await accept.json()).toMatchObject({ outcome: 'joined' });
-    const dead = await fetch(`http://api.example.invalid/api/invites/${token}`);
+    const dead = await call('preview');
     expect(dead.status).toBe(410);
     expect(await dead.json()).toMatchObject({ code: 'invite.consumed' });
   } finally {
@@ -1676,6 +1680,50 @@ it('provides a 5xx override for task update failure paths', async () => {
     code: 'server.internal',
     message: 'Internal server error',
   });
+});
+
+it('pins a message once, lists it, unpins it, and drops the pin of a deleted message (UL-248)', async () => {
+  await postWorkspace({ name: 'Pins Team', slug: 'pins-team' });
+  await postProject('pins-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/pins-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'pins' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const send = async (body: string) => {
+    const created = await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientMsgId: uuidv7(), body }),
+    });
+    return (await created.json()) as { id: string };
+  };
+  const pinsUrl = `http://api.example.invalid/api/channels/${channel.id}/pins`;
+  const pinnedIds = async () => {
+    const response = await fetch(pinsUrl);
+    const { pins } = (await response.json()) as { pins: { messageId: string }[] };
+    return pins.map((pin) => pin.messageId);
+  };
+  const first = await send('first');
+  const second = await send('second');
+
+  expect((await fetch(`${pinsUrl}/${first.id}`, { method: 'PUT' })).status).toBe(200);
+  expect((await fetch(`${pinsUrl}/${second.id}`, { method: 'PUT' })).status).toBe(200);
+  expect((await fetch(`${pinsUrl}/${second.id}`, { method: 'PUT' })).status).toBe(200);
+  expect(await pinnedIds()).toEqual([second.id, first.id]);
+
+  expect((await fetch(`${pinsUrl}/${first.id}`, { method: 'DELETE' })).status).toBe(204);
+  expect(await pinnedIds()).toEqual([second.id]);
+
+  await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages/${second.id}`, {
+    method: 'DELETE',
+  });
+  expect(await pinnedIds()).toEqual([]);
+  expect((await fetch(`${pinsUrl}/${second.id}`, { method: 'PUT' })).status).toBe(404);
 });
 
 // Status mocks (UL-280): the project columns and a status change by column id, guarded like the

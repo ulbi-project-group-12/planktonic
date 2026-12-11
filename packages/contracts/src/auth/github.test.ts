@@ -7,6 +7,11 @@ import {
   GithubCompleteResponseSchema,
   GithubLinkCompleteRequestSchema,
   GithubLinkStartResponseSchema,
+  GITHUB_NATIVE_REFUSAL_CODES,
+  GithubNativeCompleteRequestSchema,
+  GithubNativeCompleteResponseSchema,
+  GithubNativeRefusedResponseSchema,
+  GithubNativeStartRequestSchema,
   GithubOAuthErrorCodeSchema,
   GithubRateLimitResponseSchema,
   GithubTicketBadRequestResponseSchema,
@@ -169,5 +174,67 @@ describe('error response schemas', () => {
     expect(GithubRateLimitResponseSchema.safeParse({ ...body, retryAfterSeconds: 0 }).success).toBe(
       false,
     );
+  });
+});
+
+describe('native GitHub sign-in (UL-495)', () => {
+  const challenge = TICKET;
+
+  it('accepts only an S256 challenge of 43 base64url characters', () => {
+    expect(
+      GithubNativeStartRequestSchema.safeParse({
+        codeChallenge: challenge,
+        codeChallengeMethod: 'S256',
+      }).success,
+    ).toBe(true);
+    expect(
+      GithubNativeStartRequestSchema.safeParse({
+        codeChallenge: challenge,
+        codeChallengeMethod: 'plain',
+      }).success,
+    ).toBe(false);
+    expect(
+      GithubNativeStartRequestSchema.safeParse({
+        codeChallenge: `${challenge}=`,
+        codeChallengeMethod: 'S256',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('takes an RFC 7636 verifier of 43 to 128 unreserved characters', () => {
+    const body = (codeVerifier: string) => ({ code: 'abc', state: TICKET, codeVerifier });
+    expect(
+      GithubNativeCompleteRequestSchema.safeParse(body('a.b_c~d-'.padEnd(43, 'x'))).success,
+    ).toBe(true);
+    expect(GithubNativeCompleteRequestSchema.safeParse(body('x'.repeat(128))).success).toBe(true);
+    expect(GithubNativeCompleteRequestSchema.safeParse(body('x'.repeat(42))).success).toBe(false);
+    expect(GithubNativeCompleteRequestSchema.safeParse(body('x'.repeat(129))).success).toBe(false);
+    expect(GithubNativeCompleteRequestSchema.safeParse(body(`${'x'.repeat(42)}+`)).success).toBe(
+      false,
+    );
+    expect(
+      GithubNativeCompleteRequestSchema.safeParse({ ...body('x'.repeat(43)), extra: 1 }).success,
+    ).toBe(false);
+  });
+
+  it('returns both tokens in the body', () => {
+    expect(GithubNativeCompleteResponseSchema.safeParse({ accessToken: 'a' }).success).toBe(false);
+    expect(
+      GithubNativeCompleteResponseSchema.safeParse({ accessToken: 'a', refreshToken: 'r' }).success,
+    ).toBe(true);
+  });
+
+  it('refuses with codes the web flow also knows', () => {
+    for (const code of GITHUB_NATIVE_REFUSAL_CODES) {
+      expect(GithubOAuthErrorCodeSchema.safeParse(code).success).toBe(true);
+      expect(
+        GithubNativeRefusedResponseSchema.safeParse({
+          statusCode: 403,
+          code,
+          message: 'x',
+          error: 'Forbidden',
+        }).success,
+      ).toBe(true);
+    }
   });
 });

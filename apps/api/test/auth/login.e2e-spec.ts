@@ -6,6 +6,7 @@ import { LoginResponseSchema, ValidationErrorResponse } from '@app/contracts';
 import { hash } from 'argon2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../../src/app.setup.js';
+import { trustProxyFor } from '../../src/core/http/trusted-proxies.js';
 import { AuthModule } from '../../src/modules/auth/auth.module.js';
 import { AuthRepository } from '../../src/modules/auth/auth.repository.js';
 import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-attempts.connection.js';
@@ -32,6 +33,10 @@ const attempts = {
 const createSession = vi.fn<() => Promise<boolean>>();
 let app: INestApplication | undefined;
 let baseUrl: string;
+// The server chain (UL-476): this test client is the stack's Traefik (loopback), the edge sits on
+// a Docker network, and 162.158.0.0/15 is one of Cloudflare's ranges.
+let proxiedApp: INestApplication | undefined;
+let proxiedUrl: string;
 let passwordHash: string;
 
 beforeAll(async () => {
@@ -66,6 +71,15 @@ beforeAll(async () => {
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
   await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
+  proxiedApp = configureApp(
+    moduleRef.createNestApplication({ logger: false }),
+    trustProxyFor({
+      API_TRUSTED_PROXIES: 'loopback,uniquelocal,162.158.0.0/15',
+      API_TRUSTED_PROXY_HOPS: 3,
+    }),
+  );
+  await proxiedApp.listen(0, '127.0.0.1');
+  proxiedUrl = await proxiedApp.getUrl();
 });
 
 beforeEach(() => {
@@ -77,6 +91,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   await app?.close();
+  await proxiedApp?.close();
 });
 
 function login(body: unknown) {
@@ -159,5 +174,60 @@ describe('POST /api/auth/login', () => {
     const error = ValidationErrorResponse.parse(await response.json());
     expect(error.issues.map(({ path }) => path)).toEqual(['email']);
     expect(findActiveByEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('the login limit behind Cloudflare and two Traefiks (UL-476)', () => {
+  /** A login whose X-Forwarded-For is what the stack's Traefik passes on. */
+  function loginVia(forwardedFor: string) {
+    return fetch(`${proxiedUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': forwardedFor },
+      body: JSON.stringify(request),
+    });
+  }
+
+  /** The address the limit was counted for in the last login. */
+  function countedFor(): string | undefined {
+    return attempts.begin.mock.lastCall?.[1];
+  }
+
+  beforeEach(() => {
+    attempts.begin.mockResolvedValue({ retryAfterMs: 1000 });
+  });
+
+  it('counts each visitor apart: Cloudflare, the edge and the stack Traefik are skipped', async () => {
+    // Cloudflare appends the visitor, the edge appends Cloudflare, the stack appends the edge.
+    expect((await loginVia('198.51.100.7, 162.158.10.20, 172.19.0.2')).status).toBe(429);
+    expect(countedFor()).toBe('198.51.100.7');
+
+    expect((await loginVia('203.0.113.9, 162.158.200.1, 172.19.0.2')).status).toBe(429);
+    expect(countedFor()).toBe('203.0.113.9');
+  });
+
+  it('ignores addresses a visitor writes into X-Forwarded-For', async () => {
+    await loginVia('1.2.3.4, 10.0.0.1, 198.51.100.7, 162.158.10.20, 172.19.0.2');
+    expect(countedFor()).toBe('198.51.100.7');
+  });
+
+  it('counts a request that bypassed Cloudflare for its own address', async () => {
+    // The edge drops X-Forwarded-For from a non-Cloudflare peer and writes that peer.
+    await loginVia('203.0.113.66, 172.19.0.2');
+    expect(countedFor()).toBe('203.0.113.66');
+  });
+
+  it('stops at three hops even when the next address is a Cloudflare one', async () => {
+    // A Cloudflare Worker reaches the origin from a Cloudflare address: that is the client.
+    await loginVia('1.2.3.4, 162.158.99.99, 162.158.10.20, 172.19.0.2');
+    expect(countedFor()).toBe('162.158.99.99');
+  });
+
+  it('counts the socket peer without a trust setting', async () => {
+    await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.7' },
+      body: JSON.stringify(request),
+    });
+    expect(countedFor()).toMatch(/^(::ffff:)?127\.0\.0\.1$/);
   });
 });

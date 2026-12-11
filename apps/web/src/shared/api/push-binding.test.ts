@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { setAccessTokenProvider, setRefreshHandler } from './http-client';
+import {
+  clearSignedOutFlag,
+  ensurePushBinding,
+  ensureSessionHandlers,
+  resetPushBindingForTests,
+  sessionStore,
+  signIn,
+  signOut,
+} from './session';
+
+const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/browser-one';
+const KEYS = { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) };
+
+interface Call {
+  url: string;
+  method: string;
+  authorization: string | null;
+  body: unknown;
+}
+
+let calls: Call[];
+let events: string[];
+let unsubscribe: ReturnType<typeof vi.fn>;
+
+/** A browser that already holds a push subscription, with the given notification permission. */
+function stubBrowser(permission: NotificationPermission) {
+  unsubscribe = vi.fn(() => {
+    events.push('browser unsubscribe');
+    return Promise.resolve(true);
+  });
+  const subscription = {
+    endpoint: ENDPOINT,
+    toJSON: () => ({ endpoint: ENDPOINT, keys: KEYS }),
+    unsubscribe,
+  };
+  vi.stubGlobal('Notification', { permission });
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: {
+      getRegistration: () =>
+        Promise.resolve({ pushManager: { getSubscription: () => Promise.resolve(subscription) } }),
+    },
+  });
+}
+
+function stubApi() {
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const headers = new Headers(init?.headers);
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+    calls.push({
+      url,
+      method: init?.method ?? 'GET',
+      authorization: headers.get('Authorization'),
+      body,
+    });
+    events.push(`${init?.method ?? 'GET'} ${url}`);
+    if (url === '/api/auth/login')
+      return Promise.resolve(Response.json({ accessToken: 'token-b' }));
+    if (url === '/api/auth/me') {
+      return Promise.resolve(
+        Response.json({ id: 'user-b', name: 'Bea', email: 'bea@example.com' }),
+      );
+    }
+    if (url === '/api/auth/logout') return Promise.resolve(Response.json({ ok: true }));
+    return Promise.resolve(new Response(null, { status: 204 }));
+  });
+}
+
+const pushCalls = () => calls.filter((call) => call.url.startsWith('/api/push/'));
+
+beforeEach(() => {
+  calls = [];
+  events = [];
+  ensureSessionHandlers();
+});
+
+afterEach(() => {
+  resetPushBindingForTests();
+  sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle', signedOut: false });
+  setAccessTokenProvider(undefined);
+  setRefreshHandler(undefined);
+  clearSignedOutFlag();
+  Reflect.deleteProperty(navigator, 'serviceWorker');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('rebinds the subscription to B after A’s session expired silently and B signed in', async () => {
+  stubBrowser('granted');
+  stubApi();
+  // A is signed in when the app loads: the existing subscription is sent for A.
+  sessionStore.setState({ accessToken: 'token-a' });
+  ensurePushBinding();
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(1);
+  });
+
+  // A's session ends without a sign-out (the refresh token expired), then B signs in.
+  sessionStore.setState({ accessToken: undefined });
+  await expect(
+    signIn({ email: 'bea@example.com', password: 'example-passphrase' }),
+  ).resolves.toEqual({ kind: 'signed_in' });
+
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(2);
+  });
+  expect(pushCalls()).toEqual([
+    {
+      url: '/api/push/subscriptions',
+      method: 'PUT',
+      authorization: 'Bearer token-a',
+      body: { endpoint: ENDPOINT, keys: KEYS },
+    },
+    {
+      url: '/api/push/subscriptions',
+      method: 'PUT',
+      authorization: 'Bearer token-b',
+      body: { endpoint: ENDPOINT, keys: KEYS },
+    },
+  ]);
+  expect(unsubscribe).not.toHaveBeenCalled();
+});
+
+it('does not resend on a token refresh of the same session', async () => {
+  stubBrowser('granted');
+  stubApi();
+  sessionStore.setState({ accessToken: 'token-a' });
+  ensurePushBinding();
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(1);
+  });
+  sessionStore.setState({ accessToken: 'token-a-refreshed' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(pushCalls()).toHaveLength(1);
+});
+
+it('sends nothing without the notification permission', async () => {
+  stubBrowser('default');
+  stubApi();
+  ensurePushBinding();
+  sessionStore.setState({ accessToken: 'token-a' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(pushCalls()).toEqual([]);
+});
+
+it('on sign-out deletes the subscription on the server first, then in the browser', async () => {
+  stubBrowser('granted');
+  stubApi();
+  sessionStore.setState({ accessToken: 'token-a' });
+
+  await signOut();
+
+  expect(pushCalls()).toEqual([
+    {
+      url: '/api/push/unsubscribe',
+      method: 'POST',
+      authorization: 'Bearer token-a',
+      body: { endpoint: ENDPOINT },
+    },
+  ]);
+  expect(events).toEqual([
+    'POST /api/push/unsubscribe',
+    'browser unsubscribe',
+    'POST /api/auth/logout',
+  ]);
+  expect(sessionStore.getState().accessToken).toBeUndefined();
+});
+
+it('still signs out when the push service or the api does not answer', async () => {
+  stubBrowser('granted');
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url === '/api/auth/logout') return Promise.resolve(Response.json({ ok: true }));
+    return Promise.reject(new TypeError('Failed to fetch'));
+  });
+  sessionStore.setState({ accessToken: 'token-a' });
+
+  await signOut();
+
+  expect(unsubscribe).toHaveBeenCalledOnce();
+  expect(sessionStore.getState()).toMatchObject({ accessToken: undefined, signedOut: true });
+});

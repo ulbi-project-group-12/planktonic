@@ -83,14 +83,31 @@ development-only.
 | `owner@users.invalid`  | `owner-dev-password`  | `OWNER`              | `ADMIN`            |
 | `member@users.invalid` | `member-dev-password` | `MEMBER`             | `MEMBER`           |
 
-### Long-history channel (UL-188)
+### Long-history channel (UL-188) and load seed (UL-425)
 
 `pnpm db:seed:long-history` fills the `long-history` channel of workspace `dev` with
 `SEED_MESSAGE_COUNT` messages (default 5000, `seq` 1..N gapless, `last_seq` updated). It is
 idempotent — a re-run replaces the channel's messages inside one transaction — and refuses to
 touch any other channel. It needs `pnpm db:seed` first and the same `NODE_ENV` guard; it is a
-development fixture for the virtualization spike, the demo and the load seed (UL-425), never for
-production.
+development fixture for the virtualization spike, the demo and the load tests, never for
+production: run it only locally or on a test stand.
+
+`pnpm db:seed:load` is the same seed with the load-test defaults (UL-426, UL-428): 10 000
+messages and 50 extra users, each a `MEMBER` of workspace `dev`, project `DEV` and the channel,
+so the channel opens under any of them. The users are separate accounts because rate limits count
+per user. Messages are spread over all channel members, have bodies of different lengths and
+stable `clientMsgId` keys (UUIDv5 of the channel and `seq`), so two runs in a row leave the same
+rows. Users are only added, never removed.
+
+| Variable             | Default (`long-history` / `load`) | Meaning                                       |
+| -------------------- | --------------------------------- | --------------------------------------------- |
+| `SEED_MESSAGE_COUNT` | `5000` / `10000`                  | Messages in the channel, `seq` 1..N           |
+| `SEED_USER_COUNT`    | `0` / `50`                        | Extra users `load-01@users.invalid`… (≤ 999)  |
+| `SEED_USER_PASSWORD` | `load-dev-password`               | Password of every extra user (≥ 8 characters) |
+
+The extra users sign in as `load-01@users.invalid` … `load-50@users.invalid` (two digits, three
+from 100 up) with the development-only password above. Attachments are not seeded yet: the file
+model of phase 7 is not in the schema.
 
 ## Local services
 
@@ -181,6 +198,42 @@ done
 Compare `instanceId` in the responses: it should stay the same with the cookie and vary across
 replicas without it. Replace `58080` if you changed `TRAEFIK_PORT`. The loops work in Bash and Zsh.
 
+## Load scenario (UL-426)
+
+`pnpm load:run` starts 50 Socket.IO clients split evenly over the api replicas behind Traefik,
+each signed in as its own load user, each sending messages with its own `clientMsgId` into the
+`long-history` channel. Then it reconciles the sent keys against the database (the REST history
+after the seq it saw before sending) and against the `message:new` events every client got, and
+prints: sent, stored, received per client, losses, duplicates, order breaks and p50/p95 of send →
+`message:new`. It exits 0 only for a clean run: nothing lost or duplicated, `seq` gapless, every
+client in order, clients on `LOAD_EXPECTED_INSTANCES` replicas split evenly (checked with the
+`io_srv` cookie against `GET /api/health`). Exit 1 is a failed check, 2 a broken setup.
+
+```bash
+docker compose --profile realtime up -d --build    # two api replicas behind Traefik on 58080
+pnpm db:seed && pnpm db:seed:load                   # 50 load users and the channel (UL-425)
+LOAD_CLIENTS=5 LOAD_MESSAGES_PER_CLIENT=10 pnpm load:run   # small run first
+pnpm load:run
+```
+
+| Variable                   | Default                  | Meaning                                       |
+| -------------------------- | ------------------------ | --------------------------------------------- |
+| `LOAD_BASE_URL`            | `http://127.0.0.1:58080` | Traefik in front of the replicas              |
+| `LOAD_CLIENTS`             | `50`                     | Clients, user `load-NN` each (≤ seeded users) |
+| `LOAD_MESSAGES_PER_CLIENT` | `20`                     | Messages each client sends                    |
+| `LOAD_SEND_INTERVAL_MS`    | `1000`                   | Pause between one client's sends              |
+| `LOAD_SETTLE_MS`           | `10000`                  | How long to wait for the last deliveries      |
+| `LOAD_EXPECTED_INSTANCES`  | `2`                      | Replicas the clients must be split over       |
+| `LOAD_MAX_SEND_ATTEMPTS`   | `5`                      | Tries per message on 429, 5xx or no answer    |
+| `LOAD_CHANNEL_ID`          | the `long-history` id    | Channel to send into                          |
+| `LOAD_PASSWORD`            | the load seed's password | Password of the load users                    |
+| `LOAD_COOKIE_NAME`         | `io_srv`                 | Traefik's sticky cookie                       |
+
+A retry resends the same `clientMsgId`, so the server's idempotent send keeps it a single row; a
+429 waits for `Retry-After`. The production compose works the same way with
+`LOAD_BASE_URL=http://localhost:58180`, but its database is on an internal network and the seeds
+refuse `NODE_ENV=production`, so the load users must be seeded there another way first.
+
 ## Production compose (UL-162)
 
 `compose.prod.yml` runs the stack the server will run: web, two api replicas, Postgres, Redis and
@@ -249,56 +302,63 @@ The servers use other files: `.env.prod.example` lists the variables of `compose
 
 ### App, api and web
 
-| Variable                     | Purpose                                                                                            | Local example value                                | Read by                                      |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------- |
-| `NODE_ENV`                   | Node environment (`development`, `test` or `production`)                                           | empty (each tool's default)                        | `@app/api` env schema, the seed scripts      |
-| `APP_VERSION`                | Version string of a release image; the Sentry release                                              | empty                                              | release images (build-arg); Sentry in both   |
-| `PRODUCT_NAME`               | The name in letters; the UI bakes in `packages/config/product.ts` instead                          | empty (the image's product-name file)              | `@app/api` mail (production); release images |
-| `PRODUCT_SLUG`               | Slug override (URLs, image names)                                                                  | empty                                              | reserved (no local reader yet)               |
-| `JWT_ACCESS_SECRET`          | Dev-only access-token signing secret, 32+ chars (`503` if unset)                                   | `dev-only-access-token-secret-not-for-production`  | `@app/api`                                   |
-| `JWT_REFRESH_SECRET`         | Dev-only refresh-token signing secret, 32+ chars; must differ from the access secret               | `dev-only-refresh-token-secret-not-for-production` | `@app/api`                                   |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | Dev-only 2FA master key, base64 of 32 bytes; real ones: `openssl rand -base64 32` (`503` if unset) | `ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=`     | `@app/api`                                   |
-| `ENABLE_PROTOTYPES`          | Serve `/prototype`, `/api-demo` (`true`/`false`)                                                   | empty (on under `next dev`, off in a built app)    | web server (shell env); compose `web`        |
-| `NEXT_PUBLIC_API_MOCKING`    | `true` serves every REST request from MSW mocks in `next dev`                                      | not in `.env.example` (shell only)                 | web ([Mocks](apps/web/README.md#mocks))      |
-| `API_PORT`                   | Port the api listens on; the web dev server proxies `/api` and `/socket.io` to it                  | `3001`                                             | `@app/api`; web `next dev` (shell env)       |
-| `API_HOST`                   | Interface the api binds to (the api image sets `0.0.0.0`)                                          | empty (`127.0.0.1`, loopback only)                 | `@app/api`                                   |
-| `API_BEHIND_TRAEFIK`         | Trust one reverse proxy's `X-Forwarded-For` for the login limit                                    | empty (`false`)                                    | `@app/api`; compose sets `true`              |
-| `API_METRICS_ENABLED`        | Start the separate Prometheus metrics listener (`true`/`false`)                                    | empty (`false`: no second listener)                | `@app/api`; the api image sets `true`        |
-| `API_METRICS_PORT`           | Port of the metrics listener when it is on; must differ from `API_PORT`                            | `9464`                                             | `@app/api`                                   |
-| `API_METRICS_HOST`           | Metrics interface to bind (the api image sets `0.0.0.0`)                                           | empty (`127.0.0.1`, loopback only)                 | `@app/api`                                   |
-| `API_LOG_LEVEL`              | Level of the api's JSON log (`fatal` … `trace`, `silent`)                                          | empty (`info`; `silent` under `NODE_ENV=test`)     | `@app/api`                                   |
-| `SENTRY_DSN`                 | GlitchTip DSN for error reports; empty is off ([Errors](apps/api/README.md#errors))                | empty (off)                                        | `@app/api`; web server (shell env)           |
-| `SENTRY_ENVIRONMENT`         | Environment the error events are filed under                                                       | empty (api: `NODE_ENV`; web: `production`)         | `@app/api`; web server (shell env)           |
-| `MOBILE_MIN_VERSION_IOS`     | Lowest iOS app version served (`1.4.0`); an older app gets `426`                                   | empty (`0.0.0`, no minimum)                        | `@app/api`                                   |
-| `MOBILE_MIN_VERSION_ANDROID` | Lowest Android app version served; an older app gets `426`                                         | empty (`0.0.0`, no minimum)                        | `@app/api`                                   |
-| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the `426`                                                      | empty (none)                                       | `@app/api`                                   |
-| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the `426`                                                    | empty (none)                                       | `@app/api`                                   |
-| `GITHUB_OAUTH_CLIENT_ID`     | GitHub OAuth app client id; both or neither; empty disables GitHub sign-in                         | empty (GitHub sign-in off)                         | `@app/api`                                   |
-| `GITHUB_OAUTH_CLIENT_SECRET` | GitHub OAuth app secret; only in your own `.env`, never in the repository                          | empty                                              | `@app/api`                                   |
+| Variable                                                                      | Purpose                                                                                                                                                                                                                                                                                       | Local example value                                  | Read by                                      |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------- |
+| `NODE_ENV`                                                                    | Node environment (`development`, `test` or `production`)                                                                                                                                                                                                                                      | empty (each tool's default)                          | `@app/api` env schema, the seed scripts      |
+| `APP_VERSION`                                                                 | Version string of a release image; the Sentry release                                                                                                                                                                                                                                         | empty                                                | release images (build-arg); Sentry in both   |
+| `PRODUCT_NAME`                                                                | The name in letters; the UI bakes in `packages/config/product.ts` instead                                                                                                                                                                                                                     | empty (the image's product-name file)                | `@app/api` mail (production); release images |
+| `PRODUCT_SLUG`                                                                | Slug override (URLs, image names)                                                                                                                                                                                                                                                             | empty                                                | reserved (no local reader yet)               |
+| `JWT_ACCESS_SECRET`                                                           | Dev-only access-token signing secret, 32+ chars (`503` if unset)                                                                                                                                                                                                                              | `dev-only-access-token-secret-not-for-production`    | `@app/api`                                   |
+| `JWT_REFRESH_SECRET`                                                          | Dev-only refresh-token signing secret, 32+ chars; must differ from the access secret                                                                                                                                                                                                          | `dev-only-refresh-token-secret-not-for-production`   | `@app/api`                                   |
+| `TWO_FACTOR_ENCRYPTION_KEY`                                                   | Dev-only 2FA master key, base64 of 32 bytes; real ones: `openssl rand -base64 32` (`503` if unset)                                                                                                                                                                                            | `ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=`       | `@app/api`                                   |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441), all four or none; `LIVEKIT_ROOM_PREFIX` (`staging`, `prod`) starts every room name, since environments share one LiveKit server; empty: voice off (`503`). The secret must be ≥ 32 chars, so `livekit-server --dev` (`devkey`/`secret`) needs a config-file key instead | empty                                                | `@app/api`                                   |
+| `ENABLE_PROTOTYPES`                                                           | Serve `/prototype`, `/api-demo` (`true`/`false`)                                                                                                                                                                                                                                              | empty (on under `next dev`, off in a built app)      | web server (shell env); compose `web`        |
+| `NEXT_PUBLIC_API_MOCKING`                                                     | `true` serves every REST request from MSW mocks in `next dev`                                                                                                                                                                                                                                 | not in `.env.example` (shell only)                   | web ([Mocks](apps/web/README.md#mocks))      |
+| `API_PORT`                                                                    | Port the api listens on; the web dev server proxies `/api` and `/socket.io` to it                                                                                                                                                                                                             | `3001`                                               | `@app/api`; web `next dev` (shell env)       |
+| `API_HOST`                                                                    | Interface the api binds to (the api image sets `0.0.0.0`)                                                                                                                                                                                                                                     | empty (`127.0.0.1`, loopback only)                   | `@app/api`                                   |
+| `API_BEHIND_TRAEFIK`                                                          | Behind Traefik; alone, trusts one Docker-network proxy's `X-Forwarded-For` for the per-IP limits                                                                                                                                                                                              | empty (`false`)                                      | `@app/api`; compose sets `true`              |
+| `API_TRUSTED_PROXIES`                                                         | Proxies that may name the visitor: addresses, CIDR ranges, `loopback`, `uniquelocal`, `linklocal`                                                                                                                                                                                             | empty (`loopback,uniquelocal` behind Traefik)        | `@app/api`; server: docs/server-setup.md     |
+| `API_TRUSTED_PROXY_HOPS`                                                      | At most this many trusted proxies in front of the api (1–10)                                                                                                                                                                                                                                  | empty (`1`)                                          | `@app/api`; the server sets `3`              |
+| `API_METRICS_ENABLED`                                                         | Start the separate Prometheus metrics listener (`true`/`false`)                                                                                                                                                                                                                               | empty (`false`: no second listener)                  | `@app/api`; the api image sets `true`        |
+| `API_METRICS_PORT`                                                            | Port of the metrics listener when it is on; must differ from `API_PORT`                                                                                                                                                                                                                       | `9464`                                               | `@app/api`                                   |
+| `API_METRICS_HOST`                                                            | Metrics interface to bind (the api image sets `0.0.0.0`)                                                                                                                                                                                                                                      | empty (`127.0.0.1`, loopback only)                   | `@app/api`                                   |
+| `API_LOG_LEVEL`                                                               | Level of the api's JSON log (`fatal` … `trace`, `silent`)                                                                                                                                                                                                                                     | empty (`info`; `silent` under `NODE_ENV=test`)       | `@app/api`                                   |
+| `SENTRY_DSN`                                                                  | GlitchTip DSN for error reports; empty is off ([Errors](apps/api/README.md#errors))                                                                                                                                                                                                           | empty (off)                                          | `@app/api`; web server (shell env)           |
+| `SENTRY_ENVIRONMENT`                                                          | Environment the error events are filed under                                                                                                                                                                                                                                                  | empty (api: `NODE_ENV`; web: `production`)           | `@app/api`; web server (shell env)           |
+| `MOBILE_MIN_VERSION_IOS`                                                      | Lowest iOS app version served (`1.4.0`); an older app gets `426`                                                                                                                                                                                                                              | empty (`0.0.0`, no minimum)                          | `@app/api`                                   |
+| `MOBILE_MIN_VERSION_ANDROID`                                                  | Lowest Android app version served; an older app gets `426`                                                                                                                                                                                                                                    | empty (`0.0.0`, no minimum)                          | `@app/api`                                   |
+| `MOBILE_STORE_URL_IOS`                                                        | `https://` App Store page sent with the `426`                                                                                                                                                                                                                                                 | empty (none)                                         | `@app/api`                                   |
+| `MOBILE_STORE_URL_ANDROID`                                                    | `https://` Google Play page sent with the `426`                                                                                                                                                                                                                                               | empty (none)                                         | `@app/api`                                   |
+| `VAPID_PUBLIC_KEY`                                                            | Web push (UL-361): base64url public key from `npx web-push generate-vapid-keys`                                                                                                                                                                                                               | empty (web push off; all three VAPID values or none) | `@app/api`                                   |
+| `VAPID_PRIVATE_KEY`                                                           | The matching base64url private key (secret)                                                                                                                                                                                                                                                   | empty                                                | `@app/api`                                   |
+| `VAPID_SUBJECT`                                                               | `mailto:` address or `https://` URL the push services may contact                                                                                                                                                                                                                             | empty                                                | `@app/api`                                   |
+| `GITHUB_OAUTH_CLIENT_ID`                                                      | GitHub OAuth app client id; both or neither; empty disables GitHub sign-in                                                                                                                                                                                                                    | empty (GitHub sign-in off)                           | `@app/api`                                   |
+| `GITHUB_OAUTH_CLIENT_SECRET`                                                  | GitHub OAuth app secret; only in your own `.env`, never in the repository                                                                                                                                                                                                                     | empty                                                | `@app/api`                                   |
 
 To try GitHub sign-in locally, create a personal OAuth app whose callback is
 `http://localhost:3000/api/auth/github/callback` and put its two values into your `.env`.
 
 ### Database, Redis and S3
 
-| Variable               | Purpose                                                      | Local example value                                     | Read by                                    |
-| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------ |
-| `POSTGRES_DB`          | Database created on the first start                          | `app`                                                   | compose `postgres`                         |
-| `POSTGRES_USER`        | Database owner role created on the first start               | `app`                                                   | compose `postgres`                         |
-| `POSTGRES_PASSWORD`    | Dev-only password for `POSTGRES_USER`                        | `app_dev_password`                                      | compose `postgres`                         |
-| `POSTGRES_PORT`        | Host port for Postgres                                       | `55432`                                                 | compose `postgres`                         |
-| `DATABASE_URL`         | Connection string; must match the four values above          | `postgresql://app:app_dev_password@127.0.0.1:55432/app` | `@app/api`, Prisma CLI, the seed scripts   |
-| `REDIS_PORT`           | Host port for Redis                                          | `56379`                                                 | compose `redis`                            |
-| `REDIS_URL`            | Redis connection; must match `REDIS_PORT`                    | `redis://127.0.0.1:56379`                               | `@app/api` (realtime, queues), the worker  |
-| `REALTIME_DEBUG`       | Diagnostic room and `POST /api/debug/realtime/ping`          | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
-| `QUEUE_DEBUG`          | `POST /api/debug/queue/ping` enqueues a job the worker logs  | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
-| `S3_PORT`              | Host port for the S3 gateway                                 | `58333`                                                 | compose `seaweedfs`                        |
-| `S3_ENDPOINT`          | S3 endpoint; must match `S3_PORT`                            | `http://127.0.0.1:58333`                                | no reader yet (files)                      |
-| `S3_REGION`            | S3 region (SeaweedFS accepts any)                            | `us-east-1`                                             | no reader yet (files)                      |
-| `S3_BUCKET`            | Dev bucket                                                   | `app-dev`                                               | compose `s3-init`                          |
-| `S3_ACCESS_KEY_ID`     | Dev-only S3 access key (the gateway's admin identity)        | `dev-access-key`                                        | compose `seaweedfs`                        |
-| `S3_SECRET_ACCESS_KEY` | Dev-only S3 secret key paired with `S3_ACCESS_KEY_ID`        | `dev-secret-key`                                        | compose `seaweedfs`                        |
-| `S3_FORCE_PATH_STYLE`  | Path-style S3 URLs (bucket in the path), needed by SeaweedFS | `true`                                                  | no reader yet (files)                      |
+| Variable               | Purpose                                                                     | Local example value                                     | Read by                                     |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
+| `POSTGRES_DB`          | Database created on the first start                                         | `app`                                                   | compose `postgres`                          |
+| `POSTGRES_USER`        | Database owner role created on the first start                              | `app`                                                   | compose `postgres`                          |
+| `POSTGRES_PASSWORD`    | Dev-only password for `POSTGRES_USER`                                       | `app_dev_password`                                      | compose `postgres`                          |
+| `POSTGRES_PORT`        | Host port for Postgres                                                      | `55432`                                                 | compose `postgres`                          |
+| `DATABASE_URL`         | Connection string; must match the four values above                         | `postgresql://app:app_dev_password@127.0.0.1:55432/app` | `@app/api`, Prisma CLI, the seed scripts    |
+| `REDIS_PORT`           | Host port for Redis                                                         | `56379`                                                 | compose `redis`                             |
+| `REDIS_URL`            | Redis connection; must match `REDIS_PORT`                                   | `redis://127.0.0.1:56379`                               | `@app/api` (realtime, queues), the worker   |
+| `REALTIME_DEBUG`       | Diagnostic room and `POST /api/debug/realtime/ping`                         | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true`  |
+| `QUEUE_DEBUG`          | `POST /api/debug/queue/ping` enqueues a job the worker logs                 | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true`  |
+| `S3_PORT`              | Host port for the S3 gateway                                                | `58333`                                                 | compose `seaweedfs`                         |
+| `S3_ENDPOINT`          | S3 endpoint the api and the worker call; must match `S3_PORT` (required)    | `http://127.0.0.1:58333`                                | `@app/api`, the worker                      |
+| `S3_PUBLIC_ENDPOINT`   | S3 endpoint the browser calls; presigned links are signed for it (required) | `http://127.0.0.1:58333`                                | `@app/api`                                  |
+| `S3_REGION`            | S3 region (SeaweedFS accepts any; required)                                 | `us-east-1`                                             | `@app/api`, the worker                      |
+| `S3_BUCKET`            | Dev bucket                                                                  | `app-dev`                                               | compose `s3-init`, `@app/api`, the worker   |
+| `S3_ACCESS_KEY_ID`     | Dev-only S3 access key (the gateway's admin identity)                       | `dev-access-key`                                        | compose `seaweedfs`, `@app/api`, the worker |
+| `S3_SECRET_ACCESS_KEY` | Dev-only S3 secret key paired with `S3_ACCESS_KEY_ID`                       | `dev-secret-key`                                        | compose `seaweedfs`, `@app/api`, the worker |
+| `S3_FORCE_PATH_STYLE`  | Path-style S3 URLs (bucket in the path), needed by SeaweedFS                | `true`                                                  | `@app/api`, the worker                      |
 
 ### Mail
 

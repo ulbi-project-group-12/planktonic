@@ -159,6 +159,19 @@ export const TaskSourceMessageSchema = z.object({
 
 export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
 
+/**
+ * The discussion thread of a task (UL-288), as the requesting user may see it. A thread lives in
+ * a channel, so it follows the channel's read rule: without it the card gets only `readable: false`
+ * and offers neither reading nor replying. The ids are not secrets (the source block names the
+ * message and channel since UL-283); the thread api's own channel check is what keeps it closed.
+ */
+export const TaskThreadSchema = z.discriminatedUnion('readable', [
+  z.object({ readable: z.literal(true), rootId: z.uuidv7(), channelId: z.uuidv7() }),
+  z.object({ readable: z.literal(false) }),
+]);
+
+export type TaskThread = z.infer<typeof TaskThreadSchema>;
+
 /** A person shown on the card: the assignee (UL-278) — id plus the display name. */
 export const TaskPersonSchema = z.object({ id: z.uuid(), name: z.string() });
 
@@ -204,6 +217,11 @@ export const TaskResponseSchema = z.object({
    * the list leaves it out rather than pay one channel access check per row.
    */
   sourceMessage: TaskSourceMessageSchema.nullable().optional(),
+  /**
+   * The task's discussion thread (UL-288), `null` when it has none. Like `sourceMessage`, only the
+   * single-task route resolves it for the requesting user.
+   */
+  thread: TaskThreadSchema.nullable().optional(),
 });
 
 export type TaskResponse = z.infer<typeof TaskResponseSchema>;
@@ -237,3 +255,39 @@ export const TaskKeySchema = z.string().regex(TASK_KEY_PATTERN, {
 export const TaskKeyParamsSchema = ProjectKeyParamsSchema.extend({ taskKey: TaskKeySchema });
 
 export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;
+
+/** The most task keys one mention lookup may ask for (UL-291): a screenful of messages. */
+export const TASK_MENTIONS_MAX_KEYS = 100;
+
+/**
+ * Query of `GET /workspaces/:slug/projects/:key/tasks/mentions` (UL-291): the task keys of one
+ * project, comma-separated (`keys=WEB-1,WEB-12`). Every key must be a well-formed task key;
+ * duplicates are folded, so the limit counts distinct keys.
+ */
+export const TaskMentionsQuerySchema = z.object({
+  keys: z
+    .string()
+    .transform((keys) => [...new Set(keys.split(','))])
+    .pipe(z.array(TaskKeySchema).min(1).max(TASK_MENTIONS_MAX_KEYS)),
+});
+
+/** The query as the client writes it (one string), before parsing. */
+export type TaskMentionsQueryInput = z.input<typeof TaskMentionsQuerySchema>;
+export type TaskMentionsQuery = z.output<typeof TaskMentionsQuerySchema>;
+
+/** What a mention shows of a task: its key, title and status, nothing else. */
+export const TaskMentionSchema = z.object({
+  key: z.string().regex(TASK_KEY_PATTERN),
+  title: z.string(),
+  status: TaskStatusSchema,
+});
+
+export type TaskMention = z.infer<typeof TaskMentionSchema>;
+
+/**
+ * The tasks found among the asked keys, in number order. A key with no task and a key the
+ * caller may not read are both simply absent: the answer never tells them apart.
+ */
+export const TaskMentionsResponseSchema = z.array(TaskMentionSchema);
+
+export type TaskMentionsResponse = z.infer<typeof TaskMentionsResponseSchema>;
