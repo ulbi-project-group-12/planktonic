@@ -129,6 +129,17 @@ export const FileDownloadResponse = z.object({
 
 export type FileDownloadResponse = z.infer<typeof FileDownloadResponse>;
 
+/**
+ * Query of `GET /files/:fileId/download`. `as=attachment` asks for the save dialog even for a
+ * raster image that otherwise opens inline: the lightbox's "Download original" (UL-269). An
+ * `<a download>` would not do it, since browsers ignore `download` on another origin (S3).
+ */
+export const FileDownloadQuery = z.object({
+  as: z.enum(['attachment']).optional(),
+});
+
+export type FileDownloadQuery = z.infer<typeof FileDownloadQuery>;
+
 /** Most file ids one `POST /files/sign` may ask for (UL-265): a feed page's worth of images. */
 export const FILE_SIGN_MAX_IDS = 100;
 

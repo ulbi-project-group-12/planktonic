@@ -6,6 +6,7 @@ import {
   FILE_MAX_SIZE_BYTES,
   FILE_SIGN_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
+  type FileDownloadQuery,
   type FileDownloadResponse,
   type FileResponse,
   isAllowedFileType,
@@ -189,7 +190,11 @@ export class FilesService {
    * attachments come with phase 8. Raster images may open inline, anything else (SVG included)
    * is sent as an attachment, with the type the api checked.
    */
-  async download(userId: string, fileId: string): Promise<FileDownloadResponse> {
+  async download(
+    userId: string,
+    fileId: string,
+    as?: FileDownloadQuery['as'],
+  ): Promise<FileDownloadResponse> {
     const file = await this.repository.findDownloadTarget(fileId);
     if (file?.message == null) throw apiError(404, 'file.not_found');
     const channelId = file.message.channelId;
@@ -201,7 +206,7 @@ export class FilesService {
     // FILE_DOWNLOAD_URL_TTL_SECONDS: the contracts' 120 s unless the environment shortens it (UL-273).
     const ttl = this.config.get('FILE_DOWNLOAD_URL_TTL_SECONDS', { infer: true });
     const expiresAt = new Date(Date.now() + ttl * 1000);
-    const url = await this.signOriginal(file, ttl);
+    const url = await this.signOriginal(file, ttl, as === 'attachment');
     return { url, expiresAt: expiresAt.toISOString() };
   }
 
@@ -236,13 +241,16 @@ export class FilesService {
     return { files: signed, expiresAt: expiresAt.toISOString() };
   }
 
-  /** The original: inline for a raster image, an attachment otherwise, with the checked type. */
-  private signOriginal(file: FileRow, expiresIn: number): Promise<string> {
+  /**
+   * The original: inline for a raster image unless `forceAttachment` (UL-269), an attachment
+   * otherwise, with the checked type.
+   */
+  private signOriginal(file: FileRow, expiresIn: number, forceAttachment = false): Promise<string> {
     return this.storage.presignGet({
       key: file.storageKey,
       expiresIn,
       downloadName: file.name,
-      disposition: isInlineFileType(file.mime) ? 'inline' : 'attachment',
+      disposition: !forceAttachment && isInlineFileType(file.mime) ? 'inline' : 'attachment',
       contentType: file.mime,
     });
   }

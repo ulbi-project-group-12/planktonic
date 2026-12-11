@@ -368,6 +368,8 @@ read the channel of the file's message (403 `file.download_forbidden` otherwise)
 not a redirect, because the web client sends its token in `Authorization`, which a plain link
 would not carry. A link cannot be revoked, hence the short life. Raster images (`INLINE_FILE_TYPES`)
 come back `inline`; everything else, SVG included, as `attachment`, with the type the api checked.
+`?as=attachment` forces `attachment` for an image too: the lightbox's "Download original" (UL-269),
+since browsers ignore `<a download>` on another origin.
 A file not attached to a live message is 404, even to its uploader.
 
 **Batch links (UL-265).** `POST /files/sign { ids }` (at most `FILE_SIGN_MAX_IDS` = 100) answers one

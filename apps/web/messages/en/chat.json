@@ -57,7 +57,10 @@
     "download": "Download {name}",
     "openImage": "Open image {name}",
     "imageProcessing": "Preparing preview…",
-    "imageUnavailable": "Image {name} is unavailable"
+    "imageUnavailable": "Image {name} is unavailable",
+    "downloadOriginal": "Download original",
+    "closeImage": "Close",
+    "imageLoadFailed": "The image could not be loaded. You can still download the original."
   },
   "composer": {
     "form": "Send a message",

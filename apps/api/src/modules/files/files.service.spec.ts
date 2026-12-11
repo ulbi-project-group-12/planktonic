@@ -387,6 +387,16 @@ describe('FilesService.download (UL-264)', () => {
     );
   });
 
+  it('sends a raster image as an attachment when asked (UL-269)', async () => {
+    repository.findDownloadTarget.mockResolvedValue(
+      attached({ name: 'cat.png', mime: 'image/png' }),
+    );
+    await service.download(USER, FILE, 'attachment');
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      expect.objectContaining({ disposition: 'attachment', contentType: 'image/png' }),
+    );
+  });
+
   it('sends an SVG as an attachment, never inline', async () => {
     repository.findDownloadTarget.mockResolvedValue(
       attached({ name: 'logo.svg', mime: 'image/svg+xml' }),

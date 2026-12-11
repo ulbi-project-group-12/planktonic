@@ -180,6 +180,7 @@ export {
   FILE_SIGN_MAX_IDS,
   FILE_SIGN_URL_TTL_SECONDS,
   FILE_UPLOAD_URL_TTL_SECONDS,
+  FileDownloadQuery,
   FileDownloadResponse,
   FileIdParams,
   FileMime,

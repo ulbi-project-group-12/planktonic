@@ -218,6 +218,7 @@ import type {
   FilesDownload400,
   FilesDownload403,
   FilesDownload404,
+  FilesDownloadParams,
   FilesSign200,
   FilesSign400,
   FilesSignBody,
@@ -5441,22 +5442,35 @@ export const useFilesComplete = <
   return useMutation(getFilesCompleteMutationOptions(options), queryClient);
 };
 
-export const getFilesDownloadUrl = (fileId: string) => {
-  return `/api/files/${encodeURIComponent(String(fileId))}/download`;
+export const getFilesDownloadUrl = (fileId: string, params?: FilesDownloadParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/files/${encodeURIComponent(String(fileId))}/download?${stringifiedParams}`
+    : `/api/files/${encodeURIComponent(String(fileId))}/download`;
 };
 
 export const filesDownload = async (
   fileId: string,
+  params?: FilesDownloadParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<FilesDownload200> => {
-  return apiFetch<FilesDownload200>(getFilesDownloadUrl(fileId), {
+  return apiFetch<FilesDownload200>(getFilesDownloadUrl(fileId, params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getFilesDownloadQueryKey = (fileId: string) => {
-  return [`/api/files/${fileId}/download`] as const;
+export const getFilesDownloadQueryKey = (fileId: string, params?: FilesDownloadParams) => {
+  return [`/api/files/${fileId}/download`, ...(params ? [params] : [])] as const;
 };
 
 export const getFilesDownloadQueryOptions = <
@@ -5464,6 +5478,7 @@ export const getFilesDownloadQueryOptions = <
   TError = ErrorType<FilesDownload400 | FilesDownload403 | FilesDownload404>,
 >(
   fileId: string,
+  params?: FilesDownloadParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof filesDownload>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -5471,10 +5486,10 @@ export const getFilesDownloadQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getFilesDownloadQueryKey(fileId);
+  const queryKey = queryOptions?.queryKey ?? getFilesDownloadQueryKey(fileId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof filesDownload>>> = ({ signal }) =>
-    filesDownload(fileId, { signal, ...requestOptions });
+    filesDownload(fileId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -5496,6 +5511,7 @@ export function useFilesDownload<
   TError = ErrorType<FilesDownload400 | FilesDownload403 | FilesDownload404>,
 >(
   fileId: string,
+  params: undefined | FilesDownloadParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof filesDownload>>, TError, TData>> &
       Pick<
@@ -5515,6 +5531,7 @@ export function useFilesDownload<
   TError = ErrorType<FilesDownload400 | FilesDownload403 | FilesDownload404>,
 >(
   fileId: string,
+  params?: FilesDownloadParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof filesDownload>>, TError, TData>> &
       Pick<
@@ -5534,6 +5551,7 @@ export function useFilesDownload<
   TError = ErrorType<FilesDownload400 | FilesDownload403 | FilesDownload404>,
 >(
   fileId: string,
+  params?: FilesDownloadParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof filesDownload>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -5545,13 +5563,14 @@ export function useFilesDownload<
   TError = ErrorType<FilesDownload400 | FilesDownload403 | FilesDownload404>,
 >(
   fileId: string,
+  params?: FilesDownloadParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof filesDownload>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getFilesDownloadQueryOptions(fileId, options);
+  const queryOptions = getFilesDownloadQueryOptions(fileId, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
