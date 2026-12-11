@@ -53,6 +53,9 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/linked-accounts',
   'GET /api/auth/github',
   'GET /api/auth/github/*',
+  // The user's own notification settings: do-not-disturb and working hours (UL-351, UL-352).
+  'GET /api/users/me/dnd',
+  'GET /api/users/me/work-hours',
   // Invites: reading one is the first step of accepting it.
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',
