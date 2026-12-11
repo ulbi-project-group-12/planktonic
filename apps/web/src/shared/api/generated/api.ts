@@ -21,6 +21,18 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AuthAppleAndroidComplete200,
+  AuthAppleAndroidComplete400,
+  AuthAppleAndroidComplete401,
+  AuthAppleAndroidComplete403,
+  AuthAppleAndroidComplete429,
+  AuthAppleAndroidComplete503,
+  AuthAppleAndroidCompleteBody,
+  AuthAppleAndroidStart200,
+  AuthAppleAndroidStart400,
+  AuthAppleAndroidStart429,
+  AuthAppleAndroidStart503,
+  AuthAppleAndroidStartBody,
   AuthAppleNonce200,
   AuthAppleNonce429,
   AuthAppleNonce503,
@@ -3677,6 +3689,252 @@ export const useAuthAppleSignIn = <
   TContext
 > => {
   return useMutation(getAuthAppleSignInMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleAndroidStartUrl = () => {
+  return `/api/auth/apple/android/start`;
+};
+
+/**
+ * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+ * @summary Start Sign in with Apple on Android
+ */
+export const authAppleAndroidStart = async (
+  authAppleAndroidStartBody: AuthAppleAndroidStartBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleAndroidStart200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleAndroidStart200>(getAuthAppleAndroidStartUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleAndroidStartBody),
+  });
+};
+
+export const getAuthAppleAndroidStartMutationKey = () => ['authAppleAndroidStart'] as const;
+
+export const getAuthAppleAndroidStartMutationOptions = <
+  TError = ErrorType<
+    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleAndroidStart>>,
+    TError,
+    AuthAppleAndroidStartMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>,
+  TError,
+  AuthAppleAndroidStartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleAndroidStartMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleAndroidStart>>,
+    AuthAppleAndroidStartMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleAndroidStart(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleAndroidStartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>
+>;
+export type AuthAppleAndroidStartMutationBody = AuthAppleAndroidStartBody;
+export type AuthAppleAndroidStartMutationError = ErrorType<
+  AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+>;
+export type AuthAppleAndroidStartMutationVariables = { data: AuthAppleAndroidStartBody };
+
+/**
+ * Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+ * @summary Start Sign in with Apple on Android
+ */
+export const useAuthAppleAndroidStart = <
+  TError = ErrorType<
+    AuthAppleAndroidStart400 | AuthAppleAndroidStart429 | AuthAppleAndroidStart503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleAndroidStart>>,
+      TError,
+      AuthAppleAndroidStartMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleAndroidStart>>,
+  TError,
+  AuthAppleAndroidStartMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleAndroidStartMutationOptions(options), queryClient);
+};
+
+export const getAuthAppleAndroidCompleteUrl = () => {
+  return `/api/auth/apple/android/complete`;
+};
+
+/**
+ * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+ * @summary Finish Sign in with Apple on Android
+ */
+export const authAppleAndroidComplete = async (
+  authAppleAndroidCompleteBody: AuthAppleAndroidCompleteBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthAppleAndroidComplete200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthAppleAndroidComplete200>(getAuthAppleAndroidCompleteUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authAppleAndroidCompleteBody),
+  });
+};
+
+export const getAuthAppleAndroidCompleteMutationKey = () => ['authAppleAndroidComplete'] as const;
+
+export const getAuthAppleAndroidCompleteMutationOptions = <
+  TError = ErrorType<
+    | AuthAppleAndroidComplete400
+    | AuthAppleAndroidComplete401
+    | AuthAppleAndroidComplete403
+    | AuthAppleAndroidComplete429
+    | AuthAppleAndroidComplete503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+    TError,
+    AuthAppleAndroidCompleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+  TError,
+  AuthAppleAndroidCompleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthAppleAndroidCompleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+    AuthAppleAndroidCompleteMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authAppleAndroidComplete(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthAppleAndroidCompleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>
+>;
+export type AuthAppleAndroidCompleteMutationBody = AuthAppleAndroidCompleteBody;
+export type AuthAppleAndroidCompleteMutationError = ErrorType<
+  | AuthAppleAndroidComplete400
+  | AuthAppleAndroidComplete401
+  | AuthAppleAndroidComplete403
+  | AuthAppleAndroidComplete429
+  | AuthAppleAndroidComplete503
+>;
+export type AuthAppleAndroidCompleteMutationVariables = { data: AuthAppleAndroidCompleteBody };
+
+/**
+ * Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+ * @summary Finish Sign in with Apple on Android
+ */
+export const useAuthAppleAndroidComplete = <
+  TError = ErrorType<
+    | AuthAppleAndroidComplete400
+    | AuthAppleAndroidComplete401
+    | AuthAppleAndroidComplete403
+    | AuthAppleAndroidComplete429
+    | AuthAppleAndroidComplete503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+      TError,
+      AuthAppleAndroidCompleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authAppleAndroidComplete>>,
+  TError,
+  AuthAppleAndroidCompleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthAppleAndroidCompleteMutationOptions(options), queryClient);
 };
 
 export const getAuthListLinkedAccountsUrl = () => {

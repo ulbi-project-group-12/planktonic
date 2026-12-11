@@ -36,6 +36,9 @@ src/main/kotlin/app/mobile/api/infrastructure/URIAdapter.kt
 src/main/kotlin/app/mobile/api/infrastructure/URLAdapter.kt
 src/main/kotlin/app/mobile/api/infrastructure/UUIDAdapter.kt
 src/main/kotlin/app/mobile/api/models/AppUpdateRequiredResponse.kt
+src/main/kotlin/app/mobile/api/models/AuthAppleAndroidCompleteRequest.kt
+src/main/kotlin/app/mobile/api/models/AuthAppleAndroidStart200Response.kt
+src/main/kotlin/app/mobile/api/models/AuthAppleAndroidStartRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthAppleNonce200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthAppleSignIn200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthAppleSignIn400Response.kt

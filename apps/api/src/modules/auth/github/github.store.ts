@@ -62,6 +62,23 @@ const LinkTicketDataSchema = z.object({
 
 export type LinkTicketData = z.infer<typeof LinkTicketDataSchema>;
 
+/** Sign in with Apple on Android (UL-525): a started flow, until Apple posts back. */
+const AppleAndroidStateSchema = z.object({ codeChallenge: z.string().min(1) });
+
+export type AppleAndroidState = z.infer<typeof AppleAndroidStateSchema>;
+
+/** Apple's answer, kept for the app under a one-time exchange code until it presents its verifier. */
+const AppleAndroidExchangeSchema = z.object({
+  codeChallenge: z.string().min(1),
+  identityToken: z.string().min(1),
+  authorizationCode: z.string().min(1),
+  name: z
+    .object({ givenName: z.string().optional(), familyName: z.string().optional() })
+    .optional(),
+});
+
+export type AppleAndroidExchange = z.infer<typeof AppleAndroidExchangeSchema>;
+
 type KeyPrefix = 'state' | 'native-state' | 'signin-ticket' | 'link-ticket';
 
 /** The two Redis commands this store needs, in the exact narrow shape its tests can fake safely. */
@@ -111,6 +128,31 @@ export class GithubOAuthStore {
     return (await this.redis.getDel(nonceKey(provider, nonce))) === '1';
   }
 
+  saveAppleAndroidState(state: string, data: AppleAndroidState, ttlMs: number): Promise<unknown> {
+    return this.redis.set(`oauth:apple:android-state:${state}`, JSON.stringify(data), {
+      PX: ttlMs,
+    });
+  }
+
+  takeAppleAndroidState(state: string): Promise<AppleAndroidState | null> {
+    return this.takeAt(`oauth:apple:android-state:${state}`, AppleAndroidStateSchema);
+  }
+
+  /** Keyed by the exchange code's SHA-256: the clear code travels only in the deep link. */
+  saveAppleAndroidExchange(
+    codeHash: string,
+    data: AppleAndroidExchange,
+    ttlMs: number,
+  ): Promise<unknown> {
+    return this.redis.set(`oauth:apple:android-exchange:${codeHash}`, JSON.stringify(data), {
+      PX: ttlMs,
+    });
+  }
+
+  takeAppleAndroidExchange(codeHash: string): Promise<AppleAndroidExchange | null> {
+    return this.takeAt(`oauth:apple:android-exchange:${codeHash}`, AppleAndroidExchangeSchema);
+  }
+
   saveSigninTicket(ticket: string, data: SigninTicketData, ttlMs: number): Promise<unknown> {
     return this.save('signin-ticket', ticket, data, ttlMs);
   }
@@ -136,12 +178,12 @@ export class GithubOAuthStore {
    * complete the same flow. A payload that does not parse counts as absent — it can only have
    * been written by this same code, so corruption means the entry is worthless anyway.
    */
-  private async take<T>(
-    prefix: KeyPrefix,
-    secret: string,
-    schema: z.ZodType<T>,
-  ): Promise<T | null> {
-    const raw = await this.redis.getDel(key(prefix, secret));
+  private take<T>(prefix: KeyPrefix, secret: string, schema: z.ZodType<T>): Promise<T | null> {
+    return this.takeAt(key(prefix, secret), schema);
+  }
+
+  private async takeAt<T>(fullKey: string, schema: z.ZodType<T>): Promise<T | null> {
+    const raw = await this.redis.getDel(fullKey);
     if (typeof raw !== 'string') return null;
     try {
       const parsed = schema.safeParse(JSON.parse(raw));
