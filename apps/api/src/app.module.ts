@@ -18,6 +18,7 @@ import { GithubModule } from './modules/github/github.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PinsModule } from './modules/pins/pins.module.js';
 import { QueueDebugModule } from './modules/queue-debug/queue-debug.module.js';
 import { ReadStateModule } from './modules/read-state/read-state.module.js';
@@ -57,6 +58,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     GithubModule,
     HealthModule,
     MessagesModule,
+    NotificationsModule,
     PinsModule,
     QueueDebugModule,
     ReadStateModule,

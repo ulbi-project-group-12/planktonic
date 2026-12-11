@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
+    "@date-fns/tz": "catalog:",
     "@hookform/resolvers": "catalog:",
     "@sentry/nextjs": "catalog:",
     "@tanstack/react-query": "catalog:",
