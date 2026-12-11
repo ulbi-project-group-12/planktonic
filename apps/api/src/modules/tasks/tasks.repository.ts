@@ -119,6 +119,18 @@ export class TasksRepository {
   }
 
   /**
+   * The mention facts of the project's tasks among `numbers` (UL-291): one query for a whole
+   * screen of mentions. Numbers nobody took are simply absent.
+   */
+  findMentionsByNumbers(projectId: string, numbers: number[]) {
+    return this.prisma.task.findMany({
+      where: { projectId, number: { in: numbers } },
+      orderBy: { number: 'asc' },
+      select: { number: true, title: true, column: { select: { category: true } } },
+    });
+  }
+
+  /**
    * The people a task may be assigned to (UL-278), by the rule the PATCH enforces in
    * `findAssignableMember`: active users holding both the project and the workspace membership.
    */

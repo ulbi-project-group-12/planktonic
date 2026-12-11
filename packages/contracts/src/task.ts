@@ -255,3 +255,39 @@ export const TaskKeySchema = z.string().regex(TASK_KEY_PATTERN, {
 export const TaskKeyParamsSchema = ProjectKeyParamsSchema.extend({ taskKey: TaskKeySchema });
 
 export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;
+
+/** The most task keys one mention lookup may ask for (UL-291): a screenful of messages. */
+export const TASK_MENTIONS_MAX_KEYS = 100;
+
+/**
+ * Query of `GET /workspaces/:slug/projects/:key/tasks/mentions` (UL-291): the task keys of one
+ * project, comma-separated (`keys=WEB-1,WEB-12`). Every key must be a well-formed task key;
+ * duplicates are folded, so the limit counts distinct keys.
+ */
+export const TaskMentionsQuerySchema = z.object({
+  keys: z
+    .string()
+    .transform((keys) => [...new Set(keys.split(','))])
+    .pipe(z.array(TaskKeySchema).min(1).max(TASK_MENTIONS_MAX_KEYS)),
+});
+
+/** The query as the client writes it (one string), before parsing. */
+export type TaskMentionsQueryInput = z.input<typeof TaskMentionsQuerySchema>;
+export type TaskMentionsQuery = z.output<typeof TaskMentionsQuerySchema>;
+
+/** What a mention shows of a task: its key, title and status, nothing else. */
+export const TaskMentionSchema = z.object({
+  key: z.string().regex(TASK_KEY_PATTERN),
+  title: z.string(),
+  status: TaskStatusSchema,
+});
+
+export type TaskMention = z.infer<typeof TaskMentionSchema>;
+
+/**
+ * The tasks found among the asked keys, in number order. A key with no task and a key the
+ * caller may not read are both simply absent: the answer never tells them apart.
+ */
+export const TaskMentionsResponseSchema = z.array(TaskMentionSchema);
+
+export type TaskMentionsResponse = z.infer<typeof TaskMentionsResponseSchema>;

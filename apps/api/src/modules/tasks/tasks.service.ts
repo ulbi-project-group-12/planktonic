@@ -12,6 +12,8 @@ import {
   ListTasksResponseSchema,
   type TaskResponse,
   TaskResponseSchema,
+  type TaskMentionsResponse,
+  TaskMentionsResponseSchema,
   type TaskSourceMessage,
   type TaskThread,
   type WorkspaceSlug,
@@ -182,6 +184,47 @@ export class TasksService {
       throw apiError(403, 'task.read_forbidden');
     }
     return ListBoardColumnsResponseSchema.parse(await this.repository.listColumns(project.id));
+  }
+
+  /**
+   * The key, title and status of the tasks among `taskKeys` (UL-291), for the mentions of one
+   * screen in one request. A key of another project, a number nobody took and a project the
+   * caller may not read all end the same way — the key is just absent — so the answer cannot
+   * tell a hidden task from a missing one. The project is checked once: task read rights are
+   * per project, so every task of the answer passes the same `project.task.read`.
+   */
+  async listMentions(
+    slug: string,
+    key: string,
+    taskKeys: string[],
+    userId: string,
+  ): Promise<TaskMentionsResponse> {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    if (!workspace || !project) return [];
+    // The same two gates as the single-task read, but both end in an empty answer.
+    const scope = { workspaceId: workspace.id, projectId: project.id };
+    const user = { id: userId };
+    if (
+      !(await this.access.can(user, 'project.read', scope)) ||
+      !(await this.access.can(user, 'project.task.read', scope))
+    ) {
+      return [];
+    }
+    const numbers = taskKeys.flatMap((taskKey) => {
+      if (!taskKey.startsWith(`${project.key}-`)) return [];
+      const number = Number.parseInt(taskKey.slice(project.key.length + 1), 10);
+      return number <= POSTGRES_INT4_MAX ? [number] : [];
+    });
+    if (numbers.length === 0) return [];
+    const rows = await this.repository.findMentionsByNumbers(project.id, numbers);
+    return TaskMentionsResponseSchema.parse(
+      rows.map((row) => ({
+        key: `${project.key}-${String(row.number)}`,
+        title: row.title,
+        status: row.column.category,
+      })),
+    );
   }
 
   /**
