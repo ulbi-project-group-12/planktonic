@@ -317,6 +317,9 @@ services:
       # or the contact point is invalid. A laptop that sends nothing can use any placeholder
       # (runbook, "Alerts").
       ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:?set ALERT_TELEGRAM_CHAT_ID to the Telegram chat id of the alerts (runbook, "Alerts")}
+      # Optional: the forum topic of that group the alerts go to (its message_thread_id). Empty
+      # posts to the chat itself.
+      ALERT_TELEGRAM_THREAD_ID: ${ALERT_TELEGRAM_THREAD_ID:-}
     secrets:
       - grafana_admin_password
       - alert_telegram_bot_token

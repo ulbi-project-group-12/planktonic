@@ -1,11 +1,14 @@
-# Where alerts go (UL-429): one contact point, `team`, a Telegram chat. Provisioned on every
+# Where alerts go (UL-429): one contact point, `team`, a Telegram chat (a forum topic of it, if
+# set). Provisioned on every
 # start; runbook: docs/prod-compose.md, "Alerts".
 #
 # No secret in git. Grafana expands both values when it reads this file:
 # - the bot token from the compose secret `alert_telegram_bot_token` (ALERT_TELEGRAM_BOT_TOKEN of
 #   the env file, handed over as a file, so it is not in `docker inspect`);
 # - the chat id from ALERT_TELEGRAM_CHAT_ID in Grafana's environment (not a secret: it is
-#   useless without the token).
+#   useless without the token);
+# - the topic from ALERT_TELEGRAM_THREAD_ID, optional: empty posts to the chat itself (Grafana
+#   skips an empty message_thread_id), a number posts to that forum topic of the group.
 # A contact point provisioned from a file cannot be edited in the UI; change it here.
 apiVersion: 1
 
@@ -20,6 +23,7 @@ contactPoints:
         settings:
           bottoken: $__file{/run/secrets/alert_telegram_bot_token}
           chatid: $__env{ALERT_TELEGRAM_CHAT_ID}
+          message_thread_id: $__env{ALERT_TELEGRAM_THREAD_ID}
           # The template of templates.yml. HTML is Grafana's default parse mode for Telegram.
           message: '{{ template "app.telegram.message" . }}'
           disable_web_page_preview: true

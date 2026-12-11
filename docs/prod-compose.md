@@ -207,7 +207,7 @@ scripts/check-metrics.sh        # project name as the argument, default app-prod
 ```
 
 It needs `DOCKER_GID`, `GRAFANA_ADMIN_PASSWORD`, `ALERT_TELEGRAM_BOT_TOKEN` and
-`ALERT_TELEGRAM_CHAT_ID` (see "Alerts") in the env file and the directory `infra/`
+`ALERT_TELEGRAM_CHAT_ID` (see "Alerts"; `ALERT_TELEGRAM_THREAD_ID` is optional) in the env file and the directory `infra/`
 next to the compose files (on the server too). Leave `API_METRICS_ENABLED` at `true` (the
 default of `compose.prod.yml`): with `false` the api replicas have no metrics listener, their targets are
 down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
@@ -488,13 +488,13 @@ check"); ask again.
 ## Alerts
 
 Grafana (see "Dashboards (Grafana)") evaluates the alert rules and sends them to one Telegram
-chat (UL-429). Like the dashboards, everything comes from `infra/grafana/provisioning/alerting/`
+chat (UL-429): the forum topic "alerts" of the team's group. Like the dashboards, everything comes from `infra/grafana/provisioning/alerting/`
 on every start; a rule, the contact point or the policy cannot be edited in the UI:
 
 | File                 | What                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------- |
 | `rules-app.yml`      | Folder `Alerts`, group `app` (evaluated every minute): the rules, with conventions |
-| `contact-points.yml` | Contact point `team`: a Telegram bot posting to one chat, resolves included        |
+| `contact-points.yml` | Contact point `team`: a Telegram bot posting to one topic, resolves included       |
 | `policies.yml`       | Every alert goes to `team`, one message per rule; repeated every 4 h while firing  |
 | `templates.yml`      | The message: FIRING or RESOLVED, summary, value, dashboard, runbook, silence link  |
 
@@ -580,13 +580,17 @@ updates.
 
 ### Delivery: the Telegram bot
 
-The bot token and the chat id are never in git. Two variables in the stack's env file, both
-required by `compose.prod.observability.yml`:
+The bot token and the chat ids are never in git. Three variables in the stack's env file
+(`.env.prod.example` lists them); `compose.prod.observability.yml` requires the first two:
 
-| Variable                   | What                                                                      |
-| -------------------------- | ------------------------------------------------------------------------- |
-| `ALERT_TELEGRAM_BOT_TOKEN` | The bot's token from @BotFather. Handed to Grafana as a compose secret.   |
-| `ALERT_TELEGRAM_CHAT_ID`   | The chat the bot posts to, e.g. `-1001234567890` for a group. Not secret. |
+| Variable                   | What                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `ALERT_TELEGRAM_BOT_TOKEN` | The bot's token from @BotFather. Handed to Grafana as a compose secret.      |
+| `ALERT_TELEGRAM_CHAT_ID`   | The group the bot posts to: its negative id, e.g. `-1001234567890`.          |
+| `ALERT_TELEGRAM_THREAD_ID` | Optional: the group's forum topic, its `message_thread_id`. Empty: no topic. |
+
+The chat id and the thread id are not secret: they are useless without the token. An empty
+thread id posts to the group itself (Grafana skips an empty `message_thread_id`).
 
 The token reaches Grafana as the file `/run/secrets/alert_telegram_bot_token`, which the contact
 point reads with `$__file{...}`, so it is not in the container's environment. Set both, or the
@@ -602,10 +606,16 @@ Setting it up (once, by the lead):
 
 1. In Telegram, create the bot with @BotFather (`/newbot`), and keep its token. Turn off
    "Allow Groups?" after the next step, so nobody adds it elsewhere.
-2. Create the alerts group (or use the team's chat), add the bot, send any message there, and
-   read the chat id (a negative number) from
-   `curl -s "https://api.telegram.org/bot<token>/getUpdates"` (`"chat":{"id":...}`).
-3. Add both variables to `/opt/app/prod/.env`, then recreate Grafana:
+2. In the team's group (topics turned on), create the forum topic "alerts" and add the bot to
+   the group as a member: it posts to the topic as a group member, and needs no admin rights
+   unless the group restricts members' messages.
+3. In the topic "alerts", send `/start@<bot name>` (a command reaches the bot even with its
+   privacy mode on), and read both ids from
+   `curl -s "https://api.telegram.org/bot<token>/getUpdates"`: the chat id is
+   `"chat":{"id":...}` (a negative number), the thread id is `"message_thread_id":...`. Or take
+   them from the topic's link (right-click the topic > Copy link), `https://t.me/c/<id>/<thread>`:
+   the thread id is `<thread>`, the chat id is `-100<id>`.
+4. Add the three variables to `/opt/app/prod/.env`, then recreate Grafana:
    `docker compose up -d --wait grafana`.
 
 ### Check it
@@ -625,7 +635,7 @@ Expect the three uids, the name and `"state":"inactive"` (Normal) for every rule
 starts the pinned Grafana with the provisioning files and placeholder variables and checks that
 every rule, the contact point and the policy load. Both need Docker; CI runs them in the job
 `alerts`. The delivery alone: Alerting >
-Contact points > `team` > Test sends a test message to the chat.
+Contact points > `team` > Test sends a test message to the topic.
 
 The whole chain, with an artificial fault (on the server in a quiet window, or on a laptop
 running the stack with the overlay): stop the database and keep asking the readiness check,
