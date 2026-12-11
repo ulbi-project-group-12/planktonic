@@ -16,6 +16,15 @@
       "description": "next build cleans .next first, so it runs after lint and typecheck, which read .next/types.",
       "dependsOn": ["$TURBO_EXTENDS$", "lint", "typecheck"],
       "outputs": ["$TURBO_EXTENDS$", ".next/**", "!.next/cache/**", "!.next/dev/**"]
+    },
+    "test": {
+      "description": "app-links.test.ts checks the native app ids, so their sources are inputs too.",
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../ios/project.yml",
+        "../ios/Config/*.xcconfig",
+        "../android/app/build.gradle.kts"
+      ]
     }
   }
 }

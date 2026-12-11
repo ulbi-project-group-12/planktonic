@@ -56,6 +56,11 @@ services:
       # firewall (infra/server/cloudflare-only.sh) filters only these two.
       - '0.0.0.0:80:80'
       - '0.0.0.0:443:443'
+    # LiveKit (compose.livekit.yml) runs on the host network, not on `edge`: its stack in
+    # EDGE_STACKS sets LIVEKIT_UPSTREAM=http://host.docker.internal:7880 (docs/prod-compose.md,
+    # "Voice (LiveKit)").
+    extra_hosts:
+      - host.docker.internal:host-gateway
     volumes:
       - ./infra/edge:/etc/traefik/dynamic:ro
       - letsencrypt:/letsencrypt

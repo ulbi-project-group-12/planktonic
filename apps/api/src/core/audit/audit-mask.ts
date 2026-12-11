@@ -23,6 +23,12 @@ export interface MaskOptions {
   secret?: boolean;
   /** Extra field names to treat as secret at any depth, compared like the built-in names. */
   secretFields?: readonly string[];
+  /**
+   * false: field names do not make a value secret. For values a schema fully describes, where a
+   * field such as `password` in `{ password: true }` is a flag and not a credential (settings of
+   * the registry, UL-545). Credential-looking strings and `secret` still apply.
+   */
+  fieldNames?: boolean;
 }
 
 export const MASK = '***';
@@ -141,7 +147,7 @@ function maskSecret(value: unknown, secrecy: 'tail' | 'hidden'): AuditJson | und
 
 function walk(
   value: unknown,
-  extra: ReadonlySet<string>,
+  extra: ReadonlySet<string> | null,
   depth: number,
   path: WeakSet<object>,
 ): AuditJson | undefined {
@@ -169,7 +175,7 @@ function walk(
     }
     const out: Record<string, AuditJson> = {};
     for (const [key, item] of Object.entries(value)) {
-      const secrecy = nameSecrecy(key, extra);
+      const secrecy = extra ? nameSecrecy(key, extra) : 'none';
       const masked =
         secrecy === 'none' ? walk(item, extra, depth + 1, path) : maskSecret(item, secrecy);
       // defineProperty, not assignment: `out.__proto__ = …` would call the inherited setter and
@@ -195,6 +201,7 @@ function walk(
  */
 export function maskAuditValue(value: unknown, options: MaskOptions = {}): AuditJson | undefined {
   if (options.secret === true) return maskSecret(value, 'tail');
-  const extra = new Set((options.secretFields ?? []).map(normalize));
+  const extra =
+    options.fieldNames === false ? null : new Set((options.secretFields ?? []).map(normalize));
   return walk(value, extra, 0, new WeakSet());
 }
