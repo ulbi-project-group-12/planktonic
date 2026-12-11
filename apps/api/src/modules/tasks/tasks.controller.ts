@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   type CreateTaskRequest,
@@ -10,6 +10,10 @@ import {
   ProjectKeyParamsSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
+  type TaskMentionsQuery,
+  TaskMentionsQuerySchema,
+  type TaskMentionsResponse,
+  TaskMentionsResponseSchema,
   type TaskResponse,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
@@ -51,6 +55,32 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<TaskResponse> {
     return this.tasksService.createTask(slug, key, body, user.id);
+  }
+
+  // Declared before `tasks/:taskKey`: `mentions` must not be read as a task key.
+  @Get('projects/:key/tasks/mentions')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Key, title and status of the tasks among the given keys (task mentions)',
+    operationId: 'Task_mentions',
+  })
+  @ApiZodResponse(
+    200,
+    'The tasks found and readable among the keys; missing and hidden ones are absent',
+    TaskMentionsResponseSchema,
+  )
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or task keys', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  listMentions(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Query({ schema: TaskMentionsQuerySchema }) { keys }: TaskMentionsQuery,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<TaskMentionsResponse> {
+    return this.tasksService.listMentions(slug, key, keys, user.id);
   }
 
   @Patch('projects/:key/tasks/:taskKey')

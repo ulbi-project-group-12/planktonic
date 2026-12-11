@@ -70,6 +70,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/users/me Users_updateMe',

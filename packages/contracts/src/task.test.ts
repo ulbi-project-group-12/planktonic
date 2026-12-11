@@ -5,7 +5,9 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_KEY_PATTERN,
   TASK_TITLE_MAX_LENGTH,
+  TASK_MENTIONS_MAX_KEYS,
   TaskKeyParamsSchema,
+  TaskMentionsQuerySchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
   UpdateTaskRequestSchema,
@@ -163,6 +165,26 @@ describe('task contracts', () => {
     expect(TaskVersionConflictResponseSchema.parse(conflict)).toEqual(conflict);
     expect(
       TaskVersionConflictResponseSchema.safeParse({ ...conflict, task: undefined }).success,
+    ).toBe(false);
+  });
+
+  it('parses the mention key list, folding duplicates', () => {
+    expect(TaskMentionsQuerySchema.parse({ keys: 'WEB-1,WEB-12,WEB-1' })).toEqual({
+      keys: ['WEB-1', 'WEB-12'],
+    });
+  });
+
+  it('rejects an empty, malformed or oversized mention key list', () => {
+    for (const keys of ['', 'web-1', 'WEB-1,', 'WEB-0', 'WEB-1 ,WEB-2']) {
+      expect(TaskMentionsQuerySchema.safeParse({ keys }).success, keys).toBe(false);
+    }
+    const keys = (count: number) =>
+      Array.from({ length: count }, (_, i) => `WEB-${String(i + 1)}`).join(',');
+    expect(TaskMentionsQuerySchema.safeParse({ keys: keys(TASK_MENTIONS_MAX_KEYS) }).success).toBe(
+      true,
+    );
+    expect(
+      TaskMentionsQuerySchema.safeParse({ keys: keys(TASK_MENTIONS_MAX_KEYS + 1) }).success,
     ).toBe(false);
   });
 });
