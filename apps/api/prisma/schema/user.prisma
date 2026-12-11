@@ -30,6 +30,10 @@ model User {
   totpEnabledAt       DateTime?     @map("totp_enabled_at") @db.Timestamptz(3)
   /// Newest accepted TOTP time step: one authenticator code cannot be reused in its step.
   totpLastStep        BigInt?       @map("totp_last_step")
+  /// Identity of the 2FA setting (UL-482): bumped whenever setup starts, is enabled, or 2FA is
+  /// turned off, never by re-encryption. Checks that bind a verified factor to "the same setting"
+  /// compare this, not the ciphertext, so a key rotation does not refuse in-flight sign-ins.
+  totpGeneration      Int           @default(0) @map("totp_generation")
   /// "Do not disturb" ends at this moment (UL-351); null when it is off. A moment instead of a
   /// flag: the mode expires by itself, no job switches it off. Read through `isQuiet`.
   dndUntil            DateTime?     @map("dnd_until") @db.Timestamptz(3)
@@ -76,6 +80,7 @@ model User {
   twoFactorBackupCodes      TwoFactorBackupCode[]
   twoFactorLoginChallenges  TwoFactorLoginChallenge[]
   telegramLinkTokens        TelegramLinkToken[]
+  reactions                 Reaction[]
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
   pushSubscriptions         PushSubscription[]
 

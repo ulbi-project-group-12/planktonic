@@ -340,6 +340,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'account:impersonation',
         TYPING_EVENT,
         'presence:changed',
+        'reaction:changed',
       ].sort(),
     );
   });

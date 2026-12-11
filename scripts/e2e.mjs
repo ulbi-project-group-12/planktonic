@@ -72,9 +72,10 @@ const childEnv = {
   JWT_REFRESH_SECRET:
     process.env.E2E_JWT_REFRESH_SECRET ?? 'e2e-refresh-token-secret-for-playwright-tests',
   // E2E-only dummy key: 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
-  TWO_FACTOR_ENCRYPTION_KEY:
-    process.env.E2E_TWO_FACTOR_ENCRYPTION_KEY ??
-    Buffer.from('e2e-only-two-factor-key-32-bytes').toString('base64'),
+  TWO_FACTOR_ENCRYPTION_KEYS:
+    process.env.E2E_TWO_FACTOR_ENCRYPTION_KEYS ??
+    `v1:${Buffer.from('e2e-only-two-factor-key-32-bytes').toString('base64')}`,
+  TWO_FACTOR_ENCRYPTION_KEY: '',
   // Letters go to the loopback Mailpit, never outside: a RESEND_API_KEY or SMTP_URL in a
   // developer's .env must not make a test registration mail anyone, so the transport and the
   // server are pinned here and the tests read the letters back through the Mailpit API.
