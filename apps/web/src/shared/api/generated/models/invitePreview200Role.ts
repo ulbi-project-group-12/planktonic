@@ -5,9 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type InviteGet200Role = (typeof InviteGet200Role)[keyof typeof InviteGet200Role];
+export type InvitePreview200Role = (typeof InvitePreview200Role)[keyof typeof InvitePreview200Role];
 
-export const InviteGet200Role = {
+export const InvitePreview200Role = {
   MEMBER: 'MEMBER',
   ADMIN: 'ADMIN',
 } as const;

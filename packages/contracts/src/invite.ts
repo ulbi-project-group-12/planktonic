@@ -8,9 +8,14 @@ export type InviteRole = z.infer<typeof InviteRoleSchema>;
 
 const InviteTokenSchema = z.string().min(1);
 
-export const InviteTokenParamsSchema = z.object({ token: InviteTokenSchema });
+/**
+ * The body of `POST /api/invites/preview` and `POST /api/invites/accept` (UL-477). The token is
+ * the whole right to join a workspace, so it travels only in a request body: a path or query
+ * reaches the access logs of every proxy in front of the api.
+ */
+export const InviteTokenRequestSchema = z.object({ token: InviteTokenSchema });
 
-export type InviteTokenParams = z.infer<typeof InviteTokenParamsSchema>;
+export type InviteTokenRequest = z.infer<typeof InviteTokenRequestSchema>;
 
 export const InviteIdParamsSchema = z.object({ inviteId: z.uuidv7() });
 

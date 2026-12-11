@@ -167,10 +167,14 @@ describe('POST /api/invites/:inviteId/revoke', () => {
       (await stand.prisma.invite.findUniqueOrThrow({ where: { id: row.id } })).revokedAt,
     ).not.toBeNull();
 
-    const preview = await request(DEFAULT_AUTHOR_ID, 'GET', `/invites/${invite.token}`);
+    const preview = await request(DEFAULT_AUTHOR_ID, 'POST', '/invites/preview', {
+      token: invite.token,
+    });
     expect(preview.status).toBe(410);
     expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite.revoked');
-    const accept = await request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${invite.token}/accept`);
+    const accept = await request(DEFAULT_AUTHOR_ID, 'POST', '/invites/accept', {
+      token: invite.token,
+    });
     expect(accept.status).toBe(410);
     expect(InviteGoneResponseSchema.parse(await accept.json()).code).toBe('invite.revoked');
   });
@@ -256,7 +260,7 @@ describe('revocation against acceptance and member removal', () => {
       });
 
       const [accept, revoke] = await Promise.all([
-        request(guest.id, 'POST', `/invites/${invite.token}/accept`),
+        request(guest.id, 'POST', '/invites/accept', { token: invite.token }),
         request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${row.id}/revoke`),
       ]);
 
@@ -294,7 +298,9 @@ describe('revocation against acceptance and member removal', () => {
         passwordHash: '!',
       },
     });
-    expect((await request(guest.id, 'POST', `/invites/${invite.token}/accept`)).status).toBe(200);
+    expect(
+      (await request(guest.id, 'POST', '/invites/accept', { token: invite.token })).status,
+    ).toBe(200);
 
     expect((await request(DEFAULT_AUTHOR_ID, 'POST', `/invites/${row.id}/revoke`)).status).toBe(
       204,
@@ -303,7 +309,7 @@ describe('revocation against acceptance and member removal', () => {
     expect(
       (await stand.prisma.invite.findUniqueOrThrow({ where: { id: row.id } })).revokedAt,
     ).toBeNull();
-    const preview = await request(guest.id, 'GET', `/invites/${invite.token}`);
+    const preview = await request(guest.id, 'POST', '/invites/preview', { token: invite.token });
     expect(preview.status).toBe(410);
     expect(InviteGoneResponseSchema.parse(await preview.json()).code).toBe('invite.consumed');
   });
@@ -322,7 +328,9 @@ describe('revocation against acceptance and member removal', () => {
         passwordHash: '!',
       },
     });
-    expect((await request(guest.id, 'POST', `/invites/${usedLink.token}/accept`)).status).toBe(200);
+    expect(
+      (await request(guest.id, 'POST', '/invites/accept', { token: usedLink.token })).status,
+    ).toBe(200);
 
     const removal = await request(
       DEFAULT_AUTHOR_ID,
@@ -331,7 +339,7 @@ describe('revocation against acceptance and member removal', () => {
     );
     expect(removal.status).toBe(204);
 
-    const comeback = await request(admin.id, 'POST', `/invites/${ownLink.token}/accept`);
+    const comeback = await request(admin.id, 'POST', '/invites/accept', { token: ownLink.token });
     expect(comeback.status).toBe(410);
     expect(InviteGoneResponseSchema.parse(await comeback.json()).code).toBe('invite.revoked');
     expect(
