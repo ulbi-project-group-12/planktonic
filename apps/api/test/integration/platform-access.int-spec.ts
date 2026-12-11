@@ -252,11 +252,11 @@ describe('a platform admin has no workspace roles (ADR-0007 §1.2–1.3)', () =>
     const token = await createInvite(workspace.id, owner.id);
     const admin = await createUser('admin', { platformRole: PlatformRole.PLATFORM_ADMIN });
 
-    const response = await call(
-      `/invites/${token}/accept`,
-      await authorization(stand.apps[0]!, admin.id),
-      { method: 'POST' },
-    );
+    // UL-477: the token travels in the body.
+    const response = await call('/invites/accept', await authorization(stand.apps[0]!, admin.id), {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
 
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({
@@ -287,7 +287,7 @@ describe('a platform admin has no workspace roles (ADR-0007 §1.2–1.3)', () =>
     let accept: Promise<Response> | undefined;
     await stand.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id}::uuid FOR UPDATE`;
-      accept = call(`/invites/${token}/accept`, auth, { method: 'POST' });
+      accept = call('/invites/accept', auth, { method: 'POST', body: JSON.stringify({ token }) });
       // Give the request time to reach its own FOR UPDATE and block on ours.
       await new Promise((resolve) => setTimeout(resolve, 300));
       await tx.user.update({
