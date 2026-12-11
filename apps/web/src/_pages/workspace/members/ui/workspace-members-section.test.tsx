@@ -8,6 +8,7 @@ import {
   getAuthMeQueryKey,
   type WorkspaceListMembers200Item,
 } from '@/shared/api';
+import { getWorkspacePresenceQueryKey } from '@/entities/workspace';
 import { renderWithApi } from '@/shared/lib/testing';
 import { WorkspaceMembersSection } from './workspace-members-section';
 
@@ -88,6 +89,42 @@ describe('WorkspaceMembersSection', () => {
     expect(names[2]).toContain('Мария Соколова');
     expect(names[2]).toContain('Админ');
     expect(screen.getByText('3')).toBeVisible();
+  });
+
+  it('shows who is online from the presence snapshot', async () => {
+    mockMembers(roster);
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/presence`, () =>
+        HttpResponse.json({ onlineUserIds: [roster[2]!.userId] }),
+      ),
+    );
+    renderWithApi(section(), { locale: 'ru' });
+
+    const row = (name: string) =>
+      screen.getAllByRole('row').find((candidate) => candidate.textContent.includes(name));
+    const dot = (name: string) => row(name)?.querySelector('[data-slot="avatar-presence"]');
+    await waitFor(() => {
+      expect(dot('Мария Соколова')).toHaveAttribute('title', 'В сети');
+    });
+    expect(dot('Вера Панова')).toHaveAttribute('title', 'Не в сети');
+  });
+
+  it('shows no dot while presence cannot be loaded', async () => {
+    mockMembers(roster);
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/presence`, () =>
+        HttpResponse.json({ statusCode: 503, message: 'Unavailable' }, { status: 503 }),
+      ),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(section(), { locale: 'ru', queryClient });
+
+    expect(await screen.findByText('Мария Соколова')).toBeVisible();
+    // The snapshot request starts only once the roster is shown: wait for its 503 to land.
+    await waitFor(() => {
+      expect(queryClient.getQueryState(getWorkspacePresenceQueryKey(SLUG))?.status).toBe('error');
+    });
+    expect(document.querySelector('[data-slot="avatar-presence"]')).toBeNull();
   });
 
   it('shows a skeleton while the roster loads', async () => {

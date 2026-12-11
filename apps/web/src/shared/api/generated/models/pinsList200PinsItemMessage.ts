@@ -4,14 +4,14 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { PinsList200PinsItemMessageAttachmentsItem } from './pinsList200PinsItemMessageAttachmentsItem';
 import type { PinsList200PinsItemMessageForwarded } from './pinsList200PinsItemMessageForwarded';
 import type { PinsList200PinsItemMessageTasksItem } from './pinsList200PinsItemMessageTasksItem';
+import type { PinsList200PinsItemMessageThread } from './pinsList200PinsItemMessageThread';
 
 export type PinsList200PinsItemMessage = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   id: string;
-  /** @pattern ^[1-9][0-9]*$ */
-  seq: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   channelId: string;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
@@ -38,5 +38,9 @@ export type PinsList200PinsItemMessage = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: PinsList200PinsItemMessageTasksItem[];
+  /** @pattern ^[1-9][0-9]*$ */
+  seq: string;
+  thread?: PinsList200PinsItemMessageThread;
+  attachments?: PinsList200PinsItemMessageAttachmentsItem[];
   forwarded?: PinsList200PinsItemMessageForwarded;
 };

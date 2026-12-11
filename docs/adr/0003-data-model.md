@@ -46,6 +46,7 @@ Prisma этого не выражает. Делается raw SQL в файле 
 - частичный индекс `WHERE processed_at IS NULL` на `outbox`;
 - `COLLATE "C"` у `position` (канбан);
 - `CHECK` «актор-пользователь назван» и формат `action` на `audit_log`, триггер `audit_log_append_only`, запрещающий `UPDATE` и `DELETE` (UL-542).
+- триггер `push_devices_drop_on_session_revoke` на `sessions`: когда сессии ставят `revoked_at`, её строки `push_devices` удаляются в той же транзакции, каким бы путём сессия ни завершилась (UL-496).
 
 ## Решения
 
@@ -169,7 +170,7 @@ erDiagram
 3. Событие `message:new` уходит только после `COMMIT` (ADR-0001).
 4. Непрочитанное = `channels.last_seq − channel_read_states.last_read_seq`, без подсчёта строк. Отметка о прочтении монотонна: `GREATEST(last_read_seq, $seq)`. `lastReadSeq` живёт в отдельной таблице `channel_read_states` с ключом `(user_id, channel_id)`, а не в `channel_members`: у открытого канала строки участника нет, а читают его все участники проекта (UL-229, решение лида). Нет строки — прочитано 0, то есть непрочитано всё; строка появляется при первой отметке или первой своей отправке (своё сообщение двигает свой указатель в той же транзакции). Миграция UL-229 заводит строки на текущий `last_seq` для тех, кто уже читал каналы, чтобы старая история не стала непрочитанной.
 5. Мягкое удаление очищает `body` / `bodyText`, упоминания, закрепы и фрагменты ИИ, но строка остаётся, и `seq` не рвётся.
-6. Ответы в ветке получают `thread_seq` и не получают `seq` канала — поэтому уникальность `(channel_id, seq)` частичная.
+6. Ответы в ветке получают `thread_seq` и не получают `seq` канала — поэтому уникальность `(channel_id, seq)` частичная. Номер выдаётся тем же приёмом, что и `seq` (UL-242): в транзакции ответа после блокировки канала `UPDATE messages SET reply_count = reply_count + 1, last_reply_at = clock_timestamp() WHERE id = <корень> AND parent_id IS NULL RETURNING reply_count`, и `thread_seq = reply_count`. `reply_count` считает все выданные номера, удалённые ответы тоже, поэтому при удалении не уменьшается. Ветка одноуровневая: ответ на ответ — `409 thread.nested_reply`.
 7. Номер задачи (`WEB-123`) выдаётся тем же приёмом: `UPDATE projects SET task_seq = task_seq + 1 … RETURNING` в транзакции создания.
 
 Пункт 1 реализован и проверен в прототипе: `apps/api/src/modules/messages/messages.repository.ts` и тест на 20 параллельных отправок `apps/api/test/integration/messages.int-spec.ts` (PR #9).
@@ -194,6 +195,7 @@ erDiagram
 | Стендапы и решения        | `StandupConfig`, `StandupRun`, `StandupAnswer`, `Decision`, `DecisionTask`                    | `StandupRun` UNIQUE `(configId, localDate)`; `Decision.supersedesId` UNIQUE                                                                                                                                   | 12 · UL-93, UL-95/96                           |
 | ИИ                        | `AiRequest`, `AiChunk`                                                                        | `embedding vector(N)` + HNSW                                                                                                                                                                                  | 13                                             |
 | Журнал платформы          | `AuditLog` (`audit_log`)                                                                      | Только вставка: триггер отклоняет `UPDATE`/`DELETE`. **Без FK** — отступление от «Внешние ключи»: журнал переживает сессии и цели, а каскад или `SET NULL` был бы `UPDATE`. `CHECK` актора и формата `action` | 17 · UL-542 (ADR-0007 §6)                      |
+| Push-устройства           | `PushDevice` (`push_devices`)                                                                 | `token` UNIQUE (один токен — одна установка); FK на `sessions` и `users` с каскадом; триггер удаляет устройства завершённой сессии                                                                            | 16 · UL-496                                    |
 
 ## Последствия
 
@@ -215,7 +217,7 @@ erDiagram
 | Права в таблицах базы (RBAC)                | Своих ролей на пространство ТЗ не требует; `can()` позволяет перенести права позже          | UL-136 (ADR-0002)                                                                                                                                                                              |
 | Роль «Гость»                                | В ТЗ не требуется (решение 6). «Гость» из UL-150 — человек по ссылке-приглашению, а не роль | отдельного тикета нет                                                                                                                                                                          |
 | Таблица аудита `AuditLog`                   | UL-110 (аудит доступа) — проверка кода и негативные тесты, а не таблица                     | не нужна; [ADR-0007](0007-platform-admin.md) §6 предлагает заменить (действует с его принятием): журнал действий администраторов `audit_log` (UL-542); для UL-110 таблица по-прежнему не нужна |
-| Выдача `threadSeq` у ответов в ветке        | В черновике механизм не описан; ветки — фаза 6                                              | тикет веток фазы 6                                                                                                                                                                             |
+| Выдача `threadSeq` у ответов в ветке        | В черновике механизм не описан; ветки — фаза 6                                              | решено в UL-242: `UPDATE messages SET reply_count = reply_count + 1 … RETURNING` на корне в транзакции ответа, `thread_seq = reply_count` (см. п. 6 «Как работает `seq`»)                      |
 
 ## Отклонённые варианты
 

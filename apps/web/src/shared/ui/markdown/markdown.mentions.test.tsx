@@ -51,6 +51,15 @@ describe('Markdown mentions (UL-253)', () => {
     expect(container.textContent).not.toContain('<!here>');
   });
 
+  it('does not turn look-alike text into @here', () => {
+    const { container } = renderBody(
+      'a <@here> b \\<!here> c \uE000here\uE000 `<@here>` [x](<!here>)',
+    );
+    expect(container.querySelector('[data-mention]')).toBeNull();
+    expect(container.querySelector('code')?.textContent).toBe('<@here>');
+    expect(container.textContent).toContain('a <@here> b <!here> c');
+  });
+
   it('leaves tokens in code as written', () => {
     const { container } = renderBody(`\`<@${ANN}> <!here>\`\n\n\`\`\`\n<!here>\n\`\`\``);
     expect(container.querySelector('[data-mention]')).toBeNull();

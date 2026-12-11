@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { ConnectionBanner } from '@/features/connection-status';
+import { IosInstallHint } from '@/features/install-hint';
 import { routes } from '@/shared/config';
 import { AppHeader } from '@/widgets/app-header';
 import { AppSidebar, MobileNavDrawer } from '@/widgets/app-sidebar';
@@ -62,6 +63,8 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
             renders its own <main>, so the wrappers must not be a second one. */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <ConnectionBanner className="shrink-0" />
+          {/* iPhone/iPad in a browser tab only: how to install the app (UL-360). */}
+          <IosInstallHint className="shrink-0 rounded-none border-x-0 border-t-0" />
           <div data-slot="app-content" className="min-h-0 flex-1 overflow-auto">
             {children}
           </div>

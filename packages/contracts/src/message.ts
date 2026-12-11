@@ -1,8 +1,29 @@
 import { z } from 'zod';
+import { FileStatus } from './file.js';
 import { TaskStatusSchema } from './task.js';
 
 /** Upper bound for a message body, in characters. */
 export const MESSAGE_BODY_MAX_LENGTH = 4000;
+
+/** Upper bound of files sent with one message. */
+export const MESSAGE_ATTACHMENTS_MAX = 10;
+
+/**
+ * A file sent with a message (UL-263): enough for the feed to draw the attachment block, and,
+ * for an image, its pixel size so the feed reserves the space before the preview loads (UL-267;
+ * null until the preview worker has read it, UL-266).
+ */
+export const MessageAttachment = z.object({
+  fileId: z.uuid(),
+  name: z.string(),
+  mime: z.string(),
+  size: z.number().int().nonnegative(),
+  status: FileStatus,
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+});
+
+export type MessageAttachment = z.infer<typeof MessageAttachment>;
 
 /**
  * Idempotency key of a message: a UUIDv7 the client makes once per message (not per retry) and
@@ -30,10 +51,23 @@ export type ChannelMessagesParams = z.infer<typeof ChannelMessagesParams>;
  * stored message (same `id`, same `seq`, `201` again) and creates nothing. The stored message is the
  * canonical answer, so a retry with a different `body` still gets the original back.
  */
-export const CreateMessageBody = z.object({
-  clientMsgId: ClientMsgId,
-  body: z.string().min(1).max(MESSAGE_BODY_MAX_LENGTH),
-});
+export const CreateMessageBody = z
+  .object({
+    clientMsgId: ClientMsgId,
+    /** May be empty when the message carries files (UL-263). */
+    body: z.string().max(MESSAGE_BODY_MAX_LENGTH).default(''),
+    /**
+     * Files to send with the message (UL-263): each uploaded by the author into this channel,
+     * READY, and not attached anywhere yet; otherwise 400 `message.attachment_invalid`. Ignored
+     * on a retry: the stored message keeps the files it was sent with.
+     */
+    attachmentIds: z.array(z.uuid()).max(MESSAGE_ATTACHMENTS_MAX).default([]),
+  })
+  .refine((value) => value.body !== '' || value.attachmentIds.length > 0, {
+    path: ['body'],
+    params: { code: 'validation.required' },
+    message: 'A message needs text or a file',
+  });
 
 export type CreateMessageBody = z.infer<typeof CreateMessageBody>;
 
@@ -79,7 +113,6 @@ export const MessageTaskSchema = z.object({
 
 export type MessageTask = z.infer<typeof MessageTaskSchema>;
 
-/** A message as the API returns it (also the `POST` and `PATCH` response). */
 /**
  * What a forwarded copy carries of its original (UL-200): an immutable snapshot taken at forwarding
  * time, never updated by later edits or the deletion of the original, and a link to it. The
@@ -97,10 +130,32 @@ export const ForwardedMessage = z.object({
 
 export type ForwardedMessage = z.infer<typeof ForwardedMessage>;
 
-export const MessageResponse = z.object({
+/** How many of the newest distinct repliers a thread root lists (UL-242, for the avatars in UL-244). */
+export const THREAD_RECENT_REPLIERS_LIMIT = 3;
+
+/**
+ * The thread under a channel message (UL-242): present only on a root that has replies. Tombstoned
+ * replies still count: `replyCount` is how many replies were ever posted, so it never goes down.
+ */
+export const ThreadSummarySchema = z.object({
+  replyCount: z.number().int().min(1),
+  /** ISO 8601 timestamp of the newest reply. */
+  lastReplyAt: z.iso.datetime(),
+  /**
+   * Authors of the newest replies, newest first, each once, at most
+   * `THREAD_RECENT_REPLIERS_LIMIT`. Deleted replies do not make their authors "recent".
+   */
+  recentReplierIds: z.array(z.uuid()).max(THREAD_RECENT_REPLIERS_LIMIT),
+});
+
+export type ThreadSummary = z.infer<typeof ThreadSummarySchema>;
+
+/**
+ * Fields every message carries, channel message and thread reply alike. A reply (UL-242) has no
+ * channel `seq`: see `ThreadReplyResponse` in `thread.ts`.
+ */
+const messageFields = {
   id: z.uuid(),
-  /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
-  seq: MessageSeq,
   channelId: z.uuid(),
   authorId: z.uuid(),
   /** The key the author sent with `POST`; lets the client match its pending message (UL-126). */
@@ -127,6 +182,30 @@ export const MessageResponse = z.object({
    * its key and title are as hidden as the project itself.
    */
   tasks: z.array(MessageTaskSchema).optional(),
+};
+
+/** Shared fields of a message as a schema, for `ThreadReplyResponse` to extend. */
+export const MessageFieldsSchema = z.object(messageFields);
+
+/**
+ * A channel message as the API returns it (also the `POST` and `PATCH` response). Thread replies
+ * never appear here: the feed, `PATCH` and `DELETE` of the channel routes see roots only (UL-242).
+ */
+export const MessageResponse = z.object({
+  ...messageFields,
+  /** Per-channel sequence number, gapless from "1" (`messages.seq` in the database). */
+  seq: MessageSeq,
+  /**
+   * The thread under this message (UL-242), when it has replies; absent otherwise. Only the
+   * history `GET` and the thread `GET` fill it.
+   */
+  thread: ThreadSummarySchema.optional(),
+  /**
+   * Files sent with the message (UL-263), in history, `POST` answers and `message:new`. Absent
+   * means none; a deleted message lists none.
+   */
+  attachments: z.array(MessageAttachment).optional(),
+
   /**
    * For a forwarded copy, the original's snapshot (UL-200): then `body` is the forwarder's note and
    * may be empty. Absent for an ordinary message and for a deleted copy (its tombstone keeps no

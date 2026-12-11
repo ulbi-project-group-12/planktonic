@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-query';
 import {
   catchUp,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   isSeqGap,
   isStaleCopy,
   maxSeq,
@@ -24,6 +26,7 @@ import {
   MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
+  type ThreadSummary,
   TASK_CREATED_EVENT,
   TASK_UPDATED_EVENT,
   TaskCreatedEvent,
@@ -49,6 +52,7 @@ import {
   useMessagesDelete,
 } from '@/shared/api';
 import { invalidateChannelDetail } from '@/entities/channel';
+import { markFileSettled } from '@/entities/message';
 import {
   addPendingChannelSend,
   confirmPendingChannelSend,
@@ -805,6 +809,9 @@ export function subscribeToChannelMessages(
   const onMessageDeleted = (payload: unknown) => {
     applyMessageDeletedEvent(queryClient, channelId, payload);
   };
+  const onFileReady = (payload: unknown) => {
+    applyFileReadyEvent(queryClient, channelId, payload);
+  };
   const onTaskCreated = (payload: unknown) => {
     void applyTaskCreatedEvent(queryClient, channelId, payload);
   };
@@ -818,6 +825,7 @@ export function subscribeToChannelMessages(
   socket.on(MESSAGE_NEW_EVENT, onMessage);
   socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
   socket.on(MESSAGE_DELETED_EVENT, onMessageDeleted);
+  socket.on(FILE_READY_EVENT, onFileReady);
   socket.on(TASK_CREATED_EVENT, onTaskCreated);
   socket.on(TASK_UPDATED_EVENT, onTaskUpdated);
 
@@ -835,6 +843,7 @@ export function subscribeToChannelMessages(
     socket.off(MESSAGE_NEW_EVENT, onMessage);
     socket.off(MESSAGE_UPDATED_EVENT, onMessageUpdated);
     socket.off(MESSAGE_DELETED_EVENT, onMessageDeleted);
+    socket.off(FILE_READY_EVENT, onFileReady);
     socket.off(TASK_CREATED_EVENT, onTaskCreated);
     socket.off(TASK_UPDATED_EVENT, onTaskUpdated);
   };
@@ -1062,7 +1071,10 @@ export function useSendMessage() {
       onMutate: (variables) => {
         addPendingChannelSend(variables.channelId, {
           clientMsgId: variables.data.clientMsgId,
-          body: variables.data.body,
+          body: variables.data.body ?? '',
+          ...(variables.data.attachmentIds === undefined
+            ? {}
+            : { attachmentIds: variables.data.attachmentIds }),
           createdAt: Date.now(),
           status: 'pending',
         });
@@ -1135,6 +1147,46 @@ export interface EditMessageCallbacks {
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
 }
 
+/** The server's copy of a message, with the history-only fields of the cached one it replaces. */
+function keepReadOnlyFields(cached: MessageResponse, message: MessageResponse): MessageResponse {
+  let next = message;
+  if (next.tasks === undefined && cached.tasks !== undefined) {
+    next = { ...next, tasks: cached.tasks };
+  }
+  if (next.thread === undefined && cached.thread !== undefined) {
+    next = { ...next, thread: cached.thread };
+  }
+  return next;
+}
+
+/**
+ * Puts a root's thread summary from a `thread:reply:new` event (UL-245) on its cached copy in the
+ * feed, whichever page holds it, so the thread line under it counts the reply without a refetch.
+ * Summaries of concurrent replies can arrive out of order and `replyCount` never goes down, so a
+ * cached summary with a greater count is kept. A root that is not loaded is left alone: it comes
+ * with its summary when its page is read.
+ */
+export function applyThreadSummary(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  thread: ThreadSummary,
+): void {
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (data) => {
+    if (!data) return data;
+    const pages = data.pages.map((page) => {
+      const cached = page.messages.find((item) => item.id === rootId);
+      if (cached === undefined) return page;
+      if (cached.thread !== undefined && cached.thread.replyCount > thread.replyCount) return page;
+      return {
+        ...page,
+        messages: page.messages.map((item) => (item.id === rootId ? { ...item, thread } : item)),
+      };
+    });
+    return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+  });
+}
+
 /**
  * Replaces cached messages with the server's copies of them, in whichever page holds each one. A
  * cached copy that is newer (a tombstone, or a higher version) is kept: see `isStaleCopy`. A message
@@ -1153,10 +1205,9 @@ function applyMessageChanges(
       if (message === undefined || message === item || isStaleCopy(item, message)) return item;
       // `tasks` rides only on history reads (UL-284): a mutation answer never carries it, so a
       // wholesale replacement would drop the plaques on every edit or delete. The cached list
-      // survives the replacement; a stale one is re-read with the next history page anyway.
-      return message.tasks === undefined && item.tasks !== undefined
-        ? { ...message, tasks: item.tasks }
-        : message;
+      // survives the replacement; a stale one is re-read with the next history page anyway. The
+      // thread summary (UL-242) is the same: an edit or delete of a root must keep its thread line.
+      return keepReadOnlyFields(item, message);
     });
     return rows.some((row, index) => row !== page.messages[index])
       ? { ...page, messages: rows }
@@ -1211,6 +1262,54 @@ export function applyMessageUpdatedEvent(
     current ? applyMessageChange(current, message) : current,
   );
   patchUnreadWindows(queryClient, channelId, message, isStaleCopy);
+}
+
+/**
+ * Applies one live `file:ready` (UL-268): the worker settled an image. The attachment of the
+ * cached row turns READY with its size (its box takes the real proportions and the image asks for
+ * its links, `POST /files/sign`) or REJECTED, in place. The result is also recorded by file id
+ * (`markFileSettled`): the event may come before `message:new` brings the row. Invalid payloads
+ * and other channels are ignored; an attachment no longer PENDING is left as it is.
+ */
+export function applyFileReadyEvent(
+  queryClient: QueryClient,
+  channelId: string,
+  payload: unknown,
+): void {
+  const parsed = FileReadyEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('file:ready: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const event = parsed.data;
+  if (event.channelId !== channelId) return;
+  const settled =
+    event.status === 'READY'
+      ? { status: 'READY' as const, width: event.width, height: event.height }
+      : { status: 'REJECTED' as const };
+  markFileSettled(queryClient, event.fileId, settled);
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (current) => {
+    if (!current) return current;
+    const pages = current.pages.map((page) => {
+      const messages = page.messages.map((message) => {
+        if (message.id !== event.messageId || !message.attachments) return message;
+        const attachments = message.attachments.map((attachment) =>
+          attachment.fileId === event.fileId && attachment.status === 'PENDING'
+            ? { ...attachment, ...settled }
+            : attachment,
+        );
+        return attachments.some((attachment, index) => attachment !== message.attachments?.[index])
+          ? { ...message, attachments }
+          : message;
+      });
+      return messages.some((message, index) => message !== page.messages[index])
+        ? { ...page, messages }
+        : page;
+    });
+    return pages.some((page, index) => page !== current.pages[index])
+      ? { ...current, pages }
+      : current;
+  });
 }
 
 /**

@@ -26,6 +26,8 @@
 #   - release-create.json: only an org admin can create a release/* branch, so release.yml
 #     builds images only from branches the lead cut. The release ruleset still governs
 #     every push to the branch after that.
+#   - android-release-tags.json: only an org admin can create, move or delete an android-v*
+#     tag, which uploads the app to Google Play (android-release.yml, UL-521).
 #
 # Exit codes: 0 all applied, 3 plan gap (rulesets unavailable), anything else is an error.
 # Env: REPO=owner/name overrides the repository derived from the current checkout.

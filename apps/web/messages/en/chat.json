@@ -16,6 +16,7 @@
     "newMessages": "{count, plural, one {# new message} other {# new messages}}",
     "newDivider": "New",
     "messageActions": "Message actions",
+    "replyInThreadAction": "Reply in thread",
     "editAction": "Edit",
     "edited": "edited",
     "deleteAction": "Delete",
@@ -55,6 +56,20 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
+    },
+    "attachments": "Files",
+    "download": "Download {name}",
+    "openImage": "Open image {name}",
+    "imageProcessing": "Preparing preview…",
+    "imageUnavailable": "Image {name} is unavailable",
+    "downloadOriginal": "Download original",
+    "closeImage": "Close",
+    "imageLoadFailed": "The image could not be loaded. You can still download the original.",
+    "threadLine": {
+      "replies": "{count, plural, one {# reply} other {# replies}}",
+      "lastReply": "Last reply {ago}",
+      "open": "{replies}, last reply {ago}. Open thread",
+      "unknownReplier": "Member"
     },
     "forwardAction": "Forward",
     "forwarded": "Forwarded",
@@ -96,10 +111,32 @@
     "codeTooltip": "Code · Ctrl+E",
     "keyboardHint": "Enter — send · Shift+Enter — new line",
     "tooLong": "Shorten the message to {max} characters",
+    "attach": "Attach a file",
+    "attachTooltip": "Attach a file · up to 25 MB",
+    "attachments": "Attached files",
+    "uploadingPercent": "Uploading {percent}%",
+    "uploadProgress": "Upload of {name}",
+    "uploaded": "Uploaded",
+    "removeFile": "Remove {name}",
+    "dropFiles": "Drop files to attach them",
+    "retry": "Retry",
+    "retryUpload": "Retry uploading {name}",
+    "uploadErrors": {
+      "network": "No connection. Check the network and retry.",
+      "expired": "The upload link has expired. Retry to get a new one.",
+      "rateLimited": "Too many uploads. Retry in {seconds} s.",
+      "rateLimitedOver": "Too many uploads. You can retry now.",
+      "failed": "The upload failed. Retry."
+    },
     "mentions": {
       "list": "People to mention",
       "here": "Everyone in this channel"
     }
+  },
+  "typing": {
+    "one": "{name} is typing…",
+    "two": "{first} and {second} are typing…",
+    "many": "{first}, {second} and {count, plural, one {# other} other {# others}} are typing…"
   },
   "editor": {
     "label": "Edit message",
@@ -183,6 +220,17 @@
     "failed": "Couldn't load API status.",
     "status": "Status",
     "instance": "Instance"
+  },
+  "thread": {
+    "label": "Thread",
+    "title": "Thread",
+    "close": "Close thread",
+    "loading": "Loading thread",
+    "loadFailed": "Couldn't load the thread.",
+    "notFound": "This message is not available.",
+    "loadMore": "Load more replies",
+    "placeholder": "Reply…",
+    "replyCount": "{count, plural, =0 {No replies yet} one {# reply} other {# replies}}"
   },
   "forward": {
     "title": "Forward message",

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { Locale } from '@app/contracts';
@@ -12,9 +13,11 @@ import {
 import { deriveName, GithubOAuthService } from './github.service.js';
 import { GithubOAuthStore } from './github.store.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
+import type { TwoFactorService } from '../two-factor/two-factor.service.js';
 import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const APP_URL = 'http://localhost:3000';
+const NATIVE_REDIRECT = 'app.example:/oauth/github';
 const GH_USER = { id: 42, login: 'octocat', name: 'The Octocat' };
 const VERIFIED_PRIMARY = [{ email: 'octocat@example.com', primary: true, verified: true }];
 
@@ -43,6 +46,8 @@ interface Harness {
   };
   client: {
     isConfigured: ReturnType<typeof vi.fn>;
+    isNativeConfigured: ReturnType<typeof vi.fn>;
+    nativeRedirectUri: ReturnType<typeof vi.fn>;
     authorizeUrl: ReturnType<typeof vi.fn>;
     exchangeCode: ReturnType<typeof vi.fn>;
     fetchUser: ReturnType<typeof vi.fn>;
@@ -60,7 +65,9 @@ interface Harness {
     listLinks: ReturnType<typeof vi.fn>;
     deleteLink: ReturnType<typeof vi.fn>;
     findTombstone: ReturnType<typeof vi.fn>;
+    findSignInState: ReturnType<typeof vi.fn>;
   };
+  twoFactor: { createExternalLoginChallenge: ReturnType<typeof vi.fn> };
   sessionIssuer: {
     issueIfActive: ReturnType<typeof vi.fn>;
     issueForExternalAccount: ReturnType<typeof vi.fn>;
@@ -76,6 +83,8 @@ function harness(): Harness {
   };
   const client = {
     isConfigured: vi.fn(() => true),
+    isNativeConfigured: vi.fn(() => true),
+    nativeRedirectUri: vi.fn((): string | undefined => NATIVE_REDIRECT),
     authorizeUrl: vi.fn(() => 'https://github.com/login/oauth/authorize?x=1'),
     exchangeCode: vi.fn(() => Promise.resolve('gho_token')),
     fetchUser: vi.fn(() => Promise.resolve(GH_USER)),
@@ -115,6 +124,12 @@ function harness(): Harness {
     listLinks: vi.fn(() => Promise.resolve([])),
     deleteLink: vi.fn(() => Promise.resolve('deleted')),
     findTombstone: vi.fn(() => Promise.resolve(false)),
+    findSignInState: vi.fn((): Promise<{ totpEnabled: boolean } | null> =>
+      Promise.resolve({ totpEnabled: false }),
+    ),
+  };
+  const twoFactor = {
+    createExternalLoginChallenge: vi.fn(() => Promise.resolve('two-factor-ticket')),
   };
   const issued = {
     accessToken: 'access-token',
@@ -137,8 +152,9 @@ function harness(): Harness {
     limiter as never,
     mail as never,
     settingsStub(),
+    twoFactor as unknown as TwoFactorService,
   );
-  return { service, redis, connection, client, repository, sessionIssuer, mail };
+  return { service, redis, connection, client, repository, twoFactor, sessionIssuer, mail };
 }
 
 const LOCALE: Locale = 'en';
@@ -748,17 +764,14 @@ describe('handleCallback — the identity matrix', () => {
   it('signs in through the link created by a concurrent callback winner', async () => {
     const h = harness();
     h.repository.createUserWithLink.mockResolvedValue(null);
-    h.repository.findLinkWithUser
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValue({
-        id: 'link-id',
-        userId: 'winner-id',
-        providerLogin: 'octocat',
-        email: 'octocat@example.com',
-        createdAt: new Date(),
-        user: { id: 'winner-id', deactivatedAt: null },
-      });
+    h.repository.findLinkWithUser.mockResolvedValueOnce(null).mockResolvedValue({
+      id: 'link-id',
+      userId: 'winner-id',
+      providerLogin: 'octocat',
+      email: 'octocat@example.com',
+      createdAt: new Date(),
+      user: { id: 'winner-id', deactivatedAt: null },
+    });
     const flow = await beginLogin(h);
 
     const result = await h.service.handleCallback({ code: 'c', state: flow.state }, flow.nonce);
@@ -905,6 +918,43 @@ describe('completeLogin', () => {
       'en',
     );
     expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
+    // Without TOTP the GitHub proof alone is the sign-in: no second-factor challenge.
+    expect(h.repository.findSignInState).toHaveBeenCalledWith('new-user-id');
+    expect(h.twoFactor.createExternalLoginChallenge).not.toHaveBeenCalled();
+  });
+
+  it('stops an account with TOTP at the second-factor challenge, with the return address', async () => {
+    const h = harness();
+    h.repository.findSignInState.mockResolvedValue({ totpEnabled: true });
+    const { ticket, flow } = await signinTicket(h);
+
+    const error = (await h.service
+      .completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1')
+      .catch((caught: unknown) => caught)) as {
+      getStatus: () => number;
+      getResponse: () => object;
+    };
+
+    expect(error.getStatus()).toBe(401);
+    expect(error.getResponse()).toEqual({
+      statusCode: 401,
+      code: 'auth.two_factor_required',
+      message: 'Two-factor authentication required',
+      error: 'Unauthorized',
+      twoFactorTicket: 'two-factor-ticket',
+    });
+    expect(h.twoFactor.createExternalLoginChallenge).toHaveBeenCalledWith(
+      'new-user-id',
+      '/invite/abc',
+    );
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
+    // The sign-in ticket is spent with the challenge: it cannot be replayed into a session.
+    await expectApiError(
+      h.service.completeLogin(ticket, cookieFor(flow), 'UA', LOCALE, '127.0.0.1'),
+      400,
+      'auth.github_ticket_invalid',
+    );
   });
 
   it('binds the ticket to the exact link row of a known link and of an automatic link', async () => {
@@ -1144,6 +1194,214 @@ describe('completeLink and unlinking', () => {
     expect(h.repository.deleteLink).toHaveBeenCalledWith('user-id', {
       mailSignInAvailable: false,
     });
+  });
+});
+
+describe('native sign-in (UL-495)', () => {
+  const VERIFIER = 'v'.repeat(43);
+  const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url');
+
+  async function beginNative(h: Harness): Promise<string> {
+    const start = await h.service.startNativeLogin(CHALLENGE, LOCALE, '127.0.0.1');
+    if (!start) throw new Error('not configured');
+    return start.state;
+  }
+
+  it('stores the app challenge and answers the native authorization address', async () => {
+    const h = harness();
+    const start = await h.service.startNativeLogin(CHALLENGE, LOCALE, '127.0.0.1');
+
+    expect(start?.redirectUri).toBe(NATIVE_REDIRECT);
+    expect(start?.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(h.client.authorizeUrl).toHaveBeenCalledWith(start?.state, CHALLENGE, 'native');
+    const raw = h.redis.data.get(`oauth:github:native-state:${start?.state ?? ''}`);
+    expect(JSON.parse(raw ?? '{}')).toEqual({ challenge: CHALLENGE, locale: 'en' });
+  });
+
+  it('is null when the native flow is not configured', async () => {
+    const h = harness();
+    h.client.isNativeConfigured.mockReturnValue(false);
+    expect(await h.service.startNativeLogin(CHALLENGE, LOCALE, '127.0.0.1')).toBeNull();
+    expect(h.redis.data.size).toBe(0);
+  });
+
+  it('signs a native client in through the GitHub link with the app verifier', async () => {
+    const h = harness();
+    const state = await beginNative(h);
+
+    const session = await h.service.completeNativeLogin(
+      { code: 'c', state, codeVerifier: VERIFIER },
+      'App/1.0',
+      '127.0.0.1',
+      'IOS',
+    );
+
+    expect(session.refreshToken).toBe('refresh-token');
+    expect(h.client.exchangeCode).toHaveBeenCalledWith('c', VERIFIER, 'native');
+    expect(h.sessionIssuer.issueForExternalAccount).toHaveBeenCalledWith(
+      'new-user-id',
+      'github',
+      { id: 'new-link-id', providerAccountId: '42' },
+      'App/1.0',
+      'en',
+      'IOS',
+    );
+    expect(h.repository.findSignInState).toHaveBeenCalledWith('new-user-id');
+    expect(h.twoFactor.createExternalLoginChallenge).not.toHaveBeenCalled();
+  });
+
+  it('answers the 401 second-factor challenge of Google and Apple to an account with TOTP', async () => {
+    const h = harness();
+    h.repository.findSignInState.mockResolvedValue({ totpEnabled: true });
+    const state = await beginNative(h);
+
+    const error = (await h.service
+      .completeNativeLogin(
+        { code: 'c', state, codeVerifier: VERIFIER },
+        'App/1.0',
+        '127.0.0.1',
+        'IOS',
+      )
+      .catch((caught: unknown) => caught)) as {
+      getStatus: () => number;
+      getResponse: () => object;
+    };
+
+    expect(error.getStatus()).toBe(401);
+    expect(error.getResponse()).toEqual({
+      statusCode: 401,
+      code: 'auth.two_factor_required',
+      message: 'Two-factor authentication required',
+      error: 'Unauthorized',
+      twoFactorTicket: 'two-factor-ticket',
+    });
+    expect(h.twoFactor.createExternalLoginChallenge).toHaveBeenCalledWith('new-user-id', null);
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
+    expect(h.sessionIssuer.issueIfActive).not.toHaveBeenCalled();
+  });
+
+  it('refuses a foreign state before the code reaches GitHub', async () => {
+    const h = harness();
+    await beginNative(h);
+
+    await expectApiError(
+      h.service.completeNativeLogin(
+        { code: 'c', state: 'x'.repeat(43), codeVerifier: VERIFIER },
+        undefined,
+        '127.0.0.1',
+        'IOS',
+      ),
+      400,
+      'auth.github_state_invalid',
+    );
+    expect(h.client.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('refuses a foreign verifier and spends the state with it', async () => {
+    const h = harness();
+    const state = await beginNative(h);
+    const complete = (codeVerifier: string) =>
+      h.service.completeNativeLogin(
+        { code: 'c', state, codeVerifier },
+        undefined,
+        '1.1.1.1',
+        'IOS',
+      );
+
+    await expectApiError(complete('w'.repeat(43)), 400, 'auth.github_state_invalid');
+    // The state is single-use: even the right verifier cannot revive it afterwards.
+    await expectApiError(complete(VERIFIER), 400, 'auth.github_state_invalid');
+    expect(h.client.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('does not accept the state of a browser flow', async () => {
+    const h = harness();
+    const flow = await beginLogin(h);
+
+    await expectApiError(
+      h.service.completeNativeLogin(
+        { code: 'c', state: flow.state, codeVerifier: VERIFIER },
+        undefined,
+        '127.0.0.1',
+        'ANDROID',
+      ),
+      400,
+      'auth.github_state_invalid',
+    );
+  });
+
+  it('answers 502 when GitHub refuses the code', async () => {
+    const h = harness();
+    h.client.exchangeCode.mockRejectedValue(new GithubUpstreamError('nope'));
+    const state = await beginNative(h);
+
+    await expectApiError(
+      h.service.completeNativeLogin(
+        { code: 'c', state, codeVerifier: VERIFIER },
+        undefined,
+        '127.0.0.1',
+        'IOS',
+      ),
+      502,
+      'auth.github_upstream',
+    );
+  });
+
+  it('refuses an identity the browser flow would refuse, with the same code', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: 'octocat@example.com', primary: true, verified: false },
+    ]);
+    const state = await beginNative(h);
+
+    await expectApiError(
+      h.service.completeNativeLogin(
+        { code: 'c', state, codeVerifier: VERIFIER },
+        undefined,
+        '127.0.0.1',
+        'IOS',
+      ),
+      403,
+      'auth.github_no_verified_email',
+    );
+    expect(h.sessionIssuer.issueForExternalAccount).not.toHaveBeenCalled();
+  });
+
+  it('answers 401 for a deactivated account', async () => {
+    const h = harness();
+    h.repository.findLinkWithUser.mockResolvedValue({
+      id: 'link-id',
+      userId: 'user-id',
+      user: { id: 'user-id', deactivatedAt: new Date() },
+    });
+    const state = await beginNative(h);
+
+    await expectApiError(
+      h.service.completeNativeLogin(
+        { code: 'c', state, codeVerifier: VERIFIER },
+        undefined,
+        '127.0.0.1',
+        'IOS',
+      ),
+      401,
+      'auth.unauthorized',
+    );
+  });
+
+  it('answers 503 when the native flow is not configured', async () => {
+    const h = harness();
+    h.client.isNativeConfigured.mockReturnValue(false);
+
+    await expectApiError(
+      h.service.completeNativeLogin(
+        { code: 'c', state: 'x'.repeat(43), codeVerifier: VERIFIER },
+        undefined,
+        '127.0.0.1',
+        'IOS',
+      ),
+      503,
+      'auth.github_unavailable',
+    );
   });
 });
 

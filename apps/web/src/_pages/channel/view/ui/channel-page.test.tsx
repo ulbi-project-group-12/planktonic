@@ -22,6 +22,25 @@ describe('ChannelPage', () => {
     expect(notFoundMock).not.toHaveBeenCalled();
   });
 
+  it('passes a seq from ?aroundSeq= on as the message to open (UL-366)', async () => {
+    const element = await ChannelPage({
+      params: Promise.resolve({ workspaceSlug: 'my-team', channelId: UUID }),
+      searchParams: Promise.resolve({ aroundSeq: '42' }),
+    });
+    expect(element.props).toMatchObject({ jumpToSeq: '42' });
+  });
+
+  it.each([['0'], ['-1'], ['abc'], ['4.2'], ['9'.repeat(19)], [['1', '2']]])(
+    'ignores ?aroundSeq=%s that is not a seq',
+    async (aroundSeq) => {
+      const element = await ChannelPage({
+        params: Promise.resolve({ workspaceSlug: 'my-team', channelId: UUID }),
+        searchParams: Promise.resolve({ aroundSeq }),
+      });
+      expect(element.props).toMatchObject({ jumpToSeq: null });
+    },
+  );
+
   it.each(['123', 'general', ''])('calls notFound for %s', async (channelId) => {
     await expect(
       ChannelPage({ params: Promise.resolve({ workspaceSlug: 'my-team', channelId }) }),

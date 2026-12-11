@@ -45,6 +45,7 @@ import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
 import { accessToken, authorization, createChannel, postMessage } from './support/http.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
+import { waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
@@ -348,7 +349,7 @@ describe('message:new after commit, across instances', () => {
     });
     expect(invited.status).toBe(201);
     const { token } = CreateInviteResponseSchema.parse(await invited.json());
-    const accepted = await request(member.id, `/invites/${token}/accept`, { body: {} });
+    const accepted = await request(member.id, '/invites/accept', { body: { token } });
     expect(accepted.status).toBe(200);
     await authorChanges.waitForCount(2);
     expect(authorChanges.events).toEqual([changed, changed]);
@@ -658,7 +659,7 @@ describe('message:new after commit, across instances', () => {
         .server.in(userRoom(member.id))
         .socketsJoin([`channel:${channel.id}`]);
     }
-    await vi.waitFor(() => {
+    await waitFor(() => {
       const { server } = apps[1]!.get(RealtimeGateway);
       expect(server.sockets.adapter.rooms.get(`channel:${channel.id}`)?.size).toBe(1);
     });
@@ -773,7 +774,7 @@ describe('message:new after commit, across instances', () => {
       });
       expect(revoked).toBe(true);
       // The check after registration finds the revoked session and disconnects the socket.
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(client.connected).toBe(false);
       });
     } finally {

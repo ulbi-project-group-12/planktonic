@@ -5,6 +5,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { rateLimitedException, UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { PushProducer } from '../push/push.producer.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
@@ -26,6 +27,10 @@ const row: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  parentId: null,
+  threadSeq: null,
+  replyCount: 0,
+  lastReplyAt: null,
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -35,6 +40,7 @@ const row: MessageRow = {
 const publish = vi.fn();
 /** Personal events (`user:{id}` rooms): `mention:new`. */
 const publishToUser = vi.fn();
+const messageCreated = vi.fn();
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
 const canSendMessageFacts = vi.fn<AccessService['canSendMessageFacts']>();
@@ -56,6 +62,7 @@ const readableChannel = {
 async function setup(repository: Partial<MessagesRepository>, access: Partial<AccessService> = {}) {
   publish.mockReset();
   publishToUser.mockReset();
+  messageCreated.mockReset().mockResolvedValue(undefined);
   assertCanRead.mockReset().mockResolvedValue(readableChannel);
   can.mockReset().mockResolvedValue(true);
   canSendMessageFacts.mockReset().mockReturnValue(true);
@@ -68,12 +75,17 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
       MessagesService,
       {
         provide: MessagesRepository,
-        useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
+        useValue: {
+          findByKey: vi.fn().mockResolvedValue(null),
+          findAttachments: vi.fn().mockResolvedValue([]),
+          ...repository,
+        },
       },
       {
         provide: RealtimePublisher,
         useValue: { publishToChannel: publish, publish: publishToUser },
       },
+      { provide: PushProducer, useValue: { messageCreated } },
       // The plaques are a history-read concern (UL-284): the unit tests of create/update/delete
       // never list, so a never-called repository double is enough.
       {
@@ -137,7 +149,19 @@ describe('MessagesService', () => {
       'hello',
       expect.any(Function),
       expect.objectContaining({ userIds: [] }),
+      undefined,
+      [],
     );
+  });
+
+  it('queues a push for a fresh message only, never for a retry (UL-497)', async () => {
+    const fresh = await setup({ create: vi.fn().mockResolvedValue({ row, created: true }) });
+    await fresh.create(CHANNEL, AUTHOR, KEY, 'hello');
+    expect(messageCreated).toHaveBeenCalledExactlyOnceWith(row.id);
+
+    const retry = await setup({ create: vi.fn().mockResolvedValue({ row, created: false }) });
+    await retry.create(CHANNEL, AUTHOR, KEY, 'hello');
+    expect(messageCreated).not.toHaveBeenCalled();
   });
 
   it('throws 403 and publishes nothing when posting to an archived channel', async () => {
@@ -903,6 +927,54 @@ describe('MessagesService', () => {
       expect(publish).toHaveBeenCalledExactlyOnceWith(CHANNEL, 'message:deleted', { message });
     });
   });
+
+  describe('threads (UL-242)', () => {
+    const REPLIER = '00000000-0000-7000-8000-000000000020';
+
+    it('a retry whose key belongs to a thread reply is 409, not the reply', async () => {
+      const reply = { ...row, seq: null, parentId: OTHER, threadSeq: 1 };
+      const service = await setup({ findByKey: vi.fn().mockResolvedValue(reply) });
+
+      await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('list adds the thread summary to roots with replies, one replier query per page', async () => {
+      const lastReplyAt = new Date('2026-12-10T10:05:00.000Z');
+      const root = { ...row, replyCount: 2, lastReplyAt };
+      const plain = { ...row, id: `${row.id.slice(0, -1)}8`, seq: 8n };
+      const findRecentRepliers = vi
+        .fn()
+        .mockResolvedValue([{ parent_id: root.id, author_id: REPLIER }]);
+      const service = await setup({
+        findLatest: vi.fn().mockResolvedValue([root, plain]),
+        findRecentRepliers,
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+      expect(findRecentRepliers).toHaveBeenCalledExactlyOnceWith([root.id], 3);
+      expect(result.messages[0]?.thread).toEqual({
+        replyCount: 2,
+        lastReplyAt: lastReplyAt.toISOString(),
+        recentReplierIds: [REPLIER],
+      });
+      expect(result.messages[1]).not.toHaveProperty('thread');
+    });
+
+    it('list skips the replier query when no message has replies', async () => {
+      const findRecentRepliers = vi.fn();
+      const service = await setup({
+        findLatest: vi.fn().mockResolvedValue([row]),
+        findRecentRepliers,
+      });
+
+      await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+      expect(findRecentRepliers).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('forward (UL-200)', () => {
@@ -958,6 +1030,7 @@ describe('forward (UL-200)', () => {
         body: 'hello',
         createdAt: row.createdAt,
       },
+      [],
     );
     expect(message.body).toBe('look');
     expect(message.forwarded).toEqual({
@@ -1007,6 +1080,7 @@ describe('forward (UL-200)', () => {
         body: 'the original',
         createdAt: new Date('2026-11-01T00:00:00.000Z'),
       },
+      [],
     );
   });
 

@@ -34,7 +34,11 @@ import { safeNextPath } from '../email-link/next-path.js';
 import { LoginAttemptsConnection } from '../login/login-attempts.connection.js';
 import type { AttemptOutcome } from '../login/login-attempts.store.js';
 import { type IssuedSession, SessionIssuer } from '../session/session-issuer.js';
-import { LoginChallengeKind, preparePasswordLoginChallenge } from './login-challenge.js';
+import {
+  LoginChallengeKind,
+  prepareExternalLoginChallenge,
+  preparePasswordLoginChallenge,
+} from './login-challenge.js';
 import { generateTotpSecret, matchTotpStep } from './totp.js';
 import {
   backupCodeHash,
@@ -325,6 +329,21 @@ export class TwoFactorService {
   }
 
   /**
+   * The half-authenticated ticket after an external provider (Google, Apple, GitHub) proved the
+   * identity. Its completion issues the session only while the verified second factor is still
+   * the enabled one, like the email-link challenge: there is no password to re-check. `nextPath`
+   * is the return address the flow kept (GitHub's web redirect); the completion sanitizes it.
+   */
+  async createExternalLoginChallenge(
+    userId: string,
+    nextPath: string | null = null,
+  ): Promise<string> {
+    const { ticket, challenge } = prepareExternalLoginChallenge(userId);
+    await this.repository.createLoginChallenge({ ...challenge, nextPath });
+    return ticket;
+  }
+
+  /**
    * Completes the shared second step. The ticket carries no authority by itself: it only names
    * the database row where the already verified first factor waits for this one session.
    */
@@ -382,6 +401,7 @@ export class TwoFactorService {
           client,
         );
       } else {
+        // EMAIL_LINK and EXTERNAL (UL-526): no password to re-check, only the second factor.
         session = await this.sessions.issueForEmailLink(
           challenge.userId,
           userAgent,
