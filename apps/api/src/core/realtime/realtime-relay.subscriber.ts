@@ -41,6 +41,8 @@ export class RealtimeRelaySubscriber {
     try {
       if ('room' in target) {
         this.emitter.emitLocal(target.room, event, payload);
+      } else if ('projectId' in target) {
+        await this.emitter.emitLocalToTaskReaders(target, event, payload);
       } else {
         await this.emitter.emitLocalToChannel(target.channelId, event, payload);
       }

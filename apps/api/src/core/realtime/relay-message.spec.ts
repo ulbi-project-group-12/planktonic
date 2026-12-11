@@ -27,6 +27,17 @@ describe('relay messages', () => {
     expect(parsed.ok && parsed.message.target).toEqual({ channelId: payload.channelId });
   });
 
+  it('round-trips a task readers event (UL-285), with and without a channel', () => {
+    const project = '01936b2e-0000-7000-8000-0000000000bb';
+    for (const target of [
+      { projectId: project },
+      { projectId: project, channelId: payload.channelId },
+    ]) {
+      const parsed = parseRelayMessage(encodeRelayMessage(target, CHANNEL_CHANGED_EVENT, payload));
+      expect(parsed.ok && parsed.message.target).toEqual(target);
+    }
+  });
+
   it('keeps only the payload fields of the contract', () => {
     const raw = JSON.stringify({
       v: 1,

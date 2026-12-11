@@ -59,6 +59,18 @@ describe('RedisRelayPublisher', () => {
     });
   });
 
+  it('publishes a task event for the api replicas to resolve (UL-285)', async () => {
+    const { client, publisher } = setup();
+    await publisher.publishToTaskReaders(
+      { projectId: '01936b2e-0000-7000-8000-0000000000bb' },
+      CHANNEL_CHANGED_EVENT,
+      payload,
+    );
+    expect(JSON.parse(client.publish.mock.calls[0]![1])).toMatchObject({
+      target: { projectId: '01936b2e-0000-7000-8000-0000000000bb' },
+    });
+  });
+
   it('drops a payload that breaks the contract', () => {
     const { client, publisher } = setup();
     publisher.publish(`user:${USER}`, CHANNEL_CHANGED_EVENT, { channelId: 'x' } as never);
