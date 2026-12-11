@@ -3890,6 +3890,7 @@ export const getMessagesListResponseMock = (
     }),
   ),
   hasMore: faker.datatype.boolean(),
+  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -3927,6 +3928,7 @@ export const getMessagesListResponseMock200 = (
     }),
   ),
   hasMore: faker.datatype.boolean(),
+  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 

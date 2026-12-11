@@ -170,6 +170,7 @@ export {
   ClientMsgId,
   CreateMessageBody,
   GetMessagesQuery,
+  aroundSplit,
   type GetMessagesQueryInput,
   GetMessagesResponse,
   MESSAGE_BODY_MAX_LENGTH,

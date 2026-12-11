@@ -1,17 +1,18 @@
 import { waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ListChannelsResponse } from '@app/contracts';
+import type { ListChannelsResponse, ListDirectMessagesResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
-import { getChannelListQueryKey } from '@/shared/api';
+import { getChannelListDirectMessagesQueryKey, getChannelListQueryKey } from '@/shared/api';
 import { createQueryClient } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { useMarkChannelRead } from './read-state';
-import { isChannelOpen } from '../model/unread-cache';
+import { findChannelUnread, isChannelOpen } from '../model/unread-cache';
 
 const SLUG = 'read-state-test';
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 const OTHER_ID = '019a8f00-0000-7000-8000-0000000000c2';
+const PEER = '019a8f00-0000-7000-8000-000000000004';
 
 function channel(id: string, lastReadSeq: string, unreadCount: number, mentionCount = 0) {
   return {
@@ -106,5 +107,48 @@ describe('useMarkChannelRead and the open channel (UL-230)', () => {
     unmount();
     expect(isChannelOpen(CHANNEL_ID)).toBe(false);
     server.resetHandlers();
+  });
+});
+
+describe('findChannelUnread (UL-233)', () => {
+  it('reads the channel from whichever list of the workspace has it, case-insensitively', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData<ListDirectMessagesResponse>(
+      getChannelListDirectMessagesQueryKey(SLUG),
+      [
+        {
+          channelId: CHANNEL_ID.toUpperCase(),
+          peer: { userId: PEER, name: 'Boris', active: true },
+          lastReadSeq: '7',
+          unreadCount: 3,
+          mentionCount: 1,
+        },
+      ],
+    );
+
+    expect(findChannelUnread(queryClient, SLUG, CHANNEL_ID)).toEqual({
+      lastReadSeq: '7',
+      unreadCount: 3,
+      mentionCount: 1,
+    });
+  });
+
+  it('is undefined for a channel no loaded list has, and for another workspace', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData<ListDirectMessagesResponse>(
+      getChannelListDirectMessagesQueryKey(SLUG),
+      [
+        {
+          channelId: CHANNEL_ID,
+          peer: { userId: PEER, name: 'Boris', active: true },
+          lastReadSeq: '7',
+          unreadCount: 3,
+          mentionCount: 1,
+        },
+      ],
+    );
+
+    expect(findChannelUnread(queryClient, SLUG, OTHER_ID)).toBeUndefined();
+    expect(findChannelUnread(queryClient, 'other-workspace', CHANNEL_ID)).toBeUndefined();
   });
 });

@@ -14,6 +14,32 @@ export function isUnreadListKey(queryKey: readonly unknown[]): boolean {
 }
 
 /**
+ * The caller's cached unread state of one channel, from whichever sidebar list of the workspace has
+ * it (UL-233). `undefined` while no list with the channel is loaded: the feed then opens at the
+ * newest messages, as it would without unread ones.
+ */
+export function findChannelUnread(
+  queryClient: QueryClient,
+  workspaceSlug: string,
+  channelId: string,
+): ChannelUnread | undefined {
+  const id = channelId.toLowerCase();
+  const prefix = `/api/workspaces/${workspaceSlug}/`;
+  const lists = queryClient.getQueriesData<ListEntry[]>({
+    predicate: (query) =>
+      isUnreadListKey(query.queryKey) && String(query.queryKey[0]).startsWith(prefix),
+  });
+  for (const [, entries] of lists) {
+    const entry = entries?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
+    if (entry) {
+      const { lastReadSeq, unreadCount, mentionCount } = entry;
+      return { lastReadSeq, unreadCount, mentionCount };
+    }
+  }
+  return undefined;
+}
+
+/**
  * Rewrites the entry of `channelId` in every cached unread list (channel ids are unique across
  * workspaces, so no slug is needed). The server is the truth for the counts; these edits only
  * keep the sidebar current between list loads (UL-229, UL-230).

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   type GetMessagesQuery,
   type GetMessagesResponse,
+  aroundSplit,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
@@ -173,7 +174,10 @@ export class MessagesService {
   ): Promise<GetMessagesResponse> {
     const user = { id: userId };
     await this.access.assertCanRead(user, channelId);
-    const { afterSeq, beforeSeq, limit } = query;
+    const { afterSeq, beforeSeq, aroundSeq, limit } = query;
+    if (aroundSeq !== undefined) {
+      return this.listAround(channelId, BigInt(aroundSeq), limit, user);
+    }
     const take = limit + 1;
     let rows: MessageRow[];
     let page: MessageRow[];
@@ -190,6 +194,34 @@ export class MessagesService {
       page = rows.length > limit ? rows.slice(0, limit) : rows;
     }
     return { messages: await this.withTasks(page, user), hasMore: rows.length > limit };
+  }
+
+  /**
+   * A window around `aroundSeq` (UL-233): the newest `before` messages older than it and the first
+   * `after` from it onwards, each read one row long to set its own `hasMore` flag. Both halves use
+   * the `(channel_id, seq)` index, so a window deep in a long channel costs the same as the tail.
+   */
+  private async listAround(
+    channelId: string,
+    aroundSeq: bigint,
+    limit: number,
+    user: { id: string },
+  ): Promise<GetMessagesResponse> {
+    const { before, after } = aroundSplit(limit);
+    const [older, newer] = await Promise.all([
+      this.repository.findBefore(channelId, aroundSeq, before + 1),
+      this.repository.findAfter(channelId, aroundSeq - 1n, after + 1),
+    ]);
+    // `older` is oldest first, so its extra row (the oldest) is the first one; `newer`'s is the last.
+    const page = [
+      ...(older.length > before ? older.slice(1) : older),
+      ...(newer.length > after ? newer.slice(0, after) : newer),
+    ];
+    return {
+      messages: await this.withTasks(page, user),
+      hasMore: older.length > before,
+      hasMoreAfter: newer.length > after,
+    };
   }
 
   /**
