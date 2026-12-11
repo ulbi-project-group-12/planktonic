@@ -30,12 +30,16 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
+ * @param approximate
  * @param items
  * @param nextCursor
  */
 @Serializable
 
 data class SearchMessages200Response (
+
+    @SerialName(value = "approximate")
+    val approximate: kotlin.Boolean,
 
     @SerialName(value = "items")
     val items: kotlin.collections.List<SearchMessages200ResponseItemsInner>,

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { RequireAccess } from '../../src/core/access/access.decorator.js';
 import { AccessModule } from '../../src/core/access/access.module.js';
 import { PlatformRole, WsRole } from '../../src/generated/prisma/client.js';
-import { authorization } from './support/http.js';
+import { authorization, openAdminMode } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 /** No production route uses the platform rule yet (UL-545 brings the first): a probe stands in. */
@@ -123,13 +123,67 @@ describe('platform route access (ADR-0007 §2)', () => {
     expect((await call('/admin/probe', null)).status).toBe(401);
   });
 
-  it('serves a platform admin with 2FA', async () => {
+  it('serves a platform admin with 2FA in Admin Mode', async () => {
+    const admin = await createUser('admin', { platformRole: PlatformRole.PLATFORM_ADMIN });
+    const auth = await authorization(stand.apps[0]!, admin.id);
+    await openAdminMode(stand.prisma, auth);
+
+    const response = await call('/admin/probe', auth);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true });
+  });
+
+  it('asks a platform admin with 2FA but without Admin Mode to open it (ADR-0007 §4)', async () => {
     const admin = await createUser('admin', { platformRole: PlatformRole.PLATFORM_ADMIN });
 
     const response = await call('/admin/probe', await authorization(stand.apps[0]!, admin.id));
 
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ok: true });
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: 'platform.admin_mode_required' });
+  });
+
+  it('asks again once Admin Mode has expired', async () => {
+    const admin = await createUser('admin', { platformRole: PlatformRole.PLATFORM_ADMIN });
+    const auth = await authorization(stand.apps[0]!, admin.id);
+    await openAdminMode(stand.prisma, auth, new Date(Date.now() - 1000));
+
+    const response = await call('/admin/probe', auth);
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: 'platform.admin_mode_required' });
+  });
+
+  it('keeps Admin Mode to the session that opened it', async () => {
+    const admin = await createUser('admin', { platformRole: PlatformRole.PLATFORM_ADMIN });
+    await openAdminMode(stand.prisma, await authorization(stand.apps[0]!, admin.id));
+
+    const otherSession = await call('/admin/probe', await authorization(stand.apps[0]!, admin.id));
+
+    expect(otherSession.status).toBe(403);
+    await expect(otherSession.json()).resolves.toMatchObject({
+      code: 'platform.admin_mode_required',
+    });
+  });
+
+  it('asks for 2FA before Admin Mode, even with the mode left open', async () => {
+    const admin = await createUser('admin', { platformRole: PlatformRole.PLATFORM_ADMIN });
+    const auth = await authorization(stand.apps[0]!, admin.id);
+    await openAdminMode(stand.prisma, auth);
+    await stand.prisma.user.update({ where: { id: admin.id }, data: { totpEnabledAt: null } });
+
+    const response = await call('/admin/probe', auth);
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: 'platform.two_factor_required' });
+  });
+
+  it('hides the route from an ordinary user even with an Admin Mode deadline on the session', async () => {
+    const user = await createUser('ordinary');
+    const auth = await authorization(stand.apps[0]!, user.id);
+    await openAdminMode(stand.prisma, auth);
+
+    expect((await call('/admin/probe', auth)).status).toBe(404);
   });
 
   it('asks a platform admin without 2FA to turn it on', async () => {
@@ -147,6 +201,7 @@ describe('platform route access (ADR-0007 §2)', () => {
   it('stops serving a revoked admin from the next request, with the same token', async () => {
     const admin = await createUser('admin', { platformRole: PlatformRole.PLATFORM_ADMIN });
     const auth = await authorization(stand.apps[0]!, admin.id);
+    await openAdminMode(stand.prisma, auth);
     expect((await call('/admin/probe', auth)).status).toBe(200);
 
     await stand.prisma.user.update({ where: { id: admin.id }, data: { platformRole: null } });

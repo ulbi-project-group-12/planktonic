@@ -134,6 +134,16 @@ export class RealtimeGateway implements OnGatewayInit {
 
     socket.data.userId = access.user.id;
     socket.data.sessionId = access.sessionId;
+    if (access.impersonation) {
+      // ADR-0007 §7.5: an impersonation socket is not in `user:{id}` (events about the user's
+      // account are not for the admin) and sends nothing; channel events reach it through its
+      // session room, for PUBLIC channels only (listReaderSessionIds).
+      socket.use((_packet, next) => {
+        next(new Error('impersonation.read_only'));
+      });
+      await socket.join([sessionRoom(access.sessionId)]);
+      return undefined;
+    }
     await this.joinRooms(socket, access.user.id, access.sessionId);
     return undefined;
   }

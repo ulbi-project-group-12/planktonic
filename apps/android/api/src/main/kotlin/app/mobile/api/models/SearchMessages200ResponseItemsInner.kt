@@ -25,6 +25,7 @@ package app.mobile.api.models
 
 import app.mobile.api.models.InviteList200ResponseInnerCreatedBy
 import app.mobile.api.models.SearchMessages200ResponseItemsInnerChannel
+import app.mobile.api.models.SearchMessages200ResponseItemsInnerFragmentsInner
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -35,6 +36,7 @@ import kotlinx.serialization.Contextual
  * @param channel
  * @param createdAt
  * @param editedAt
+ * @param fragments
  * @param id
  * @param seq
  * @param text
@@ -54,6 +56,9 @@ data class SearchMessages200ResponseItemsInner (
 
     @Contextual @SerialName(value = "editedAt")
     val editedAt: java.time.OffsetDateTime?,
+
+    @SerialName(value = "fragments")
+    val fragments: kotlin.collections.List<SearchMessages200ResponseItemsInnerFragmentsInner>,
 
     @Contextual @SerialName(value = "id")
     val id: java.util.UUID,
