@@ -11,6 +11,7 @@ import app.mobile.auth.OAuthRedirects
 import app.mobile.auth.PasskeyRepository
 import app.mobile.auth.TokenStore
 import app.mobile.ui.auth.AuthViewModel
+import app.mobile.workspace.PendingInvite
 
 /** The sign-in screen's view model, with idle fakes for every way in that a test does not pass. */
 fun authViewModel(
@@ -27,4 +28,5 @@ fun authViewModel(
     apple: AppleSignIn = AppleSignIn(
         FakeAppleAndroidApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, repository, "app.example.dev",
     ),
-) = AuthViewModel(repository, appLinks, savedState, github, redirects, passkeys, google, apple)
+    pendingInvite: PendingInvite = PendingInvite(),
+) = AuthViewModel(repository, appLinks, savedState, github, redirects, passkeys, google, apple, pendingInvite)

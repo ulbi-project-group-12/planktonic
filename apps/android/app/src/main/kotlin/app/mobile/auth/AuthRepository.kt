@@ -33,6 +33,15 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Something cached per account (bound into a set with Hilt). Run on sign-out and before a new
+ * session starts, so a session that ended on its own (a rejected refresh) never shows its data to
+ * the next account.
+ */
+fun interface SignOutHook {
+    suspend fun onSignOut()
+}
+
 /** The signed-in user as the screens see it. */
 data class User(val id: String, val email: String, val name: String, val emailVerified: Boolean)
 
@@ -147,6 +156,7 @@ class AuthRepository @Inject constructor(
     private val twoFactorApi: TwoFactorApi,
     private val emailLinkApi: EmailLinkApi,
     private val emailLinkSignInApi: EmailLinkSignInApi,
+    private val signOutHooks: Set<@JvmSuppressWildcards SignOutHook>,
 ) {
     val session: Flow<Session> =
         combine(store.tokens.map { it != null }.distinctUntilChanged(), users.observe()) { signedIn, user ->
@@ -202,9 +212,18 @@ class AuthRepository @Inject constructor(
     private suspend fun startSession(accessToken: String, refreshToken: String?): AuthResult {
         // A native client always gets the refresh token in the body (X-Client, UL-492).
         refreshToken ?: return AuthResult.Unavailable
-        store.save(Tokens(accessToken, refreshToken))
-        refreshProfile()
+        beginSession(Tokens(accessToken, refreshToken))
         return AuthResult.Success
+    }
+
+    /**
+     * Saves a new session from any way in (the password, a letter, GitHub, Google, Apple, a passkey).
+     * What the previous account left cached (workspaces, a pending push) goes first.
+     */
+    suspend fun beginSession(tokens: Tokens) {
+        signOutHooks.forEach { it.onSignOut() }
+        store.save(tokens)
+        refreshProfile()
     }
 
     /** Registers, then signs in with the same credentials: the server sends the confirmation letter. */
@@ -256,6 +275,8 @@ class AuthRepository @Inject constructor(
         }
         store.save(null)
         users.clear()
+        // Everything else cached for this account (workspaces, ...) goes with the session.
+        signOutHooks.forEach { it.onSignOut() }
     }
 
     private suspend fun call(block: suspend () -> AuthResult): AuthResult =

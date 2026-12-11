@@ -154,8 +154,7 @@ class GoogleSignInRepository @Inject constructor(
         return try {
             val session = api.signIn(GoogleSignInRequest(idToken))
             val refreshToken = session.refreshToken ?: return AuthResult.Unavailable
-            tokens.save(Tokens(session.accessToken, refreshToken))
-            auth.refreshProfile()
+            auth.beginSession(Tokens(session.accessToken, refreshToken))
             AuthResult.Success
         } catch (cancelled: CancellationException) {
             throw cancelled

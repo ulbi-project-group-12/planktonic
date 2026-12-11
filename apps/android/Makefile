@@ -27,7 +27,7 @@ ifdef APP_DOMAIN
 export APP_DOMAIN
 endif
 
-.PHONY: build build-staging build-release run emulator test check local-properties clean
+.PHONY: build build-staging build-release run emulator test screenshots check local-properties clean
 
 # Gradle finds the SDK through the git-ignored local.properties.
 local-properties:
@@ -62,6 +62,10 @@ emulator:
 # The unit tests: the generated API client (decodes packages/contracts/fixtures) and the app.
 test: local-properties
 	$(GRADLE) :api:test :app:testDebugUnitTest
+
+# Record the screenshot goldens (app/screenshots, UL-536) after an intended UI change; commit them.
+screenshots: local-properties
+	$(GRADLE) :app:recordRoborazziDebug
 
 # What CI runs: the tests, all three build types and Android lint (NewApi and MissingTranslation
 # are errors).

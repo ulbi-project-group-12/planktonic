@@ -60,6 +60,13 @@ import app.mobile.auth.PasskeyPrompt
 import app.mobile.auth.PasskeyPrompts
 import app.mobile.auth.Session
 import app.mobile.auth.User
+import app.mobile.ui.chats.ChatsViewModel
+import app.mobile.ui.chats.NewMessageHost
+import app.mobile.ui.chats.rememberChatsHost
+import app.mobile.ui.feed.ChannelFeedRoute
+import app.mobile.ui.main.MainScaffold
+import app.mobile.ui.push.NotificationPrompt
+import app.mobile.ui.workspace.WorkspaceGate
 import kotlin.math.min
 import kotlinx.coroutines.delay
 
@@ -71,7 +78,23 @@ const val PASSWORD_MIN_LENGTH = 15
 fun SessionRoot(
     viewModel: AuthViewModel = viewModel(),
     signedIn: @Composable (user: User?, onSignOut: () -> Unit) -> Unit = { user, onSignOut ->
-        SignedInHome(user, viewModel, onSignOut)
+        // The chats tab lists the workspace's conversations (UL-516) and opens their feeds
+        // (UL-517); the profile tab holds the account (UL-511/UL-512).
+        WorkspaceGate { _, switcher ->
+            val chatsViewModel: ChatsViewModel = viewModel()
+            val host = rememberChatsHost(chatsViewModel)
+            MainScaffold(
+                chats = host.chats,
+                profile = { SignedInHome(user, viewModel, onSignOut) },
+                workspaceSwitcher = switcher,
+                onNewMessage = host.onNewMessage,
+                openedChannel = host.opened,
+                onOpenedHandled = host.onOpenedHandled,
+                conversation = { channelId -> ChannelFeedRoute(channelId) },
+                notice = { NotificationPrompt() },
+            )
+            NewMessageHost(chatsViewModel)
+        }
     },
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
@@ -95,6 +118,7 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
         screen = value
     }
     val twoFactorPending by viewModel.twoFactorPending.collectAsStateWithLifecycle()
+    val invitePending by viewModel.invitePending.collectAsStateWithLifecycle()
     val emailLinkSentTo by viewModel.emailLinkSentTo.collectAsStateWithLifecycle()
     GitHubBrowser(viewModel)
     PasskeyPromptHost(viewModel, creating = false)
@@ -103,7 +127,12 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
         twoFactorPending -> TwoFactorScreen(form, onSubmit = viewModel::completeTwoFactor, onBack = viewModel::cancelTwoFactor)
         // Shown after an opened link failed too: the form explains why, whatever screen was open.
         screen == SignedOutScreen.REGISTER ->
-            RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(SignedOutScreen.SIGN_IN) })
+            RegisterScreen(
+                form,
+                onRegister = viewModel::register,
+                onSignIn = { switch(SignedOutScreen.SIGN_IN) },
+                invitePending = invitePending,
+            )
         screen == SignedOutScreen.EMAIL_LINK || emailLinkSentTo != null -> EmailLinkScreen(
             form,
             sentTo = emailLinkSentTo,
@@ -121,6 +150,7 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
             onPasskey = viewModel::signInWithPasskey,
             onGoogle = viewModel::signInWithGoogle.takeIf { viewModel.googleEnabled },
             onApple = viewModel::signInWithApple,
+            invitePending = invitePending,
         )
     }
 }
@@ -201,11 +231,13 @@ fun SignInScreen(
     /** null in a build without a Google client id: no button. */
     onGoogle: (() -> Unit)? = null,
     onApple: () -> Unit = {},
+    invitePending: Boolean = false,
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     FormColumn {
         Text(stringResource(R.string.sign_in_title), style = MaterialTheme.typography.headlineMedium)
+        if (invitePending) InviteNotice()
         EmailField(email) { email = it }
         PasswordField(password, R.string.field_password, ImeAction.Done, ContentType.Password) { password = it }
         val retryIn = rememberRetryCountdown(form.result)
@@ -306,7 +338,12 @@ private const val EMAIL_LINK_INVALID = "auth.email_link_invalid"
 
 
 @Composable
-fun RegisterScreen(form: FormState, onRegister: (String, String, String, String) -> Unit, onSignIn: () -> Unit) {
+fun RegisterScreen(
+    form: FormState,
+    onRegister: (String, String, String, String) -> Unit,
+    onSignIn: () -> Unit,
+    invitePending: Boolean = false,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -315,6 +352,7 @@ fun RegisterScreen(form: FormState, onRegister: (String, String, String, String)
     val mismatch = confirm.isNotEmpty() && confirm != password
     FormColumn {
         Text(stringResource(R.string.register_title), style = MaterialTheme.typography.headlineMedium)
+        if (invitePending) InviteNotice()
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
@@ -418,7 +456,7 @@ private fun rememberRetryCountdown(result: AuthResult?): Int {
 
 private const val MAX_RETRY_WAIT = 60
 
-/** Home for now: who is signed in, the email confirmation and sign-out. Workspaces are UL-515. */
+/** The profile tab: who is signed in, the email confirmation and sign-out. Workspaces are UL-515. */
 @Composable
 fun SignedInHome(user: User?, viewModel: AuthViewModel, onSignOut: () -> Unit) {
     val form by viewModel.form.collectAsStateWithLifecycle()
@@ -487,6 +525,12 @@ private fun ConfirmEmailCard(email: String, form: FormState, onConfirm: (String)
             }
         }
     }
+}
+
+/** An invitation link was opened while signed out: it is accepted right after sign-in (UL-515). */
+@Composable
+private fun InviteNotice() {
+    Text(stringResource(R.string.invite_sign_in_first), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
 }
 
 /**

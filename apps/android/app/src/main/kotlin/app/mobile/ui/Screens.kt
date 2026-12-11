@@ -38,7 +38,7 @@ fun AppRoot(state: AppState) {
             is AppState.UpdateRequired -> UpdateRequiredScreen(state.requirement)
             is AppState.Ready -> Box(Modifier.fillMaxSize()) {
                 SessionRoot()
-                EnvironmentBadge(state.configuration, state.version, Modifier.align(Alignment.BottomCenter))
+                EnvironmentBadge(state.configuration, state.version, Modifier.align(Alignment.TopEnd))
             }
         }
     }

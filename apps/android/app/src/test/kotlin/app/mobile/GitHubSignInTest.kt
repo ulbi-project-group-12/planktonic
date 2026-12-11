@@ -66,7 +66,7 @@ class GitHubSignInTest {
     private val users = FakeCurrentUserDao()
     private val repository = AuthRepository(
         store, users, FakeLoginApi { error("unused") }, FakeRegisterApi(), FakeMeApi { me(verified = true) },
-        FakeEmailVerificationApi(), FakeLogoutApi(), FakeTwoFactorApi(), FakeEmailLinkApi(), FakeEmailLinkSignInApi(),
+        FakeEmailVerificationApi(), FakeLogoutApi(), FakeTwoFactorApi(), FakeEmailLinkApi(), FakeEmailLinkSignInApi(), emptySet(),
     )
     private val api = FakeGitHubNativeApi()
     private val file = MemorySecretFile()
@@ -209,6 +209,7 @@ class GitHubSignInTest {
         SavedStateHandle(), github, redirects, PasskeyRepository(FakePasskeyApi(), store, repository),
         GoogleSignInRepository(FakeGoogleApi(), store, repository, ""),
         AppleSignIn(FakeAppleAndroidApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, repository, "app.example.dev"),
+        app.mobile.workspace.PendingInvite(),
     )
 
     @Test

@@ -22,10 +22,12 @@ class AuthRepositoryTest {
     private val verification = FakeEmailVerificationApi()
     private val logout = FakeLogoutApi()
     private val twoFactor = FakeTwoFactorApi()
+    private val hookCalls = mutableListOf<String>()
+    private val hook = app.mobile.auth.SignOutHook { hookCalls += "cleared:" + (store.tokens.value?.accessToken ?: "none") }
     private val emailLink = FakeEmailLinkApi()
     private val emailLinkSignIn = FakeEmailLinkSignInApi()
     private val repository =
-        AuthRepository(store, users, login, register, meApi, verification, logout, twoFactor, emailLink, emailLinkSignIn)
+        AuthRepository(store, users, login, register, meApi, verification, logout, twoFactor, emailLink, emailLinkSignIn, setOf(hook))
 
     @Test
     fun signInStoresThePairAndTheProfile() = runTest {
@@ -120,6 +122,15 @@ class AuthRepositoryTest {
         assertNull(store.tokens.value)
         assertNull(users.user.value)
         assertEquals(Session.SignedOut, repository.session.first())
+    }
+
+    @Test
+    fun accountCachesAreClearedBeforeANewSessionAndOnSignOut() = runTest {
+        repository.signIn("ada@example.com", "pw")
+        repository.signOut()
+
+        // Before the first session's tokens are stored, and after they are gone.
+        assertEquals(listOf("cleared:none", "cleared:none"), hookCalls)
     }
 
     @Test

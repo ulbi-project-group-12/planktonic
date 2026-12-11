@@ -19,6 +19,7 @@ import app.mobile.auth.PasskeyPrompt
 import app.mobile.auth.PasskeyRepository
 import app.mobile.auth.PasskeyStart
 import app.mobile.auth.Session
+import app.mobile.workspace.PendingInvite
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -51,7 +52,12 @@ class AuthViewModel @Inject constructor(
     private val passkeys: PasskeyRepository,
     private val google: GoogleSignInRepository,
     private val apple: AppleSignIn,
+    pendingInvite: PendingInvite,
 ) : ViewModel() {
+    /** An invitation link waits for the sign-in (UL-515); the forms say so. */
+    val invitePending: StateFlow<Boolean> = pendingInvite.token.map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** null until the stored session has been read: a blank frame, never a flash of the sign-in form. */
     val session: StateFlow<Session?> =
         repository.session.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

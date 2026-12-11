@@ -75,7 +75,7 @@ class PasskeyTest {
     private val users = FakeCurrentUserDao()
     private val auth = AuthRepository(
         store, users, FakeLoginApi { error("unused") }, FakeRegisterApi(), FakeMeApi { me(verified = true) },
-        FakeEmailVerificationApi(), FakeLogoutApi(), FakeTwoFactorApi(), FakeEmailLinkApi(), FakeEmailLinkSignInApi(),
+        FakeEmailVerificationApi(), FakeLogoutApi(), FakeTwoFactorApi(), FakeEmailLinkApi(), FakeEmailLinkSignInApi(), emptySet(),
     )
     private val api = FakePasskeyApi()
     private val passkeys = PasskeyRepository(api, store, auth)
@@ -172,6 +172,7 @@ class PasskeyTest {
         passkeys,
         GoogleSignInRepository(FakeGoogleApi(), store, auth, ""),
         AppleSignIn(FakeAppleAndroidApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev"),
+        app.mobile.workspace.PendingInvite(),
     )
 
     @Test
