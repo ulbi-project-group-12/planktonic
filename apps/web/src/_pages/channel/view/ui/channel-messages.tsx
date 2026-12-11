@@ -18,7 +18,7 @@ import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message
 import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-message';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
-import { Button, Spinner, Typography } from '@/shared/ui';
+import { Button, MentionsProvider, Spinner, Typography, type MentionDirectory } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { getNewMessagesStore } from '../model/new-messages';
 import { useMessageEditing } from '../model/message-editing';
@@ -455,6 +455,13 @@ export function ChannelMessages({
     [members.data],
   );
   const ownName = me.data?.name ?? t('unknownAuthor');
+  // Mentions in the feed (UL-253) show the name a user has now; the body keeps only the id.
+  const mentionDirectory = useMemo<MentionDirectory>(() => {
+    const names = new Map(
+      (members.data ?? []).map((member) => [member.userId.toLowerCase(), member.name]),
+    );
+    return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
+  }, [members.data, currentUserId]);
 
   // The clicked row button is about to disappear (the row turns pending or leaves the feed).
   const focusComposer = () => {
@@ -778,12 +785,12 @@ export function ChannelMessages({
   );
 
   const withStatus = (feed: ReactNode) => (
-    <>
+    <MentionsProvider value={mentionDirectory}>
       {statusRegion}
       {feedStatusRegion}
       {feed}
       {dialogs}
-    </>
+    </MentionsProvider>
   );
 
   // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls
