@@ -366,6 +366,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/patch(Task_update)`.
     func taskUpdate(_ input: Operations.TaskUpdate.Input) async throws -> Operations.TaskUpdate.Output
+    /// Search messages
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/search/messages/get(Search_messages)`.
+    func searchMessages(_ input: Operations.SearchMessages.Input) async throws -> Operations.SearchMessages.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -1219,6 +1224,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Search messages
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/search/messages/get(Search_messages)`.
+    public func searchMessages(
+        path: Operations.SearchMessages.Input.Path,
+        query: Operations.SearchMessages.Input.Query,
+        headers: Operations.SearchMessages.Input.Headers = .init()
+    ) async throws -> Operations.SearchMessages.Output {
+        try await searchMessages(Operations.SearchMessages.Input(
+            path: path,
+            query: query,
+            headers: headers
         ))
     }
 }
