@@ -58,6 +58,7 @@ model User {
   pushDevices               PushDevice[]
   externalAccounts          ExternalAccount[]
   externalAccountTombstones ExternalAccountTombstone[]
+  appleRefreshTokens        AppleRefreshToken[]
   signInLinks               SignInLink[]
   emailVerifications        EmailVerification[]
   createdChannels           Channel[]

@@ -13,7 +13,8 @@ model TwoFactorBackupCode {
   @@map("two_factor_backup_codes")
 }
 
-// A short-lived half-authenticated sign-in (UL-161 password, UL-483 email link). The random
+// A short-lived half-authenticated sign-in (UL-161 password, UL-483 email link, UL-526 external
+// provider). The random
 // ticket's sha256 is the lookup key; the clear ticket only crosses the API boundary in the 401
 // challenge response.
 model TwoFactorLoginChallenge {
@@ -36,6 +37,8 @@ model TwoFactorLoginChallenge {
 enum TwoFactorLoginChallengeKind {
   PASSWORD
   EMAIL_LINK
+  /// An external identity provider (Google, UL-526) proved the first factor.
+  EXTERNAL
 
   @@map("two_factor_login_challenge_kind")
 }
