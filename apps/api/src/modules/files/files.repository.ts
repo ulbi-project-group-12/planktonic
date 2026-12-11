@@ -58,6 +58,12 @@ export interface NewFile {
 }
 
 /** Prisma access for uploaded files (STACK §3.1). */
+/**
+ * How long one `complete` may hold its file's lock (UL-261): a server-side copy of at most
+ * FILE_MAX_SIZE_BYTES, a HEAD, a ranged read and an update. A slower call fails and can be retried.
+ */
+export const COMPLETE_LOCK_TIMEOUT_MS = 30_000;
+
 @Injectable()
 export class FilesRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -100,6 +106,22 @@ export class FilesRepository {
       ...file,
       message: attachment?.message ?? null,
     }));
+  }
+
+  /**
+   * Runs `work` while holding a transaction-scoped advisory lock on the file id, so the
+   * `complete` calls of one file run one at a time (UL-261): copy, checks and settle of the
+   * second start only after the first has settled the row or failed. `work` uses its own queries;
+   * the transaction only holds the lock, for at most `COMPLETE_LOCK_TIMEOUT_MS`.
+   */
+  async whileCompleting<T>(id: string, work: () => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`file_complete:${id}`}))`;
+        return work();
+      },
+      { maxWait: COMPLETE_LOCK_TIMEOUT_MS, timeout: COMPLETE_LOCK_TIMEOUT_MS },
+    );
   }
 
   /**

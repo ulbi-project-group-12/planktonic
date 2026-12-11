@@ -6,17 +6,17 @@ tried on a laptop first. The server (UL-163) and the release deploy (UL-164) bui
 
 ## What runs
 
-| Service     | Image                                | Networks       | Notes                                                     |
-| ----------- | ------------------------------------ | -------------- | --------------------------------------------------------- |
-| `traefik`   | `traefik:v3.7.17`                    | `edge`, `s3`   | The only published port (HTTP). Sticky cookie `io_srv`.   |
-| `web`       | `${IMAGE_PREFIX}-web:${APP_VERSION}` | `edge`         | Next.js standalone server, port 3000.                     |
-| `api` ×2    | `${IMAGE_PREFIX}-api:${APP_VERSION}` | `edge`, `data` | REST and Socket.IO, port 3001. `API_REPLICAS` sets ×N.    |
-| `migrate`   | same image as `api`                  | `data`         | One-shot `prisma migrate deploy`, then exits.             |
-| `worker`    | same image as `api`                  | `edge`, `data` | BullMQ jobs, `node dist/worker.js`. No port, no route.    |
-| `postgres`  | `pgvector/pgvector:0.8.6-pg18`       | `data`         | Volume `pgdata`.                                          |
-| `redis`     | `redis:8.10.3`                       | `data`         | Password required. Volume `redisdata`.                    |
-| `seaweedfs` | `chrislusf/seaweedfs:4.51`           | `data`, `s3`   | S3 gateway on 8333, routed on `S3_HOST`. Volume `s3data`. |
-| `s3-init`   | same image as `seaweedfs`            | `data`         | One-shot: creates `S3_BUCKET` if it is missing.           |
+| Service     | Image                                | Networks       | Notes                                                                                |
+| ----------- | ------------------------------------ | -------------- | ------------------------------------------------------------------------------------ |
+| `traefik`   | `traefik:v3.7.17`                    | `edge`, `s3`   | The only published port (HTTP). Sticky cookie `io_srv`.                              |
+| `web`       | `${IMAGE_PREFIX}-web:${APP_VERSION}` | `edge`         | Next.js standalone server, port 3000.                                                |
+| `api` ×2    | `${IMAGE_PREFIX}-api:${APP_VERSION}` | `edge`, `data` | REST and Socket.IO, port 3001. `API_REPLICAS` sets ×N.                               |
+| `migrate`   | same image as `api`                  | `data`         | One-shot `prisma migrate deploy`, then exits.                                        |
+| `worker`    | same image as `api`                  | `edge`, `data` | BullMQ jobs, `node dist/worker.js`. No port, no route.                               |
+| `postgres`  | `pgvector/pgvector:0.8.6-pg18`       | `data`         | Volume `pgdata`.                                                                     |
+| `redis`     | `redis:8.10.3`                       | `data`         | Password required. Volume `redisdata`.                                               |
+| `seaweedfs` | `chrislusf/seaweedfs:4.51`           | `data`, `s3`   | S3 gateway on 8333, routed on `S3_HOST`. Volume `s3data`.                            |
+| `s3-init`   | same image as `seaweedfs`            | `data`         | One-shot: creates `S3_BUCKET` if it is missing, and the 1-day TTL on its `uploads/`. |
 
 GlitchTip (error tracking, UL-175) is a production-only overlay, `compose.prod.errors.yml`:
 `glitchtip` and the one-shot `glitchtip-db-init`, routed by the edge on its own host. See
@@ -152,6 +152,15 @@ URLs the api signs; the bytes never pass through the api (architecture §9). Dec
 - **Large bodies:** Traefik's read timeout is 300 s instead of 60 s on the stack entrypoint and on
   the edge's `websecure`, so a 25 MiB upload over a slow line is not cut off. Traefik buffers
   nothing and sets no body limit.
+- **Upload objects expire.** A presigned PUT writes `uploads/<storage key>`, never the key a file
+  is served from; `complete` copies it there and deletes it, best effort (`apps/api/README.md`,
+  "Upload key and served key"). Uploads that are never completed, or whose delete failed, expire
+  after a day: `s3-init` sets the SeaweedFS rule `fs.configure
+-locationPrefix=/buckets/<S3_BUCKET>/uploads/ -ttl=1d` and fails if it is not in place
+  afterwards. A server-side copy writes new chunks without the TTL, so served files never expire.
+  The rule covers objects written after it exists; `deploy.sh` runs `s3-init` on every deploy, so
+  a running server gets it with its next deploy. To check it:
+  `echo fs.configure | docker compose exec -T seaweedfs weed shell -master=seaweedfs:9333`.
 
 ### Check it
 

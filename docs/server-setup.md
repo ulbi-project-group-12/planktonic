@@ -301,7 +301,9 @@ git fetch --tags origin && git checkout --detach <commit> && scripts/deploy.sh <
 1. writes the tag into `.env` (`APP_VERSION`) and pulls the web and api images. The workflow's
    own `GITHUB_TOKEN` comes in on stdin for that one pull; no registry credential stays on the
    server;
-2. makes sure Postgres, Redis, S3 and the stack's Traefik run;
+2. makes sure Postgres, Redis, S3 and the stack's Traefik run, and runs `s3-init`: the bucket,
+   and the 1-day TTL on its `uploads/` prefix, where presigned uploads land before `complete`
+   copies them (`docs/prod-compose.md`, "Upload objects expire");
 3. runs `migrate` (`prisma migrate deploy`) from the new api image, **once, before any replica
    changes**. Two replicas migrating at start-up would race; a failed migration stops the
    deploy here and the old replicas keep serving;

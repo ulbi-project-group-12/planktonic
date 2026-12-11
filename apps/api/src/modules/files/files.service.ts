@@ -66,6 +66,16 @@ function isServable(
   return file?.message != null && file.status === 'READY' && file.message.deletedAt === null;
 }
 
+/**
+ * The answer of `complete` for a file it already finished: READY as it is, REJECTED as 409, and an
+ * image waiting for the worker's previews (UL-266) as it is. Null for a file still to be checked.
+ */
+function completedResponse(file: FileRow): FileResponse | null {
+  if (file.status === 'READY') return toResponse(file);
+  if (file.status === 'REJECTED') throw apiError(409, 'file.rejected');
+  return file.completedAt === null ? null : toResponse(file);
+}
+
 function tooLarge() {
   return apiError(413, 'file.too_large', { params: { maximum: FILE_MAX_SIZE_BYTES } });
 }
@@ -142,7 +152,8 @@ export class FilesService {
    * size, 415 other content). The upload is first copied to the file's own key and the checks
    * read that copy (uploadKeyOf); the upload object is then deleted, best effort. A rejected
    * object stays in the bucket until the cleanup job. Only the uploader may complete; anyone else
-   * gets 404. Idempotent: a READY file is returned again.
+   * gets 404. Idempotent: a READY file is returned again. Calls for one file run one at a time
+   * (`whileCompleting`), so once a call settled the row, no later one writes the served key.
    *
    * An image that passes stays PENDING with an outbox event for the worker (UL-266), which sets
    * READY once its previews exist; completing it again returns it as it is.
@@ -150,10 +161,8 @@ export class FilesService {
   async complete(userId: string, fileId: string): Promise<FileResponse> {
     const file = await this.repository.findById(fileId);
     if (file?.uploaderId !== userId) throw apiError(404, 'file.not_found');
-    if (file.status === 'READY') return toResponse(file);
-    if (file.status === 'REJECTED') throw apiError(409, 'file.rejected');
-    // An image already completed and waiting for the worker's previews (UL-266).
-    if (file.completedAt !== null) return toResponse(file);
+    const finished = completedResponse(file);
+    if (finished !== null) return finished;
 
     const user = { id: userId };
     const channel = await this.access.assertCanRead(user, file.channelId);
@@ -161,6 +170,21 @@ export class FilesService {
       throw apiError(403, 'file.upload_forbidden');
     }
 
+    // One `complete` of a file at a time, and the row read again under the lock: a second call
+    // that overlapped the first finds it settled and never copies onto the served key again.
+    // Otherwise it could copy bytes PUT after the first call's checks over a file already READY.
+    return this.repository.whileCompleting(file.id, async () => {
+      const current = await this.repository.findById(file.id);
+      if (current === null) throw apiError(404, 'file.not_found');
+      return completedResponse(current) ?? (await this.checkUpload(current));
+    });
+  }
+
+  /**
+   * The copy and the checks of a PENDING, never completed file, under its lock (`complete`).
+   * Settling READY, REJECTED or a completed image ends the writes to the served key for good.
+   */
+  private async checkUpload(file: FileRow): Promise<FileResponse> {
     // The checks below run on a copy no link can write (uploadKeyOf): a PUT that lands after
     // this line changes the upload object only, never what is served.
     // No upload object: nothing was PUT yet, or an earlier `complete` copied and deleted it and

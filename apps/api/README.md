@@ -594,8 +594,11 @@ after `complete`, and a same-length, same-type body passes its signature, so it 
 key a file is served from. It writes `uploads/<storage key>` (`uploadKeyOf`); `complete` copies
 that object to the file's `storage_key` inside the store (CopyObject), runs the size and
 magic-byte checks on the copy, and deletes the upload object, best effort. Bytes PUT again later
-land in the upload key only and are never signed for a GET. Uploads a failed cleanup leaves are
-all under `uploads/`, for a lifecycle rule.
+land in the upload key only and are never signed for a GET. Uploads a failed cleanup leaves
+expire: `s3-init` sets a 1-day TTL on `uploads/` (`docs/prod-compose.md`). The `complete` calls
+of one file run one at a time, under a transaction-scoped advisory lock on its id
+(`FilesRepository.whileCompleting`), and read the row again under it: a call that overlapped
+another finds the file settled and never copies onto the served key again.
 
 **Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
 GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and

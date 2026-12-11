@@ -64,6 +64,7 @@ const repository = {
   findDownloadTarget: vi.fn<FilesRepository['findDownloadTarget']>(),
   findDownloadTargets: vi.fn<FilesRepository['findDownloadTargets']>(),
   completeImage: vi.fn<FilesRepository['completeImage']>(),
+  whileCompleting: vi.fn<FilesRepository['whileCompleting']>(),
 };
 const access = {
   assertCanRead: vi.fn<AccessService['assertCanRead']>(),
@@ -116,6 +117,7 @@ beforeEach(() => {
   access.assertCanRead.mockResolvedValue(channel);
   access.can.mockResolvedValue(true);
   repository.nextId.mockResolvedValue(FILE);
+  repository.whileCompleting.mockImplementation((_id, work) => work());
   repository.create.mockImplementation((file) => Promise.resolve(fileRow(file)));
   storage.presignPut.mockResolvedValue('https://files.example.test/signed');
   storage.presignGet.mockResolvedValue('https://files.example.test/get');
@@ -240,6 +242,54 @@ describe('FilesService.complete', () => {
     const copied = storage.copy.mock.invocationCallOrder[0] ?? Infinity;
     expect(copied).toBeLessThan(storage.head.mock.invocationCallOrder[0] ?? 0);
     expect(copied).toBeLessThan(storage.readStart.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('runs the copy and the checks under the file lock, on the row read again there', async () => {
+    repository.findById
+      .mockResolvedValueOnce(fileRow())
+      .mockResolvedValueOnce(fileRow({ status: 'READY' }));
+
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+
+    expect(repository.whileCompleting).toHaveBeenCalledWith(FILE, expect.any(Function));
+    // Another call settled it while this one waited for the lock: nothing is copied again.
+    expect(storage.copy).not.toHaveBeenCalled();
+    expect(repository.settle).not.toHaveBeenCalled();
+  });
+
+  it('never lets an overlapping complete copy swapped bytes over a file already READY', async () => {
+    // The lock as Postgres gives it: one holder per file id, the next starts after it ends.
+    let held = Promise.resolve();
+    repository.whileCompleting.mockImplementation((_id, work) => {
+      const run = held.then(work);
+      held = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    });
+    let row = fileRow();
+    repository.findById.mockImplementation(() => Promise.resolve(row));
+    repository.settle.mockImplementation((_id, status, size, mime) => {
+      if (row.status === 'PENDING') row = fileRow({ status, size, mime: mime ?? row.mime });
+      return Promise.resolve(row);
+    });
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+    // A's copy holds the checked PDF; anything copied later would be the swapped bytes.
+    storage.readStart.mockResolvedValueOnce(PDF_HEAD).mockResolvedValue(EXE_HEAD);
+
+    const [a, b] = await Promise.all([service.complete(USER, FILE), service.complete(USER, FILE)]);
+
+    expect(a.status).toBe('READY');
+    expect(b.status).toBe('READY');
+    expect(storage.copy).toHaveBeenCalledTimes(1);
+    expect(storage.readStart).toHaveBeenCalledTimes(1);
+    expect(repository.settle).toHaveBeenCalledExactlyOnceWith(
+      FILE,
+      'READY',
+      1000,
+      'application/pdf',
+    );
   });
 
   it('settles even when deleting the upload object fails', async () => {

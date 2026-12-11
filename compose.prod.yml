@@ -460,6 +460,17 @@ services:
           echo "s3-init: bucket $${S3_BUCKET} is missing after create" >&2
           exit 1
         fi
+        # Upload objects (uploads/, UL-261) are copied to the served key by `complete` and then
+        # deleted, best effort; whatever is left expires after a day. A server-side copy writes new
+        # chunks without the TTL, so served files never expire. Idempotent.
+        uploads="/buckets/$${S3_BUCKET}/uploads/"
+        echo "fs.configure -locationPrefix=$${uploads} -ttl=1d -apply" |
+          weed shell -master=seaweedfs:9333 >/dev/null
+        if ! echo fs.configure | weed shell -master=seaweedfs:9333 2>/dev/null |
+          grep -Fq -- "$${uploads}"; then
+          echo "s3-init: the TTL rule for $${uploads} is missing" >&2
+          exit 1
+        fi
         echo "s3-init: ready"
     restart: 'no'
 
