@@ -305,6 +305,24 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
+is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
+service writes an event inside its transaction, and the worker relays it:
+
+```ts
+await this.prisma.$transaction(async (tx) => {
+  // …the change, through repositories that take tx…
+  await this.outbox.add(tx, 'debug.ping', { requestedBy, requestedAt }); // OutboxService
+});
+```
+
+The event type, its queue, job name and payload schema live in `src/core/outbox/outbox-events.ts`.
+The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their queues with
+`jobId = outbox.id` and sets `processed_at`, taking rows with `FOR UPDATE SKIP LOCKED` so two
+workers never relay the same row. One row gives one job; the job itself can still run twice
+(UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
+effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
+
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
 `{ jobId, requestedBy }`; the worker logs `Processed debug.ping job <id> from <api> on <worker>`.

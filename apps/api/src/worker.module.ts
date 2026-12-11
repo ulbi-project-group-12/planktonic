@@ -5,8 +5,12 @@ import { AuditModule } from './core/audit/audit.module.js';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
-import { QUEUES } from './core/queue/queue-names.js';
+import { outboxQueues } from './core/outbox/outbox-events.js';
+import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
+import { OutboxRelayService } from './core/outbox/outbox-relay.service.js';
+import { OutboxModule } from './core/outbox/outbox.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { SettingsModule } from './core/settings/settings.module.js';
@@ -16,6 +20,7 @@ import { StandupRunRepository } from './modules/standups/standup-run.repository.
 import { StandupScheduleRepository } from './modules/standups/standup-schedule.repository.js';
 import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
 import { StandupSchedulerService } from './modules/standups/standup-scheduler.service.js';
+import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
 
 /**
  * The worker process (worker.ts, UL-254): the same Nest codebase as the api, started as an
@@ -34,16 +39,23 @@ import { StandupSchedulerService } from './modules/standups/standup-scheduler.se
     InstanceModule,
     LoggingModule,
     PrismaModule,
+    OutboxModule,
     AuditModule,
     // System settings (UL-545): jobs read the snapshot; maintenance mode pauses every worker.
     SettingsModule,
     DiscoveryModule,
     QueueModule.forRoot('worker'),
-    QueueModule.forFeature(QUEUES.debugPing, QUEUES.standupRemind),
+    // Every queue the outbox relay writes to (UL-256), plus the ones processed here.
+    QueueModule.forFeature(
+      ...new Set([QUEUES.debugPing, QUEUES.outboxRelay, QUEUES.standupRemind, ...outboxQueues()]),
+    ),
   ],
   providers: [
     WorkerMaintenance,
     QueueDebugProcessor,
+    TaskAssignedProcessor,
+    OutboxRelayService,
+    OutboxRelayProcessor,
     StandupRemindProcessor,
     StandupRunRepository,
     StandupScheduleRepository,

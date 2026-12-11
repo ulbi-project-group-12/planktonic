@@ -1,4 +1,5 @@
 import {
+  ListBoardColumnsResponseSchema,
   ChannelInviteResponseSchema,
   ChannelMembersResponseSchema,
   ChannelResponseSchema,
@@ -1448,6 +1449,43 @@ it('stores tasks and patches them with optimistic versions', async () => {
   });
 });
 
+it('patches priority and the deadline like the api, normalizing the offset (UL-279)', async () => {
+  await postWorkspace({ name: 'Task Planning', slug: 'task-planning' });
+  await postProject('task-planning', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/task-planning/projects/WEB/tasks',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Plan me' }),
+    },
+  );
+  expect(TaskResponseSchema.parse(await created.json())).toMatchObject({
+    priority: 'MEDIUM',
+    dueAt: null,
+  });
+  const patch = (version: number, body: object) =>
+    fetch('http://api.example.invalid/api/workspaces/task-planning/projects/WEB/tasks/WEB-1', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version, ...body }),
+    });
+
+  const set = await patch(1, { priority: 'HIGH', dueAt: '2026-12-20T18:00:00+03:00' });
+  expect(TaskResponseSchema.parse(await set.json())).toMatchObject({
+    priority: 'HIGH',
+    dueAt: '2026-12-20T15:00:00.000Z',
+    version: 2,
+  });
+  const sameInstant = await patch(2, { dueAt: '2026-12-20T15:00:00Z' });
+  expect(TaskResponseSchema.parse(await sameInstant.json()).version).toBe(2);
+  const cleared = await patch(2, { dueAt: null });
+  expect(TaskResponseSchema.parse(await cleared.json())).toMatchObject({
+    dueAt: null,
+    version: 3,
+  });
+});
+
 it('creates a task with the current profile name as its author', async () => {
   await postWorkspace({ name: 'Author Team', slug: 'author-team' });
   await postProject('author-team', { name: 'Web', key: 'WEB' });
@@ -1635,4 +1673,43 @@ it('provides a 5xx override for task update failure paths', async () => {
     code: 'server.internal',
     message: 'Internal server error',
   });
+});
+
+// Status mocks (UL-280): the project columns and a status change by column id, guarded like the
+// api against a column of another project.
+it('lists the project columns and moves a task between them', async () => {
+  await postWorkspace({ name: 'Status Team', slug: 'status-team' });
+  await postProject('status-team', { name: 'Web', key: 'WEB' });
+  await postProject('status-team', { name: 'Ops', key: 'OPS' });
+  const base = 'http://api.example.invalid/api/workspaces/status-team/projects';
+  await fetch(`${base}/WEB/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Status' }),
+  });
+  const columns = ListBoardColumnsResponseSchema.parse(
+    await (await fetch(`${base}/WEB/columns`)).json(),
+  );
+  expect(columns.map(({ category }) => category)).toEqual([
+    'TODO',
+    'IN_PROGRESS',
+    'REVIEW',
+    'DONE',
+  ]);
+  const foreign = ListBoardColumnsResponseSchema.parse(
+    await (await fetch(`${base}/OPS/columns`)).json(),
+  );
+
+  const patch = (columnId: string) =>
+    fetch(`${base}/WEB/tasks/WEB-1`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 1, columnId }),
+    });
+  const refused = await patch(foreign[3]!.id);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: 'task.column_not_in_project' });
+
+  const moved = TaskResponseSchema.parse(await (await patch(columns[3]!.id)).json());
+  expect(moved).toMatchObject({ status: 'DONE', column: columns[3], version: 2 });
 });

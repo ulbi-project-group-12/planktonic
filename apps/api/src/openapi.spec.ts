@@ -76,7 +76,9 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/members Workspace_listMembers',
       'get /api/workspaces/{slug}/projects Project_list',
       'get /api/workspaces/{slug}/projects/{key} Project_getByKey',
+      'get /api/workspaces/{slug}/projects/{key}/assignees Task_listAssignees',
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
+      'get /api/workspaces/{slug}/projects/{key}/columns BoardColumn_list',
       'get /api/workspaces/{slug}/projects/{key}/standup Standup_getSettings',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
@@ -169,7 +171,7 @@ describe('pnpm openapi:export', () => {
       maximum: 2147483647,
     });
     expect(Object.keys(requestSchema?.properties ?? {})).toEqual(
-      expect.arrayContaining(['title', 'description']),
+      expect.arrayContaining(['title', 'description', 'columnId']),
     );
 
     expect(Object.keys(operation?.responses ?? {})).toEqual(
