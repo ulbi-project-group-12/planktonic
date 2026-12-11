@@ -14,9 +14,11 @@ import { TYPING_EVENT, TypingEvent } from '@app/contracts';
 import { DEBUG_EVENT, RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 import { TypingHandlers } from '../../src/modules/realtime/typing.gateway-handlers.js';
 import { recordEvents, waitForEvent, type EventRecorder } from './support/events.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+// The typing limit (UL-417: 1 per 2 s per user) is rate-limit.int-spec.ts's subject; here one
+// user sends several `typing` in a row, and each must reach the handler.
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], rateLimits: NO_RATE_LIMITS });
 const { apps } = stand;
 const one = (): INestApplication => apps[0]!;
 const two = (): INestApplication => apps[1]!;
