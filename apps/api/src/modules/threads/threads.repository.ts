@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { messagePlainText } from '../messages/message-plain-text.js';
 import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
 
 /**
@@ -73,6 +74,8 @@ export class ThreadsRepository {
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
   ): Promise<CreateReplyRepositoryResult> {
+    // Search text of the reply (UL-363), computed before the transaction like a message's.
+    const bodyText = messagePlainText(body);
     try {
       const outcome = await this.prisma.$transaction(async (tx): Promise<CreateReplyTxResult> => {
         const facts = await this.messages.readSendFacts(tx, channelId, authorId);
@@ -98,7 +101,7 @@ export class ThreadsRepository {
             authorId,
             clientMsgId,
             body,
-            bodyText: body,
+            bodyText,
             parentId: rootId,
             threadSeq: root.reply_count,
             createdAt: root.last_reply_at,

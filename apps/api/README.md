@@ -64,6 +64,17 @@ instead of overwriting it. A missing or inaccessible message is `404`; editing a
 did not author is `403 message.edit_forbidden`. A successful edit increments `version`, fills
 `editedAt` and updates `body`/`bodyText` without touching `seq` or `channels.last_seq`.
 
+`GET /api/workspaces/:slug/search/messages?q=` searches the messages of the channels the caller
+may read in the workspace (UL-363, STACK §6). `bodyText` is the body without Markdown markup and
+link addresses (`messagePlainText`, written on send and edit, cleared on delete); Postgres
+generates `search_tsv` from it (`to_tsvector('russian', …)`, which stems Russian words with the
+Russian stemmer and Latin ones with the English stemmer) and indexes it with GIN. The query in
+`search.repository.ts` filters by `channel_id = ANY(readable channels)` and `deleted_at IS NULL`
+first, then matches `websearch_to_tsquery('russian', q)` and ranks by `ts_rank_cd`. Pages go by an
+opaque `cursor` (the rank and id of the previous page's last hit). Messages sent before UL-363 are
+searchable right after the migration; `pnpm --filter @app/api db:backfill:body-text` re-projects
+their `bodyText` (idempotent, safe next to a running app).
+
 Rows that existed before the migration got their own `id` as the key.
 
 Two compiled replicas behind Traefik start only with the compose profile `realtime`:
@@ -699,23 +710,24 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script                 | What it does                                                    |
-| ---------------------- | --------------------------------------------------------------- |
-| `dev`                  | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`           | the worker in watch mode, built into `dist-worker/`             |
-| `build`                | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`                | `node dist/main.js`                                             |
-| `start:worker`         | `node dist/worker.js`                                           |
-| `generate`             | `prisma generate`                                               |
-| `db:migrate`           | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`       | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`              | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `db:seed:long-history` | the `long-history` channel, 5000 messages (UL-188)              |
-| `db:seed:load`         | the same channel with 10 000 messages and 50 users (UL-425)     |
-| `typecheck`            | `tsc --noEmit`                                                  |
-| `lint`                 | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`                 | `vitest run`                                                    |
-| `test:integration`     | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                  | What it does                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| `dev`                   | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`            | the worker in watch mode, built into `dist-worker/`             |
+| `build`                 | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                 | `node dist/main.js`                                             |
+| `start:worker`          | `node dist/worker.js`                                           |
+| `generate`              | `prisma generate`                                               |
+| `db:migrate`            | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`        | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
+| `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
+| `typecheck`             | `tsc --noEmit`                                                  |
+| `lint`                  | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                  | `vitest run`                                                    |
+| `test:integration`      | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.

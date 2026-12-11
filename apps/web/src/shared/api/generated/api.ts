@@ -391,6 +391,11 @@ import type {
   ProjectUpdate404,
   ProjectUpdateBody,
   RateLimitedResponse,
+  SearchMessages200,
+  SearchMessages400,
+  SearchMessages401,
+  SearchMessages404,
+  SearchMessagesParams,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -9686,6 +9691,159 @@ export const useChannelMarkRead = <
 > => {
   return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
 };
+
+export const getSearchMessagesUrl = (slug: string, params: SearchMessagesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ['channelIds'];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/search/messages?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/search/messages`;
+};
+
+/**
+ * @summary Search messages
+ */
+export const searchMessages = async (
+  slug: string,
+  params: SearchMessagesParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SearchMessages200> => {
+  return apiFetch<SearchMessages200>(getSearchMessagesUrl(slug, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getSearchMessagesQueryKey = (slug: string, params?: SearchMessagesParams) => {
+  return [`/api/workspaces/${slug}/search/messages`, ...(params ? [params] : [])] as const;
+};
+
+export const getSearchMessagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getSearchMessagesQueryKey(slug, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof searchMessages>>> = ({ signal }) =>
+    searchMessages(slug, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type SearchMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof searchMessages>>>;
+export type SearchMessagesQueryError = ErrorType<
+  SearchMessages400 | SearchMessages401 | SearchMessages404
+>;
+
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchMessages>>,
+          TError,
+          Awaited<ReturnType<typeof searchMessages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchMessages>>,
+          TError,
+          Awaited<ReturnType<typeof searchMessages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getSearchMessagesQueryOptions(slug, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getDecisionCreateUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions`;

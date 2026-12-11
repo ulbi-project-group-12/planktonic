@@ -244,6 +244,28 @@ export {
 } from './message.js';
 export { GetPinsResponse, PinResponse } from './pin.js';
 export {
+  encodeSearchCursor,
+  SEARCH_CHANNEL_FILTER_MAX,
+  SEARCH_PAGE_DEFAULT_LIMIT,
+  SEARCH_PAGE_LIMIT,
+  SEARCH_QUERY_MAX_LENGTH,
+  SearchCursor,
+  type SearchHitChannel,
+  SearchHitChannelSchema,
+  type SearchMessageHit,
+  SearchMessageHitSchema,
+  type SearchMessagesParams,
+  SearchMessagesParamsSchema,
+  type SearchMessagesQuery,
+  type SearchMessagesQueryInput,
+  SearchMessagesQuerySchema,
+  type SearchMessagesResponse,
+  SearchMessagesResponseSchema,
+  SearchMode,
+  type SearchTextFragment,
+  SearchTextFragmentSchema,
+} from './search.js';
+export {
   GetThreadQuery,
   type GetThreadQueryInput,
   GetThreadResponse,

@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { firstUnreadIndex, windowFirstItemIndex } from './unread-window-feed';
+import {
+  firstUnreadIndex,
+  HIGHLIGHT_MS,
+  useJumpHighlight,
+  windowFirstItemIndex,
+} from './unread-window-feed';
 
 const at = (seq: number) => ({ seq: String(seq) }) as MessageResponse;
 
@@ -26,5 +32,63 @@ describe('windowFirstItemIndex', () => {
 
   it('stays positive for a window opened deep in a long channel', () => {
     expect(windowFirstItemIndex([at(1)], '9000000')).toBeGreaterThan(0);
+  });
+});
+
+describe('windowFirstItemIndex past the channel end (UL-366)', () => {
+  it('stays positive for a seq far beyond the channel, and still shifts by the rows a page adds', () => {
+    const opened = windowFirstItemIndex([at(1), at(2)], '5000000000');
+    expect(opened).toBeGreaterThan(0);
+    expect(windowFirstItemIndex([at(3)], '5000000000')).toBe(opened + 2);
+  });
+});
+
+describe('useJumpHighlight (UL-366)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  interface Props {
+    seq: string | null;
+    ready: boolean;
+  }
+  const render = (initialProps: Props) =>
+    renderHook<string | null, Props>(({ seq, ready }) => useJumpHighlight(seq, ready), {
+      initialProps,
+    });
+
+  it('highlights the jumped-to seq for a while after its page loaded, then lets it go', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = render({ seq: '42', ready: false });
+    // A slow load does not use up the highlight behind the spinner.
+    act(() => {
+      vi.advanceTimersByTime(HIGHLIGHT_MS * 2);
+    });
+    expect(result.current).toBe('42');
+
+    rerender({ seq: '42', ready: true });
+    act(() => {
+      vi.advanceTimersByTime(HIGHLIGHT_MS - 1);
+    });
+    expect(result.current).toBe('42');
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(result.current).toBeNull();
+  });
+
+  it('starts over for another jump, also back to a seq highlighted before', () => {
+    vi.useFakeTimers();
+    const { result, rerender } = render({ seq: '42', ready: true });
+    act(() => {
+      vi.advanceTimersByTime(HIGHLIGHT_MS);
+    });
+    expect(result.current).toBeNull();
+    rerender({ seq: '43', ready: true });
+    expect(result.current).toBe('43');
+    rerender({ seq: '42', ready: true });
+    expect(result.current).toBe('42');
+    rerender({ seq: null, ready: true });
+    expect(result.current).toBeNull();
   });
 });
