@@ -432,7 +432,7 @@ describe('two-factor authentication API', () => {
     await expect(repository.replaceBackupCodes(id, staleCiphertext, ['stale-hash'])).resolves.toBe(
       false,
     );
-    await expect(repository.disable(id, staleCiphertext)).resolves.toBe(false);
+    await expect(repository.disable(id, staleCiphertext)).resolves.toBe('changed');
 
     const sessions = stand.apps[0]!.get(SessionRepository);
     const sessionData = {
@@ -478,7 +478,7 @@ describe('two-factor authentication API', () => {
         currentCiphertext,
       ),
     ).resolves.toBe(true);
-    await expect(repository.disable(id, currentCiphertext)).resolves.toBe(true);
+    await expect(repository.disable(id, currentCiphertext)).resolves.toBe('disabled');
   });
 
   it('clears two-factor state at the first email-link proof of a never-confirmed account', async () => {

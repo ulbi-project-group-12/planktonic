@@ -3,7 +3,6 @@ import { randomUUIDv7 } from 'node:crypto';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  EMAIL_LINK_TTL_MINUTES,
   type EmailLinkRateLimitResponse,
   type EmailLinkRequest,
   type EmailLinkRequestResponse,
@@ -16,10 +15,11 @@ import { apiError } from '../../../core/errors/api-error.js';
 import { requestLocale } from '../../../core/i18n/request-locale.js';
 import { letterLocale } from '../../../core/mail/mail-locale.js';
 import { MailService } from '../../../core/mail/mail.service.js';
-import { productName } from '../../../core/mail/product-name.js';
 import { signInLinkLetter } from '../../../core/mail/templates/sign-in-link.js';
 import type { RateLimitBucket } from '../../../core/rate-limit/rate-limit.store.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import { settingsProductName } from '../../../core/settings/settings.product-name.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
 import {
   type IssuedSession,
   type PreparedSession,
@@ -40,27 +40,16 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Tunables of UL-458, in one place (docs/mail.md lists them). */
+/**
+ * Tunables of UL-458 that are not settings. The lifetime (`access.email_link_ttl_minutes`) and
+ * the limits (`rate_limits.email_link`) are system settings since UL-545; docs/mail.md lists them.
+ */
 export const EMAIL_LINK_LIMITS = {
-  ttlMs: EMAIL_LINK_TTL_MINUTES * MINUTE,
-  /** Wrong codes one link takes before its code stops working (its token still works). */
-  codeAttemptsPerLink: 5,
-  /** Wrong codes all of a user's links take in 24 h before codes stop being checked at all. */
-  wrongCodesPerDay: 15,
   /**
    * The request route answers no faster than this, so a known address (a few more statements)
    * and an unknown one take the same time. The letter goes out after the answer.
    */
   minRequestMs: 400,
-  requestPerEmail: [
-    { limit: 3, windowMs: 15 * MINUTE },
-    { limit: 10, windowMs: DAY },
-  ],
-  requestPerIp: [
-    { limit: 10, windowMs: 15 * MINUTE },
-    { limit: 50, windowMs: DAY },
-  ],
-  verifyPerIp: [{ limit: 30, windowMs: 15 * MINUTE }],
 } as const;
 
 const USER_AGENT_MAX_LENGTH = 512;
@@ -122,7 +111,16 @@ export class EmailLinkService {
     private readonly mail: MailService,
     private readonly limiter: RateLimiter,
     private readonly config: ConfigService<Env, true>,
+    private readonly settings: SettingsService,
   ) {}
+
+  private limits() {
+    return this.settings.get('rate_limits.email_link');
+  }
+
+  private ttlMinutes(): number {
+    return this.settings.get('access.email_link_ttl_minutes');
+  }
 
   async request(
     { email, next }: EmailLinkRequest,
@@ -132,13 +130,10 @@ export class EmailLinkService {
     const { refreshSecret } = this.sessions.secrets();
     const started = Date.now();
 
+    const limits = this.limits();
     const decision = await this.limiter.consume([
-      ...buckets(
-        'email-link:request:email',
-        email.trim().toLowerCase(),
-        EMAIL_LINK_LIMITS.requestPerEmail,
-      ),
-      ...buckets('email-link:request:ip', context.ip, EMAIL_LINK_LIMITS.requestPerIp),
+      ...buckets('email-link:request:email', email.trim().toLowerCase(), limits.requestPerEmail),
+      ...buckets('email-link:request:ip', context.ip, limits.requestPerIp),
     ]);
     if (!decision.allowed)
       throw tooMany('auth.too_many_email_link_requests', decision.retryAfterMs);
@@ -150,7 +145,7 @@ export class EmailLinkService {
     });
     const remaining = EMAIL_LINK_LIMITS.minRequestMs - (Date.now() - started);
     if (remaining > 0) await delay(remaining);
-    return { expiresInMinutes: EMAIL_LINK_TTL_MINUTES };
+    return { expiresInMinutes: this.ttlMinutes() };
   }
 
   private async issueAndSend(
@@ -162,6 +157,7 @@ export class EmailLinkService {
     const user = await this.repository.findActiveUserByEmail(email);
     if (!user) return;
     const now = new Date();
+    const ttlMinutes = this.ttlMinutes();
     const id = randomUUIDv7();
     const token = generateLinkToken();
     const code = generateLinkCode();
@@ -174,7 +170,7 @@ export class EmailLinkService {
         nextPath: safeNextPath(next),
         requestIp: context.ip || null,
         requestUserAgent: context.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
-        expiresAt: new Date(now.getTime() + EMAIL_LINK_LIMITS.ttlMs),
+        expiresAt: new Date(now.getTime() + ttlMinutes * MINUTE),
       },
       now,
     );
@@ -190,8 +186,8 @@ export class EmailLinkService {
       url: `${origin}/login/link#${token}`,
       logoUrl: `${origin}/brand/logo-light-640.png`,
       code,
-      ttlMinutes: EMAIL_LINK_TTL_MINUTES,
-      productName: await productName(this.config.get('PRODUCT_NAME', { infer: true })),
+      ttlMinutes,
+      productName: await settingsProductName(this.settings),
     });
     // MailService.send never rejects; a lost letter only means the user asks again.
     await this.mail.send('sign-in-link', {
@@ -208,7 +204,7 @@ export class EmailLinkService {
   ): Promise<IssuedSession & { next?: string }> {
     const { refreshSecret } = this.sessions.secrets();
     const decision = await this.limiter.consume(
-      buckets('email-link:verify:ip', context.ip, EMAIL_LINK_LIMITS.verifyPerIp),
+      buckets('email-link:verify:ip', context.ip, this.limits().verifyPerIp),
     );
     if (!decision.allowed)
       throw tooMany('auth.too_many_email_link_attempts', decision.retryAfterMs);
@@ -265,15 +261,16 @@ export class EmailLinkService {
     if (!userId) return null;
     const session = await this.sessions.prepare(userId, context.userAgent, context.client);
     const { ticket, challenge } = prepareEmailLinkLoginChallenge(userId);
+    const limits = this.limits();
     const result = await this.repository.spendCode(userId, {
       session: session.row,
       challenge,
       locale: requestLocale(context.acceptLanguage),
-      maxAttemptsPerLink: EMAIL_LINK_LIMITS.codeAttemptsPerLink,
-      maxWrongPerDay: EMAIL_LINK_LIMITS.wrongCodesPerDay,
+      maxAttemptsPerLink: limits.codeAttemptsPerLink,
+      maxWrongPerDay: limits.wrongCodesPerDay,
       // Links live minutes, so every wrong code of the last day sits on a link created no more
-      // than a day plus one lifetime ago.
-      lookbackMs: DAY + EMAIL_LINK_LIMITS.ttlMs,
+      // than a day plus one lifetime ago (the longest lifetime the setting allows).
+      lookbackMs: DAY + HOUR,
       matches: (link) => digestsEqual(hashLinkCode(secret, link.id, code), link.codeHash),
     });
     switch (result.outcome) {
