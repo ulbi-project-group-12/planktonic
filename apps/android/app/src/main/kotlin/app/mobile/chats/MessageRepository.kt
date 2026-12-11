@@ -4,6 +4,7 @@ import app.mobile.api.apis.MessagesApi
 import app.mobile.api.apis.WorkspaceApi
 import app.mobile.api.models.MessagesCreateRequest
 import app.mobile.api.models.MessagesList200ResponseMessagesInner
+import app.mobile.api.models.MessagesUpdateRequest
 import app.mobile.auth.SignOutHook
 import app.mobile.data.Clock
 import app.mobile.data.local.ChannelHistoryEntity
@@ -13,10 +14,12 @@ import app.mobile.data.local.MessageDao
 import app.mobile.data.local.MessageEntity
 import app.mobile.data.local.MessageStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
 import java.util.UUID
@@ -30,6 +33,26 @@ enum class DrainResult {
 
     /** The network or the server failed: try again later, same clientMsgIds. */
     Retry,
+}
+
+/** How an edit or a delete of the user's own message ended (UL-519). */
+sealed interface ChangeResult {
+    data object Done : ChangeResult
+
+    /** Blank or too long: nothing was sent. */
+    data object Invalid : ChangeResult
+
+    /** 409: someone else changed it first; the newer copy is read in its place. */
+    data object Conflict : ChangeResult
+
+    data object Forbidden : ChangeResult
+
+    /** 404: the message or its channel is gone. */
+    data object Gone : ChangeResult
+
+    data object Offline : ChangeResult
+
+    data object Unavailable : ChangeResult
 }
 
 sealed interface SendResult {
@@ -87,7 +110,7 @@ class MessageRepository @Inject constructor(
         val oldestOnPage = rows.firstOrNull()?.seq
         val reaches = newestStored == null || oldestOnPage == null || oldestOnPage <= newestStored + 1
         if (reaches && newestStored != null) {
-            dao.upsert(rows)
+            store(rows)
         } else {
             // First load, or a page that does not reach the stored messages: start from it.
             dao.replaceSent(channelId, rows)
@@ -99,7 +122,7 @@ class MessageRepository @Inject constructor(
     suspend fun loadOlder(channelId: String) {
         val oldest = dao.minSeq(channelId) ?: return refreshLatest(channelId)
         val page = messagesApi.messagesList(UUID.fromString(channelId), beforeSeq = oldest.toString())
-        dao.upsert(page.messages.map { it.toEntity() })
+        store(page.messages.map { it.toEntity() })
         dao.upsertHistory(ChannelHistoryEntity(channelId, page.hasMore))
     }
 
@@ -137,6 +160,75 @@ class MessageRepository @Inject constructor(
         scheduler.schedule(message.channelId)
     }
 
+    /** The signed-in user's id: their own messages are the ones they may edit and delete. */
+    fun observeCurrentUserId(): Flow<String?> = currentUserDao.observe().map { it?.id }.distinctUntilChanged()
+
+    /**
+     * Edits one of the user's sent messages, optimistically (UL-519): the new text shows at once and
+     * goes back if the server refuses. The server checks the author; [version] guards against an
+     * edit made elsewhere in between (409).
+     */
+    suspend fun edit(authorId: String, clientMsgId: String, body: String): ChangeResult {
+        if (body.isBlank() || body.length > MESSAGE_BODY_MAX_LENGTH) return ChangeResult.Invalid
+        val before = dao.find(authorId, clientMsgId) ?: return ChangeResult.Gone
+        val id = before.id ?: return ChangeResult.Invalid
+        if (before.deleted) return ChangeResult.Gone
+        if (before.body == body) return ChangeResult.Done
+        dao.upsert(listOf(before.copy(body = body, editedAt = clock.now())))
+        return change(before) {
+            messagesApi.messagesUpdate(UUID.fromString(before.channelId), UUID.fromString(id), MessagesUpdateRequest(body, before.version))
+        }
+    }
+
+    /** Deletes one of the user's sent messages, optimistically; a refusal brings it back. */
+    suspend fun delete(authorId: String, clientMsgId: String): ChangeResult {
+        val before = dao.find(authorId, clientMsgId) ?: return ChangeResult.Done
+        if (before.deleted) return ChangeResult.Done
+        val id = before.id ?: run {
+            // Never reached the server (a failed send): it only has to leave the device.
+            dao.delete(authorId, clientMsgId)
+            return ChangeResult.Done
+        }
+        dao.upsert(listOf(before.copy(body = "", deleted = true)))
+        return change(before) { messagesApi.messagesDelete(UUID.fromString(before.channelId), UUID.fromString(id)) }
+    }
+
+    private suspend fun change(before: MessageEntity, request: suspend () -> MessagesList200ResponseMessagesInner): ChangeResult {
+        val failure = try {
+            store(listOf(request().toEntity()))
+            return ChangeResult.Done
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { rollBack(before) }
+            throw cancelled
+        } catch (error: HttpException) {
+            when (error.code()) {
+                403 -> ChangeResult.Forbidden
+                404 -> ChangeResult.Gone
+                409 -> ChangeResult.Conflict
+                else -> ChangeResult.Unavailable
+            }
+        } catch (_: IOException) {
+            ChangeResult.Offline
+        }
+        rollBack(before)
+        if (failure == ChangeResult.Conflict) {
+            // The newer copy, so the next attempt starts from it.
+            try {
+                refreshLatest(before.channelId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
+        }
+        return failure
+    }
+
+    /** The copy from before the optimistic change, unless a newer one arrived meanwhile (realtime). */
+    private suspend fun rollBack(before: MessageEntity) {
+        val now = dao.find(before.authorId, before.clientMsgId)
+        if (now == null || now.version <= before.version) dao.upsert(listOf(before))
+    }
+
     /**
      * One pass over the channel's queue, oldest first. A refusal (400/403/404/409) fails that message
      * for good and the pass goes on; a network error, a 401 the refresh did not cure, a 429 or a 5xx
@@ -149,7 +241,7 @@ class MessageRepository @Inject constructor(
                     UUID.fromString(channelId),
                     MessagesCreateRequest(message.body, UUID.fromString(message.clientMsgId)),
                 )
-                dao.upsert(listOf(saved.toEntity()))
+                store(listOf(saved.toEntity()))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: HttpException) {
@@ -165,6 +257,73 @@ class MessageRepository @Inject constructor(
         return DrainResult.Done
     }
 
+    /**
+     * A live `message:new`, `message:updated` or `message:deleted` (UL-518). Only a feed loaded here
+     * takes it (another one reads fresh when opened). A message above a hole in the feed means
+     * something was lost on the way: the feed catches up from below the hole.
+     */
+    suspend fun applyLive(message: MessagesList200ResponseMessagesInner) {
+        val channelId = message.channelId.toString()
+        if (dao.history(channelId) == null) return
+        val synced = syncedSeq(dao.seqs(channelId))
+        store(listOf(message.toEntity()))
+        if (synced != null && message.seq.toLong() > synced + 1) catchUp(channelId)
+    }
+
+    /**
+     * The catch-up after a reconnect or a seq gap (`catchUp` in packages/contracts/src/feed-sync.ts):
+     * the page after the end of the feed's gapless run; when more than a page was missed, the newest
+     * page instead, and the confirmed messages below it go (a reset forgets the gap). Throws when a
+     * request fails.
+     */
+    suspend fun catchUp(channelId: String) {
+        val synced = syncedSeq(dao.seqs(channelId)) ?: return refreshLatest(channelId)
+        val id = UUID.fromString(channelId)
+        val page = messagesApi.messagesList(id, afterSeq = synced.toString())
+        if (!page.hasMore) {
+            store(page.messages.map { it.toEntity() })
+            return
+        }
+        val latest = messagesApi.messagesList(id)
+        val rows = latest.messages.map { it.toEntity() }
+        // Live messages newer than the page stay: they arrived while the request ran.
+        rows.mapNotNull { it.seq }.maxOrNull()?.let { top -> dao.clearSentUpTo(channelId, top) }
+        store(rows)
+        dao.upsertHistory(ChannelHistoryEntity(channelId, latest.hasMore))
+    }
+
+    /** Every feed loaded here catches up; one that fails does not stop the others. */
+    suspend fun catchUpAll() {
+        var failure: Exception? = null
+        for (channelId in dao.loadedChannels()) {
+            try {
+                catchUp(channelId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = failure ?: error
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    /** `channel:removed`: the user can no longer read these channels; their messages go. */
+    suspend fun removeChannels(ids: List<String>) {
+        ids.forEach { dao.deleteChannel(it) }
+    }
+
+    /**
+     * Server copies into Room. The later copy wins unless it is older than the stored one
+     * (`isStaleCopy` in feed-sync.ts): a lower version, or a delete undone.
+     */
+    private suspend fun store(rows: List<MessageEntity>) {
+        val fresh = rows.filter { row ->
+            val known = row.id?.let { dao.findById(it) } ?: dao.find(row.authorId, row.clientMsgId)
+            known == null || known.status != MessageStatus.SENT || !isStaleCopy(known, row)
+        }
+        if (fresh.isNotEmpty()) dao.upsert(fresh)
+    }
+
     suspend fun failPending(channelId: String) {
         dao.failPending(channelId)
     }
@@ -175,10 +334,25 @@ class MessageRepository @Inject constructor(
         dao.clear()
     }
 
-    private companion object {
-        val PERMANENT_FAILURES = setOf(400, 403, 404, 409, 413, 422)
+    companion object {
+        /** `syncedSeq` in feed-sync.ts: the end of the gapless run from the lowest stored seq. */
+        fun syncedSeq(seqs: List<Long>): Long? {
+            val sorted = seqs.distinct().sorted()
+            var end = sorted.firstOrNull() ?: return null
+            for (seq in sorted.drop(1)) {
+                if (seq != end + 1) break
+                end = seq
+            }
+            return end
+        }
 
-        fun MessagesList200ResponseMessagesInner.toEntity() = MessageEntity(
+        /** `isStaleCopy` in feed-sync.ts. */
+        fun isStaleCopy(known: MessageEntity, incoming: MessageEntity): Boolean =
+            (known.deleted && !incoming.deleted) || incoming.version < known.version
+
+        private val PERMANENT_FAILURES = setOf(400, 403, 404, 409, 413, 422)
+
+        private fun MessagesList200ResponseMessagesInner.toEntity() = MessageEntity(
             authorId = authorId.toString(),
             clientMsgId = clientMsgId.toString(),
             channelId = channelId.toString(),

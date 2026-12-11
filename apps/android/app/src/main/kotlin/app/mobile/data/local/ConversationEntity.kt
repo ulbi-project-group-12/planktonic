@@ -56,6 +56,9 @@ abstract class ConversationDao {
     @Query("DELETE FROM conversations")
     abstract suspend fun clear()
 
+    @Query("DELETE FROM conversations WHERE id IN (:ids)")
+    abstract suspend fun deleteIds(ids: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insert(conversations: List<ConversationEntity>)
 

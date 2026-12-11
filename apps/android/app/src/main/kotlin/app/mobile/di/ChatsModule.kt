@@ -10,6 +10,8 @@ import app.mobile.chats.WorkManagerSendScheduler
 import app.mobile.data.local.AppDatabase
 import app.mobile.data.local.ConversationDao
 import app.mobile.data.local.MessageDao
+import app.mobile.realtime.Realtime
+import app.mobile.realtime.RealtimeService
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -47,4 +49,7 @@ interface ChatsBindingsModule {
 
     @Binds
     fun sendScheduler(scheduler: WorkManagerSendScheduler): SendScheduler
+
+    @Binds
+    fun realtime(service: RealtimeService): Realtime
 }

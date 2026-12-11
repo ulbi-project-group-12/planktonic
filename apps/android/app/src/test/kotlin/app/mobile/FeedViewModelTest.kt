@@ -5,6 +5,7 @@ import app.mobile.chats.MessageRepository
 import app.mobile.data.Clock
 import app.mobile.data.local.CurrentUserEntity
 import app.mobile.data.local.MessageStatus
+import app.mobile.ui.feed.FeedNotice
 import app.mobile.ui.feed.FeedViewModel
 import app.mobile.workspace.PendingInvite
 import app.mobile.workspace.WorkspaceRepository
@@ -47,7 +48,7 @@ class FeedViewModelTest {
 
     private suspend fun opened(): FeedViewModel {
         workspaces.refresh()
-        return FeedViewModel(messages, workspaces).also { it.open(channel) }
+        return FeedViewModel(messages, workspaces, FakeRealtime()).also { it.open(channel) }
     }
 
     @Test
@@ -134,5 +135,54 @@ class FeedViewModelTest {
         advanceUntilIdle()
 
         assertEquals(MessageStatus.PENDING, viewModel.items.value.orEmpty().single().status)
+    }
+
+    @Test
+    fun onlyTheUsersOwnMessagesCanBeEditedOrDeleted() = runTest {
+        api.server += serverMessage(1)
+        api.server += serverMessage(2, author = ME, body = "mine")
+        val viewModel = opened()
+        backgroundScope.launch { viewModel.items.collect {} }
+        advanceUntilIdle()
+
+        val (ada, mine) = viewModel.items.value.orEmpty()
+        assertFalse(ada.canEdit || ada.canDelete)
+        assertTrue(mine.own && mine.canEdit && mine.canDelete)
+    }
+
+    @Test
+    fun editingPutsTheNewTextInTheFeed() = runTest {
+        api.server += serverMessage(1, author = ME, body = "mine")
+        val viewModel = opened()
+        backgroundScope.launch { viewModel.items.collect {} }
+        advanceUntilIdle()
+
+        viewModel.startEdit(viewModel.items.value.orEmpty().single())
+        assertEquals("mine", viewModel.editing.value?.body)
+        assertFalse(viewModel.saveEdit(" "))
+        assertTrue(viewModel.saveEdit("mine, edited"))
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.editing.value)
+        val item = viewModel.items.value.orEmpty().single()
+        assertEquals("mine, edited", item.body)
+        assertTrue(item.edited)
+    }
+
+    @Test
+    fun aRefusedDeleteIsReportedAndTheMessageStays() = runTest {
+        api.server += serverMessage(1, author = ME, body = "mine")
+        val viewModel = opened()
+        backgroundScope.launch { viewModel.items.collect {} }
+        advanceUntilIdle()
+        api.changeFailure = { httpError(403) }
+
+        viewModel.delete(viewModel.items.value.orEmpty().single())
+        advanceUntilIdle()
+
+        assertEquals(FeedNotice.FORBIDDEN, viewModel.notice.value)
+        assertFalse(viewModel.items.value.orEmpty().single().deleted)
+        viewModel.consumeNotice()
+        assertEquals(null, viewModel.notice.value)
     }
 }

@@ -116,6 +116,12 @@ class WorkspaceRepository @Inject constructor(
         if (slug == null || list.none { it.slug == slug }) currentStore.set(list.firstOrNull()?.slug)
     }
 
+    /** The stored workspace with server id [id] (a push names it so, UL-520). */
+    suspend fun slugOf(id: String): String? = dao.slugOf(id.lowercase())
+
+    /** Switches to a workspace from the stored list, without asking the server. */
+    fun switchTo(slug: String) = currentStore.set(slug)
+
     /** Switches to [slug] after the server confirms the user may open it. */
     suspend fun select(slug: String): WorkspaceResult = call {
         workspaceApi.workspaceGetBySlug(slug)

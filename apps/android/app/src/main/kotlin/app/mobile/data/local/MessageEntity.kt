@@ -75,6 +75,9 @@ abstract class MessageDao {
     @Upsert
     abstract suspend fun upsert(messages: List<MessageEntity>)
 
+    @Query("DELETE FROM messages WHERE authorId = :authorId AND clientMsgId = :clientMsgId")
+    abstract suspend fun delete(authorId: String, clientMsgId: String)
+
     @Query("UPDATE messages SET status = :status WHERE authorId = :authorId AND clientMsgId = :clientMsgId")
     abstract suspend fun setStatus(authorId: String, clientMsgId: String, status: MessageStatus)
 
@@ -94,6 +97,37 @@ abstract class MessageDao {
 
     @Query("SELECT * FROM channel_history WHERE channelId = :channelId")
     abstract fun observeHistory(channelId: String): Flow<ChannelHistoryEntity?>
+
+    /** Present once the channel's feed was loaded here: only such feeds take live events. */
+    @Query("SELECT * FROM channel_history WHERE channelId = :channelId")
+    abstract suspend fun history(channelId: String): ChannelHistoryEntity?
+
+    @Query("SELECT channelId FROM channel_history")
+    abstract suspend fun loadedChannels(): List<String>
+
+    /** The server seqs stored for a channel, ascending. */
+    @Query("SELECT seq FROM messages WHERE channelId = :channelId AND seq IS NOT NULL ORDER BY seq")
+    abstract suspend fun seqs(channelId: String): List<Long>
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    abstract suspend fun findById(id: String): MessageEntity?
+
+    /** The server's messages up to [top] go: a reset forgets a gap it will not fill. */
+    @Query("DELETE FROM messages WHERE channelId = :channelId AND status = 'SENT' AND seq <= :top")
+    abstract suspend fun clearSentUpTo(channelId: String, top: Long)
+
+    @Query("DELETE FROM messages WHERE channelId = :channelId")
+    abstract suspend fun clearChannelMessages(channelId: String)
+
+    @Query("DELETE FROM channel_history WHERE channelId = :channelId")
+    abstract suspend fun clearChannelHistory(channelId: String)
+
+    /** A channel the user lost access to: nothing of it stays on the device. */
+    @Transaction
+    open suspend fun deleteChannel(channelId: String) {
+        clearChannelMessages(channelId)
+        clearChannelHistory(channelId)
+    }
 
     @Upsert
     abstract suspend fun upsertHistory(history: ChannelHistoryEntity)
