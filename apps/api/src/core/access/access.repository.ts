@@ -174,14 +174,60 @@ export class AccessRepository {
       JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
       JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
       WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
-        AND (s.impersonator_id IS NULL OR (c.type = 'PUBLIC' AND EXISTS (
+        AND (s.impersonator_id IS NULL OR (c.type = 'PUBLIC' AND ${this.liveImpersonation()}))
+    `;
+  }
+
+  /**
+   * The impersonation session `s` (ADR-0007 §7.5) is open, its parent session is alive and in
+   * Admin Mode, and the admin is active: revoking the parent stops the events, not just the REST
+   * calls.
+   */
+  private liveImpersonation() {
+    return Prisma.sql`EXISTS (
           SELECT 1 FROM impersonations i
-          JOIN sessions p ON p.id = s.parent_session_id
+          JOIN sessions parent ON parent.id = s.parent_session_id
           JOIN users a ON a.id = s.impersonator_id
           WHERE i.session_id = s.id AND i.ended_at IS NULL
-            AND p.revoked_at IS NULL AND p.expires_at > now() AND p.admin_mode_until > now()
+            AND parent.revoked_at IS NULL AND parent.expires_at > now()
+            AND parent.admin_mode_until > now()
             AND a.deactivated_at IS NULL AND a.platform_role IS NOT NULL
-        )))
+        )`;
+  }
+
+  /**
+   * The live sessions of the users who may read the tasks of a project (UL-285): active workspace
+   * members who are members of the project, the `project.task.read` rule (`canReadTaskFacts`).
+   * With `channelId`, only those who may also read that channel, by the same `readableBy` rule,
+   * in the same query: one snapshot, so a membership change cannot fall between two reads.
+   * Same session filter as `listReaderSessionIds`: an impersonation session gets the event only
+   * with a PUBLIC `channelId` and a live impersonation; without a channel (`task:updated`) there is
+   * no PUBLIC channel to allow it by, so it gets none. The project member is `task_member`, not
+   * `pm`: `readableBy` declares its own `project_members pm`, which would shadow an outer `pm`
+   * and turn the reader check into `pm.user_id = pm.user_id`.
+   */
+  async listProjectTaskReaderSessionIds(projectId: string, channelId?: string) {
+    const inChannel = channelId
+      ? Prisma.sql`AND EXISTS (
+          SELECT 1 FROM channels c
+          WHERE c.id = ${channelId}::uuid AND c.workspace_id = p.workspace_id
+            AND ${this.readableBy(Prisma.raw('task_member.user_id'))}
+        )`
+      : Prisma.empty;
+    const impersonationAllowed = channelId
+      ? Prisma.sql`(EXISTS (
+          SELECT 1 FROM channels pc WHERE pc.id = ${channelId}::uuid AND pc.type = 'PUBLIC'
+        ) AND ${this.liveImpersonation()})`
+      : Prisma.sql`FALSE`;
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id FROM projects p
+      JOIN project_members task_member ON task_member.project_id = p.id
+      JOIN workspace_members wm
+        ON wm.workspace_id = p.workspace_id AND wm.user_id = task_member.user_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
+      WHERE p.id = ${projectId}::uuid ${inChannel}
+        AND (s.impersonator_id IS NULL OR ${impersonationAllowed})
     `;
   }
 }
