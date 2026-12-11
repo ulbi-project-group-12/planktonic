@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { settingsStub } from '../../core/settings/settings.testing.js';
 import type { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { WorkspaceSlug } from '@app/contracts';
 import type { ChannelsRepository } from './channels.repository.js';
@@ -27,6 +28,7 @@ function setup() {
     {} as AccessService,
     { publish, publishToChannel } as unknown as RealtimePublisher,
     { removeFromRooms } as unknown as VoiceRoomsService,
+    settingsStub(),
   );
   return { service, removeMember, leaveChannel, removeFromRooms };
 }

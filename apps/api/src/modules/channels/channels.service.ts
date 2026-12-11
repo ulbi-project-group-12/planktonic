@@ -30,13 +30,15 @@ import {
   fieldConflictIssue,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository } from './channels.repository.js';
 import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 
-const CHANNEL_INVITE_TTL_MS = 24 * 60 * 60 * 1_000;
+const HOUR_MS = 60 * 60 * 1_000;
 
 interface ChannelRow {
   id: string;
@@ -63,6 +65,7 @@ export class ChannelsService {
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
     private readonly voiceRooms: VoiceRoomsService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -96,6 +99,8 @@ export class ChannelsService {
     if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
       throw apiError(404, 'workspace.not_found');
     }
+    // ADR-0007 §7.4: an impersonation session sees no DM, not even that one exists.
+    if (ActorContext.isImpersonating()) return [];
     return ListDirectMessagesResponseSchema.parse(
       await this.repository.listDirectMessages(workspace.id, userId),
     );
@@ -137,6 +142,7 @@ export class ChannelsService {
     if (!workspace || !(await this.access.getWorkspaceRole({ id: userId }, workspace.id))) {
       throw apiError(404, 'workspace.not_found');
     }
+    if (ActorContext.isImpersonating()) return [];
     return ListGroupConversationsResponseSchema.parse(
       await this.repository.listGroupConversations(workspace.id, userId),
     );
@@ -224,7 +230,7 @@ export class ChannelsService {
       channelId,
       userId,
       recipientId.toLowerCase(),
-      CHANNEL_INVITE_TTL_MS,
+      this.settings.get('access.invite_ttl_hours') * HOUR_MS,
     );
     switch (invite) {
       case 'channel_not_found':
@@ -273,6 +279,9 @@ export class ChannelsService {
     channelId: string,
     userId: string,
   ): Promise<ChannelMembersResponse> {
+    // The members query reads membership itself; an impersonation session first passes the
+    // shared channel check, which hides PRIVATE, DM and GROUP (ADR-0007 §7.4).
+    if (ActorContext.isImpersonating()) await this.access.assertCanRead({ id: userId }, channelId);
     const result = await this.repository.listMembers(slug, channelId, userId);
     if (!result) throw apiError(404, 'channel.not_found');
     return result;

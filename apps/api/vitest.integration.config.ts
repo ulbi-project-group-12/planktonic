@@ -46,6 +46,11 @@ export default defineConfig({
       LIVEKIT_API_KEY: 'integration-test-key',
       LIVEKIT_API_SECRET: 'integration-test-only-livekit-secret',
       LIVEKIT_ROOM_PREFIX: 'int-test',
+      // System settings (UL-545): a short snapshot TTL, so the spec of a lost settings:changed
+      // message waits seconds, not the production 30.
+      SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: '5',
+      // Support sign-in as a user (UL-550): on, so its spec can start one; off is the default.
+      IMPERSONATION_ENABLED: 'true',
     },
   },
 });

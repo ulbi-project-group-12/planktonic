@@ -7,6 +7,7 @@ import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.j
 import { WorkspaceService } from './workspace.service.js';
 import type { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { settingsStub } from '../../core/settings/settings.testing.js';
 
 const input = CreateWorkspaceRequestSchema.parse({ name: 'My team', slug: 'my-team' });
 const userId = 'user-id';
@@ -64,6 +65,7 @@ function setup() {
     } as unknown as AccessService,
     { publish, publishToChannel } as unknown as RealtimePublisher,
     { removeFromRooms } as unknown as VoiceRoomsService,
+    settingsStub(),
   );
   return {
     service,
