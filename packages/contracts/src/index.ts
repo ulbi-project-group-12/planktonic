@@ -138,6 +138,8 @@ export {
   TaskResponseSchema,
   type TaskSourceMessage,
   TaskSourceMessageSchema,
+  type TaskThread,
+  TaskThreadSchema,
   type TaskStatus,
   TaskStatusSchema,
   TaskTitleSchema,
@@ -227,16 +229,29 @@ export {
   GetMessagesResponse,
   MESSAGE_BODY_MAX_LENGTH,
   MESSAGES_PAGE_LIMIT,
+  MessageFieldsSchema,
   MessageResponse,
   MessageSeq,
   MessageTaskSchema,
   type MessageTask,
+  THREAD_RECENT_REPLIERS_LIMIT,
+  type ThreadSummary,
+  ThreadSummarySchema,
   UpdateMessageBody,
   ForwardedMessage,
   ForwardMessageBody,
   type ForwardMessageBodyInput,
 } from './message.js';
 export { GetPinsResponse, PinResponse } from './pin.js';
+export {
+  GetThreadQuery,
+  type GetThreadQueryInput,
+  GetThreadResponse,
+  THREAD_PAGE_LIMIT,
+  ThreadReplyParams,
+  ThreadReplyResponse,
+  ThreadSeq,
+} from './thread.js';
 export {
   MENTION_KINDS,
   MENTION_PATTERN,
@@ -297,6 +312,11 @@ export {
   type SocketConnectErrorCode,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  ThreadReplyChangedEvent,
+  ThreadReplyNewEvent,
 } from './realtime.js';
 export {
   ERROR_CODES,
