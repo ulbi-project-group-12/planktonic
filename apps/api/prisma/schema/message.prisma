@@ -22,7 +22,7 @@ model Message {
   version     Int       @default(1)
 
   /// Tasks created from this message (UL-283).
-  sourceTasks   Task[]      @relation("TaskSourceMessage")
+  sourceTasks Task[] @relation("TaskSourceMessage")
 
   // Also the index for reading a channel in `seq` order.
   @@unique([channelId, seq])

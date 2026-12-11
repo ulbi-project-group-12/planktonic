@@ -223,6 +223,23 @@ export const ScheduledMessagesChangedEvent = z.object({
 export type ScheduledMessagesChangedEvent = z.infer<typeof ScheduledMessagesChangedEvent>;
 
 /**
+ * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
+ * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
+ * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
+ */
+export const ACCOUNT_IMPERSONATION_EVENT = 'account:impersonation';
+
+export const AccountImpersonationEvent = z.object({
+  impersonationId: z.uuid(),
+  state: z.enum(['started', 'ended']),
+  reason: z.string(),
+  ticketRef: z.string(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type AccountImpersonationEvent = z.infer<typeof AccountImpersonationEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -235,6 +252,7 @@ export interface ServerToClientEvents {
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
+  [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */
