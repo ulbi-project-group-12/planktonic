@@ -1,6 +1,9 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
   type CreateTaskRequest,
+  type MessageTask,
+  TASK_CREATED_EVENT,
+  TASK_UPDATED_EVENT,
   type ListBoardColumnsResponse,
   ListBoardColumnsResponseSchema,
   type ListTasksResponse,
@@ -8,11 +11,13 @@ import {
   type TaskResponse,
   TaskResponseSchema,
   type TaskSourceMessage,
+  type WorkspaceSlug,
   TaskVersionConflictResponseSchema,
   type UpdateTaskRequest,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -35,11 +40,22 @@ function toResponse(task: TaskRow): TaskResponse {
   };
 }
 
+/** What a message plaque shows of a task (UL-284): the payload of the task events (UL-285). */
+function toPlaque(task: TaskRow): MessageTask {
+  return {
+    key: `${task.project.key}-${String(task.number)}`,
+    projectKey: task.project.key,
+    title: task.title,
+    status: task.column.category,
+  };
+}
+
 @Injectable()
 export class TasksService {
   constructor(
     private readonly repository: TasksRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
@@ -174,7 +190,7 @@ export class TasksService {
    * the response at detail quality so it can replace the client's canonical card state.
    */
   async updateTask(
-    slug: string,
+    slug: WorkspaceSlug,
     key: string,
     taskKey: string,
     input: UpdateTaskRequest,
@@ -218,11 +234,25 @@ export class TasksService {
         }),
       );
     }
+    if (
+      result.status === 'updated' &&
+      (input.title !== undefined || input.columnId !== undefined)
+    ) {
+      // After the commit (the repository transaction has returned): the plaques of this task in
+      // open feeds show the new title or status without a reload (UL-285). An unchanged PATCH
+      // committed nothing, so it sends nothing, and neither does a description edit: a plaque
+      // does not show the description.
+      await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
+        workspaceSlug: slug,
+        task: toPlaque(result.task),
+        version: result.task.version,
+      });
+    }
     return TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
   }
 
   async createTask(
-    slug: string,
+    slug: WorkspaceSlug,
     key: string,
     input: CreateTaskRequest,
     userId: string,
@@ -280,6 +310,20 @@ export class TasksService {
     if (sourceMessage === undefined) {
       return TaskResponseSchema.parse(toResponse(task));
     }
+    // The task is committed: everyone who reads both the source message and the project's tasks
+    // sees the plaque appear under the message (UL-285). The creator's own feed already has it
+    // from the create answer; the event changes nothing there.
+    await this.realtime.publishToTaskReaders(
+      { projectId: project.id, channelId: sourceMessage.channelId },
+      TASK_CREATED_EVENT,
+      {
+        workspaceSlug: slug,
+        channelId: sourceMessage.channelId,
+        messageId: sourceMessage.messageId,
+        task: toPlaque(task),
+        version: task.version,
+      },
+    );
     return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage });
   }
 }
