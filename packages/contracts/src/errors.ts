@@ -14,6 +14,8 @@ export const ERROR_MESSAGES = {
   'request.invalid': 'Bad request',
   'request.conflict': 'Conflict',
   'request.too_many': 'Too many requests',
+  // A per-user rate limit (UL-417): the body carries `retryAfterMs`, see `RateLimitedResponse`.
+  'request.rate_limited': 'Too many requests, retry later',
   'request.too_large': 'Payload too large',
   'request.failed': 'Request failed',
   'resource.not_found': 'Not found',
