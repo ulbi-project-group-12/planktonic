@@ -144,6 +144,8 @@ export const ERROR_MESSAGES = {
   'platform.two_factor_locked':
     'Two-factor authentication cannot be turned off while the account is a platform admin',
 
+  'push_device.not_found': 'Push device not found',
+
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
   'workspace.slug_reserved': 'This slug is reserved',

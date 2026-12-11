@@ -948,6 +948,19 @@ it('A on instance 1 sends, B on instance 2 receives message:new', async () => {
   `Timed out after 5000 ms waiting for "message:new" on client "B" (instance test-api-2)`. It also
   fails at once if the client disconnects. `recordEvents` keeps the full list for tests that prove
   "this and nothing else" with a control event, and `waitForCount(n)` says how many arrived.
+- Every other wait has a deadline (UL-470): `vi.waitFor` and `expect.poll` give up after 1000 ms
+  by default, which a loaded machine overshoots. Use `waitFor(callback)` or pass `WAIT`
+  (`{ timeout: 10_000, interval: 50 }`) from `support/wait.ts`, or explicit options where a spec
+  bounds the time on purpose; ESLint refuses either call without a `timeout` (no options, or an
+  options object without one) in `test/integration/`. A test whose waits may add up past the 15 s
+  `testTimeout` takes `caseTimeout(waits)` as its third argument.
+  A transaction that holds a lock while the spec waits for a request to queue on it
+  (`pg_stat_activity`) takes `{ timeout: LOCK_HOLD_TIMEOUT_MS }`, so the wait's own error wins.
+- Letters: `createMailbox()` from `support/mail.ts` stands in for `LogMailTransport.send`
+  (`vi.spyOn(...).mockImplementation(mailbox.capture)`, `mailbox.reset()` before each test). Its
+  waits settle on the letter's arrival: start `const letter = mailbox.nextMail()` before the
+  request that sends it and await it after; `waitForCount(n)` and `waitForLetter(match, what)`
+  cover the rest.
 - `support/http.ts` has `createChannel`, `postMessage` and `getMessages`.
 - The stand's hooks run around the spec's own (Vitest's `stack` order). A spec `afterEach` or
   `afterAll` that throws stops the hooks after it, the stand's cleanup included, so keep them
