@@ -35,6 +35,11 @@ const taskBody = {
 function useTaskApi(body: object = taskBody) {
   server.use(
     http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () => HttpResponse.json(body)),
+    // The history tab (UL-282) has its own spec; here it stays empty so random mock rows cannot
+    // collide with the card's texts.
+    http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12/events`, () =>
+      HttpResponse.json({ events: [], nextCursor: null }),
+    ),
   );
 }
 
