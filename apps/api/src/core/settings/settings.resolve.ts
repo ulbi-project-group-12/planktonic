@@ -20,6 +20,12 @@ export interface ResolvedSetting {
   value: unknown;
   source: 'env' | 'db' | 'default';
   lockedByEnv: boolean;
+  /**
+   * Whether something sets the key (UL-588): for an ENV key, its variable has non-blank text; for a
+   * database key, an env lock or a stored override supplies the value. A schema or registry default
+   * is not "set".
+   */
+  isSet: boolean;
   /** The override row, when one exists (also when env hides it). */
   override: SettingOverride | null;
 }
@@ -27,10 +33,13 @@ export interface ResolvedSetting {
 /** The raw process environment, where `SETTING_*` and other lock variables are read. */
 export type RawEnvironment = Readonly<Record<string, string | undefined>>;
 
-/** The variable's text, or undefined when it is unset or empty. */
+/**
+ * The variable's text, or undefined when it is unset, empty or blank: compose passes an unset
+ * `${VAR:-}` as '', and whitespace alone sets nothing either.
+ */
 function envText(raw: RawEnvironment, name: string): string | undefined {
   const value = raw[name];
-  return value === undefined || value === '' ? undefined : value;
+  return value === undefined || value.trim() === '' ? undefined : value;
 }
 
 /**
@@ -81,7 +90,13 @@ export function resolveSetting(
 ): ResolvedSetting {
   const definition = definitionOf(key);
   if (definition.storage === 'ENV') {
-    return { value: env[definition.env] ?? null, source: 'env', lockedByEnv: true, override: null };
+    return {
+      value: env[definition.env] ?? null,
+      source: 'env',
+      lockedByEnv: true,
+      isSet: envText(raw, definition.env) !== undefined,
+      override: null,
+    };
   }
   const name = envNameOf(key);
   const text = envText(raw, name);
@@ -90,19 +105,21 @@ export function resolveSetting(
       value: envValueOf(definition, name, text, env),
       source: 'env',
       lockedByEnv: true,
+      isSet: true,
       override: override ?? null,
     };
   }
   if (override) {
     const stored = definition.schema.safeParse(override.value);
     if (stored.success && !definition.check?.(stored.data, env)) {
-      return { value: stored.data, source: 'db', lockedByEnv: false, override };
+      return { value: stored.data, source: 'db', lockedByEnv: false, isSet: true, override };
     }
   }
   return {
     value: definition.default(env),
     source: 'default',
     lockedByEnv: false,
+    isSet: false,
     override: override ?? null,
   };
 }

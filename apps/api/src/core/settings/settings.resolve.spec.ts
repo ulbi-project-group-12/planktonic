@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { validateEnv } from '../config/env.js';
 import { assertEnvLocks, resolveSetting, type SettingOverride } from './settings.resolve.js';
 
-const env = validateEnv({
+const BASE_ENV = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
   // Required since UL-260; any well-formed values do.
@@ -12,7 +12,8 @@ const env = validateEnv({
   S3_BUCKET: 'app-dev',
   S3_ACCESS_KEY_ID: 'test-access-key',
   S3_SECRET_ACCESS_KEY: 'test-secret-key',
-});
+};
+const env = validateEnv(BASE_ENV);
 
 function override(value: unknown): SettingOverride {
   return { value, version: 3, updatedAt: new Date('2026-12-10T12:00:00Z'), updatedBy: null };
@@ -24,6 +25,7 @@ describe('resolveSetting (ADR-0007 §5: env → database → default)', () => {
       value: 24,
       source: 'default',
       lockedByEnv: false,
+      isSet: false,
       override: null,
     });
   });
@@ -34,6 +36,7 @@ describe('resolveSetting (ADR-0007 §5: env → database → default)', () => {
       value: 48,
       source: 'db',
       lockedByEnv: false,
+      isSet: true,
       override: stored,
     });
   });
@@ -102,8 +105,70 @@ describe('resolveSetting (ADR-0007 §5: env → database → default)', () => {
       value: 60,
       source: 'env',
       lockedByEnv: true,
+      isSet: false,
       override: null,
     });
+  });
+});
+
+describe('resolveSetting isSet (UL-588)', () => {
+  it('is false for a database key at its default', () => {
+    expect(resolveSetting('access.invite_ttl_hours', env, {}, undefined).isSet).toBe(false);
+  });
+
+  it('is true for a database key with a stored override', () => {
+    expect(resolveSetting('access.invite_ttl_hours', env, {}, override(48)).isSet).toBe(true);
+  });
+
+  it('is false again when the stored override no longer fits and the default applies', () => {
+    expect(resolveSetting('access.invite_ttl_hours', env, {}, override('soon')).isSet).toBe(false);
+  });
+
+  it('is true for a database key locked by its env variable', () => {
+    const raw = { SETTING_ACCESS__INVITE_TTL_HOURS: '12' };
+    expect(resolveSetting('access.invite_ttl_hours', env, raw, undefined).isSet).toBe(true);
+  });
+
+  it.each(['', '   ', '\t\n'])(
+    'does not lock a database key with a blank variable (%j)',
+    (blank) => {
+      const raw = { SETTING_ACCESS__INVITE_TTL_HOURS: blank };
+      expect(resolveSetting('access.invite_ttl_hours', env, raw, override(48))).toMatchObject({
+        value: 48,
+        source: 'db',
+        lockedByEnv: false,
+        isSet: true,
+      });
+      expect(resolveSetting('access.invite_ttl_hours', env, raw, undefined)).toMatchObject({
+        source: 'default',
+        isSet: false,
+      });
+    },
+  );
+
+  it('is true for an ENV key whose variable has text', () => {
+    const withValue = validateEnv({ ...BASE_ENV, ADMIN_MODE_TTL_MINUTES: '30' });
+    const raw = { ADMIN_MODE_TTL_MINUTES: '30' };
+    expect(
+      resolveSetting('security.admin_mode_ttl_minutes', withValue, raw, undefined),
+    ).toMatchObject({ value: 30, isSet: true });
+  });
+
+  it.each(['', '   '])(
+    'is false for an ENV key whose variable is blank (%j), despite the schema default',
+    (blank) => {
+      const raw = { ADMIN_MODE_TTL_MINUTES: blank };
+      expect(resolveSetting('security.admin_mode_ttl_minutes', env, raw, undefined)).toMatchObject({
+        value: 60,
+        isSet: false,
+      });
+    },
+  );
+
+  it('is false for an unset secret ENV key', () => {
+    expect(
+      resolveSetting('observability.sentry_dsn', env, { SENTRY_DSN: '' }, undefined).isSet,
+    ).toBe(false);
   });
 });
 
