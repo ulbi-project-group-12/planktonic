@@ -26,7 +26,8 @@ describe('LandingPage in English (the default)', () => {
     expect(screen.getAllByRole('button', { name: 'Sign up' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Log in' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/register');
-    expect(screen.getByRole('button', { name: 'Color theme' })).toBeInTheDocument();
+    // The theme switch lives only in the app; the landing follows the system theme (UL-584).
+    expect(screen.queryByRole('button', { name: 'Color theme' })).not.toBeInTheDocument();
   });
 
   it('leaves no Russian text on the English page', () => {
