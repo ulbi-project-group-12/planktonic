@@ -913,7 +913,7 @@ const GITHUB_APP_VARIABLES = [
 // The integration needs all three: a partial set would start an api whose webhooks or
 // installation tokens fail on first use, so it is a startup error naming what is missing. None
 // at all is allowed for now, production included: the servers get their App with UL-321, which
-// then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
+// then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEYS is).
 const githubAppConfigured = livekitComplete.superRefine((env, context) => {
   const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
   if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;

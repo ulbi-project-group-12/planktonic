@@ -2,7 +2,9 @@
 
 UL-482. TOTP secrets are encrypted with AES-256-GCM under a versioned master key. The ciphertext
 format is `<version>:<iv>.<tag>.<ciphertext>`; backup-code HMACs written after UL-482 carry the
-same `<version>:` prefix. `TWO_FACTOR_ENCRYPTION_KEYS` is a comma-separated key ring:
+same `<version>:` prefix. Stored Apple refresh tokens (UL-522) are sealed under a subkey of the
+same ring in the same `<version>:` format, so they rotate with the TOTP secrets.
+`TWO_FACTOR_ENCRYPTION_KEYS` is a comma-separated key ring:
 
 ```sh
 TWO_FACTOR_ENCRYPTION_KEYS=v2:<new-base64-key>,v1:<old-base64-key>
@@ -27,7 +29,7 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
    authenticators keep working; new setup and newly generated recovery codes are written as `v2`.
    Skipping step 2 breaks the rollout window: a replica still on the old ring cannot read the `v2`
    recovery codes or secrets a new replica has just written for another session of the same user.
-4. Re-encrypt the stored TOTP secrets. Locally, with the same environment exported or in the root
+4. Re-encrypt the stored TOTP secrets and Apple refresh tokens. Locally, with the same environment exported or in the root
    `.env`:
 
    ```sh

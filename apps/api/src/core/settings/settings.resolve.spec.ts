@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { validateEnv } from '../config/env.js';
 import { assertEnvLocks, resolveSetting, type SettingOverride } from './settings.resolve.js';
 
-const env = validateEnv({
+const BASE_ENV = {
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
   // Required since UL-260; any well-formed values do.
@@ -12,7 +12,8 @@ const env = validateEnv({
   S3_BUCKET: 'app-dev',
   S3_ACCESS_KEY_ID: 'test-access-key',
   S3_SECRET_ACCESS_KEY: 'test-secret-key',
-});
+};
+const env = validateEnv(BASE_ENV);
 
 function override(value: unknown): SettingOverride {
   return { value, version: 3, updatedAt: new Date('2026-12-10T12:00:00Z'), updatedBy: null };
@@ -40,11 +41,7 @@ describe('resolveSetting (ADR-0007 §5: env → database → default)', () => {
 
   it('reads the legacy singular 2FA key when the ring is unset (UL-482)', () => {
     const key = Buffer.alloc(32, 7).toString('base64');
-    const legacy = validateEnv({
-      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
-      REDIS_URL: 'redis://localhost:6379',
-      TWO_FACTOR_ENCRYPTION_KEY: key,
-    });
+    const legacy = validateEnv({ ...BASE_ENV, TWO_FACTOR_ENCRYPTION_KEY: key });
     expect(resolveSetting('security.two_factor_encryption_key', legacy, {}, undefined).value).toBe(
       key,
     );

@@ -17,6 +17,10 @@ import {
   decryptTotpSecret,
   encryptTotpSecret,
 } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
+import {
+  decryptAppleToken,
+  encryptAppleToken,
+} from '../../src/modules/auth/apple/apple.secrets.js';
 import { TwoFactorKeyRotationRepository } from '../../src/modules/auth/two-factor/two-factor-key-rotation.repository.js';
 import { reencryptTwoFactorSecrets } from '../../src/modules/auth/two-factor/two-factor-reencryption.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
@@ -549,6 +553,15 @@ describe('two-factor authentication API', () => {
         totpLastStep: null,
       },
     });
+    // An Apple refresh token sealed under the same old key (UL-522) moves with the rotation too.
+    const appleToken = await stand.prisma.appleRefreshToken.create({
+      data: {
+        userId: id,
+        providerAccountId: `apple-${id}`,
+        clientId: 'app.example.ios',
+        tokenEncrypted: encryptAppleToken('apple-refresh-token', legacyRing),
+      },
+    });
 
     // The API still signs the user in while their authenticator secret is sealed with the old key.
     const firstChallenge = LoginTwoFactorRequiredResponseSchema.parse(
@@ -574,6 +587,12 @@ describe('two-factor authentication API', () => {
     const rotated = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(rotated.totpSecretEncrypted).toMatch(/^v2:/);
     expect(decryptTotpSecret(rotated.totpSecretEncrypted!, keyRing!)).toBe(secret);
+    expect(migrated.appleTokens.failed).toBe(0);
+    const rotatedApple = await stand.prisma.appleRefreshToken.findUniqueOrThrow({
+      where: { id: appleToken.id },
+    });
+    expect(rotatedApple.tokenEncrypted).toMatch(/^v2:/);
+    expect(decryptAppleToken(rotatedApple.tokenEncrypted, keyRing!)).toBe('apple-refresh-token');
 
     // A second run changes nothing: the command is idempotent.
     const rerun = await reencryptTwoFactorSecrets(
@@ -586,6 +605,7 @@ describe('two-factor authentication API', () => {
       reencrypted: 0,
       conflicts: 0,
       failed: 0,
+      appleTokens: { reencrypted: 0, conflicts: 0, failed: 0 },
     });
 
     // The rotated ciphertext is the one the login path reads now. Reset only the replay marker:
