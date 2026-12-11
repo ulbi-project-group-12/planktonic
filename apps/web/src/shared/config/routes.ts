@@ -92,7 +92,11 @@ export const routes = {
   workspaceMembers: (slug: string) => `${ws(slug)}/members`,
   workspaceSettings: (slug: string) => `${ws(slug)}/settings`,
   /** Message search of the workspace (UL-381); the query lives in the URL so it can be shared. */
-  workspaceSearch: (slug: string, q?: string) => withQuery(`${ws(slug)}/search`, { q }),
+  workspaceSearch: (
+    slug: string,
+    q?: string,
+    filters: Readonly<Record<string, string | undefined>> = {},
+  ) => withQuery(`${ws(slug)}/search`, { q, ...filters }),
 
   // Projects
   projectCreate: (slug: string) => `${ws(slug)}/projects/create`,
@@ -104,9 +108,15 @@ export const routes = {
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.
   channelCreate: (slug: string, key: string) => `${project(slug, key)}/channels/create`,
-  channel: (slug: string, channelId: string, opts?: { message?: string; thread?: string }) =>
+  /** `aroundSeq` opens the channel on that message, highlighted (a search hit, UL-366). */
+  channel: (
+    slug: string,
+    channelId: string,
+    opts?: { message?: string; thread?: string; aroundSeq?: string },
+  ) =>
     withQuery(`${ws(slug)}/channels/${channelId}`, {
       message: opts?.message,
       thread: opts?.thread,
+      aroundSeq: opts?.aroundSeq,
     }),
 } as const;

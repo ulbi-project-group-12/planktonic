@@ -51,6 +51,8 @@ describe('useCreateGroupConversation', () => {
         { userId: BORIS, name: 'Boris', active: true },
         { userId: VERA, name: 'Vera', active: true },
       ],
+      lastReadSeq: '0',
+      unreadCount: 0,
     };
 
     server.use(

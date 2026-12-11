@@ -12,6 +12,7 @@ import { routes } from '@/shared/config';
 import { Skeleton } from '@/shared/ui';
 import { CreateGroupConversation } from './create-group-conversation';
 import { NavItem } from './nav-item';
+import { UnreadBadge } from './unread-badge';
 
 export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
   const t = useTranslations('layout.sidebar');
@@ -20,13 +21,13 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
   const conversations = useDirectMessages(workspaceSlug);
   const groups = useGroupConversations(workspaceSlug);
   const entries = [
-    ...(conversations.isSuccess ? conversations.data : []).map(({ channelId, peer }) => ({
-      channelId,
-      title: peer.name,
-    })),
-    ...(groups.isSuccess ? groups.data : []).map(({ channelId, participants }) => ({
+    ...(conversations.isSuccess ? conversations.data : []).map(
+      ({ channelId, peer, unreadCount }) => ({ channelId, title: peer.name, unreadCount }),
+    ),
+    ...(groups.isSuccess ? groups.data : []).map(({ channelId, participants, unreadCount }) => ({
       channelId,
       title: groupConversationTitle(participants, tChannel('groupConversation')),
+      unreadCount,
     })),
   ];
 
@@ -51,11 +52,15 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
       ) : null}
       {entries.length > 0 ? (
         <ul className="flex flex-col gap-1 pl-4">
-          {entries.map(({ channelId, title }) => {
+          {entries.map(({ channelId, title, unreadCount }) => {
             const href = routes.channel(workspaceSlug, channelId);
             return (
               <li key={channelId}>
-                <NavItem href={href} active={pathname === href}>
+                <NavItem
+                  href={href}
+                  active={pathname === href}
+                  badge={<UnreadBadge count={unreadCount} />}
+                >
                   <span className="truncate" title={title}>
                     {title}
                   </span>

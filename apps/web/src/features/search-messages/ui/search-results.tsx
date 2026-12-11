@@ -4,6 +4,8 @@ import { useTranslations } from 'next-intl';
 import { useApiErrorText } from '@/shared/api';
 import { Button, Skeleton, Spinner } from '@/shared/ui';
 import { Typography } from '@/shared/ui/typography';
+import { useProjects } from '@/entities/project';
+import { type SearchFilters, toApiFilters } from '../model/search-filters';
 import { useMessageSearch } from '../model/use-message-search';
 import { SearchResultRow } from './search-result-row';
 
@@ -11,18 +13,43 @@ interface SearchResultsProps {
   workspaceSlug: string;
   /** The normalized query; empty means the user has not searched yet. */
   q: string;
+  /** The filters of the URL (UL-364). */
+  filters?: SearchFilters;
 }
 
 /** The result list of a message search with its loading, empty, error and paging states. */
-export function SearchResults({ workspaceSlug, q }: SearchResultsProps) {
+export function SearchResults({ workspaceSlug, q, filters = {} }: SearchResultsProps) {
   const t = useTranslations('search.results');
-  const search = useMessageSearch(workspaceSlug, q);
+  // The URL names the project by its key; the API takes its id. A key the user cannot see
+  // matches nothing, the same as a project without hits.
+  const projects = useProjects(workspaceSlug);
+  const projectId =
+    filters.project === undefined
+      ? undefined
+      : projects.data?.find((project) => project.key === filters.project)?.id;
+  const projectResolved = filters.project === undefined || projects.data !== undefined;
+  const unknownProject =
+    filters.project !== undefined && projectResolved && projectId === undefined;
+  const search = useMessageSearch(
+    workspaceSlug,
+    q,
+    toApiFilters(filters, projectId),
+    projectResolved && !unknownProject,
+  );
   const errorText = useApiErrorText();
 
   if (q === '') {
     return (
       <Typography as="p" size="body-s" color="text-secondary">
         {t('prompt')}
+      </Typography>
+    );
+  }
+
+  if (unknownProject) {
+    return (
+      <Typography as="p" size="body-s" color="text-secondary">
+        {t('empty', { q })}
       </Typography>
     );
   }

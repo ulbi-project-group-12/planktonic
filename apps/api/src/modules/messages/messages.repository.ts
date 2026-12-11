@@ -8,6 +8,7 @@ import {
 } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { markOwnMessageRead } from '../read-state/read-state.repository.js';
 import { messagePlainText } from './message-plain-text.js';
 
 export interface MessageRow {
@@ -189,6 +190,8 @@ export class MessagesRepository {
         const row = await tx.message.create({
           data: { channelId, authorId, clientMsgId, body, bodyText, seq },
         });
+        // A person's own message is never unread to them (UL-229).
+        await markOwnMessageRead(tx, authorId, channelId, seq);
         return { status: 'created', row };
       });
       if (outcome.status === 'missing') return null;

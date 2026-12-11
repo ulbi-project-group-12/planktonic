@@ -20,6 +20,20 @@
   },
   "result": {
     "directMessage": "Direct message",
-    "edited": "(edited)"
+    "edited": "(edited)",
+    "open": "Open in channel"
+  },
+  "filters": {
+    "label": "Search filters",
+    "project": "Project",
+    "anyProject": "Any project",
+    "channel": "Channel",
+    "anyChannel": "Any channel",
+    "chooseProjectFirst": "Choose a project first",
+    "author": "Author",
+    "anyAuthor": "Anyone",
+    "from": "From date",
+    "to": "To date",
+    "reset": "Reset filters"
   }
 }

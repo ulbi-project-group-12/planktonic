@@ -18,6 +18,29 @@ export interface ChannelRow {
   archivedAt: Date | null;
 }
 
+/** The caller's read pointer and unread count of a listed channel (UL-229). */
+export interface UnreadRow {
+  lastReadSeq: bigint;
+  unreadCount: bigint;
+}
+
+/**
+ * The relation select that brings the caller's read pointer along with a channel in the same
+ * Prisma query (no query per channel). No row means nothing read (ADR-0003 "How seq works" §4).
+ */
+function readStateSelect(userId: string) {
+  return {
+    lastSeq: true,
+    readStates: { where: { userId }, select: { lastReadSeq: true }, take: 1 },
+  } satisfies Prisma.ChannelSelect;
+}
+
+function toUnread(channel: { lastSeq: bigint; readStates: { lastReadSeq: bigint }[] }): UnreadRow {
+  const lastReadSeq = channel.readStates[0]?.lastReadSeq ?? 0n;
+  const unread = channel.lastSeq - lastReadSeq;
+  return { lastReadSeq, unreadCount: unread > 0n ? unread : 0n };
+}
+
 const channelSelect = {
   id: true,
   name: true,
@@ -219,6 +242,7 @@ export class ChannelsRepository {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
+        ...readStateSelect(userId),
         members: {
           where: { userId: { not: userId } },
           select: { user: { select: directMessagePeerSelect(workspaceId) } },
@@ -226,9 +250,18 @@ export class ChannelsRepository {
         },
       },
     });
-    return conversations.flatMap(({ id, members: [member] }) =>
-      member ? [{ channelId: id, peer: toDirectMessagePeer(member.user) }] : [],
-    );
+    return conversations.flatMap((conversation) => {
+      const [member] = conversation.members;
+      return member
+        ? [
+            {
+              channelId: conversation.id,
+              peer: toDirectMessagePeer(member.user),
+              ...toUnread(conversation),
+            },
+          ]
+        : [];
+    });
   }
 
   async listGroupConversations(workspaceId: string, userId: string) {
@@ -242,6 +275,7 @@ export class ChannelsRepository {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
+        ...readStateSelect(userId),
         members: {
           where: { userId: { not: userId } },
           orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
@@ -249,9 +283,10 @@ export class ChannelsRepository {
         },
       },
     });
-    return groups.map(({ id, members }) => ({
-      channelId: id,
-      participants: members.map(({ user }) => toDirectMessagePeer(user)),
+    return groups.map((group) => ({
+      channelId: group.id,
+      participants: group.members.map(({ user }) => toDirectMessagePeer(user)),
+      ...toUnread(group),
     }));
   }
 
@@ -405,15 +440,21 @@ export class ChannelsRepository {
 
   /**
    * The named channels of `ids` (already filtered to the ones the caller may read), by name the
-   * way projects are ordered (Cyrillic before Latin), the id breaking ties.
+   * way projects are ordered (Cyrillic before Latin), the id breaking ties. Each comes with
+   * `userId`'s read pointer and unread count, `last_seq − last_read_seq` (UL-229), joined in the
+   * same query: one round trip for the whole list, however many channels it has.
    */
-  listByIds(ids: readonly string[]) {
+  listByIds(ids: readonly string[], userId: string) {
     if (ids.length === 0) return Promise.resolve([]);
     const uuids = ids.map((id) => Prisma.sql`${id}::uuid`);
-    return this.prisma.$queryRaw<ChannelRow[]>`
-      SELECT id, name, description, type, archived_at AS "archivedAt" FROM channels
-      WHERE id IN (${Prisma.join(uuids)})
-      ORDER BY lower(name COLLATE "ru-x-icu"), id
+    return this.prisma.$queryRaw<(ChannelRow & UnreadRow)[]>`
+      SELECT c.id, c.name, c.description, c.type, c.archived_at AS "archivedAt",
+        COALESCE(rs.last_read_seq, 0) AS "lastReadSeq",
+        GREATEST(c.last_seq - COALESCE(rs.last_read_seq, 0), 0) AS "unreadCount"
+      FROM channels c
+      LEFT JOIN channel_read_states rs ON rs.channel_id = c.id AND rs.user_id = ${userId}::uuid
+      WHERE c.id IN (${Prisma.join(uuids)})
+      ORDER BY lower(c.name COLLATE "ru-x-icu"), c.id
     `;
   }
 
