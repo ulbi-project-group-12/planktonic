@@ -28,6 +28,9 @@ const ITEM_B = {
 };
 const NEW_ITEM_ID = '0198e99f-5b4d-7b3f-b58f-0e675c876ea3';
 
+const PROJECT_PATH = `/api/workspaces/${SLUG}/projects/${KEY}`;
+const COLUMN = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876eb1', name: 'To do', category: 'TODO' };
+
 const taskBody = {
   id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
   key: 'WEB-12',
@@ -35,16 +38,26 @@ const taskBody = {
   title: 'Чеклист задачи',
   description: '',
   status: 'TODO',
+  column: COLUMN,
   author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Анна' },
+  assignee: null,
   version: 1,
   createdAt: '2026-11-30T14:05:00.000Z',
+  priority: 'MEDIUM',
+  dueAt: null,
   sourceMessage: null,
 };
 
 /** A tiny server: GET answers the current list, so a refetch after a failure shows the truth. */
 function useChecklistApi(initial = [ITEM_A, ITEM_B]) {
   let items = initial.map((item) => ({ ...item }));
-  server.use(http.get(TASK_PATH, () => HttpResponse.json({ ...taskBody, checklist: items })));
+  server.use(
+    http.get(TASK_PATH, () => HttpResponse.json({ ...taskBody, checklist: items })),
+    // The other fields of the card (UL-278+) load their own lists; they stay minimal here.
+    http.get(`${PROJECT_PATH}/columns`, () => HttpResponse.json([COLUMN])),
+    http.get(`${PROJECT_PATH}/assignees`, () => HttpResponse.json([taskBody.author])),
+    http.get(`${TASK_PATH}/events`, () => HttpResponse.json({ events: [], nextCursor: null })),
+  );
   return {
     get items() {
       return items;
