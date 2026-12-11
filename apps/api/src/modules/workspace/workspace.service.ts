@@ -31,12 +31,15 @@ import {
   WorkspaceDetailsResponseSchema,
   type WorkspaceMember,
   WorkspaceMemberSchema,
+  type WorkspacePresenceResponse,
+  WorkspacePresenceResponseSchema,
   type WorkspaceResponse,
   WorkspaceResponseSchema,
   WorkspaceSlug,
   type WorkspaceSlugConflictResponse,
   fieldConflictIssue,
 } from '@app/contracts';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
@@ -59,6 +62,7 @@ export class WorkspaceService {
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
+    private readonly presence: PresenceService,
     private readonly settings: SettingsService,
   ) {}
 
@@ -113,6 +117,36 @@ export class WorkspaceService {
     return ListWorkspaceMembersResponseSchema.parse(
       members.map(({ userId, role, user }) => ({ userId, role, name: user.name })),
     );
+  }
+
+  /**
+   * `GET /workspaces/:slug/presence` (UL-237): the active members who are online now. The same
+   * permission and the same 404 as the member list. Fails closed with 503 when presence cannot be
+   * read: an empty list would show everybody offline.
+   */
+  async presenceSnapshot(slug: string, userId: string): Promise<WorkspacePresenceResponse> {
+    const workspace = await this.repository.findBySlug(slug);
+    if (
+      !workspace ||
+      !(await this.access.can({ id: userId }, 'workspace.member.list', {
+        workspaceId: workspace.id,
+      }))
+    ) {
+      throw apiError(404, 'workspace.not_found');
+    }
+
+    const members = await this.repository.listMembers(workspace.id);
+    let onlineUserIds: string[];
+    try {
+      onlineUserIds = await this.presence.online(members.map((member) => member.userId));
+    } catch (error) {
+      this.logger.error(
+        `Failed to read the presence of workspace ${workspace.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw apiError(503, 'service.unavailable');
+    }
+    return WorkspacePresenceResponseSchema.parse({ onlineUserIds });
   }
 
   async removeMember(slug: string, actorId: string, targetUserId: string): Promise<void> {

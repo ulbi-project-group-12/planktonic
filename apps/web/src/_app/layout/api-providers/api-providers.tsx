@@ -4,12 +4,14 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useChannelAccessEvents, useUnreadEvents } from '@/entities/channel';
+import { usePresenceEvents } from '@/entities/workspace';
 import { createQueryClient, ensureSessionHandlers, ensureSocketSession } from '@/shared/api';
 import { Button } from '@/shared/ui';
 
 /** App-wide socket listeners that need the query client; rendered inside its provider. */
 function LiveAccessEvents() {
   useChannelAccessEvents();
+  usePresenceEvents();
   useUnreadEvents();
   return null;
 }

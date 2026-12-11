@@ -64,6 +64,17 @@ instead of overwriting it. A missing or inaccessible message is `404`; editing a
 did not author is `403 message.edit_forbidden`. A successful edit increments `version`, fills
 `editedAt` and updates `body`/`bodyText` without touching `seq` or `channels.last_seq`.
 
+`GET /api/workspaces/:slug/search/messages?q=` searches the messages of the channels the caller
+may read in the workspace (UL-363, STACK §6). `bodyText` is the body without Markdown markup and
+link addresses (`messagePlainText`, written on send and edit, cleared on delete); Postgres
+generates `search_tsv` from it (`to_tsvector('russian', …)`, which stems Russian words with the
+Russian stemmer and Latin ones with the English stemmer) and indexes it with GIN. The query in
+`search.repository.ts` filters by `channel_id = ANY(readable channels)` and `deleted_at IS NULL`
+first, then matches `websearch_to_tsquery('russian', q)` and ranks by `ts_rank_cd`. Pages go by an
+opaque `cursor` (the rank and id of the previous page's last hit). Messages sent before UL-363 are
+searchable right after the migration; `pnpm --filter @app/api db:backfill:body-text` re-projects
+their `bodyText` (idempotent, safe next to a running app).
+
 Rows that existed before the migration got their own `id` as the key.
 
 Two compiled replicas behind Traefik start only with the compose profile `realtime`:
@@ -143,7 +154,9 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
 | `WORKER_METRICS_PORT`        | worker's metrics port (UL-258); same switch and host as above  | `9465`                                                   |
 | `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
-| `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
+| `API_BEHIND_TRAEFIK`         | `true`: behind Traefik; alone, trusts one Docker-network proxy | `false`                                                  |
+| `API_TRUSTED_PROXIES`        | proxies that may name the visitor: IPs, CIDRs, `uniquelocal`…  | unset (`loopback,uniquelocal` behind Traefik)            |
+| `API_TRUSTED_PROXY_HOPS`     | integer 1–10: at most this many trusted proxies                | `1`; the server sets `3`                                 |
 | `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
 | `SENTRY_ENVIRONMENT`         | environment the events are filed under                         | `NODE_ENV`                                               |
 | `DATABASE_URL`               | `postgres://` or `postgresql://` URL                           | required                                                 |
@@ -228,6 +241,10 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   tabs refetch the channel and the workspace's channel lists: a rename, a new description and the
   archive (which disables the composer) show without a reload. Nothing is sent for a refused or
   failed patch;
+- a committed pin or unpin (`PinsService`, UL-249) sends `pin:added { pin }` or
+  `pin:removed { channelId, messageId }` through `publishToChannel`, so every reader's open tabs
+  update the pinned marks and the "Pinned" panel. A repeated pin or an unpin of a message that is
+  not pinned sends nothing; a deleted message loses its pin with `message:deleted` alone;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -477,6 +494,16 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
+
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
 and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the
@@ -683,21 +710,24 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script             | What it does                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `dev`              | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`       | the worker in watch mode, built into `dist-worker/`             |
-| `build`            | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`            | `node dist/main.js`                                             |
-| `start:worker`     | `node dist/worker.js`                                           |
-| `generate`         | `prisma generate`                                               |
-| `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `typecheck`        | `tsc --noEmit`                                                  |
-| `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`             | `vitest run`                                                    |
-| `test:integration` | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                  | What it does                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| `dev`                   | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`            | the worker in watch mode, built into `dist-worker/`             |
+| `build`                 | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                 | `node dist/main.js`                                             |
+| `start:worker`          | `node dist/worker.js`                                           |
+| `generate`              | `prisma generate`                                               |
+| `db:migrate`            | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`        | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
+| `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
+| `typecheck`             | `tsc --noEmit`                                                  |
+| `lint`                  | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                  | `vitest run`                                                    |
+| `test:integration`      | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.

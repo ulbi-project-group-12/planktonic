@@ -21,6 +21,10 @@ const row: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  parentId: null,
+  threadSeq: null,
+  replyCount: 0,
+  lastReplyAt: null,
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -163,6 +167,8 @@ describe('MessagesRepository.update', () => {
       where: {
         id: row.id,
         channelId: CHANNEL,
+        // Channel routes never touch a thread reply (UL-242).
+        parentId: null,
         authorId: AUTHOR.toLowerCase(),
         version: 1,
         deletedAt: null,
@@ -301,6 +307,7 @@ describe('MessagesRepository.delete', () => {
       const tx = {
         $queryRaw: mockQueryRaw(publicChannelFacts),
         message: { updateMany, findUnique },
+        pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(tx);
     });
@@ -317,6 +324,7 @@ describe('MessagesRepository.delete', () => {
       | {
           $queryRaw: ReturnType<typeof vi.fn>;
           message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
+          pin: { deleteMany: ReturnType<typeof vi.fn> };
         }
       | undefined;
     const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
@@ -325,6 +333,7 @@ describe('MessagesRepository.delete', () => {
       capturedTx = {
         $queryRaw: vi.fn().mockImplementation(mockQueryRaw(publicChannelFacts)),
         message: { updateMany, findUnique },
+        pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(capturedTx);
     });
@@ -335,6 +344,8 @@ describe('MessagesRepository.delete', () => {
       where: {
         id: row.id,
         channelId: CHANNEL,
+        // Channel routes never touch a thread reply (UL-242).
+        parentId: null,
         authorId: AUTHOR.toLowerCase(),
         deletedAt: null,
       },
@@ -348,6 +359,8 @@ describe('MessagesRepository.delete', () => {
         version: { increment: 1 },
       },
     });
+    // The pins of the deleted message go in the same transaction (UL-248).
+    expect(capturedTx?.pin.deleteMany).toHaveBeenCalledWith({ where: { messageId: row.id } });
   });
 
   it('returns the existing tombstone idempotently when already deleted by the author', async () => {
@@ -419,6 +432,7 @@ describe('MessagesRepository.delete', () => {
         callback({
           $queryRaw: mockQueryRaw(publicChannelFacts),
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(currentRow) },
+          pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       return { updateMany, repository: setup(vi.fn(), $transaction) };
@@ -432,7 +446,7 @@ describe('MessagesRepository.delete', () => {
         tombstone,
       );
       expect(updateMany).toHaveBeenCalledWith({
-        where: { id: row.id, channelId: CHANNEL, deletedAt: null },
+        where: { id: row.id, channelId: CHANNEL, parentId: null, deletedAt: null },
         data: expect.objectContaining({ deletedById: ADMIN }) as unknown,
       });
     });
@@ -461,6 +475,7 @@ describe('MessagesRepository.delete', () => {
         callback({
           $queryRaw: mockQueryRaw([...publicChannelFacts, [{ role: 'ADMIN' }]]),
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(deletedRow) },
+          pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       const repository = setup(vi.fn(), $transaction);

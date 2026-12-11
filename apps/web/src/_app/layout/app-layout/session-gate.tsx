@@ -17,6 +17,16 @@ import { Alert, Spinner } from '@/shared/ui';
  * to come back to. The shell inside shows who is signed in (the header's user menu). A page reload
  * loses the in-memory token, so the gate restores the session with a silent refresh (UL-217).
  */
+/**
+ * The address to come back to after signing in. The invite page's fragment is its token
+ * (UL-477): the invite layout strips it first, and this never copies one into a `next` even if
+ * it reappears.
+ */
+function returnAddress(pathname: string): string {
+  const hash = pathname === routes.invite() ? '' : window.location.hash;
+  return `${pathname}${window.location.search}${hash}`;
+}
+
 export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
   const t = useTranslations('layout.sessionGate');
   const tCommon = useTranslations('common');
@@ -41,7 +51,7 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
 
   useEffect(() => {
     if (!unverified) return;
-    saveVerificationContinuation(`${pathname}${window.location.search}${window.location.hash}`);
+    saveVerificationContinuation(returnAddress(pathname));
     router.replace(routes.verifyEmail());
   }, [unverified, pathname, router]);
 
@@ -53,11 +63,7 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
     sessionStore.setState({ accessToken: undefined, signedOut: false });
     // Cached answers belong to the account that just lost access.
     queryClient.clear();
-    router.replace(
-      signedOut
-        ? routes.login()
-        : routes.login(`${pathname}${window.location.search}${window.location.hash}`),
-    );
+    router.replace(signedOut ? routes.login() : routes.login(returnAddress(pathname)));
   }, [guest, pathname, queryClient, restoreStatus, router]);
 
   if (restoreStatus === 'error') {

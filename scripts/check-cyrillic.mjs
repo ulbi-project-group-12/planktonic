@@ -4,7 +4,9 @@
 // (web, api, contracts, config) a Cyrillic letter is allowed only in
 //
 // - a dictionary: any path inside a `messages/ru/` directory (apps/web/messages/ru/*.json,
-//   apps/api/src/core/mail/messages/ru/*) or an Android `res/values-ru/` directory;
+//   apps/api/src/core/mail/messages/ru/*), an Android `res/values-ru/` directory, or an Apple string
+//   catalog `*.xcstrings` (apps/ios/App/Localizable.xcstrings), which keeps every language of an iOS
+//   app in one file;
 // - a test: `*.test.*`, `*.spec.*`, `*.e2e-spec.*`, `*.int-spec.*`, or anything under a
 //   `test/`, `tests/`, `__tests__/` or `e2e/` directory;
 // - a fixture: `*.stories.*` (Storybook sample data and play tests), or anything under a
@@ -50,6 +52,8 @@ const EXEMPT_DIRS = new Set([
   'api-mocks-node',
 ]);
 const EXEMPT_NAME = /\.(test|spec|e2e-spec|int-spec|stories)\.[^/]+$/;
+// An Apple string catalog: one JSON file with the English source and the Russian translation.
+const DICTIONARY_NAME = /\.xcstrings$/;
 const MIGRATIONS = ['prisma', 'migrations'];
 
 /** @param {string} message */
@@ -82,6 +86,7 @@ function isExempt(file) {
   const name = parts.at(-1) ?? '';
   return (
     DICTIONARY_DIRS.some((needle) => hasSegments(dirs, needle)) ||
+    DICTIONARY_NAME.test(name) ||
     EXEMPT_NAME.test(name) ||
     dirs.some((dir) => EXEMPT_DIRS.has(dir)) ||
     hasSegments(dirs, MIGRATIONS)

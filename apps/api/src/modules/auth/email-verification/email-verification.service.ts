@@ -112,6 +112,7 @@ export class EmailVerificationService {
     });
     const rendered = emailVerificationLetter(letterLocale(user.locale, acceptLanguage), {
       url: `${origin}/verify-email#${prepared.token}`,
+      logoUrl: `${origin}/brand/logo-light-640.png`,
       ttlHours: this.settings.get('access.email_verification_ttl_hours'),
       productName: await settingsProductName(this.settings),
     });

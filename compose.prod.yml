@@ -157,6 +157,8 @@ services:
     environment: &api-environment
       DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379
+      # Behind this stack's Traefik: one proxy on the Docker network names the visitor. On the
+      # server compose.prod.server.yml adds the edge and Cloudflare (UL-476).
       API_BEHIND_TRAEFIK: 'true'
       # Prometheus scrapes this listener inside the `metrics` network; the port is not published.
       # Explicitly on: the api itself defaults to off, and the observability overlay needs it.
@@ -178,6 +180,11 @@ services:
       # Production needs APP_PUBLIC_URL set for the flow to start (validated at boot).
       GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
       GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      # GitHub sign-in from the native apps (UL-495): the app's redirect (custom scheme or
+      # universal link). A custom scheme needs its own OAuth App pair in the NATIVE_ variables.
+      GITHUB_OAUTH_NATIVE_REDIRECT_URI: ${GITHUB_OAUTH_NATIVE_REDIRECT_URI:-}
+      GITHUB_OAUTH_NATIVE_CLIENT_ID: ${GITHUB_OAUTH_NATIVE_CLIENT_ID:-}
+      GITHUB_OAUTH_NATIVE_CLIENT_SECRET: ${GITHUB_OAUTH_NATIVE_CLIENT_SECRET:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`
