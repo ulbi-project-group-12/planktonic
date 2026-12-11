@@ -180,7 +180,7 @@ describe('workspace group creation (UL-182)', () => {
     const { token } = CreateInviteResponseSchema.parse(await invite.json());
     const publish = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publishToChannel');
     try {
-      const accepted = await api(member.id, `/invites/${token}/accept`, { body: {} });
+      const accepted = await api(member.id, '/invites/accept', { body: { token } });
       expect(accepted.status).toBe(200);
       expect(publish).toHaveBeenCalledWith(channelId, 'direct-messages:changed', {
         workspaceSlug: 'team',
