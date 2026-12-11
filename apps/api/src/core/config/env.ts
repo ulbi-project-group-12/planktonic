@@ -15,6 +15,26 @@ export const DEFAULT_ADMIN_MODE_TTL_MINUTES = 60;
 const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
 
 /**
+ * The native GitHub redirect (UL-495): `https:` for a universal / app link, or an app's own scheme
+ * (`app.example:/oauth/github`). Plain `http:` and the script-capable schemes are refused, and so
+ * is a fragment, which OAuth forbids in a redirect URI (RFC 6749 §3.1.2).
+ */
+export function isNativeRedirectUri(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.hash !== '' || value.includes('#')) return false;
+  if (url.protocol === 'https:') return url.hostname !== '';
+  if (['http:', 'javascript:', 'data:', 'file:', 'blob:', 'about:'].includes(url.protocol)) {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol);
+}
+
+/**
  * An app store page (UL-493). `z.url` accepts whitespace inside or around the address, which the
  * native clients parse differently (Kotlin `java.net.URI` rejects it), so any whitespace is
  * refused here rather than sent in the 426 and GET /api/config/mobile.
@@ -142,6 +162,27 @@ export const envSchema = z.object({
   // OAuth app must name exactly `<APP_PUBLIC_URL>/api/auth/github/callback`.
   GITHUB_OAUTH_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   GITHUB_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  // GitHub sign-in from the native apps (UL-495). The address GitHub returns the app to: the app's
+  // own scheme (`app.example:/oauth/github`) or a universal / app link (`https://…`). Unset
+  // disables `POST /api/auth/github/native/*` (503). An OAuth App has one callback URL and
+  // accepts only its subpaths as `redirect_uri`, so a custom scheme needs a second OAuth App:
+  // its pair goes into the NATIVE_ variables. Without them the web app's pair is used, and the
+  // redirect must then be a subpath of `<APP_PUBLIC_URL>/api/auth/github/callback`.
+  GITHUB_OAUTH_NATIVE_REDIRECT_URI: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine(isNativeRedirectUri, {
+        message: 'must be an https:// address or a custom scheme, without a fragment',
+      })
+      .optional(),
+  ),
+  GITHUB_OAUTH_NATIVE_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GITHUB_OAUTH_NATIVE_CLIENT_SECRET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().min(1).optional(),
+  ),
   // GitHub App (UL-312, apps/api/README.md "GitHub App for development"): the integration's own
   // identity, separate from the OAuth sign-in app above. All three or none (checked below); none
   // disables the integration, which then answers 503.
@@ -449,6 +490,24 @@ const githubOAuthPaired = mailConfigured
       env.GITHUB_OAUTH_CLIENT_ID === undefined ||
       env.APP_PUBLIC_URL !== undefined,
     { path: ['APP_PUBLIC_URL'], message: 'is required for GitHub sign-in in production' },
+  )
+  .refine(
+    (env) =>
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined) ===
+      (env.GITHUB_OAUTH_NATIVE_CLIENT_SECRET === undefined),
+    {
+      path: ['GITHUB_OAUTH_NATIVE_CLIENT_SECRET'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
+  )
+  .refine(
+    (env) =>
+      env.GITHUB_OAUTH_NATIVE_CLIENT_ID === undefined ||
+      env.GITHUB_OAUTH_NATIVE_REDIRECT_URI !== undefined,
+    {
+      path: ['GITHUB_OAUTH_NATIVE_REDIRECT_URI'],
+      message: 'is required together with GITHUB_OAUTH_NATIVE_CLIENT_ID',
+    },
   );
 
 // Production has enrolled authenticators to decrypt: starting without the key would lock every

@@ -9,6 +9,7 @@ import {
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { markOwnMessageRead } from '../read-state/read-state.repository.js';
+import { messagePlainText } from './message-plain-text.js';
 
 export interface MessageRow {
   id: string;
@@ -234,6 +235,8 @@ export class MessagesRepository {
     if (earlier !== null) {
       return { row: earlier, created: false };
     }
+    // Projected before the transaction: the channel row lock below should not wait on text work.
+    const bodyText = messagePlainText(body);
     try {
       const outcome = await this.prisma.$transaction(async (tx): Promise<CreateTxResult> => {
         const facts = await this.readSendFacts(tx, channelId, authorId);
@@ -258,13 +261,12 @@ export class MessagesRepository {
           throw new Error(`Channel ${channelId} vanished under its row lock`);
         }
         const row = await tx.message.create({
-          // Until Markdown rendering exists, the stored plain text is the message body itself.
           data: {
             channelId,
             authorId,
             clientMsgId,
             body,
-            bodyText: body,
+            bodyText,
             seq,
             ...(forward && {
               forwardedFromId: forward.fromId,
@@ -506,6 +508,8 @@ export class MessagesRepository {
     access: UpdateMessageAccess,
     parentId: string | null = null,
   ): Promise<UpdateMessageRepositoryResult> {
+    // Projected before the transaction, as on send: not under the channel row lock.
+    const bodyText = messagePlainText(body);
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.readSendFacts(tx, channelId, authorId);
       if (facts === null || !access.canRead(facts)) {
@@ -527,7 +531,8 @@ export class MessagesRepository {
         },
         data: {
           body,
-          bodyText: body,
+          // The search vector is generated from `body_text`, so it follows the edit in this UPDATE.
+          bodyText,
           editedAt: new Date(),
           version: { increment: 1 },
         },

@@ -1,6 +1,11 @@
 import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { appPublicUrl, resolveMailTransport, validateEnv as validateRawEnv } from './env.js';
+import {
+  appPublicUrl,
+  isNativeRedirectUri,
+  resolveMailTransport,
+  validateEnv as validateRawEnv,
+} from './env.js';
 
 // Object storage is required (UL-260): every case below starts from a complete S3 set, and the
 // S3 cases at the end remove or break one variable at a time.
@@ -536,6 +541,52 @@ describe('validateEnv GitHub OAuth pairing', () => {
     ['secret without id', { GITHUB_OAUTH_CLIENT_SECRET: 'secret' }],
   ])('rejects %s, naming the variable', (_name, patch) => {
     expect(errorOf({ DATABASE_URL, REDIS_URL, ...patch })).toContain('GITHUB_OAUTH_CLIENT');
+  });
+});
+
+describe('native GitHub sign-in settings (UL-495)', () => {
+  it.each([
+    ['app.example:/oauth/github', true],
+    ['com.example.app://oauth/github', true],
+    ['https://app.example.com/api/auth/github/callback/native', true],
+    ['http://app.example.com/callback', false],
+    ['javascript:alert(1)', false],
+    ['https://app.example.com/callback#x', false],
+    ['not a url', false],
+  ])('%s is a native redirect: %s', (value, expected) => {
+    expect(isNativeRedirectUri(value)).toBe(expected);
+  });
+
+  it('takes the redirect alone or with its own OAuth App pair', () => {
+    const redirect = { GITHUB_OAUTH_NATIVE_REDIRECT_URI: 'app.example:/oauth/github' };
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...redirect }).GITHUB_OAUTH_NATIVE_REDIRECT_URI,
+    ).toBe('app.example:/oauth/github');
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      ...redirect,
+      GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native',
+      GITHUB_OAUTH_NATIVE_CLIENT_SECRET: 'secret',
+    });
+    expect(env.GITHUB_OAUTH_NATIVE_CLIENT_ID).toBe('Ov23.native');
+  });
+
+  it('rejects a half pair, a pair without a redirect and a bad redirect', () => {
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native' }),
+    ).toContain('GITHUB_OAUTH_NATIVE_CLIENT_SECRET');
+    expect(
+      errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        GITHUB_OAUTH_NATIVE_CLIENT_ID: 'Ov23.native',
+        GITHUB_OAUTH_NATIVE_CLIENT_SECRET: 'secret',
+      }),
+    ).toContain('GITHUB_OAUTH_NATIVE_REDIRECT_URI');
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, GITHUB_OAUTH_NATIVE_REDIRECT_URI: 'http://x.example/cb' }),
+    ).toContain('GITHUB_OAUTH_NATIVE_REDIRECT_URI');
   });
 });
 

@@ -74,7 +74,7 @@ import {
 import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
-import { UnreadWindowFeed } from './unread-window-feed';
+import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
@@ -108,6 +108,11 @@ interface ChannelMessagesProps {
   canManageChannel?: boolean;
   /** A `DM` or `GROUP`: no channel admins, so a workspace OWNER/ADMIN taking part moderates it. */
   isConversation?: boolean;
+  /**
+   * A message to open the channel on (`?aroundSeq=`, a search hit, UL-366): the feed opens in a
+   * window around it, centred and briefly highlighted, instead of at the first unread or newest.
+   */
+  jumpToSeq?: string | null;
   /** A pin chosen in the "Pinned" panel (UL-248): scroll to that message and focus it. */
   jumpRequest?: JumpRequest | null;
 }
@@ -191,6 +196,7 @@ export function ChannelMessages({
   isArchived = false,
   canManageChannel = false,
   isConversation = false,
+  jumpToSeq = null,
   jumpRequest = null,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
@@ -212,9 +218,19 @@ export function ChannelMessages({
     channelId,
     { projectKey: channelProjectKey, isConversation },
     CHANNEL_MESSAGES_LIMIT,
+    jumpToSeq,
   );
   const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
   const inUnreadWindow = unreadTarget.aroundSeq !== null;
+  // A window opened by a jump (UL-366) rather than at the first unread message.
+  const inJumpWindow = jumpToSeq !== null && unreadTarget.aroundSeq === jumpToSeq;
+  // The highlight lives here, not in the window: a hit among the newest messages hands over to the
+  // live feed at once, and the row must stay highlighted there. Its time starts once a page with
+  // the row has loaded, in whichever feed shows it.
+  const highlightSeq = useJumpHighlight(
+    jumpToSeq,
+    inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined,
+  );
   const windowMessages = unreadWindow.data?.messages;
   const { leave: leaveUnreadWindow } = unreadTarget;
   // The window's own scroller: its rows are read by the same rule as the live feed's (UL-231).
@@ -1038,6 +1054,8 @@ export function ChannelMessages({
         renderRow={renderFeedRow}
         scrollerRef={setWindowScrollerElement}
         onLeave={leaveWindowAt}
+        centered={inJumpWindow}
+        highlightSeq={highlightSeq}
       />,
     );
   }
@@ -1143,13 +1161,15 @@ export function ChannelMessages({
           }
         }}
         itemContent={(_, row) => (
-          <div className="py-0.5">
+          <div>
             {row.key === dividerKey ? (
               <Separator tone="brand" section decorative={false} className="my-2 px-3">
                 {t('newDivider')}
               </Separator>
             ) : null}
-            {renderFeedRow(row)}
+            <FeedRowFrame row={row} highlightSeq={highlightSeq}>
+              {renderFeedRow(row)}
+            </FeedRowFrame>
           </div>
         )}
       />

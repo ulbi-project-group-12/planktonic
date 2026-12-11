@@ -71,6 +71,14 @@ import type {
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
   AuthCompleteGithubLinkBody,
+  AuthCompleteGithubNative200,
+  AuthCompleteGithubNative400,
+  AuthCompleteGithubNative401,
+  AuthCompleteGithubNative403,
+  AuthCompleteGithubNative429,
+  AuthCompleteGithubNative502,
+  AuthCompleteGithubNative503,
+  AuthCompleteGithubNativeBody,
   AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
   AuthConfirmEmailVerification409,
@@ -133,6 +141,11 @@ import type {
   AuthStartGithubLink400,
   AuthStartGithubLink429,
   AuthStartGithubLink503,
+  AuthStartGithubNative200,
+  AuthStartGithubNative400,
+  AuthStartGithubNative429,
+  AuthStartGithubNative503,
+  AuthStartGithubNativeBody,
   AuthStopImpersonation200,
   AuthStopImpersonation401,
   AuthStopImpersonation404,
@@ -400,6 +413,11 @@ import type {
   ProjectUpdate404,
   ProjectUpdateBody,
   RateLimitedResponse,
+  SearchMessages200,
+  SearchMessages400,
+  SearchMessages401,
+  SearchMessages404,
+  SearchMessagesParams,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -2971,6 +2989,255 @@ export const useAuthGithubComplete = <
   TContext
 > => {
   return useMutation(getAuthGithubCompleteMutationOptions(options), queryClient);
+};
+
+export const getAuthStartGithubNativeUrl = () => {
+  return `/api/auth/github/native/start`;
+};
+
+/**
+ * Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+ * @summary Start sign-in with GitHub from a native app
+ */
+export const authStartGithubNative = async (
+  authStartGithubNativeBody: AuthStartGithubNativeBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthStartGithubNative200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthStartGithubNative200>(getAuthStartGithubNativeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authStartGithubNativeBody),
+  });
+};
+
+export const getAuthStartGithubNativeMutationKey = () => ['authStartGithubNative'] as const;
+
+export const getAuthStartGithubNativeMutationOptions = <
+  TError = ErrorType<
+    AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authStartGithubNative>>,
+    TError,
+    AuthStartGithubNativeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authStartGithubNative>>,
+  TError,
+  AuthStartGithubNativeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthStartGithubNativeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authStartGithubNative>>,
+    AuthStartGithubNativeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authStartGithubNative(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthStartGithubNativeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authStartGithubNative>>
+>;
+export type AuthStartGithubNativeMutationBody = AuthStartGithubNativeBody;
+export type AuthStartGithubNativeMutationError = ErrorType<
+  AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
+>;
+export type AuthStartGithubNativeMutationVariables = { data: AuthStartGithubNativeBody };
+
+/**
+ * Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.
+ * @summary Start sign-in with GitHub from a native app
+ */
+export const useAuthStartGithubNative = <
+  TError = ErrorType<
+    AuthStartGithubNative400 | AuthStartGithubNative429 | AuthStartGithubNative503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authStartGithubNative>>,
+      TError,
+      AuthStartGithubNativeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authStartGithubNative>>,
+  TError,
+  AuthStartGithubNativeMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthStartGithubNativeMutationOptions(options), queryClient);
+};
+
+export const getAuthCompleteGithubNativeUrl = () => {
+  return `/api/auth/github/native/complete`;
+};
+
+/**
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * @summary Finish sign-in with GitHub in a native app
+ */
+export const authCompleteGithubNative = async (
+  authCompleteGithubNativeBody: AuthCompleteGithubNativeBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthCompleteGithubNative200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthCompleteGithubNative200>(getAuthCompleteGithubNativeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authCompleteGithubNativeBody),
+  });
+};
+
+export const getAuthCompleteGithubNativeMutationKey = () => ['authCompleteGithubNative'] as const;
+
+export const getAuthCompleteGithubNativeMutationOptions = <
+  TError = ErrorType<
+    | AuthCompleteGithubNative400
+    | AuthCompleteGithubNative401
+    | AuthCompleteGithubNative403
+    | AuthCompleteGithubNative429
+    | AuthCompleteGithubNative502
+    | AuthCompleteGithubNative503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authCompleteGithubNative>>,
+    TError,
+    AuthCompleteGithubNativeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authCompleteGithubNative>>,
+  TError,
+  AuthCompleteGithubNativeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthCompleteGithubNativeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authCompleteGithubNative>>,
+    AuthCompleteGithubNativeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authCompleteGithubNative(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthCompleteGithubNativeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authCompleteGithubNative>>
+>;
+export type AuthCompleteGithubNativeMutationBody = AuthCompleteGithubNativeBody;
+export type AuthCompleteGithubNativeMutationError = ErrorType<
+  | AuthCompleteGithubNative400
+  | AuthCompleteGithubNative401
+  | AuthCompleteGithubNative403
+  | AuthCompleteGithubNative429
+  | AuthCompleteGithubNative502
+  | AuthCompleteGithubNative503
+>;
+export type AuthCompleteGithubNativeMutationVariables = { data: AuthCompleteGithubNativeBody };
+
+/**
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * @summary Finish sign-in with GitHub in a native app
+ */
+export const useAuthCompleteGithubNative = <
+  TError = ErrorType<
+    | AuthCompleteGithubNative400
+    | AuthCompleteGithubNative401
+    | AuthCompleteGithubNative403
+    | AuthCompleteGithubNative429
+    | AuthCompleteGithubNative502
+    | AuthCompleteGithubNative503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authCompleteGithubNative>>,
+      TError,
+      AuthCompleteGithubNativeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authCompleteGithubNative>>,
+  TError,
+  AuthCompleteGithubNativeMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthCompleteGithubNativeMutationOptions(options), queryClient);
 };
 
 export const getAuthStartGithubLinkUrl = () => {
@@ -9903,6 +10170,159 @@ export const useChannelMarkRead = <
 > => {
   return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
 };
+
+export const getSearchMessagesUrl = (slug: string, params: SearchMessagesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ['channelIds'];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/search/messages?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/search/messages`;
+};
+
+/**
+ * @summary Search messages
+ */
+export const searchMessages = async (
+  slug: string,
+  params: SearchMessagesParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SearchMessages200> => {
+  return apiFetch<SearchMessages200>(getSearchMessagesUrl(slug, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getSearchMessagesQueryKey = (slug: string, params?: SearchMessagesParams) => {
+  return [`/api/workspaces/${slug}/search/messages`, ...(params ? [params] : [])] as const;
+};
+
+export const getSearchMessagesQueryOptions = <
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getSearchMessagesQueryKey(slug, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof searchMessages>>> = ({ signal }) =>
+    searchMessages(slug, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type SearchMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof searchMessages>>>;
+export type SearchMessagesQueryError = ErrorType<
+  SearchMessages400 | SearchMessages401 | SearchMessages404
+>;
+
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchMessages>>,
+          TError,
+          Awaited<ReturnType<typeof searchMessages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchMessages>>,
+          TError,
+          Awaited<ReturnType<typeof searchMessages>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Search messages */
+export function useSearchMessages<
+  TData = Awaited<ReturnType<typeof searchMessages>>,
+  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+>(
+  slug: string,
+  params: SearchMessagesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchMessages>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getSearchMessagesQueryOptions(slug, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getDecisionCreateUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions`;
