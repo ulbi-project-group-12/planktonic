@@ -304,13 +304,19 @@ describe('AccessService', () => {
     [MEMBER, null, false],
     [null, 'ADMIN', false],
   ] as const)(
-    'project.update for workspace role %s and project role %s: allowed %s',
+    'project.update and project.standup.manage for workspace role %s and project role %s: allowed %s',
     async (role, projectRole, allowed) => {
       repository.findWorkspaceRole.mockResolvedValue(role);
       repository.findProjectRole.mockResolvedValue(projectRole);
-      await expect(
-        service.can(user, 'project.update', { ...scope, projectId: 'project' }),
-      ).resolves.toBe(allowed);
+      const projectScope = { ...scope, projectId: 'project' };
+      await expect(service.can(user, 'project.update', projectScope)).resolves.toBe(allowed);
+      // ADR-0002 §3: standups are configured by the same roles that edit the project.
+      await expect(service.can(user, 'project.standup.manage', projectScope)).resolves.toBe(
+        allowed,
+      );
+      if (role !== null) {
+        expect(service.canManageStandup(role, projectRole)).toBe(allowed);
+      }
     },
   );
 

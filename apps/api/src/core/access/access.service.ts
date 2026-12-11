@@ -59,6 +59,7 @@ export type Permission =
   | 'workspace.invite.accept'
   | 'project.read'
   | 'project.update'
+  | 'project.standup.manage'
   | 'project.task.read'
   | 'project.task.write'
   | 'project.decision.read'
@@ -156,16 +157,22 @@ export class AccessService {
     // ADR-0007 §7.7: an impersonation session inherits no right beyond reading, whatever the
     // user's role (a WS OWNER's admin actions included), so no GET can expose one either.
     if (ActorContext.isImpersonating() && !IMPERSONATION_READS.has(permission)) return false;
-    if (permission === 'project.read' || permission === 'project.update') {
+    if (
+      permission === 'project.read' ||
+      permission === 'project.update' ||
+      permission === 'project.standup.manage'
+    ) {
       const { workspaceId, projectId } = scope;
       if (!workspaceId || !projectId) return false;
       const role = await this.getWorkspaceRole(user, workspaceId);
       if (!role) return false;
       if (role === OWNER || role === ADMIN) return true;
       const projectRole = await this.repository.findProjectRole(user.id, workspaceId, projectId);
-      return permission === 'project.update'
-        ? this.canUpdateProject(role, projectRole)
-        : projectRole !== null;
+      if (permission === 'project.update') return this.canUpdateProject(role, projectRole);
+      if (permission === 'project.standup.manage') {
+        return this.canManageStandup(role, projectRole);
+      }
+      return projectRole !== null;
     }
 
     if (permission === 'workspace.create') {
@@ -306,6 +313,11 @@ export class AccessService {
 
   /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
   canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
+  }
+
+  /** The `project.standup.manage` row of ADR-0002 §3 for roles already read under a row lock. */
+  canManageStandup(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
     return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
   }
 

@@ -37,7 +37,8 @@ function toFields(row: MessageRow) {
     channelId: row.channelId,
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
-    body: row.body,
+    // The delete empties the stored body too; this keeps a tombstone textless whatever the row says.
+    body: row.deletedAt === null ? row.body : '',
     createdAt: row.createdAt.toISOString(),
     version: row.version,
     // A tombstone has no edited text to mark: the edit history went with the body.

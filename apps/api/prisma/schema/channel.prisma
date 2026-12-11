@@ -42,6 +42,7 @@ model Channel {
   invites    ChannelInvite[]
   readStates ChannelReadState[]
   mentions   Mention[]
+  standupConfigs StandupConfig[]
   files      File[]
 
   @@index([workspaceId])

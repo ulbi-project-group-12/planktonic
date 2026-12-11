@@ -1,4 +1,9 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -7,6 +12,7 @@ import {
   THREAD_REPLY_UPDATED_EVENT,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
 import { MessagesService } from '../messages/messages.service.js';
@@ -73,6 +79,7 @@ const findRecentRepliers = vi.fn();
 const update = vi.fn();
 const remove = vi.fn();
 const publishToChannel = vi.fn();
+const enforce = vi.fn();
 
 async function setup(): Promise<ThreadsService> {
   const moduleRef = await Test.createTestingModule({
@@ -80,6 +87,7 @@ async function setup(): Promise<ThreadsService> {
       ThreadsService,
       MessagesService,
       { provide: RealtimePublisher, useValue: { publishToChannel } },
+      { provide: UserRateLimits, useValue: { enforce } },
       { provide: ThreadsRepository, useValue: { createReply, findRoot, findReplies } },
       {
         provide: MessagesRepository,
@@ -115,6 +123,7 @@ async function setup(): Promise<ThreadsService> {
 }
 
 beforeEach(() => {
+  enforce.mockReset().mockResolvedValue(undefined);
   assertCanRead.mockReset().mockResolvedValue(channel);
   can.mockReset().mockResolvedValue(true);
   findByKey.mockReset().mockResolvedValue(null);
@@ -147,6 +156,18 @@ describe('ThreadsService.reply', () => {
     const result = await service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'another body');
 
     expect(result).toMatchObject({ created: false, reply: { id: reply.id, body: 'reply' } });
+    expect(createReply).not.toHaveBeenCalled();
+    expect(enforce).not.toHaveBeenCalled();
+  });
+
+  it('spends the per-user send limit on a new reply and stores nothing over it', async () => {
+    enforce.mockRejectedValue(new HttpException('rate_limited', 429));
+    const service = await setup();
+
+    await expect(service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'reply')).rejects.toBeInstanceOf(
+      HttpException,
+    );
+    expect(enforce).toHaveBeenCalledWith('message.send', AUTHOR);
     expect(createReply).not.toHaveBeenCalled();
   });
 
