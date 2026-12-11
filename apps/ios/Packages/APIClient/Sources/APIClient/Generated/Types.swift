@@ -421,6 +421,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/columns`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/columns/get(BoardColumn_list)`.
     func boardColumnList(_ input: Operations.BoardColumnList.Input) async throws -> Operations.BoardColumnList.Output
+    /// List project member candidates
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/member-candidates`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)`.
+    func projectListMemberCandidates(_ input: Operations.ProjectListMemberCandidates.Input) async throws -> Operations.ProjectListMemberCandidates.Output
+    /// List project members
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/members`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)`.
+    func projectListMembers(_ input: Operations.ProjectListMembers.Input) async throws -> Operations.ProjectListMembers.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -1415,6 +1425,32 @@ extension APIProtocol {
         headers: Operations.BoardColumnList.Input.Headers = .init()
     ) async throws -> Operations.BoardColumnList.Output {
         try await boardColumnList(Operations.BoardColumnList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List project member candidates
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/member-candidates`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)`.
+    public func projectListMemberCandidates(
+        path: Operations.ProjectListMemberCandidates.Input.Path,
+        headers: Operations.ProjectListMemberCandidates.Input.Headers = .init()
+    ) async throws -> Operations.ProjectListMemberCandidates.Output {
+        try await projectListMemberCandidates(Operations.ProjectListMemberCandidates.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List project members
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/members`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)`.
+    public func projectListMembers(
+        path: Operations.ProjectListMembers.Input.Path,
+        headers: Operations.ProjectListMembers.Input.Headers = .init()
+    ) async throws -> Operations.ProjectListMembers.Output {
+        try await projectListMembers(Operations.ProjectListMembers.Input(
             path: path,
             headers: headers
         ))

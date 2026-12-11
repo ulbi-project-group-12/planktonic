@@ -537,6 +537,10 @@ function createProjectHandlers(
         return HttpResponse.json({
           ...toProjectResponse(project),
           canEditProject: !isMember(request),
+          memberRole: isMember(request) ? 'MEMBER' : 'ADMIN',
+          canManageMembers: !isMember(request),
+          canReadTasks: true,
+          canLeaveProject: true,
         });
       },
     ),

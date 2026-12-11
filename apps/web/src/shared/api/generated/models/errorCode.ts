@@ -110,6 +110,8 @@ export const ErrorCode = {
   projectkey_invalid: 'project.key_invalid',
   projectkey_taken: 'project.key_taken',
   projectcreate_forbidden: 'project.create_forbidden',
+  projectmember_list_forbidden: 'project.member_list_forbidden',
+  projectmember_add_forbidden: 'project.member_add_forbidden',
   projectupdate_forbidden: 'project.update_forbidden',
   tasknot_found: 'task.not_found',
   taskread_forbidden: 'task.read_forbidden',

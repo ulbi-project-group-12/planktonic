@@ -131,6 +131,8 @@ export const ERROR_MESSAGES = {
   'project.key_invalid': 'Expected a project key like WEB',
   'project.key_taken': 'This key is already taken',
   'project.create_forbidden': 'Project creation forbidden',
+  'project.member_list_forbidden': 'Project member list forbidden',
+  'project.member_add_forbidden': 'Adding project members forbidden',
   'project.update_forbidden': 'Project update forbidden',
 
   'task.not_found': 'Task not found',

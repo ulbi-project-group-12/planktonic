@@ -59,8 +59,32 @@ export const ProjectResponseSchema = z.object({
 
 export type ProjectResponse = z.infer<typeof ProjectResponseSchema>;
 
+export const ProjectRoleSchema = z.enum(['ADMIN', 'MEMBER']);
+
+const ProjectMemberCandidateSchema = z.object({
+  userId: z.uuidv7(),
+  name: z.string(),
+  avatarUrl: z.url().nullable(),
+});
+
+export const ListProjectMemberCandidatesResponseSchema = z.array(ProjectMemberCandidateSchema);
+
+export type ListProjectMemberCandidatesResponse = z.infer<
+  typeof ListProjectMemberCandidatesResponseSchema
+>;
+
+export const ListProjectMembersResponseSchema = z.array(
+  ProjectMemberCandidateSchema.extend({ role: ProjectRoleSchema }),
+);
+
+export type ListProjectMembersResponse = z.infer<typeof ListProjectMembersResponseSchema>;
+
 export const ProjectDetailsResponseSchema = ProjectResponseSchema.extend({
   canEditProject: z.boolean(),
+  memberRole: ProjectRoleSchema.nullable(),
+  canManageMembers: z.boolean(),
+  canReadTasks: z.boolean(),
+  canLeaveProject: z.boolean(),
 });
 
 export type ProjectDetailsResponse = z.infer<typeof ProjectDetailsResponseSchema>;

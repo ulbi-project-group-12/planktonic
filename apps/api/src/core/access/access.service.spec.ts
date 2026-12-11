@@ -332,6 +332,37 @@ describe('AccessService', () => {
     },
   );
 
+  it.each([
+    [OWNER, 'ADMIN', true, true, true],
+    [OWNER, 'MEMBER', true, true, true],
+    [OWNER, null, true, true, false],
+    [ADMIN, 'ADMIN', true, true, true],
+    [ADMIN, 'MEMBER', true, true, true],
+    [ADMIN, null, true, true, false],
+    [MEMBER, 'ADMIN', true, true, true],
+    [MEMBER, 'MEMBER', true, false, true],
+    [MEMBER, null, false, false, false],
+    [null, 'ADMIN', false, false, false],
+    [null, 'MEMBER', false, false, false],
+    [null, null, false, false, false],
+  ] as const)(
+    'project membership permissions for workspace role %s and project role %s',
+    async (role, projectRole, canList, canManage, canLeave) => {
+      repository.findWorkspaceRole.mockResolvedValue(role);
+      repository.findProjectRole.mockResolvedValue(projectRole);
+      const projectScope = { ...scope, projectId: 'project' };
+      await expect(service.can(user, 'project.member.list', projectScope)).resolves.toBe(canList);
+      for (const permission of [
+        'project.member.add',
+        'project.member.remove',
+        'project.member.role.change',
+      ]) {
+        await expect(service.can(user, permission, projectScope)).resolves.toBe(canManage);
+      }
+      await expect(service.can(user, 'project.leave', projectScope)).resolves.toBe(canLeave);
+    },
+  );
+
   it('decides task access from facts alone, for the check under the row lock', () => {
     expect(service.canReadTaskFacts(MEMBER, 'MEMBER')).toBe(true);
     expect(service.canWriteTaskFacts(MEMBER, 'ADMIN')).toBe(true);

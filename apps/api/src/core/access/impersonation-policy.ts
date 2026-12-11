@@ -35,6 +35,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/members',
   'GET /api/workspaces/{slug}/projects',
   'GET /api/workspaces/{slug}/projects/{key}',
+  'GET /api/workspaces/{slug}/projects/{key}/members',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
   'GET /api/workspaces/{slug}/projects/{key}/assignees',
@@ -58,6 +59,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',
   'GET /api/workspaces/{slug}/channels/{channelId}/invites',
+  // Candidate selection requires the right to add project members.
+  'GET /api/workspaces/{slug}/projects/{key}/member-candidates',
   // AI (§7.6): even a PUBLIC question spends the user's quota and writes as them.
   'GET /api/ai/*',
   // Development-only diagnostics.
