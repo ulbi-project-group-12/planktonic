@@ -45,6 +45,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
+      'delete /api/channels/{channelId}/pins/{messageId} Pins_unpin',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
@@ -59,6 +60,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/sessions Auth_listSessions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
+      'get /api/channels/{channelId}/pins Pins_list',
       'get /api/config/mobile Config_mobile',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
@@ -78,6 +80,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
       'get /api/workspaces/{slug}/projects/{key}/columns BoardColumn_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
@@ -126,6 +129,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
       'put /api/admin/settings/{key} Admin_updateSetting',
+      'put /api/channels/{channelId}/pins/{messageId} Pins_pin',
     ]);
   });
 
