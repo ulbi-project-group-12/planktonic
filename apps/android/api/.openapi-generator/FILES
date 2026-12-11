@@ -15,6 +15,7 @@ src/main/kotlin/app/mobile/api/apis/LogoutApi.kt
 src/main/kotlin/app/mobile/api/apis/MeApi.kt
 src/main/kotlin/app/mobile/api/apis/MessagesApi.kt
 src/main/kotlin/app/mobile/api/apis/MobileConfigApi.kt
+src/main/kotlin/app/mobile/api/apis/ReadStateApi.kt
 src/main/kotlin/app/mobile/api/apis/RefreshApi.kt
 src/main/kotlin/app/mobile/api/apis/RegisterApi.kt
 src/main/kotlin/app/mobile/api/apis/SessionsApi.kt
@@ -109,6 +110,7 @@ src/main/kotlin/app/mobile/api/models/AuthVerifyEmailLink401Response.kt
 src/main/kotlin/app/mobile/api/models/AuthVerifyEmailLinkRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthVerifyEmailLinkRequestAnyOf.kt
 src/main/kotlin/app/mobile/api/models/AuthVerifyEmailLinkRequestAnyOf1.kt
+src/main/kotlin/app/mobile/api/models/BoardColumnList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelCreateGroupConversation400Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelCreateGroupConversationRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelCreateInvite201Response.kt
@@ -116,12 +118,15 @@ src/main/kotlin/app/mobile/api/models/ChannelCreateInviteRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelGetById200Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelGetById200ResponseDirectMessagePeer.kt
+src/main/kotlin/app/mobile/api/models/ChannelList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelListDirectMessages200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelListGroupConversations200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelListInvites200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelListMembers200Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelListMembers200ResponseInviteCandidatesInner.kt
 src/main/kotlin/app/mobile/api/models/ChannelListMembers200ResponseMembersInner.kt
+src/main/kotlin/app/mobile/api/models/ChannelMarkRead200Response.kt
+src/main/kotlin/app/mobile/api/models/ChannelMarkReadRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelOpenDirectMessage200Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelOpenDirectMessageRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelUpdate200Response.kt
@@ -157,12 +162,13 @@ src/main/kotlin/app/mobile/api/models/ProjectCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ProjectGetByKey200Response.kt
 src/main/kotlin/app/mobile/api/models/ProjectList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/RateLimitedResponse.kt
 src/main/kotlin/app/mobile/api/models/TaskCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInner.kt
+src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerAssignee.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerSourceMessage.kt
 src/main/kotlin/app/mobile/api/models/TaskListEvents200Response.kt
 src/main/kotlin/app/mobile/api/models/TaskListEvents200ResponseEventsInner.kt
-src/main/kotlin/app/mobile/api/models/TaskListEvents200ResponseEventsInnerActor.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/UsersUpdateMeRequest.kt

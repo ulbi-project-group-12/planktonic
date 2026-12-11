@@ -5,8 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type TaskUpdate400Code = (typeof TaskUpdate400Code)[keyof typeof TaskUpdate400Code];
+export type ChannelMarkRead400Code =
+  (typeof ChannelMarkRead400Code)[keyof typeof ChannelMarkRead400Code];
 
-export const TaskUpdate400Code = {
+export const ChannelMarkRead400Code = {
   validationfailed: 'validation.failed',
 } as const;

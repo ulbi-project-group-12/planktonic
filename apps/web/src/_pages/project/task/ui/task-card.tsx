@@ -3,21 +3,26 @@
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
-import { TaskStatusChip } from '@/entities/task';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskStatusField } from './task-status-field';
+import { TaskTextField } from './task-text-field';
+import { TaskAssigneeField } from './task-assignee-field';
+import { TaskPlanningFields } from './task-planning-fields';
 
 interface TaskCardProps {
   task: TaskResponse;
   workspaceSlug: string;
+  projectKey: string;
 }
 
 /**
- * Task card widget (UL-276), read-only: key, title, description, author, status and creation
- * date. Editing, the checklist, history, files and the branch arrive with their own slices
- * (UL-277+) and take the empty slots of this layout.
+ * Task card widget (UL-276): key, title, description, author, status and creation date. The
+ * title and description are edited in place (UL-277) through the shared field mutation; the
+ * other fields, the checklist, history, files and the branch arrive with their own slices
+ * (UL-278+) and take the empty slots of this layout.
  */
-export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
+export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
   const t = useTranslations('task');
   const format = useFormatter();
 
@@ -27,21 +32,21 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
         <Typography size="caption" color="text-secondary" className="font-mono">
           {task.key}
         </Typography>
-        {/* The title is free text: a long word must wrap, not widen the page. */}
-        <Typography as="h1" size="h3" className="wrap-anywhere">
-          {task.title}
-        </Typography>
+        <TaskTextField
+          field="title"
+          task={task}
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+        >
+          {/* The title is free text: a long word must wrap, not widen the page. */}
+          <Typography as="h1" size="h3" className="wrap-anywhere">
+            {task.title}
+          </Typography>
+        </TaskTextField>
       </header>
 
       <div className="flex flex-wrap gap-x-8 gap-y-3">
-        <div className="flex flex-col items-center gap-1 text-center">
-          <Typography size="caption" color="text-secondary">
-            {t('view.status')}
-          </Typography>
-          <div>
-            <TaskStatusChip status={task.status} />
-          </div>
-        </div>
+        <TaskStatusField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
         <div className="flex flex-col items-center gap-1 text-center">
           <Typography size="caption" color="text-secondary">
             {t('view.author')}
@@ -56,7 +61,10 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
           </Typography>
           <Typography as="p">{format.dateTime(new Date(task.createdAt), 'dateTime')}</Typography>
         </div>
+        <TaskPlanningFields task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
       </div>
+
+      <TaskAssigneeField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
 
       {task.sourceMessage ? (
         <section aria-label={t('source.title')}>
@@ -98,13 +106,20 @@ export function TaskCard({ task, workspaceSlug }: TaskCardProps) {
         <Typography as="h2" size="h5" className="pb-2">
           {t('view.description')}
         </Typography>
-        <Typography
-          as="p"
-          color={task.description ? undefined : 'text-secondary'}
-          className="wrap-anywhere whitespace-pre-wrap"
+        <TaskTextField
+          field="description"
+          task={task}
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
         >
-          {task.description || t('view.noDescription')}
-        </Typography>
+          <Typography
+            as="p"
+            color={task.description ? undefined : 'text-secondary'}
+            className="wrap-anywhere whitespace-pre-wrap"
+          >
+            {task.description || t('view.noDescription')}
+          </Typography>
+        </TaskTextField>
       </section>
     </article>
   );

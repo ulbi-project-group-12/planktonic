@@ -8,6 +8,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import * as Sentry from '@sentry/nestjs';
 import { Logger as PinoAppLogger } from 'nestjs-pino';
+import { startWorkerMetrics } from './core/metrics/worker-metrics.setup.js';
 import { WorkerModule } from './worker.module.js';
 
 async function bootstrap(): Promise<void> {
@@ -25,6 +26,8 @@ async function bootstrap(): Promise<void> {
     app.enableShutdownHooks();
     // Runs onModuleInit, where @nestjs/bullmq starts a BullMQ Worker per processor.
     await app.init();
+    // Prometheus: bullmq_queue_jobs and the Node.js defaults (UL-258), when metrics are on.
+    await startWorkerMetrics(app);
     Logger.log('Worker started', 'Bootstrap');
   } catch (error) {
     try {

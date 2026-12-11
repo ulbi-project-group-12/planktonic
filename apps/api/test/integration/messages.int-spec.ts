@@ -18,14 +18,14 @@ import {
   postMessage,
   deleteMessage,
 } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
 const PARALLEL_SENDS = 20;
 const N = String(PARALLEL_SENDS);
 const PARALLEL_RETRIES = 10;
 
 // One app is enough here; no realtime adapter, as before the stand.
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({ instances: ['test-api-1'], realtime: false, rateLimits: NO_RATE_LIMITS });
 function newChannel(): Promise<string> {
   return createChannel(stand.prisma);
 }
@@ -1032,5 +1032,78 @@ describe('channel managers delete other members’ messages (UL-478)', () => {
     expect(await denied.json()).toMatchObject({ code: 'message.delete_forbidden' });
     const row = await stand.prisma.message.findUniqueOrThrow({ where: { id: theirs.id } });
     expect(row.deletedAt).toBeNull();
+  });
+});
+
+describe('a window around a seq (UL-233)', () => {
+  async function channelWith(count: number): Promise<string> {
+    const channelId = await newChannel();
+    for (let index = 1; index <= count; index += 1) {
+      expect((await post(channelId, `m${String(index)}`)).status).toBe(201);
+    }
+    return channelId;
+  }
+
+  async function around(channelId: string, query: Record<string, string>) {
+    const response = await getMessages(stand.apps[0]!, channelId, query);
+    expect(response.status).toBe(200);
+    return GetMessagesResponse.parse(await response.json());
+  }
+
+  it('returns the older half and the rest from the seq on, with a flag for each side', async () => {
+    const channelId = await channelWith(20);
+
+    const page = await around(channelId, { aroundSeq: '10', limit: '6' });
+
+    expect(page.messages.map((message) => message.seq)).toEqual(['7', '8', '9', '10', '11', '12']);
+    expect(page.hasMore).toBe(true);
+    expect(page.hasMoreAfter).toBe(true);
+  });
+
+  it('near the start and at the tail it says there is nothing more on that side', async () => {
+    const channelId = await channelWith(5);
+
+    // limit 8 splits 4 older + 4 from the target on: one older exists, and 2–5 fit the newer half.
+    const start = await around(channelId, { aroundSeq: '2', limit: '8' });
+    expect(start.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4', '5']);
+    expect(start).toMatchObject({ hasMore: false, hasMoreAfter: false });
+
+    // A seq past the end (a read pointer ahead of a just-deleted tail) gives the tail.
+    const past = await around(channelId, { aroundSeq: '99', limit: '4' });
+    expect(past.messages.map((message) => message.seq)).toEqual(['4', '5']);
+    expect(past).toMatchObject({ hasMore: true, hasMoreAfter: false });
+  });
+
+  it('pages continue from the window both ways with beforeSeq and afterSeq', async () => {
+    const channelId = await channelWith(12);
+    const window = await around(channelId, { aroundSeq: '6', limit: '4' });
+    expect(window.messages.map((message) => message.seq)).toEqual(['4', '5', '6', '7']);
+
+    const older = await around(channelId, { beforeSeq: '4', limit: '4' });
+    const newer = await around(channelId, { afterSeq: '7', limit: '4' });
+
+    expect(older.messages.map((message) => message.seq)).toEqual(['1', '2', '3']);
+    expect(newer.messages.map((message) => message.seq)).toEqual(['8', '9', '10', '11']);
+    expect(newer.hasMore).toBe(true);
+  });
+
+  it('does not send hasMoreAfter for the other cursors', async () => {
+    const channelId = await channelWith(2);
+
+    expect(await around(channelId, {})).not.toHaveProperty('hasMoreAfter');
+  });
+
+  it('rejects aroundSeq with another cursor and a zero aroundSeq', async () => {
+    const channelId = await channelWith(1);
+
+    for (const query of [{ aroundSeq: '1', afterSeq: '0' }, { aroundSeq: '0' }]) {
+      const response = await getMessages(stand.apps[0]!, channelId, query);
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('a channel the caller cannot read is 404, around a seq too', async () => {
+    const response = await getMessages(stand.apps[0]!, randomUUID(), { aroundSeq: '1' });
+    expect(response.status).toBe(404);
   });
 });
