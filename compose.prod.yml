@@ -171,6 +171,11 @@ services:
       # Production needs APP_PUBLIC_URL set for the flow to start (validated at boot).
       GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
       GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      # GitHub sign-in from the native apps (UL-495): the app's redirect (custom scheme or
+      # universal link). A custom scheme needs its own OAuth App pair in the NATIVE_ variables.
+      GITHUB_OAUTH_NATIVE_REDIRECT_URI: ${GITHUB_OAUTH_NATIVE_REDIRECT_URI:-}
+      GITHUB_OAUTH_NATIVE_CLIENT_ID: ${GITHUB_OAUTH_NATIVE_CLIENT_ID:-}
+      GITHUB_OAUTH_NATIVE_CLIENT_SECRET: ${GITHUB_OAUTH_NATIVE_CLIENT_SECRET:-}
       # Errors to GlitchTip (UL-176, apps/api/README.md "Errors"). The stack .env holds one DSN
       # per GlitchTip project; the api's is SENTRY_API_DSN (web: SENTRY_WEB_DSN, UL-177). Empty:
       # nothing is reported. Events leave over the `edge` bridge to https://errors.<domain>; `data`

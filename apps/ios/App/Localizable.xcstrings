@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "(edited)": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(изменено)"
+          }
+        }
+      }
+    },
     "A new letter is on its way.": {
       "localizations": {
         "ru": {
@@ -37,6 +47,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Уже есть аккаунт? Войти"
+          }
+        }
+      }
+    },
+    "An account with this email already exists, but the address isn’t confirmed. Sign in with an email link — that confirms it — and use GitHub afterwards.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт с такой почтой уже есть, но адрес не подтверждён. Сначала войдите по ссылке из письма — это подтвердит адрес — а затем используйте GitHub."
           }
         }
       }
@@ -121,6 +141,16 @@
         }
       }
     },
+    "Choose a channel": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите канал"
+          }
+        }
+      }
+    },
     "Close": {
       "localizations": {
         "ru": {
@@ -167,6 +197,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подтвердите email"
+          }
+        }
+      }
+    },
+    "Continue with GitHub": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти через GitHub"
           }
         }
       }
@@ -221,6 +261,16 @@
         }
       }
     },
+    "Delete": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить"
+          }
+        }
+      }
+    },
     "Development": {
       "localizations": {
         "ru": {
@@ -237,16 +287,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Личные сообщения"
-          }
-        }
-      }
-    },
-    "Direct messages are coming soon.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Личные сообщения скоро появятся."
           }
         }
       }
@@ -307,6 +347,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Окружение"
+          }
+        }
+      }
+    },
+    "GitHub didn’t answer or refused the sign-in. Try again in a moment.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub не ответил или отклонил вход. Попробуйте ещё раз через минуту."
+          }
+        }
+      }
+    },
+    "GitHub didn’t provide a verified email address that can receive mail. Make one of your verified addresses visible or add one in the GitHub settings, then try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub не предоставил подтверждённый адрес, на который можно получать письма. Сделайте один из подтверждённых адресов видимым или добавьте его в настройках GitHub, затем попробуйте снова."
+          }
+        }
+      }
+    },
+    "GitHub sign-in was cancelled.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход через GitHub был отменён."
           }
         }
       }
@@ -381,12 +451,63 @@
         }
       }
     },
+    "Load earlier messages": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузить более ранние сообщения"
+          }
+        }
+      }
+    },
     "Lowercase Latin letters, digits and hyphens, up to 40 characters.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Строчные латинские буквы, цифры и дефисы, до 40 символов."
+          }
+        }
+      }
+    },
+    "Member": {
+      "comment": "The author of a message whose name is not known",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Участник"
+          }
+        }
+      }
+    },
+    "Message": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщение"
+          }
+        }
+      }
+    },
+    "Message deleted": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщение удалено"
+          }
+        }
+      }
+    },
+    "Message deleted by a moderator": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщение удалено модератором"
           }
         }
       }
@@ -431,6 +552,16 @@
         }
       }
     },
+    "No channels yet.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каналов пока нет."
+          }
+        }
+      }
+    },
     "No connection. Check the network and try again.": {
       "localizations": {
         "ru": {
@@ -441,12 +572,42 @@
         }
       }
     },
+    "No messages yet": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщений пока нет"
+          }
+        }
+      }
+    },
     "Not now": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Не сейчас"
+          }
+        }
+      }
+    },
+    "Not sent": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не отправлено"
+          }
+        }
+      }
+    },
+    "Only you are left": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остались только вы"
           }
         }
       }
@@ -481,26 +642,6 @@
         }
       }
     },
-    "Projects": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проекты"
-          }
-        }
-      }
-    },
-    "Projects are coming soon.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проекты скоро появятся."
-          }
-        }
-      }
-    },
     "Register": {
       "localizations": {
         "ru": {
@@ -517,6 +658,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Повторите пароль"
+          }
+        }
+      }
+    },
+    "Retry": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить"
           }
         }
       }
@@ -551,6 +702,16 @@
         }
       }
     },
+    "Send": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить"
+          }
+        }
+      }
+    },
     "Send the letter": {
       "localizations": {
         "ru": {
@@ -567,6 +728,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отправить письмо ещё раз"
+          }
+        }
+      }
+    },
+    "Sending": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправляется"
           }
         }
       }
@@ -631,6 +802,16 @@
         }
       }
     },
+    "Signing in with GitHub isn’t available on this server right now.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход через GitHub сейчас недоступен на этом сервере."
+          }
+        }
+      }
+    },
     "Signing in…": {
       "localizations": {
         "ru": {
@@ -691,12 +872,12 @@
         }
       }
     },
-    "The channel feed is coming soon.": {
+    "The email addresses of this GitHub account belong to more than one account here, so we can’t tell which one to sign in to. Sign in another way and link GitHub in the settings.": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Лента канала скоро появится."
+            "value": "Адреса этого аккаунта GitHub принадлежат нескольким аккаунтам здесь, поэтому непонятно, в какой из них войти. Войдите другим способом и привяжите GitHub в настройках."
           }
         }
       }
@@ -731,6 +912,16 @@
         }
       }
     },
+    "The sign-in was interrupted or has expired. Start it again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход был прерван или истёк. Начните его заново."
+          }
+        }
+      }
+    },
     "The update will be available in the App Store soon.": {
       "localizations": {
         "ru": {
@@ -747,6 +938,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Тема"
+          }
+        }
+      }
+    },
+    "This GitHub account is already linked to another user.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт GitHub уже привязан к другому пользователю."
+          }
+        }
+      }
+    },
+    "This GitHub account was unlinked. Link it again explicitly in the settings if you want to use it.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт GitHub был отвязан. Если хотите использовать его, привяжите заново в настройках."
+          }
+        }
+      }
+    },
+    "This account is deactivated.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот аккаунт деактивирован."
           }
         }
       }
@@ -777,6 +998,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сборка не настроена"
+          }
+        }
+      }
+    },
+    "This channel is not available to you.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот канал вам недоступен."
           }
         }
       }
@@ -1091,6 +1322,16 @@
         }
       }
     },
+    "You": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы"
+          }
+        }
+      }
+    },
     "You are not in any workspace yet.": {
       "localizations": {
         "ru": {
@@ -1127,6 +1368,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Вы станете администратором."
+          }
+        }
+      }
+    },
+    "Your GitHub account’s primary email isn’t verified. Verify it in the GitHub settings, then try again.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Основная почта вашего GitHub-аккаунта не подтверждена. Подтвердите её в настройках GitHub и попробуйте снова."
           }
         }
       }
