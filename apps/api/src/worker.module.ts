@@ -10,6 +10,7 @@ import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
 import { OutboxRelayService } from './core/outbox/outbox-relay.service.js';
 import { OutboxModule } from './core/outbox/outbox.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { WorkerRealtimeModule } from './core/realtime/worker-realtime.module.js';
 import { QueueMetrics } from './core/queue/queue-metrics.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
@@ -42,6 +43,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // System settings (UL-545): jobs read the snapshot; maintenance mode pauses every worker.
     SettingsModule,
     DiscoveryModule,
+    WorkerRealtimeModule,
     QueueModule.forRoot('worker'),
     // Every queue: QueueMetrics counts each one (UL-258), and the outbox relay writes to its
     // targets (UL-256), processed here or not.

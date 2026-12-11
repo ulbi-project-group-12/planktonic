@@ -229,6 +229,10 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   tabs refetch the channel and the workspace's channel lists: a rename, a new description and the
   archive (which disables the composer) show without a reload. Nothing is sent for a refused or
   failed patch;
+- a committed pin or unpin (`PinsService`, UL-249) sends `pin:added { pin }` or
+  `pin:removed { channelId, messageId }` through `publishToChannel`, so every reader's open tabs
+  update the pinned marks and the "Pinned" panel. A repeated pin or an unpin of a message that is
+  not pinned sends nothing; a deleted message loses its pin with `message:deleted` alone;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -478,6 +482,16 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
+
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
 and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the
@@ -684,21 +698,23 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script             | What it does                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `dev`              | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`       | the worker in watch mode, built into `dist-worker/`             |
-| `build`            | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`            | `node dist/main.js`                                             |
-| `start:worker`     | `node dist/worker.js`                                           |
-| `generate`         | `prisma generate`                                               |
-| `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `typecheck`        | `tsc --noEmit`                                                  |
-| `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`             | `vitest run`                                                    |
-| `test:integration` | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                 | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `dev`                  | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`           | the worker in watch mode, built into `dist-worker/`             |
+| `build`                | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                | `node dist/main.js`                                             |
+| `start:worker`         | `node dist/worker.js`                                           |
+| `generate`             | `prisma generate`                                               |
+| `db:migrate`           | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`       | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`              | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `db:seed:long-history` | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:load`         | the same channel with 10 000 messages and 50 users (UL-425)     |
+| `typecheck`            | `tsc --noEmit`                                                  |
+| `lint`                 | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                 | `vitest run`                                                    |
+| `test:integration`     | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.

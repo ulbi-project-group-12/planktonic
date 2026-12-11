@@ -1,9 +1,10 @@
 import { Logger, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createClient } from 'redis';
+import { createClient, type RedisClientType } from 'redis';
 import type { Env } from '../config/env.js';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import { RedisStreamsAdapter } from './redis-streams.adapter.js';
+import { RealtimeRelaySubscriber } from './realtime-relay.subscriber.js';
 import { RedisConnectionLifecycle } from './redis-connection.lifecycle.js';
 
 const REDIS_STARTUP_TIMEOUT_MS = 10_000;
@@ -36,14 +37,14 @@ export async function configureRealtime(app: INestApplication): Promise<void> {
 
   let startupTimer: NodeJS.Timeout | undefined;
   try {
-    await Promise.race([
-      redisClient.connect(),
-      new Promise<never>((_, reject) => {
-        startupTimer = setTimeout(() => {
-          reject(new Error('Redis startup connection timed out'));
-        }, REDIS_STARTUP_TIMEOUT_MS);
-      }),
-    ]);
+    // One deadline for every startup step that waits on Redis: the connect here and the relay
+    // subscription below.
+    const deadline = new Promise<never>((_, reject) => {
+      startupTimer = setTimeout(() => {
+        reject(new Error('Redis startup connection timed out'));
+      }, REDIS_STARTUP_TIMEOUT_MS);
+    });
+    await Promise.race([redisClient.connect(), deadline]);
 
     // The adapter duplicates the client for its read and sub connections; route every copy
     // through the lifecycle so shutdown bounds them as well. The copies keep the offline queue:
@@ -63,6 +64,11 @@ export async function configureRealtime(app: INestApplication): Promise<void> {
     lifecycle.register(redisClient);
 
     logger.log('Redis Streams adapter configured');
+
+    // Events the worker publishes (UL-259): a subscriber connection of its own (a subscribed
+    // client can do nothing else), duplicated through the wrapper above so shutdown bounds it.
+    const subscriber = app.get(RealtimeRelaySubscriber, { strict: false });
+    await Promise.race([subscriber.start(redisClient.duplicate() as RedisClientType), deadline]);
   } catch (error) {
     if (redisClient.isOpen) {
       redisClient.destroy();
