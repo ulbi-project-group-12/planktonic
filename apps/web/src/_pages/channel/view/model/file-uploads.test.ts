@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { FILE_MAX_SIZE_BYTES, type FileResponse, type UploadUrlResponse } from '@app/contracts';
 import {
   FileTooLargeError,
+  FileTypeNotAllowedError,
+  fileTypeOf,
   StorageUploadError,
   type UploadTransport,
   uploadErrorCode,
@@ -63,12 +65,28 @@ describe('uploadFile', () => {
     expect(calls.complete).toHaveBeenCalledWith(FILE_ID);
   });
 
-  it('sends an unknown type as application/octet-stream', async () => {
+  it('guesses a text type from the extension when the browser sends none', async () => {
     const calls = transport();
-    await uploadFile(CHANNEL, fileOf('blob', 5, ''), calls);
+    await uploadFile(CHANNEL, fileOf('README.md', 5, ''), calls);
     expect(calls.createUploadUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ mime: 'application/octet-stream' }),
+      expect.objectContaining({ mime: 'text/markdown' }),
     );
+  });
+
+  it('reads a Windows .csv as text/csv', () => {
+    expect(fileTypeOf(fileOf('table.csv', 5, 'application/vnd.ms-excel'))).toBe('text/csv');
+  });
+
+  it.each([
+    ['blob', ''],
+    ['logo.svg', 'image/svg+xml'],
+    ['setup.exe', 'application/x-msdownload'],
+  ])('refuses %s (%s) before any request', async (name, type) => {
+    const calls = transport();
+    await expect(uploadFile(CHANNEL, fileOf(name, 5, type), calls)).rejects.toBeInstanceOf(
+      FileTypeNotAllowedError,
+    );
+    expect(calls.createUploadUrl).not.toHaveBeenCalled();
   });
 
   it('refuses a file over 25 MB before any request', async () => {
