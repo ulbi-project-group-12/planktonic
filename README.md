@@ -1,13 +1,14 @@
 # planktonic
 
 Welcome to planktonic, a Slack-like work messenger for development teams, built by
-ulbi-project-group-12. Status: Phase 1.1, app skeletons (a Next.js web app, a NestJS api and the
-dev services in Docker) on top of the Phase 1 foundation (monorepo, CI, release pipeline).
+ulbi-project-group-12. The repository holds a Next.js web app, a NestJS api with its background-job
+worker, the dev services in Docker, and the CI and release pipeline. It is in active development.
 
 ## Prerequisites
 
 - **Node 26.13.0**, the version in `.nvmrc` (`nvm use` or `fnm use`). This is a documented exception
-  to the 14-day rule (D-29): it is the only Node 26 LTS release and comes from nodejs.org, not npm.
+  to the 14-day rule (D-29): it comes from nodejs.org, not npm. `engines` accepts any later Node 26
+  (`>=26.13.0 <27`), so a newer 26.x also installs; CI and the images use 26.13.0.
 - **pnpm 12.15.0**. Node 26 does not bundle corepack, so install it with npm:
 
   ```sh
@@ -41,8 +42,12 @@ pnpm db:seed
 pnpm dev
 ```
 
-- `pnpm services:up` starts Postgres, Redis and SeaweedFS (S3) in the background. It returns once
-  all three are healthy and the one-shot `s3-init` job has created the dev bucket.
+- `cp .env.example .env` gives working local values; nothing needs editing for a first run.
+  Another checkout of this repository already running its dev stack? Read
+  [Local services](#local-services) first: both would share one stack and one database.
+- `pnpm services:up` starts Postgres, Redis, SeaweedFS (S3) and Mailpit in the background. It
+  returns once Postgres, Redis and SeaweedFS are healthy and the one-shot `s3-init` job has created
+  the dev bucket (Mailpit is not waited for).
 - `pnpm db:migrate` applies the committed database migrations.
 - `pnpm db:seed` upserts the development fixtures: two users, workspace `dev`, project `DEV` and
   the test channel.
@@ -51,9 +56,12 @@ pnpm dev
 
 Then open:
 
-- the web app: http://localhost:3000
+- the web app: http://localhost:3000, and sign in as `owner@users.invalid` with password
+  `owner-dev-password` (see [Development seed data](#development-seed-data))
 - the api health check: http://localhost:3001/api/health (and http://localhost:3001/api/health/ready
   for the database check)
+- the Mailpit inbox, where every letter the api sends in development lands:
+  http://127.0.0.1:58025 ([docs/mail.md](docs/mail.md))
 
 To stop, press `Ctrl+C` in the `pnpm dev` terminal, then run `pnpm services:down`. The data stays
 in Docker volumes; `pnpm services:reset` deletes it (database, Redis and bucket).
@@ -86,7 +94,8 @@ production.
 
 ## Local services
 
-`compose.yaml` (dev only; the production compose arrives in Phase 4) runs these services. The
+`compose.yaml` (dev only; the production stack is `compose.prod.yml`, see
+[Production compose](#production-compose-ul-162)) runs these services. The
 compose project is named `app` (`name:` in `compose.yaml`; containers are `app-api-1`, `app-api-2`, …), and every port binds to
 `127.0.0.1` only. A second checkout or git worktree that runs its own stack must set a different
 `COMPOSE_PROJECT_NAME` in its `.env` (and other ports), or both share one stack and one database.
@@ -103,6 +112,7 @@ folder (usually `planktonic`), so your old database and bucket live in volumes l
 | `postgres`  | `pgvector/pgvector:0.8.6-pg18`   | `55432` (`POSTGRES_PORT`) | Postgres 18 with the `vector` extension (init SQL)                                |
 | `redis`     | `redis:8.10.2`                   | `56379` (`REDIS_PORT`)    | Redis 8, append-only; Socket.IO Streams adapter                                   |
 | `seaweedfs` | `chrislusf/seaweedfs:4.51`       | `58333` (`S3_PORT`)       | S3-compatible object storage (`server -s3`)                                       |
+| `mailpit`   | `axllent/mailpit:v1.33.1`        | `51025`, `58025`          | Catches dev mail: SMTP on `MAILPIT_SMTP_PORT`, web inbox on `MAILPIT_UI_PORT`     |
 | `s3-init`   | `chrislusf/seaweedfs:4.51`       | none                      | One-shot job: creates the dev bucket, safe to re-run                              |
 | `api`       | Built from `apps/api/Dockerfile` | none                      | Profile `realtime`: two NestJS replicas, internal port `3001`                     |
 | `worker`    | Built from `apps/api/Dockerfile` | none                      | Profile `realtime`: the BullMQ worker, `node dist/worker.js` (UL-254)             |
@@ -113,8 +123,8 @@ Why SeaweedFS and not Garage (D-09): SeaweedFS is Apache-2.0 and runs the whole 
 single container, and it is the first option in the stack research. MinIO CE no longer ships
 images.
 
-`pnpm services:up` returns when `s3-init` exits 0, which happens only after the other three are
-healthy (plain `docker compose up --wait` fails on a one-shot job). `pnpm services:down` stops the
+`pnpm services:up` returns when `s3-init` exits 0, which happens only after Postgres, Redis and
+SeaweedFS are healthy (plain `docker compose up --wait` fails on a one-shot job). `pnpm services:down` stops the
 whole stack, the `realtime` replicas included (`--profile "*"`), and keeps the data;
 `pnpm services:reset` also deletes the volumes (database, Redis and the
 bucket), so run `pnpm db:migrate` again afterwards.
@@ -202,6 +212,10 @@ pnpm --filter @app/e2e exec playwright install chromium   # once per machine
 pnpm e2e
 ```
 
+`pnpm e2e:multi` runs the multi-instance tests (UL-197): two users in two browsers, each bound
+to a different api replica behind Traefik, on a realtime compose stand of its own;
+`pnpm e2e:multi down` removes that stand.
+
 The harness never deletes the development database or volumes. Test users are generated with
 unique emails, so repeat runs are expected to pass. Rules for writing browser tests (accessible
 locators, no timer sleeps, per-test data, saved login state) and debugging instructions are in
@@ -209,11 +223,20 @@ locators, no timer sleeps, per-test data, saved login state) and debugging instr
 
 ## Environment variables
 
-`cp .env.example .env` gives you working local values; compose, the api and the Prisma CLI read
-the root `.env` (the api and the Prisma CLI only in development, never under `NODE_ENV` `test` or
-`production`). `.env` is git-ignored. Every value below is an obviously-dev default: real secrets
-never go into `.env.example` or the repository, and CI/CD reads them from GitHub secrets. Compose
-uses the same values as its defaults, so the services also start without a `.env`.
+`cp .env.example .env` gives you working local values; compose, the api, the worker and the Prisma
+CLI read the root `.env` (the api, the worker and the Prisma CLI only in development, never under
+`NODE_ENV` `test` or `production`; a variable exported in the shell wins over the file). `.env` is
+git-ignored. Every value below is an obviously-dev default: real secrets never go into
+`.env.example` or the repository, and CI/CD reads them from GitHub secrets. Compose uses the same
+values as its defaults, so the services also start without a `.env`.
+
+**The web app does not read the root `.env`.** Next.js loads env files from `apps/web` only, and
+none is committed there. The web variables below reach `pnpm dev` only when exported in the shell,
+for example `NEXT_PUBLIC_API_MOCKING=true pnpm dev --filter=@app/web`.
+
+The api's variables are validated by the zod schema in `apps/api/src/core/config/env.ts` at startup
+(the worker uses the same schema); an invalid value stops the api with a message that names the
+variable, never its value. An empty value (`NAME=`) counts as unset and means the default.
 
 The Docker API receives `API_HOST=0.0.0.0`, `API_METRICS_ENABLED=true`,
 `API_METRICS_HOST=0.0.0.0`, `API_PORT=3001` and a
@@ -221,45 +244,91 @@ The Docker API receives `API_HOST=0.0.0.0`, `API_METRICS_ENABLED=true`,
 `postgres:5432`. It does not use the host's `DATABASE_URL` or `API_PORT` from `.env`. Host
 development and Prisma CLI commands use the loopback connection below.
 
-| Variable                     | Purpose                                                                                            | Local example value                                     | Read by                                    |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------ |
-| `NODE_ENV`                   | Node environment (`development`, `test` or `production`)                                           | empty (each tool's default)                             | `@app/api` env schema                      |
-| `APP_VERSION`                | Version string of a release image                                                                  | empty                                                   | release images (build-arg)                 |
-| `PRODUCT_NAME`               | Unread by the apps; they bake in `packages/config/product.ts` instead                              | empty                                                   | release images (env, no reader)            |
-| `PRODUCT_SLUG`               | Slug override (URLs, image names)                                                                  | empty                                                   | reserved (no local reader yet)             |
-| `API_PORT`                   | Port the api listens on                                                                            | `3001`                                                  | `@app/api`                                 |
-| `API_HOST`                   | Interface the api binds to (the api image sets `0.0.0.0`)                                          | empty (`127.0.0.1`, loopback only)                      | `@app/api`                                 |
-| `API_METRICS_ENABLED`        | Start the separate Prometheus metrics listener (`true`/`false`)                                    | empty (`false`: no second listener)                     | `@app/api`; the api image sets `true`      |
-| `API_METRICS_PORT`           | Port of the metrics listener when it is on                                                         | `9464`                                                  | `@app/api`                                 |
-| `API_METRICS_HOST`           | Metrics interface to bind (the api image sets `0.0.0.0`)                                           | empty (`127.0.0.1`, loopback only)                      | `@app/api`                                 |
-| `API_LOG_LEVEL`              | Level of the api's JSON log (`fatal` … `trace`, `silent`)                                          | empty (`info`; `silent` under `NODE_ENV=test`)          | `@app/api`                                 |
-| `API_BEHIND_TRAEFIK`         | Trust one reverse proxy's `X-Forwarded-For` for the login limit                                    | empty (`false`)                                         | `@app/api`; compose sets `true`            |
-| `TRAEFIK_PORT`               | Host HTTP port for Traefik                                                                         | `58080`                                                 | compose `traefik`                          |
-| `POSTGRES_DB`                | Database created on the first start                                                                | `app`                                                   | compose `postgres`                         |
-| `POSTGRES_USER`              | Database owner role created on the first start                                                     | `app`                                                   | compose `postgres`                         |
-| `POSTGRES_PASSWORD`          | Dev-only password for `POSTGRES_USER`                                                              | `app_dev_password`                                      | compose `postgres`                         |
-| `POSTGRES_PORT`              | Host port for Postgres                                                                             | `55432`                                                 | compose `postgres`                         |
-| `DATABASE_URL`               | Connection string; must match the four values above                                                | `postgresql://app:app_dev_password@127.0.0.1:55432/app` | `@app/api`, Prisma CLI                     |
-| `REDIS_PORT`                 | Host port for Redis                                                                                | `56379`                                                 | compose `redis`                            |
-| `REDIS_URL`                  | Redis connection; must match `REDIS_PORT`                                                          | `redis://127.0.0.1:56379`                               | required by API realtime and the worker    |
-| `JWT_ACCESS_SECRET`          | Dev-only access-token signing secret, 32+ chars (`503` if unset)                                   | `dev-only-access-token-secret-not-for-production`       | `@app/api`                                 |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | Dev-only 2FA master key, base64 of 32 bytes; real ones: `openssl rand -base64 32` (`503` if unset) | `ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=`          | `@app/api`                                 |
-| `REALTIME_DEBUG`             | Diagnostic room and `POST /api/debug/realtime/ping` (`true`/`false`)                               | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
-| `QUEUE_DEBUG`                | `POST /api/debug/queue/ping` enqueues a job the worker logs (`true`/`false`)                       | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
-| `MOBILE_MIN_VERSION_IOS`     | Lowest iOS app version served (`1.4.0`); an older app gets `426`                                   | empty (`0.0.0`, no minimum)                             | `@app/api`                                 |
-| `MOBILE_MIN_VERSION_ANDROID` | Lowest Android app version served; an older app gets `426`                                         | empty (`0.0.0`, no minimum)                             | `@app/api`                                 |
-| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the `426`                                                      | empty (none)                                            | `@app/api`                                 |
-| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the `426`                                                    | empty (none)                                            | `@app/api`                                 |
-| `S3_PORT`                    | Host port for the S3 gateway                                                                       | `58333`                                                 | compose `seaweedfs`                        |
-| `S3_ENDPOINT`                | S3 endpoint; must match `S3_PORT`                                                                  | `http://127.0.0.1:58333`                                | reserved for Phase 7 (files)               |
-| `S3_REGION`                  | S3 region (SeaweedFS accepts any)                                                                  | `us-east-1`                                             | reserved for Phase 7 (files)               |
-| `S3_BUCKET`                  | Dev bucket                                                                                         | `app-dev`                                               | compose `s3-init`; Phase 7 api             |
-| `S3_ACCESS_KEY_ID`           | Dev-only S3 access key (the gateway's admin identity)                                              | `dev-access-key`                                        | compose `seaweedfs`; Phase 7 api           |
-| `S3_SECRET_ACCESS_KEY`       | Dev-only S3 secret key paired with `S3_ACCESS_KEY_ID`                                              | `dev-secret-key`                                        | compose `seaweedfs`; Phase 7 api           |
-| `S3_FORCE_PATH_STYLE`        | Path-style S3 URLs (bucket in the path), needed by SeaweedFS                                       | `true`                                                  | reserved for Phase 7 (files)               |
+The servers use other files: `.env.prod.example` lists the variables of `compose.prod.yml`, and
+[docs/prod-compose.md](docs/prod-compose.md) explains them. They are not repeated here.
 
-Use `127.0.0.1`, not `localhost`, in `DATABASE_URL`, `REDIS_URL` and `S3_ENDPOINT`: the services
-bind to IPv4 loopback only.
+### App, api and web
+
+| Variable                     | Purpose                                                                                            | Local example value                                | Read by                                      |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------- |
+| `NODE_ENV`                   | Node environment (`development`, `test` or `production`)                                           | empty (each tool's default)                        | `@app/api` env schema, the seed scripts      |
+| `APP_VERSION`                | Version string of a release image; the Sentry release                                              | empty                                              | release images (build-arg); Sentry in both   |
+| `PRODUCT_NAME`               | The name in letters; the UI bakes in `packages/config/product.ts` instead                          | empty (the image's product-name file)              | `@app/api` mail (production); release images |
+| `PRODUCT_SLUG`               | Slug override (URLs, image names)                                                                  | empty                                              | reserved (no local reader yet)               |
+| `JWT_ACCESS_SECRET`          | Dev-only access-token signing secret, 32+ chars (`503` if unset)                                   | `dev-only-access-token-secret-not-for-production`  | `@app/api`                                   |
+| `JWT_REFRESH_SECRET`         | Dev-only refresh-token signing secret, 32+ chars; must differ from the access secret               | `dev-only-refresh-token-secret-not-for-production` | `@app/api`                                   |
+| `TWO_FACTOR_ENCRYPTION_KEY`  | Dev-only 2FA master key, base64 of 32 bytes; real ones: `openssl rand -base64 32` (`503` if unset) | `ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=`     | `@app/api`                                   |
+| `ENABLE_PROTOTYPES`          | Serve `/prototype`, `/api-demo` (`true`/`false`)                                                   | empty (on under `next dev`, off in a built app)    | web server (shell env); compose `web`        |
+| `NEXT_PUBLIC_API_MOCKING`    | `true` serves every REST request from MSW mocks in `next dev`                                      | not in `.env.example` (shell only)                 | web ([Mocks](apps/web/README.md#mocks))      |
+| `API_PORT`                   | Port the api listens on; the web dev server proxies `/api` and `/socket.io` to it                  | `3001`                                             | `@app/api`; web `next dev` (shell env)       |
+| `API_HOST`                   | Interface the api binds to (the api image sets `0.0.0.0`)                                          | empty (`127.0.0.1`, loopback only)                 | `@app/api`                                   |
+| `API_BEHIND_TRAEFIK`         | Trust one reverse proxy's `X-Forwarded-For` for the login limit                                    | empty (`false`)                                    | `@app/api`; compose sets `true`              |
+| `API_METRICS_ENABLED`        | Start the separate Prometheus metrics listener (`true`/`false`)                                    | empty (`false`: no second listener)                | `@app/api`; the api image sets `true`        |
+| `API_METRICS_PORT`           | Port of the metrics listener when it is on; must differ from `API_PORT`                            | `9464`                                             | `@app/api`                                   |
+| `API_METRICS_HOST`           | Metrics interface to bind (the api image sets `0.0.0.0`)                                           | empty (`127.0.0.1`, loopback only)                 | `@app/api`                                   |
+| `API_LOG_LEVEL`              | Level of the api's JSON log (`fatal` … `trace`, `silent`)                                          | empty (`info`; `silent` under `NODE_ENV=test`)     | `@app/api`                                   |
+| `SENTRY_DSN`                 | GlitchTip DSN for error reports; empty is off ([Errors](apps/api/README.md#errors))                | empty (off)                                        | `@app/api`; web server (shell env)           |
+| `SENTRY_ENVIRONMENT`         | Environment the error events are filed under                                                       | empty (api: `NODE_ENV`; web: `production`)         | `@app/api`; web server (shell env)           |
+| `MOBILE_MIN_VERSION_IOS`     | Lowest iOS app version served (`1.4.0`); an older app gets `426`                                   | empty (`0.0.0`, no minimum)                        | `@app/api`                                   |
+| `MOBILE_MIN_VERSION_ANDROID` | Lowest Android app version served; an older app gets `426`                                         | empty (`0.0.0`, no minimum)                        | `@app/api`                                   |
+| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the `426`                                                      | empty (none)                                       | `@app/api`                                   |
+| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the `426`                                                    | empty (none)                                       | `@app/api`                                   |
+| `GITHUB_OAUTH_CLIENT_ID`     | GitHub OAuth app client id; both or neither; empty disables GitHub sign-in                         | empty (GitHub sign-in off)                         | `@app/api`                                   |
+| `GITHUB_OAUTH_CLIENT_SECRET` | GitHub OAuth app secret; only in your own `.env`, never in the repository                          | empty                                              | `@app/api`                                   |
+
+To try GitHub sign-in locally, create a personal OAuth app whose callback is
+`http://localhost:3000/api/auth/github/callback` and put its two values into your `.env`.
+
+### Database, Redis and S3
+
+| Variable               | Purpose                                                      | Local example value                                     | Read by                                    |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------ |
+| `POSTGRES_DB`          | Database created on the first start                          | `app`                                                   | compose `postgres`                         |
+| `POSTGRES_USER`        | Database owner role created on the first start               | `app`                                                   | compose `postgres`                         |
+| `POSTGRES_PASSWORD`    | Dev-only password for `POSTGRES_USER`                        | `app_dev_password`                                      | compose `postgres`                         |
+| `POSTGRES_PORT`        | Host port for Postgres                                       | `55432`                                                 | compose `postgres`                         |
+| `DATABASE_URL`         | Connection string; must match the four values above          | `postgresql://app:app_dev_password@127.0.0.1:55432/app` | `@app/api`, Prisma CLI, the seed scripts   |
+| `REDIS_PORT`           | Host port for Redis                                          | `56379`                                                 | compose `redis`                            |
+| `REDIS_URL`            | Redis connection; must match `REDIS_PORT`                    | `redis://127.0.0.1:56379`                               | `@app/api` (realtime, queues), the worker  |
+| `REALTIME_DEBUG`       | Diagnostic room and `POST /api/debug/realtime/ping`          | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
+| `QUEUE_DEBUG`          | `POST /api/debug/queue/ping` enqueues a job the worker logs  | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
+| `S3_PORT`              | Host port for the S3 gateway                                 | `58333`                                                 | compose `seaweedfs`                        |
+| `S3_ENDPOINT`          | S3 endpoint; must match `S3_PORT`                            | `http://127.0.0.1:58333`                                | no reader yet (files)                      |
+| `S3_REGION`            | S3 region (SeaweedFS accepts any)                            | `us-east-1`                                             | no reader yet (files)                      |
+| `S3_BUCKET`            | Dev bucket                                                   | `app-dev`                                               | compose `s3-init`                          |
+| `S3_ACCESS_KEY_ID`     | Dev-only S3 access key (the gateway's admin identity)        | `dev-access-key`                                        | compose `seaweedfs`                        |
+| `S3_SECRET_ACCESS_KEY` | Dev-only S3 secret key paired with `S3_ACCESS_KEY_ID`        | `dev-secret-key`                                        | compose `seaweedfs`                        |
+| `S3_FORCE_PATH_STYLE`  | Path-style S3 URLs (bucket in the path), needed by SeaweedFS | `true`                                                  | no reader yet (files)                      |
+
+### Mail
+
+The transports and the production rules are in [docs/mail.md](docs/mail.md).
+
+| Variable            | Purpose                                                           | Local example value                  | Read by           |
+| ------------------- | ----------------------------------------------------------------- | ------------------------------------ | ----------------- |
+| `MAILPIT_SMTP_PORT` | Host port of Mailpit's SMTP server                                | `51025`                              | compose `mailpit` |
+| `MAILPIT_UI_PORT`   | Host port of the Mailpit web inbox                                | `58025`                              | compose `mailpit` |
+| `MAIL_TRANSPORT`    | `resend`, `smtp`, `log` or `disabled`                             | empty (`smtp`, as `SMTP_URL` is set) | `@app/api`        |
+| `SMTP_URL`          | SMTP server for `smtp`; must match `MAILPIT_SMTP_PORT`            | `smtp://127.0.0.1:51025`             | `@app/api`        |
+| `MAIL_FROM`         | Sender of every letter                                            | `Dev <noreply@localhost.test>`       | `@app/api`        |
+| `RESEND_API_KEY`    | Resend API key (servers only)                                     | empty                                | `@app/api`        |
+| `APP_PUBLIC_URL`    | Web origin that links in letters and the GitHub callback point to | empty (`http://localhost:3000`)      | `@app/api`        |
+
+### Compose
+
+| Variable               | Purpose                                                                               | Local example value   | Read by           |
+| ---------------------- | ------------------------------------------------------------------------------------- | --------------------- | ----------------- |
+| `TRAEFIK_PORT`         | Host HTTP port for Traefik (profile `realtime`)                                       | `58080`               | compose `traefik` |
+| `COMPOSE_PROJECT_NAME` | Compose project name; set it in a second checkout ([Local services](#local-services)) | commented out (`app`) | compose           |
+
+Tooling reads a few more variables that never go into `.env`: `SEED_MESSAGE_COUNT`
+([Long-history channel](#long-history-channel-ul-188)), `OPENAPI_EXPORT_PATH` and `ORVAL_CHECK_DIR`
+(set by `scripts/check-generated-api.mjs`), `CI`, and the source-map upload settings `SENTRY_AUTH_TOKEN`,
+`SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT` of the web image build
+([apps/web/README.md](apps/web/README.md#error-reporting-sentry-sdk--glitchtip-ul-177)).
+
+Use `127.0.0.1`, not `localhost`, in `DATABASE_URL`, `REDIS_URL`, `SMTP_URL` and `S3_ENDPOINT`: the
+services bind to IPv4 loopback only.
 
 ## Health endpoints
 
@@ -282,17 +351,29 @@ a nonempty `instanceId`, and readiness must return 503 without leaking connectio
 - **A port is already in use** (`port is already allocated` from Docker, or `EADDRINUSE` from
   `pnpm dev`). Find the process with `lsof -i :<port>` (macOS, Linux) or
   `netstat -ano | findstr :<port>` (Windows) and stop it. Or pick other ports in your `.env`:
-  `POSTGRES_PORT`, `REDIS_PORT`, `S3_PORT`, `TRAEFIK_PORT` or `API_PORT` (host API only).
-  When you change `POSTGRES_PORT`, change the port in `DATABASE_URL` too;
-  for `REDIS_PORT` and `S3_PORT`, change `REDIS_URL` and
-  `S3_ENDPOINT`. Then run `pnpm services:down && pnpm services:up`.
+  `POSTGRES_PORT`, `REDIS_PORT`, `S3_PORT`, `MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT`, `TRAEFIK_PORT`
+  or `API_PORT` (host API only). When you change `POSTGRES_PORT`, change the port in
+  `DATABASE_URL` too; for `REDIS_PORT`, `S3_PORT` and `MAILPIT_SMTP_PORT`, change `REDIS_URL`,
+  `S3_ENDPOINT` and `SMTP_URL`. Then run `pnpm services:down && pnpm services:up`.
+- **The web app shows network errors after `API_PORT` changed.** The web dev server proxies `/api`
+  and `/socket.io` to `API_PORT`, but it does not read the root `.env`, so it keeps `3001`. Export
+  the port for both: `API_PORT=3101 pnpm dev`.
+- **Another checkout's stack answers.** Every checkout without its own `COMPOSE_PROJECT_NAME` uses
+  the compose project `app`, so `pnpm services:up` in a second clone or worktree reuses (or fights
+  over the ports of) the first one's containers and database, and `pnpm services:reset` deletes its
+  data. Give the second checkout its own `COMPOSE_PROJECT_NAME` and ports in its `.env`
+  ([Local services](#local-services)).
 - **Docker is not running** (`Cannot connect to the Docker daemon`, or `docker info` fails). Start
   Docker Desktop, or the daemon on Linux (`sudo systemctl start docker`), and run
-  `pnpm services:up` again.
+  `pnpm services:up` again. If `docker ps` itself hangs, the daemon is stuck: restart Docker
+  Desktop (or `sudo systemctl restart docker`).
 - **Wrong Node version.** `pnpm install` stops with `ERR_PNPM_UNSUPPORTED_ENGINE`. Run `nvm use`
   (or `fnm use`; `nvm use 26.13.0` on nvm-windows) and check that `node -v` prints `v26.13.0`.
+- **`Prisma only supports Node.js versions 20.19+, 22.12+, 24.0+`** in the `pnpm install` output.
+  The Prisma preinstall check does not know Node 26 yet; it is a warning, the install succeeds and
+  Prisma works.
 - **`pnpm services:up` hangs or fails.** A service did not become healthy. Look at its log with
-  `docker compose logs postgres` (or `redis`, `seaweedfs`, `s3-init`, `api`, `traefik`) and
+  `docker compose logs postgres` (or `redis`, `seaweedfs`, `mailpit`, `s3-init`, `api`, `traefik`) and
   `docker compose ps`. Resetting stale volumes with `pnpm services:reset` deletes their data.
 - **`/api/health/ready` returns 503.** Postgres is not reachable: inspect
   `docker compose logs api postgres`. For a host API, check that `DATABASE_URL` matches
@@ -345,6 +426,9 @@ cache (`FULL TURBO`).
 
 ## Repository layout
 
+How the parts work together (services, the path of a message, where access is checked):
+[docs/architecture.md](docs/architecture.md). Decisions: [docs/adr](docs/adr/README.md).
+
 | Path                      | Contents                                                                                           |
 | ------------------------- | -------------------------------------------------------------------------------------------------- |
 | `apps/web`                | Next.js 16 App Router web app, FSD layers, shadcn UI kit, Storybook ([README](apps/web/README.md)) |
@@ -355,7 +439,7 @@ cache (`FULL TURBO`).
 | `e2e`                     | Playwright browser tests and their harness ([README](e2e/README.md))                               |
 | `tools/demo-walk`         | Recorded click-through of the app on the compose stand ([README](tools/demo-walk/README.md))       |
 | `.github`                 | CI and release workflows, rulesets as code, CODEOWNERS, PR template                                |
-| `compose.yaml`, `docker/` | Dev services (Postgres, Redis, SeaweedFS, API, web, Traefik) and Postgres init SQL                 |
+| `compose.yaml`, `docker/` | Dev services (Postgres, Redis, SeaweedFS, Mailpit, API, web, Traefik) and Postgres init SQL        |
 | `.coderabbit.yaml`        | CodeRabbit config: the AI first-pass review (Russian, never approves)                              |
 
 ## Dependency rules
