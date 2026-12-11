@@ -1,5 +1,6 @@
 package app.mobile
 
+import androidx.lifecycle.SavedStateHandle
 import app.mobile.api.models.AuthLogin200Response
 import app.mobile.auth.AuthRepository
 import app.mobile.auth.AppleSignIn
@@ -74,7 +75,7 @@ class PasskeyTest {
     private val users = FakeCurrentUserDao()
     private val auth = AuthRepository(
         store, users, FakeLoginApi { error("unused") }, FakeRegisterApi(), FakeMeApi { me(verified = true) },
-        FakeEmailVerificationApi(), FakeLogoutApi(),
+        FakeEmailVerificationApi(), FakeLogoutApi(), FakeTwoFactorApi(), FakeEmailLinkApi(), FakeEmailLinkSignInApi(), emptySet(),
     )
     private val api = FakePasskeyApi()
     private val passkeys = PasskeyRepository(api, store, auth)
@@ -164,11 +165,14 @@ class PasskeyTest {
 
     private fun viewModel() = AuthViewModel(
         auth,
+        appLinksFor(),
+        SavedStateHandle(),
         GitHubSignIn(FakeGitHubNativeApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev"),
         OAuthRedirects(),
         passkeys,
         GoogleSignInRepository(FakeGoogleApi(), store, auth, ""),
         AppleSignIn(FakeAppleAndroidApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev"),
+        app.mobile.workspace.PendingInvite(),
     )
 
     @Test

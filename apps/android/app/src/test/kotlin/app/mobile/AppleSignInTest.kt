@@ -1,5 +1,6 @@
 package app.mobile
 
+import androidx.lifecycle.SavedStateHandle
 import app.mobile.api.models.AuthLogin200Response
 import app.mobile.auth.AppleAndroidApi
 import app.mobile.auth.AppleAndroidCompleteRequest
@@ -61,7 +62,7 @@ class AppleSignInTest {
     private val users = FakeCurrentUserDao()
     private val auth = AuthRepository(
         store, users, FakeLoginApi { error("unused") }, FakeRegisterApi(), FakeMeApi { me(verified = true) },
-        FakeEmailVerificationApi(), FakeLogoutApi(),
+        FakeEmailVerificationApi(), FakeLogoutApi(), FakeTwoFactorApi(), FakeEmailLinkApi(), FakeEmailLinkSignInApi(), emptySet(),
     )
     private val api = FakeAppleAndroidApi()
     private val pending = EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile())
@@ -167,11 +168,14 @@ class AppleSignInTest {
     private fun viewModel(github: GitHubSignIn = GitHubSignIn(FakeGitHubNativeApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev")) =
         AuthViewModel(
             auth,
+            appLinksFor(),
+            SavedStateHandle(),
             github,
             redirects,
             PasskeyRepository(FakePasskeyApi(), store, auth),
             GoogleSignInRepository(FakeGoogleApi(), store, auth, ""),
             apple,
+            app.mobile.workspace.PendingInvite(),
         )
 
     @Test

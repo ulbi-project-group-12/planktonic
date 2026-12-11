@@ -142,8 +142,7 @@ class PasskeyRepository @Inject constructor(
         return call(adding = false) {
             val session = api.signIn(buildJsonObject { put("credential", credential) })
             val refreshToken = session.refreshToken ?: return@call AuthResult.Unavailable
-            tokens.save(Tokens(session.accessToken, refreshToken))
-            auth.refreshProfile()
+            auth.beginSession(Tokens(session.accessToken, refreshToken))
             AuthResult.Success
         }
     }

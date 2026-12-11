@@ -3,6 +3,7 @@ package app.mobile.di
 import android.content.Context
 import androidx.room.Room
 import app.mobile.BuildConfig
+import app.mobile.api.apis.EmailLinkApi
 import app.mobile.api.apis.EmailVerificationApi
 import app.mobile.api.apis.LoginApi
 import app.mobile.api.apis.LogoutApi
@@ -10,9 +11,11 @@ import app.mobile.api.apis.MeApi
 import app.mobile.api.apis.MobileConfigApi
 import app.mobile.api.apis.RefreshApi
 import app.mobile.api.apis.RegisterApi
+import app.mobile.api.apis.TwoFactorApi
 import app.mobile.api.infrastructure.Serializer
-import app.mobile.auth.BearerTokenInterceptor
 import app.mobile.auth.AppleAndroidApi
+import app.mobile.auth.BearerTokenInterceptor
+import app.mobile.auth.EmailLinkSignInApi
 import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.EncryptedTokenStore
 import app.mobile.auth.GitHubNativeApi
@@ -185,6 +188,15 @@ object AppModule {
 
     @Provides
     fun logoutApi(retrofit: Retrofit): LogoutApi = retrofit.create(LogoutApi::class.java)
+
+    @Provides
+    fun twoFactorApi(retrofit: Retrofit): TwoFactorApi = retrofit.create(TwoFactorApi::class.java)
+
+    @Provides
+    fun emailLinkApi(retrofit: Retrofit): EmailLinkApi = retrofit.create(EmailLinkApi::class.java)
+
+    @Provides
+    fun emailLinkSignInApi(retrofit: Retrofit): EmailLinkSignInApi = retrofit.create(EmailLinkSignInApi::class.java)
 
     @Provides
     fun appleAndroidApi(retrofit: Retrofit): AppleAndroidApi = retrofit.create(AppleAndroidApi::class.java)

@@ -1,15 +1,21 @@
 package app.mobile.auth
 
+import app.mobile.api.apis.EmailLinkApi
 import app.mobile.api.apis.EmailVerificationApi
 import app.mobile.api.apis.LoginApi
 import app.mobile.api.apis.LogoutApi
 import app.mobile.api.apis.MeApi
 import app.mobile.api.apis.RegisterApi
+import app.mobile.api.apis.TwoFactorApi
 import app.mobile.api.infrastructure.Serializer
 import app.mobile.api.models.AuthLoginRequest
 import app.mobile.api.models.AuthLogoutRequest
 import app.mobile.api.models.AuthRegisterRequest
+import app.mobile.api.models.AuthRequestEmailLinkRequest
+import app.mobile.api.models.AuthTwoFactorLoginRequest
+import app.mobile.api.models.AuthVerifyEmailLink200Response
 import app.mobile.api.models.AuthVerifyEmailLinkRequestAnyOf
+import app.mobile.api.models.AuthVerifyEmailLinkRequestAnyOf1
 import app.mobile.data.local.CurrentUserDao
 import app.mobile.data.local.CurrentUserEntity
 import kotlinx.coroutines.CancellationException
@@ -27,6 +33,15 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Something cached per account (bound into a set with Hilt). Run on sign-out and before a new
+ * session starts, so a session that ended on its own (a rejected refresh) never shows its data to
+ * the next account.
+ */
+fun interface SignOutHook {
+    suspend fun onSignOut()
+}
+
 /** The signed-in user as the screens see it. */
 data class User(val id: String, val email: String, val name: String, val emailVerified: Boolean)
 
@@ -42,8 +57,14 @@ sealed interface AuthResult {
 
     data object InvalidCredentials : AuthResult
 
-    /** The password was right; the second factor is UL-512. [ticket] continues the sign-in. */
+    /** The password was right; [ticket] continues the sign-in with a second factor (UL-512). */
     data class TwoFactorRequired(val ticket: String) : AuthResult
+
+    /** A wrong or already used authenticator or recovery code: the same ticket may try again. */
+    data object TwoFactorInvalid : AuthResult
+
+    /** The sign-in ticket is used up or expired: back to the password, never a retry with it. */
+    data object TwoFactorExpired : AuthResult
 
     data class RateLimited(val retryAfterSeconds: Int?) : AuthResult
 
@@ -132,6 +153,10 @@ class AuthRepository @Inject constructor(
     private val meApi: MeApi,
     private val emailVerificationApi: EmailVerificationApi,
     private val logoutApi: LogoutApi,
+    private val twoFactorApi: TwoFactorApi,
+    private val emailLinkApi: EmailLinkApi,
+    private val emailLinkSignInApi: EmailLinkSignInApi,
+    private val signOutHooks: Set<@JvmSuppressWildcards SignOutHook>,
 ) {
     val session: Flow<Session> =
         combine(store.tokens.map { it != null }.distinctUntilChanged(), users.observe()) { signedIn, user ->
@@ -140,10 +165,65 @@ class AuthRepository @Inject constructor(
 
     suspend fun signIn(email: String, password: String): AuthResult = call {
         val answer = loginApi.authLogin(AuthLoginRequest(email.trim(), password))
-        val refreshToken = answer.refreshToken ?: return@call AuthResult.Unavailable
-        store.save(Tokens(answer.accessToken, refreshToken))
-        refreshProfile()
+        startSession(answer.accessToken, answer.refreshToken)
+    }
+
+    /**
+     * Second step of a sign-in with two-factor authentication (UL-512): the ticket from
+     * [AuthResult.TwoFactorRequired] and a 6-digit authenticator code or a `XXXX-XXXX` recovery code.
+     */
+    suspend fun completeTwoFactor(ticket: String, code: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
+        val answer = twoFactorApi.authTwoFactorLogin(AuthTwoFactorLoginRequest(code = code.trim(), ticket = ticket))
+        val result = startSession(answer.accessToken, answer.refreshToken)
+        // A sign-in by the letter keeps its `next` through the second step (two-factor.service.ts).
+        if (result == AuthResult.Success) onNext(AppDestination.parse(answer.next))
+        result
+    }
+
+    /**
+     * Emails a sign-in link and code (UL-513). The server answers the same for any well-formed
+     * address, registered or not, so success says only that the request was accepted.
+     */
+    suspend fun requestEmailLink(email: String): AuthResult = call {
+        emailLinkApi.authRequestEmailLink(AuthRequestEmailLinkRequest(email.trim()))
         AuthResult.Success
+    }
+
+    /**
+     * Signs in with the token of the letter's link (UL-513). With two-factor authentication on, the
+     * result is [AuthResult.TwoFactorRequired], as for a password. [onNext] gets the `next` path
+     * the link was requested with, once the session has started.
+     */
+    suspend fun signInWithEmailLink(token: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
+        emailLinkSession(emailLinkSignInApi.verifyToken(AuthVerifyEmailLinkRequestAnyOf(token)), onNext)
+    }
+
+    /** The same with the address and the letter's 6-digit code, typed by hand. */
+    suspend fun signInWithEmailCode(email: String, code: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
+        emailLinkSession(emailLinkSignInApi.verifyCode(AuthVerifyEmailLinkRequestAnyOf1(code.trim(), email.trim())), onNext)
+    }
+
+    private suspend fun emailLinkSession(answer: AuthVerifyEmailLink200Response, onNext: (AppDestination) -> Unit): AuthResult {
+        val result = startSession(answer.accessToken, answer.refreshToken)
+        if (result == AuthResult.Success) onNext(AppDestination.parse(answer.next))
+        return result
+    }
+
+    private suspend fun startSession(accessToken: String, refreshToken: String?): AuthResult {
+        // A native client always gets the refresh token in the body (X-Client, UL-492).
+        refreshToken ?: return AuthResult.Unavailable
+        beginSession(Tokens(accessToken, refreshToken))
+        return AuthResult.Success
+    }
+
+    /**
+     * Saves a new session from any way in (the password, a letter, GitHub, Google, Apple, a passkey).
+     * What the previous account left cached (workspaces, a pending push) goes first.
+     */
+    suspend fun beginSession(tokens: Tokens) {
+        signOutHooks.forEach { it.onSignOut() }
+        store.save(tokens)
+        refreshProfile()
     }
 
     /** Registers, then signs in with the same credentials: the server sends the confirmation letter. */
@@ -195,6 +275,8 @@ class AuthRepository @Inject constructor(
         }
         store.save(null)
         users.clear()
+        // Everything else cached for this account (workspaces, ...) goes with the session.
+        signOutHooks.forEach { it.onSignOut() }
     }
 
     private suspend fun call(block: suspend () -> AuthResult): AuthResult =
@@ -225,6 +307,8 @@ class AuthRepository @Inject constructor(
                 status == 401 && code == "auth.two_factor_required" ->
                     json?.get("twoFactorTicket")?.jsonPrimitive?.contentOrNull?.let(AuthResult::TwoFactorRequired)
                         ?: AuthResult.Unavailable
+                status == 401 && code == "auth.two_factor_invalid" -> AuthResult.TwoFactorInvalid
+                status == 401 && code == "auth.two_factor_challenge_invalid" -> AuthResult.TwoFactorExpired
                 status == 401 -> AuthResult.InvalidCredentials
                 status == 429 -> AuthResult.RateLimited(json?.get("retryAfterSeconds")?.jsonPrimitive?.intOrNull)
                 status == 409 && code == "auth.email_taken" -> AuthResult.EmailTaken
@@ -238,6 +322,12 @@ class AuthRepository @Inject constructor(
         private fun firstIssueCode(json: JsonObject?): String? =
             (json?.get("issues") as? kotlinx.serialization.json.JsonArray)?.firstOrNull()
                 ?.let { it as? JsonObject }?.get("code")?.jsonPrimitive?.contentOrNull
+
+        // TwoFactorCodeSchema in packages/contracts/src/auth/two-factor.ts.
+        private val TWO_FACTOR_CODE = Regex("""^(\d{6}|[A-Za-z2-9]{4}-[A-Za-z2-9]{4})$""")
+
+        /** Whether [code] has the shape the server accepts, before sending it. */
+        fun isTwoFactorCode(code: String): Boolean = TWO_FACTOR_CODE.matches(code.trim())
 
         /** The `token` query parameter of a pasted link, or the text itself when it is a bare token. */
         fun verificationToken(tokenOrLink: String): String {

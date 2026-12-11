@@ -242,8 +242,7 @@ class GitHubSignIn @Inject constructor(
         redirect as GitHubRedirect.Code
         return try {
             val session = api.complete(GitHubNativeCompleteRequest(redirect.code, flow.state, flow.verifier))
-            tokens.save(Tokens(session.accessToken, session.refreshToken))
-            auth.refreshProfile()
+            auth.beginSession(Tokens(session.accessToken, session.refreshToken))
             AuthResult.Success
         } catch (cancelled: CancellationException) {
             throw cancelled
