@@ -5,9 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type InviteGet410Code = (typeof InviteGet410Code)[keyof typeof InviteGet410Code];
+export type InvitePreview410Code = (typeof InvitePreview410Code)[keyof typeof InvitePreview410Code];
 
-export const InviteGet410Code = {
+export const InvitePreview410Code = {
   inviteexpired: 'invite.expired',
   inviteconsumed: 'invite.consumed',
   inviterevoked: 'invite.revoked',

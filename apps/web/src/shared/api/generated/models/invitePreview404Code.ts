@@ -5,8 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type InviteGet404Code = (typeof InviteGet404Code)[keyof typeof InviteGet404Code];
+export type InvitePreview404Code = (typeof InvitePreview404Code)[keyof typeof InvitePreview404Code];
 
-export const InviteGet404Code = {
+export const InvitePreview404Code = {
   invitenot_found: 'invite.not_found',
 } as const;
