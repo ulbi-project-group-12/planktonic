@@ -18,10 +18,12 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
    code that understands `TWO_FACTOR_ENCRYPTION_KEYS` while keeping the singular variable. The new
    code reads it as `v1`. Do not set both variables: the api refuses that ambiguous configuration.
 2. Choose the next version and generate a key. First add it after the current key, for example
-   `v1:<old>,v2:<new>`, and remove the legacy singular variable in the same change. Restart every
-   api (and worker, when present) and wait until the rolling deploy has replaced every replica.
+   `v1:<old>,v2:<new>`, and remove the legacy singular variable in the same change; when migrating
+   from it, `<old>` is exactly its value. Restart every api (and worker, when present) with
+   `scripts/deploy.sh <current tag>`, which recreates the replicas one by one with the new `.env`
+   (`docker compose restart` does not reread it), and wait until it has finished.
    Nothing is written as `v2` yet, but every replica can now read it.
-3. Then put the new key first, `v2:<new>,v1:<old>`, and restart every replica again. Existing `v1`
+3. Then put the new key first, `v2:<new>,v1:<old>`, and run `scripts/deploy.sh` again. Existing `v1`
    authenticators keep working; new setup and newly generated recovery codes are written as `v2`.
    Skipping step 2 breaks the rollout window: a replica still on the old ring cannot read the `v2`
    recovery codes or secrets a new replica has just written for another session of the same user.
@@ -50,7 +52,7 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
    unprefixed hashes count as `v1`); re-encryption cannot move them to the new key. A
    non-compromised old key stays in the ring while its version still has unused recovery codes:
    removing it would lock those users out of their recovery codes. Once its count is zero, remove
-   it, leaving for example `TWO_FACTOR_ENCRYPTION_KEYS=v2:<new>`, and restart again. Removing a
+   it, leaving for example `TWO_FACTOR_ENCRYPTION_KEYS=v2:<new>`, and run `scripts/deploy.sh` again. Removing a
    version that still has unused codes is a compromise-only path: first tell the affected users to
    regenerate their recovery codes (or re-enroll 2FA), as described below.
 

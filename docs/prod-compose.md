@@ -111,7 +111,10 @@ from the environment: `REQUESTS`, `EXPECTED_INSTANCES`, `COOKIE_NAME`, `WAIT_SEC
 ## Environment
 
 Every variable is described in `.env.prod.example`. Secrets have no defaults in the compose
-file: a missing one stops `up` and names the variable.
+file: a missing one stops `up` and names the variable. The two-factor keys are the exception:
+`TWO_FACTOR_ENCRYPTION_KEYS` and the legacy `TWO_FACTOR_ENCRYPTION_KEY` both default to empty, so
+that either spelling can be set alone, and a missing key stops the api at startup instead, with
+the variable named in its log.
 
 - **Local:** `.env.prod` in the repo root (git-ignored), passed with `--env-file .env.prod`.
   Without the flag compose would read the dev `.env`. The example leaves the five secrets
