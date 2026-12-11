@@ -286,6 +286,8 @@ export function ChannelMessages({
         id: 'reply-in-thread',
         label: t('replyInThreadAction'),
         icon: <MessageSquareReply className="size-3.5 text-fg-muted" />,
+        // An archive takes no replies; a thread already there still opens from its thread line.
+        visible: () => !isArchived,
         onSelect: ({ message }) => {
           openThread(channelId, message.id);
         },
