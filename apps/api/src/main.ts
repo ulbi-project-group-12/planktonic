@@ -12,6 +12,7 @@ import { Logger as PinoAppLogger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
 import type { Env } from './core/config/env.js';
+import { trustProxyFor } from './core/http/trusted-proxies.js';
 import { configureMetrics } from './core/metrics/metrics.setup.js';
 import { configureSwagger } from './core/openapi/swagger.setup.js';
 import { configureRealtime } from './core/realtime/realtime.setup.js';
@@ -37,7 +38,14 @@ async function bootstrap(): Promise<void> {
 
     const config = app.get<ConfigService<Env, true>>(ConfigService);
 
-    configureApp(app, config.get('API_BEHIND_TRAEFIK', { infer: true }) === 'true');
+    configureApp(
+      app,
+      trustProxyFor({
+        API_BEHIND_TRAEFIK: config.get('API_BEHIND_TRAEFIK', { infer: true }),
+        API_TRUSTED_PROXIES: config.get('API_TRUSTED_PROXIES', { infer: true }),
+        API_TRUSTED_PROXY_HOPS: config.get('API_TRUSTED_PROXY_HOPS', { infer: true }),
+      }),
+    );
     await configureMetrics(app);
 
     // Before listen(): the Socket.IO server is created with the Redis Streams adapter in place.

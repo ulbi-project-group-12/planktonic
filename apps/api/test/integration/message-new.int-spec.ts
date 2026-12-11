@@ -348,7 +348,7 @@ describe('message:new after commit, across instances', () => {
     });
     expect(invited.status).toBe(201);
     const { token } = CreateInviteResponseSchema.parse(await invited.json());
-    const accepted = await request(member.id, `/invites/${token}/accept`, { body: {} });
+    const accepted = await request(member.id, '/invites/accept', { body: { token } });
     expect(accepted.status).toBe(200);
     await authorChanges.waitForCount(2);
     expect(authorChanges.events).toEqual([changed, changed]);

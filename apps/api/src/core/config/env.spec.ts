@@ -1,6 +1,28 @@
 import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { appPublicUrl, isNativeRedirectUri, resolveMailTransport, validateEnv } from './env.js';
+import {
+  appPublicUrl,
+  isNativeRedirectUri,
+  resolveMailTransport,
+  validateEnv as validateRawEnv,
+} from './env.js';
+
+// Object storage is required (UL-260): every case below starts from a complete S3 set, and the
+// S3 cases at the end remove or break one variable at a time.
+const S3_ENV = {
+  S3_ENDPOINT: 'http://127.0.0.1:58333',
+  S3_PUBLIC_ENDPOINT: 'https://files.example.test',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'app-dev',
+  S3_ACCESS_KEY_ID: 'test-access-key',
+  S3_SECRET_ACCESS_KEY: 'test-secret-key',
+} as const;
+const S3_PARSED = { ...S3_ENV, S3_FORCE_PATH_STYLE: false };
+
+/** validateEnv with the S3 set added under `raw`. */
+function validateEnv(raw: Record<string, unknown>) {
+  return validateRawEnv({ ...S3_ENV, ...raw });
+}
 
 /** The message validateEnv throws for `raw`; fails the test if it does not throw. */
 function errorOf(raw: Record<string, unknown>): string {
@@ -34,12 +56,14 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 120,
       ADMIN_MODE_TTL_MINUTES: 60,
       IMPERSONATION_ENABLED: false,
       FILE_MAX_SIZE_MB_CEILING: 100,
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      ...S3_PARSED,
       WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
@@ -68,12 +92,14 @@ describe('validateEnv', () => {
       REDIS_URL,
       MOBILE_MIN_VERSION_IOS: '0.0.0',
       MOBILE_MIN_VERSION_ANDROID: '0.0.0',
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 120,
       ADMIN_MODE_TTL_MINUTES: 60,
       IMPERSONATION_ENABLED: false,
       FILE_MAX_SIZE_MB_CEILING: 100,
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
+      ...S3_PARSED,
       WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
     });
   });
@@ -710,6 +736,188 @@ describe('APPLE_SIGNIN_ANDROID_REDIRECT_URI (UL-525)', () => {
         APPLE_SIGNIN_ANDROID_REDIRECT_URI: 'app.example:/oauth/apple',
       }),
     ).toContain('APPLE_SIGNIN_ANDROID_REDIRECT_URI');
+  });
+});
+
+describe('voice room settings (UL-441)', () => {
+  // Dummy values: a LiveKit secret must be at least 32 characters.
+  const livekit = {
+    LIVEKIT_URL: 'wss://voice.example.com',
+    LIVEKIT_API_KEY: 'test-key',
+    LIVEKIT_API_SECRET: 'test-only-livekit-secret-of-32-chars',
+    LIVEKIT_ROOM_PREFIX: 'staging',
+  };
+
+  it('accepts all four unset (voice off) and all four set', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).LIVEKIT_URL).toBeUndefined();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...livekit })).toMatchObject(livekit);
+  });
+
+  it('treats empty values as unset', () => {
+    const empty = {
+      LIVEKIT_URL: '',
+      LIVEKIT_API_KEY: '',
+      LIVEKIT_API_SECRET: '',
+      LIVEKIT_ROOM_PREFIX: '',
+    };
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, ...empty }).LIVEKIT_API_KEY).toBeUndefined();
+  });
+
+  it.each(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'LIVEKIT_ROOM_PREFIX'] as const)(
+    'refuses a partial set without %s, naming it and never a value',
+    (missing) => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, [missing]: undefined });
+      expect(message).toContain(`${missing}: is required together with`);
+      expect(message).not.toContain(livekit.LIVEKIT_API_SECRET);
+    },
+  );
+
+  it('accepts ws:// for a local server and refuses an http address', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'ws://localhost:7880' })
+        .LIVEKIT_URL,
+    ).toBe('ws://localhost:7880');
+    expect(
+      errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_URL: 'https://voice.example.com' }),
+    ).toContain('LIVEKIT_URL');
+  });
+
+  it.each(['Prod', 'prod:', 'pr od', '1prod', 'prod_eu', 'a'.repeat(33)])(
+    'refuses the room prefix %j at startup',
+    (prefix) => {
+      expect(
+        errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix }),
+      ).toContain('LIVEKIT_ROOM_PREFIX: must be lowercase letters');
+    },
+  );
+
+  it('accepts a room prefix like prod or eu-staging', () => {
+    for (const prefix of ['prod', 'eu-staging', 'dev2']) {
+      expect(
+        validateEnv({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_ROOM_PREFIX: prefix })
+          .LIVEKIT_ROOM_PREFIX,
+      ).toBe(prefix);
+    }
+  });
+
+  it('refuses a secret shorter than LiveKit accepts', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, ...livekit, LIVEKIT_API_SECRET: 'short' });
+    expect(message).toContain('LIVEKIT_API_SECRET');
+    expect(message).not.toContain('short');
+  });
+});
+
+describe('validateEnv: object storage (UL-260)', () => {
+  const base = { DATABASE_URL, REDIS_URL, ...S3_ENV };
+
+  function storageError(raw: Record<string, unknown>): string {
+    try {
+      validateRawEnv(raw);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    throw new Error('expected validateEnv to throw');
+  }
+
+  it.each(Object.keys(S3_ENV))('refuses to start without %s', (name) => {
+    const rest = Object.fromEntries(Object.entries(S3_ENV).filter(([key]) => key !== name));
+    expect(storageError({ DATABASE_URL, REDIS_URL, ...rest })).toContain(name);
+    expect(storageError({ DATABASE_URL, REDIS_URL, ...S3_ENV, [name]: '' })).toContain(name);
+  });
+
+  it('names every missing S3 variable at once', () => {
+    const message = storageError({ DATABASE_URL, REDIS_URL });
+    for (const name of Object.keys(S3_ENV)) expect(message).toContain(name);
+  });
+
+  it.each([
+    ['S3_ENDPOINT', 'ftp://127.0.0.1:58333'],
+    ['S3_ENDPOINT', 'http://127.0.0.1:58333/?x=1'],
+    ['S3_PUBLIC_ENDPOINT', 'not a url'],
+    ['S3_PUBLIC_ENDPOINT', 'https://files.example.test/#frag'],
+    ['S3_BUCKET', 'Has_Upper'],
+    ['S3_BUCKET', 'ab'],
+    ['S3_BUCKET', '-starts-with-dash'],
+    ['S3_FORCE_PATH_STYLE', 'yes'],
+  ])('rejects %s=%s, naming the variable', (name, value) => {
+    expect(storageError({ ...base, [name]: value })).toContain(name);
+  });
+
+  it('keeps a path prefix on the public endpoint', () => {
+    expect(
+      validateRawEnv({ ...base, S3_PUBLIC_ENDPOINT: 'https://app.example.test/s3' })
+        .S3_PUBLIC_ENDPOINT,
+    ).toBe('https://app.example.test/s3');
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['', false],
+  ])('parses S3_FORCE_PATH_STYLE %j', (value, expected) => {
+    expect(validateRawEnv({ ...base, S3_FORCE_PATH_STYLE: value }).S3_FORCE_PATH_STYLE).toBe(
+      expected,
+    );
+  });
+
+  it('never prints the secret key', () => {
+    const secret = 'a-secret-that-must-not-leak';
+    const message = storageError({ ...base, S3_SECRET_ACCESS_KEY: secret, S3_BUCKET: 'X' });
+    expect(message).not.toContain(secret);
+  });
+});
+
+describe('FILE_DOWNLOAD_URL_TTL_SECONDS (UL-273)', () => {
+  const base = { DATABASE_URL, REDIS_URL };
+
+  it('takes a short lifetime for the e2e stand', () => {
+    expect(validateEnv({ ...base, FILE_DOWNLOAD_URL_TTL_SECONDS: '5' })).toMatchObject({
+      FILE_DOWNLOAD_URL_TTL_SECONDS: 5,
+    });
+  });
+
+  it.each(['0', '301', '1.5', 'soon'])('refuses %j', (value) => {
+    expect(() => validateEnv({ ...base, FILE_DOWNLOAD_URL_TTL_SECONDS: value })).toThrow(
+      /FILE_DOWNLOAD_URL_TTL_SECONDS/,
+    );
+  });
+});
+
+describe('trusted proxy settings (UL-476)', () => {
+  it('leaves both unset by default and treats empty values as unset', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: '',
+      API_TRUSTED_PROXY_HOPS: '',
+    });
+    expect(env.API_TRUSTED_PROXIES).toBeUndefined();
+    expect(env.API_TRUSTED_PROXY_HOPS).toBeUndefined();
+  });
+
+  it('accepts addresses, ranges and names, and coerces the hop count', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      API_TRUSTED_PROXIES: 'loopback, uniquelocal,173.245.48.0/20,2400:cb00::/32,10.1.2.3',
+      API_TRUSTED_PROXY_HOPS: '3',
+    });
+    expect(env.API_TRUSTED_PROXY_HOPS).toBe(3);
+  });
+
+  it.each([['true'], ['10.0.0.0/33'], ['10.0.0.0/8/1'], ['example.test'], [' , ']])(
+    'stops at startup on the list %s',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXIES: value })).toContain(
+        'API_TRUSTED_PROXIES',
+      );
+    },
+  );
+
+  it.each([['0'], ['11'], ['1.5'], ['all']])('stops at startup on %s hops', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, API_TRUSTED_PROXY_HOPS: value })).toContain(
+      'API_TRUSTED_PROXY_HOPS',
+    );
   });
 });
 

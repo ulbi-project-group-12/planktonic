@@ -8,8 +8,9 @@ import {
   useDirectMessages,
   useGroupConversations,
 } from '@/entities/channel';
+import { useWorkspacePresence } from '@/entities/workspace';
 import { routes } from '@/shared/config';
-import { Skeleton } from '@/shared/ui';
+import { Avatar, Skeleton } from '@/shared/ui';
 import { CreateGroupConversation } from './create-group-conversation';
 import { NavItem } from './nav-item';
 import { UnreadBadge } from './unread-badge';
@@ -20,11 +21,19 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
   const pathname = usePathname();
   const conversations = useDirectMessages(workspaceSlug);
   const groups = useGroupConversations(workspaceSlug);
-  const entries = [
+  const { presenceOf } = useWorkspacePresence(workspaceSlug);
+  const entries: {
+    channelId: string;
+    title: string;
+    peer?: { userId: string; name: string };
+    unreadCount: number;
+    mentionCount: number;
+  }[] = [
     ...(conversations.isSuccess ? conversations.data : []).map(
       ({ channelId, peer, unreadCount, mentionCount }) => ({
         channelId,
         title: peer.name,
+        peer,
         unreadCount,
         mentionCount,
       }),
@@ -60,7 +69,7 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
       ) : null}
       {entries.length > 0 ? (
         <ul className="flex flex-col gap-1 pl-4">
-          {entries.map(({ channelId, title, unreadCount, mentionCount }) => {
+          {entries.map(({ channelId, title, peer, unreadCount, mentionCount }) => {
             const href = routes.channel(workspaceSlug, channelId);
             return (
               <li key={channelId}>
@@ -73,6 +82,12 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
                     )
                   }
                 >
+                  {peer ? (
+                    // Decorative: the link is named by the text beside it, not by the initials.
+                    <span aria-hidden className="contents">
+                      <Avatar name={peer.name} size="s" presence={presenceOf(peer.userId)} />
+                    </span>
+                  ) : null}
                   <span className="truncate" title={title}>
                     {title}
                   </span>
