@@ -21,6 +21,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // One consumer today (the standup settings page); the standup history and day pages (UL-375)
+    // and the answers (UL-373) read the same runs and settings, so the slice stays an entity.
+    files: ['./src/entities/standup/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],
