@@ -15,6 +15,8 @@ interface Row {
   seq: bigint;
   /** Running while the row is on screen in an active tab and has not been read yet. */
   dwell?: ReturnType<typeof setTimeout>;
+  /** When the running dwell ends (`Date.now()` time). */
+  readAt: number;
   read: boolean;
 }
 
@@ -38,8 +40,6 @@ export function createReadTracker(
   let seen = 0n;
   let sent = 0n;
   let cooldown: ReturnType<typeof setTimeout> | undefined;
-  /** Rows read in the same tick go out in one mark. */
-  let pending: ReturnType<typeof setTimeout> | undefined;
 
   const sendSeen = () => {
     const previous = sent;
@@ -65,16 +65,26 @@ export function createReadTracker(
     row.dwell = undefined;
   };
 
+  const markRead = (row: Row) => {
+    row.read = true;
+    if (row.seq > seen) seen = row.seq;
+  };
+
   const startDwell = (row: Row) => {
     if (row.read || row.dwell !== undefined) return;
+    row.readAt = Date.now() + delayMs;
     row.dwell = setTimeout(() => {
+      // Rows whose second is up as well are read with this one, so they go out in one mark.
+      const now = Date.now();
+      for (const other of rows.values()) {
+        if (other.dwell !== undefined && other !== row && other.readAt <= now) {
+          stopDwell(other);
+          markRead(other);
+        }
+      }
       row.dwell = undefined;
-      row.read = true;
-      if (row.seq > seen) seen = row.seq;
-      pending ??= setTimeout(() => {
-        pending = undefined;
-        flush();
-      }, 0);
+      markRead(row);
+      flush();
     }, delayMs);
   };
 
@@ -87,7 +97,7 @@ export function createReadTracker(
         return;
       }
       if (current) return;
-      const row: Row = { seq: BigInt(seq), read: false };
+      const row: Row = { seq: BigInt(seq), readAt: 0, read: false };
       rows.set(element, row);
       if (active) startDwell(row);
     },
@@ -103,9 +113,7 @@ export function createReadTracker(
       for (const row of rows.values()) stopDwell(row);
       rows.clear();
       if (cooldown !== undefined) clearTimeout(cooldown);
-      if (pending !== undefined) clearTimeout(pending);
       cooldown = undefined;
-      pending = undefined;
       if (seen > sent) sendSeen();
     },
   };
