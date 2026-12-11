@@ -6,6 +6,7 @@ import { configureApp } from '../src/app.setup.js';
 import type { AuthRequest, AuthenticatedUser } from '../src/modules/auth/auth.request.js';
 import { DndRepository } from '../src/modules/notifications/dnd.repository.js';
 import { NotificationsModule } from '../src/modules/notifications/notifications.module.js';
+import { WorkHoursRepository } from '../src/modules/notifications/work-hours.repository.js';
 
 const user: AuthenticatedUser = {
   id: '019a8f00-0000-7000-8000-000000000004',
@@ -25,6 +26,9 @@ beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({ imports: [NotificationsModule] })
     .overrideProvider(DndRepository)
     .useValue({ getUntil, setUntil })
+    // The module's other repository needs PrismaService, which only AppModule provides.
+    .overrideProvider(WorkHoursRepository)
+    .useValue({ get: vi.fn(), set: vi.fn() })
     .compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
   // The request user as AuthGuard supplies it: only a request with credentials gets one.

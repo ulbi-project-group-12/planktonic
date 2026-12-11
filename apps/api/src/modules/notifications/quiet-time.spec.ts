@@ -31,8 +31,16 @@ describe('planDelivery', () => {
   });
 
   it('sends everything at once outside "do not disturb"', () => {
-    expect(planDelivery({ dndUntil: until }, until)).toEqual({ inApp: true, external: 'now' });
-    expect(planDelivery({ dndUntil: null }, before)).toEqual({ inApp: true, external: 'now' });
+    expect(planDelivery({ dndUntil: until }, until)).toEqual({
+      inApp: true,
+      external: 'now',
+      sendAt: until,
+    });
+    expect(planDelivery({ dndUntil: null }, before)).toEqual({
+      inApp: true,
+      external: 'now',
+      sendAt: before,
+    });
   });
 });
 
