@@ -46,6 +46,7 @@ Prisma этого не выражает. Делается raw SQL в файле 
 - частичный индекс `WHERE processed_at IS NULL` на `outbox`;
 - `COLLATE "C"` у `position` (канбан);
 - `CHECK` «актор-пользователь назван» и формат `action` на `audit_log`, триггер `audit_log_append_only`, запрещающий `UPDATE` и `DELETE` (UL-542).
+- триггер `push_devices_drop_on_session_revoke` на `sessions`: когда сессии ставят `revoked_at`, её строки `push_devices` удаляются в той же транзакции, каким бы путём сессия ни завершилась (UL-496).
 
 ## Решения
 
@@ -194,6 +195,7 @@ erDiagram
 | Стендапы и решения        | `StandupConfig`, `StandupRun`, `StandupAnswer`, `Decision`, `DecisionTask`                    | `StandupRun` UNIQUE `(configId, localDate)`; `Decision.supersedesId` UNIQUE                                                                                                                                   | 12 · UL-93, UL-95/96                           |
 | ИИ                        | `AiRequest`, `AiChunk`                                                                        | `embedding vector(N)` + HNSW                                                                                                                                                                                  | 13                                             |
 | Журнал платформы          | `AuditLog` (`audit_log`)                                                                      | Только вставка: триггер отклоняет `UPDATE`/`DELETE`. **Без FK** — отступление от «Внешние ключи»: журнал переживает сессии и цели, а каскад или `SET NULL` был бы `UPDATE`. `CHECK` актора и формата `action` | 17 · UL-542 (ADR-0007 §6)                      |
+| Push-устройства           | `PushDevice` (`push_devices`)                                                                 | `token` UNIQUE (один токен — одна установка); FK на `sessions` и `users` с каскадом; триггер удаляет устройства завершённой сессии                                                                            | 16 · UL-496                                    |
 
 ## Последствия
 
