@@ -5,7 +5,7 @@ import { applyChannelRead, refetchLoadingUnreadLists } from '../model/unread-cac
 
 /**
  * Sends a read mark (`POST /channels/:id/read`, UL-229) and writes the stored state into the
- * cached sidebar lists. When to call it is the `mark-read` feature's business (UL-231), and so is
+ * cached sidebar lists. When to call it is the channel view's business (`useMarkRead`, UL-231), and so is
  * what to do when it fails: the returned promise rejects. The returned function is stable. A plain request, not a mutation: its state is of no
  * interest to the feed, and subscribing to it would re-render the whole feed on every mark.
  */
