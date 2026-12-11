@@ -8,7 +8,7 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
  * `word_similarity` a fallback hit needs (UL-367), as text for `set_config`. Below the 0.6
  * default so a letter dropped inside a short word is still found; lower pulls in noise.
  */
-const WORD_SIMILARITY_THRESHOLD = '0.5';
+export const WORD_SIMILARITY_THRESHOLD = '0.5';
 
 export interface MessageHitRow {
   id: string;
@@ -24,7 +24,28 @@ export interface MessageHitRow {
   edited_at: Date | null;
   /** `ts_rank_cd` of the hit, a Postgres `real`: also the first half of the page keyset. */
   rank: number;
+  /**
+   * `body_text` with the matched words between `HIGHLIGHT_START` and `HIGHLIGHT_STOP`, cut to the
+   * fragments around them when the text is long (UL-365); `null` for the trigram branch, which
+   * has no tsquery to highlight with.
+   */
+  headline: string | null;
 }
+
+/**
+ * Markers `ts_headline` puts around a matched word (UL-365): ASCII control characters, removed
+ * from the text before highlighting, so they cannot come from a message. The service splits the
+ * headline on them into plain-text fragments: no HTML is ever built from message text.
+ */
+export const HIGHLIGHT_START = '\u0002';
+export const HIGHLIGHT_STOP = '\u0003';
+
+/** A text up to this many characters is shown whole, longer ones as fragments around matches. */
+const HEADLINE_WHOLE_MAX = 280;
+
+const HEADLINE_MARKERS = `StartSel="${HIGHLIGHT_START}", StopSel="${HIGHLIGHT_STOP}"`;
+const HEADLINE_WHOLE = `HighlightAll=true, ${HEADLINE_MARKERS}`;
+const HEADLINE_FRAGMENTS = `MaxFragments=2, MaxWords=30, MinWords=12, ShortWord=2, FragmentDelimiter=" … ", ${HEADLINE_MARKERS}`;
 
 /** Where the previous page ended: its last hit's rank and id. */
 export interface SearchKeyset {
@@ -42,6 +63,12 @@ export interface MessageSearch {
   text: string;
   after: SearchKeyset | null;
   take: number;
+  /** Only messages of this author (UL-364). */
+  authorId?: string;
+  /** Only messages created at or after this moment (UL-364). */
+  from?: Date;
+  /** Only messages created before this moment (UL-364): the interval is half-open. */
+  to?: Date;
 }
 
 /**
@@ -66,31 +93,65 @@ export class SearchRepository {
   }
 
   /**
+   * The user's filters (UL-364) that are not about channels: the author and the date interval.
+   * Channel and project filters are applied before the query, by narrowing `readableChannelIds`,
+   * so they can never widen access. Every branch adds this right after `accessible`.
+   */
+  private filters({ authorId, from, to }: MessageSearch): Prisma.Sql {
+    const conditions = [
+      authorId === undefined ? null : Prisma.sql`m.author_id = ${authorId}::uuid`,
+      from === undefined ? null : Prisma.sql`m.created_at >= ${from}`,
+      to === undefined ? null : Prisma.sql`m.created_at < ${to}`,
+    ].filter((condition) => condition !== null);
+    return conditions.length === 0
+      ? Prisma.empty
+      : Prisma.sql`AND ${Prisma.join(conditions, ' AND ')}`;
+  }
+
+  /**
    * The hits of one branch, joined with what a result row shows and cut to one keyset page.
    * `hits` must select `id, seq, channel_id, author_id, body_text, created_at, edited_at, rank`.
+   *
+   * `headlineQuery` (the user's text, for the full-text branch) adds the highlighted headline. It
+   * is computed in the outer query, over the page only: `ts_headline` parses the text again and is
+   * the expensive part, so it must never run for rows the `LIMIT` drops.
    */
   private page(
     hits: Prisma.Sql,
     after: SearchKeyset | null,
     take: number,
+    headlineQuery: string | null,
     client: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
   ) {
     const afterKeyset =
       after === null
         ? Prisma.empty
         : Prisma.sql`AND (hit.rank, hit.id) < (${after.rank}::real, ${after.id}::uuid)`;
+    const clean = Prisma.sql`translate(page.body_text, ${HIGHLIGHT_START + HIGHLIGHT_STOP}, '')`;
+    const headline =
+      headlineQuery === null
+        ? Prisma.sql`NULL::text`
+        : Prisma.sql`CASE WHEN char_length(page.body_text) <= ${HEADLINE_WHOLE_MAX}
+            THEN ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_WHOLE})
+            ELSE ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_FRAGMENTS})
+          END`;
     return client.$queryRaw<MessageHitRow[]>`
-      WITH hit AS (${hits})
-      SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
-             p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
-             hit.created_at, hit.edited_at, hit.rank
-      FROM hit
-      JOIN channels c ON c.id = hit.channel_id
-      LEFT JOIN projects p ON p.id = c.project_id
-      JOIN users u ON u.id = hit.author_id
-      WHERE TRUE ${afterKeyset}
-      ORDER BY hit.rank DESC, hit.id DESC
-      LIMIT ${take}`;
+      WITH hit AS (${hits}),
+      page AS (
+        SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
+               p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
+               hit.created_at, hit.edited_at, hit.rank
+        FROM hit
+        JOIN channels c ON c.id = hit.channel_id
+        LEFT JOIN projects p ON p.id = c.project_id
+        JOIN users u ON u.id = hit.author_id
+        WHERE TRUE ${afterKeyset}
+        ORDER BY hit.rank DESC, hit.id DESC
+        LIMIT ${take}
+      )
+      SELECT page.*, ${headline} AS headline
+      FROM page
+      ORDER BY page.rank DESC, page.id DESC`;
   }
 
   /**
@@ -105,12 +166,8 @@ export class SearchRepository {
    * `@@`. A query of stop words only gives an empty tsquery, which matches nothing: an empty page,
    * not an error.
    */
-  async searchMessages({
-    readableChannelIds,
-    text,
-    after,
-    take,
-  }: MessageSearch): Promise<MessageHitRow[]> {
+  async searchMessages(search: MessageSearch): Promise<MessageHitRow[]> {
+    const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
     return this.page(
       Prisma.sql`
@@ -119,9 +176,11 @@ export class SearchRepository {
         FROM messages m,
              (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
         WHERE ${this.accessible(readableChannelIds)}
+          ${this.filters(search)}
           AND m.search_tsv @@ query.tsquery`,
       after,
       take,
+      text,
     );
   }
 
@@ -147,12 +206,8 @@ export class SearchRepository {
    *
    * Same access conditions as the full-text branch, first (`accessible`).
    */
-  async searchMessagesBySimilarity({
-    readableChannelIds,
-    text,
-    after,
-    take,
-  }: MessageSearch): Promise<MessageHitRow[]> {
+  async searchMessagesBySimilarity(search: MessageSearch): Promise<MessageHitRow[]> {
+    const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
     return this.prisma.$transaction(async (tx) => {
       // `true`: local to this transaction, so no other query on the pooled connection sees it.
@@ -164,10 +219,12 @@ export class SearchRepository {
                  word_similarity(${text}::text, m.body_text) AS rank
           FROM messages m
           WHERE ${this.accessible(readableChannelIds)}
+            ${this.filters(search)}
             AND numnode(websearch_to_tsquery('russian', ${text})) > 0
             AND ${text}::text <% m.body_text`,
         after,
         take,
+        null,
         tx,
       );
     });

@@ -55,6 +55,42 @@ describe('SearchMessagesQuerySchema', () => {
     }
   });
 
+  it('takes the filters and makes a single channel id a list', () => {
+    const projectId = id;
+    expect(
+      SearchMessagesQuerySchema.parse({
+        q: 'a',
+        projectId,
+        channelIds: id,
+        authorId: id,
+        from: '2026-03-01T00:00:00+03:00',
+        to: '2026-03-06T00:00:00+03:00',
+      }),
+    ).toMatchObject({
+      projectId,
+      channelIds: [id],
+      authorId: id,
+      from: '2026-03-01T00:00:00+03:00',
+      to: '2026-03-06T00:00:00+03:00',
+    });
+    expect(SearchMessagesQuerySchema.parse({ q: 'a', channelIds: [id, id] }).channelIds).toEqual([
+      id,
+      id,
+    ]);
+  });
+
+  it.each([
+    ['a malformed project id', { projectId: 'web' }],
+    ['a malformed channel id', { channelIds: ['nope'] }],
+    ['too many channels', { channelIds: Array.from({ length: 51 }, () => id) }],
+    ['a malformed author id', { authorId: '1' }],
+    ['a date without time', { from: '2026-03-01' }],
+    ['an empty interval', { from: '2026-03-06T00:00:00Z', to: '2026-03-06T00:00:00Z' }],
+    ['a reversed interval', { from: '2026-03-06T00:00:00Z', to: '2026-03-01T00:00:00Z' }],
+  ])('rejects %s', (_, filters) => {
+    expect(SearchMessagesQuerySchema.safeParse({ q: 'a', ...filters }).success).toBe(false);
+  });
+
   it('drops unknown keys', () => {
     expect(SearchMessagesQuerySchema.parse({ q: 'a', _: '1' })).not.toHaveProperty('_');
   });
@@ -107,6 +143,10 @@ describe('SearchMessagesResponseSchema', () => {
     createdAt: '2026-12-10T10:00:00.000Z',
     editedAt: null,
     text: 'deploy at noon',
+    fragments: [
+      { text: 'deploy', match: true },
+      { text: ' at noon', match: false },
+    ],
   };
 
   it('accepts a page of hits and a cursor or null', () => {
@@ -127,5 +167,23 @@ describe('SearchMessagesResponseSchema', () => {
     const dm = { ...hit, channel: { id, name: null, type: 'DM', projectKey: null } };
     expect(SearchMessageHitSchema.safeParse(dm).success).toBe(true);
     expect(SearchMessageHitSchema.safeParse({ ...hit, seq: 42 }).success).toBe(false);
+  });
+
+  it('requires the fragments of the text, each with its match flag', () => {
+    const withoutFragments = { ...hit, fragments: undefined };
+    expect(
+      SearchMessagesResponseSchema.safeParse({
+        items: [withoutFragments],
+        nextCursor: null,
+        approximate: false,
+      }).success,
+    ).toBe(false);
+    expect(
+      SearchMessagesResponseSchema.safeParse({
+        items: [{ ...hit, fragments: [{ text: 'deploy' }] }],
+        nextCursor: null,
+        approximate: false,
+      }).success,
+    ).toBe(false);
   });
 });

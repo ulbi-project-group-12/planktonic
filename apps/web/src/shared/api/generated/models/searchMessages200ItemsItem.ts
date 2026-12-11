@@ -6,6 +6,7 @@
  */
 import type { SearchMessages200ItemsItemAuthor } from './searchMessages200ItemsItemAuthor';
 import type { SearchMessages200ItemsItemChannel } from './searchMessages200ItemsItemChannel';
+import type { SearchMessages200ItemsItemFragmentsItem } from './searchMessages200ItemsItemFragmentsItem';
 
 export type SearchMessages200ItemsItem = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
@@ -22,4 +23,5 @@ export type SearchMessages200ItemsItem = {
    */
   editedAt: string | null;
   text: string;
+  fragments: SearchMessages200ItemsItemFragmentsItem[];
 };

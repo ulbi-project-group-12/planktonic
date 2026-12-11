@@ -30,6 +30,7 @@
     "nav": "Workspace navigation",
     "allWorkspaces": "All workspaces",
     "unread": "Unread",
+    "unreadCount": "{count, plural, one {# unread message} other {# unread messages}}",
     "myWork": "My work",
     "projects": "Projects",
     "channels": "Channels",
