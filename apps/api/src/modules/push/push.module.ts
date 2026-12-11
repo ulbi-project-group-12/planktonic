@@ -8,7 +8,14 @@ import { createPushProviders, PUSH_PROVIDERS } from './push-providers.js';
 import { NoPushSuppression, PUSH_SUPPRESSION } from './push-suppression.js';
 import { PushProducer } from './push.producer.js';
 import { PushRepository } from './push.repository.js';
-import { PushSender } from './push.sender.js';
+// Native push (APNs/FCM); web push has its own `PushSender` in push-sender.ts.
+import { PushSender as NativePushSender } from './push.sender.js';
+
+import { PushConfigService } from './push-config.service.js';
+import { PushSender, sendNotificationProvider } from './push-sender.js';
+import { PushSubscriptionsRepository } from './push-subscriptions.repository.js';
+import { PushController } from './push.controller.js';
+import { PushService } from './push.service.js';
 
 /** Api side (UL-497): enqueues a push job per new message. Imported by MessagesModule. */
 @Module({
@@ -43,8 +50,25 @@ export class PushProducerModule {}
     },
     { provide: PUSH_SUPPRESSION, useClass: NoPushSuppression },
     PushRepository,
-    PushSender,
+    NativePushSender,
     PushMessageProcessor,
   ],
 })
 export class PushWorkerModule {}
+
+/**
+ * Web push (UL-361): subscriptions and the test notification. `PushSender` and the repository are
+ * exported for the notification delivery of UL-362.
+ */
+@Module({
+  controllers: [PushController],
+  providers: [
+    PushConfigService,
+    PushService,
+    PushSender,
+    PushSubscriptionsRepository,
+    sendNotificationProvider,
+  ],
+  exports: [PushConfigService, PushSender, PushSubscriptionsRepository],
+})
+export class PushModule {}

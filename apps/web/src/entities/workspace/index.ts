@@ -1,4 +1,14 @@
 export { useWorkspace } from './api/use-workspace';
 export { useWorkspaceMembers } from './api/use-workspace-members';
+export {
+  fetchWorkspacePresence,
+  getWorkspacePresenceQueryKey,
+  useWorkspacePresence,
+} from './api/use-workspace-presence';
 export { useWorkspaces } from './api/use-workspaces';
+export {
+  applyPresenceChanged,
+  subscribeToPresence,
+  usePresenceEvents,
+} from './model/presence-events';
 export type { WorkspaceSummary } from './model/types';

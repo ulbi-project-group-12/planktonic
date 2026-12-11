@@ -75,7 +75,11 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
       MessagesService,
       {
         provide: MessagesRepository,
-        useValue: { findByKey: vi.fn().mockResolvedValue(null), ...repository },
+        useValue: {
+          findByKey: vi.fn().mockResolvedValue(null),
+          findAttachments: vi.fn().mockResolvedValue([]),
+          ...repository,
+        },
       },
       {
         provide: RealtimePublisher,
@@ -145,6 +149,8 @@ describe('MessagesService', () => {
       'hello',
       expect.any(Function),
       expect.objectContaining({ userIds: [] }),
+      undefined,
+      [],
     );
   });
 
@@ -1024,6 +1030,7 @@ describe('forward (UL-200)', () => {
         body: 'hello',
         createdAt: row.createdAt,
       },
+      [],
     );
     expect(message.body).toBe('look');
     expect(message.forwarded).toEqual({
@@ -1073,6 +1080,7 @@ describe('forward (UL-200)', () => {
         body: 'the original',
         createdAt: new Date('2026-11-01T00:00:00.000Z'),
       },
+      [],
     );
   });
 

@@ -6,24 +6,25 @@ tried on a laptop first. The server (UL-163) and the release deploy (UL-164) bui
 
 ## What runs
 
-| Service     | Image                                | Networks       | Notes                                                    |
-| ----------- | ------------------------------------ | -------------- | -------------------------------------------------------- |
-| `traefik`   | `traefik:v3.7.17`                    | `edge`         | The only published port (HTTP). Sticky cookie `io_srv`.  |
-| `web`       | `${IMAGE_PREFIX}-web:${APP_VERSION}` | `edge`         | Next.js standalone server, port 3000.                    |
-| `api` ×2    | `${IMAGE_PREFIX}-api:${APP_VERSION}` | `edge`, `data` | REST and Socket.IO, port 3001. `API_REPLICAS` sets ×N.   |
-| `migrate`   | same image as `api`                  | `data`         | One-shot `prisma migrate deploy`, then exits.            |
-| `worker`    | same image as `api`                  | `edge`, `data` | BullMQ jobs, `node dist/worker.js`. No port, no route.   |
-| `postgres`  | `pgvector/pgvector:0.8.6-pg18`       | `data`         | Volume `pgdata`.                                         |
-| `redis`     | `redis:8.10.3`                       | `data`         | Password required. Volume `redisdata`.                   |
-| `seaweedfs` | `chrislusf/seaweedfs:4.51`           | `data`         | S3 gateway on 8333. Volume `s3data`. Unused until files. |
-| `s3-init`   | same image as `seaweedfs`            | `data`         | One-shot: creates `S3_BUCKET` if it is missing.          |
+| Service     | Image                                | Networks       | Notes                                                                                |
+| ----------- | ------------------------------------ | -------------- | ------------------------------------------------------------------------------------ |
+| `traefik`   | `traefik:v3.7.17`                    | `edge`, `s3`   | The only published port (HTTP). Sticky cookie `io_srv`.                              |
+| `web`       | `${IMAGE_PREFIX}-web:${APP_VERSION}` | `edge`         | Next.js standalone server, port 3000.                                                |
+| `api` ×2    | `${IMAGE_PREFIX}-api:${APP_VERSION}` | `edge`, `data` | REST and Socket.IO, port 3001. `API_REPLICAS` sets ×N.                               |
+| `migrate`   | same image as `api`                  | `data`         | One-shot `prisma migrate deploy`, then exits.                                        |
+| `worker`    | same image as `api`                  | `edge`, `data` | BullMQ jobs, `node dist/worker.js`. No port, no route.                               |
+| `postgres`  | `pgvector/pgvector:0.8.6-pg18`       | `data`         | Volume `pgdata`.                                                                     |
+| `redis`     | `redis:8.10.3`                       | `data`         | Password required. Volume `redisdata`.                                               |
+| `seaweedfs` | `chrislusf/seaweedfs:4.51`           | `data`, `s3`   | S3 gateway on 8333, routed on `S3_HOST`. Volume `s3data`.                            |
+| `s3-init`   | same image as `seaweedfs`            | `data`         | One-shot: creates `S3_BUCKET` if it is missing, and the 1-day TTL on its `uploads/`. |
 
 GlitchTip (error tracking, UL-175) is a production-only overlay, `compose.prod.errors.yml`:
 `glitchtip` and the one-shot `glitchtip-db-init`, routed by the edge on its own host. See
 [server-setup.md](server-setup.md#error-tracking-glitchtip).
 
-Routing on one origin (`APP_HOST`): `/api`, `/api/*` and `/socket.io/*` go to the api replicas,
-everything else goes to web. A request for any other host name gets 404.
+Routing on `APP_HOST`: `/api`, `/api/*` and `/socket.io/*` go to the api replicas, everything
+else goes to web. `S3_HOST` goes to the S3 gateway, port 8333 only (see
+[Files from the browser](#files-from-the-browser)). A request for any other host name gets 404.
 
 ## Worker
 
@@ -46,7 +47,9 @@ on the api, `POST /api/debug/queue/ping` followed by `docker compose … logs wo
   metrics listener 9464, the web 3000, and Traefik's internal entrypoint 8082 (`/ping` and its
   Prometheus `/metrics`).
 - **`data` network** is `internal`: containers on it have no route to or from the outside. The
-  api and the worker join both networks; Postgres, Redis and S3 join only `data`.
+  api and the worker join both networks; Postgres and Redis join only `data`.
+- **`s3` network** is `internal` too, and holds only Traefik and SeaweedFS: the route to the S3
+  gateway. Web, the api and the worker are not on it, so they never see SeaweedFS's other ports.
 - The api serves `/metrics` on port 9464 by default through a listener separate from its public
   port 3001. Traefik still routes only to port 3001; Prometheus scrapes 9464 and Traefik's 8082
   from inside the networks (see "Metrics"). The listener exists because `compose.prod.yml` sets
@@ -120,6 +123,93 @@ PASS: sticky sessions work
 
 Exit codes: 0 passed, 1 a check failed, 2 bad usage or the stack does not answer. Settings come
 from the environment: `REQUESTS`, `EXPECTED_INSTANCES`, `COOKIE_NAME`, `WAIT_SECONDS`.
+
+## Files from the browser
+
+Uploads, downloads and previews go between the browser and the S3 gateway directly, on presigned
+URLs the api signs; the bytes never pass through the api (architecture §9). Decided in UL-274:
+
+- **A Traefik route on its own host**, `S3_HOST` (`files.<domain>`), to SeaweedFS's port 8333
+  alone. Not a path under `APP_HOST`: a SigV4 signature covers the `Host` header and the path, so
+  a `StripPrefix` on the way would break every link. Not a proxy in the api: 25 MiB bodies would
+  then go through the api replicas.
+- **`S3_PUBLIC_ENDPOINT` is exactly what the browser calls**, `https://<S3_HOST>`: the api signs
+  every link for it (`apps/api/README.md`, "Files"). The api's own calls go to
+  `http://seaweedfs:8333` on `data`.
+- **Only the gateway is exposed.** SeaweedFS's master (9333), filer (8888) and volume ports have no
+  authentication. `seaweedfs` is therefore never on `edge`; Traefik reaches it on the `s3` network
+  and routes 8333 only.
+- **What protects the objects** is the signature: with `AWS_ACCESS_KEY_ID` set the gateway refuses
+  anonymous requests (403), and a presigned link is valid for one key, one method and a few
+  minutes (5 for an upload, 2 for a download, 10 for a batch of previews). Object keys carry a
+  random tail, so they cannot be guessed either.
+- **CORS:** SeaweedFS's `-s3.allowedOrigins` lets only `S3_ALLOWED_ORIGINS` (the app's origin)
+  call the gateway from a page. A preflight from another origin gets no
+  `Access-Control-Allow-Origin`, so the browser blocks the request. The flag allows every S3
+  method and header for that origin; they all still need a signature. Bucket rules limited to
+  `PUT` and `GET` (`put-bucket-cors`, which takes precedence) would need an S3 client in
+  `s3-init`; not done.
+- **Large bodies:** Traefik's read timeout is 300 s instead of 60 s on the stack entrypoint and on
+  the edge's `websecure`, so a 25 MiB upload over a slow line is not cut off. Traefik buffers
+  nothing and sets no body limit.
+- **Upload objects expire.** A presigned PUT writes `uploads/<storage key>`, never a key a file
+  is served from; `complete` copies it to a key of its own attempt, checks that copy, serves it
+  once settled and then deletes the upload, best effort (`apps/api/README.md`, "Upload key and
+  served key"). Uploads that are never completed, or whose delete failed, expire
+  after a day: `s3-init` sets the SeaweedFS rule `fs.configure
+-locationPrefix=/buckets/<S3_BUCKET>/uploads/ -ttl=1d` and fails if it is not in place
+  afterwards. A server-side copy writes new chunks without the TTL, so served files never expire.
+  The rule covers objects written after it exists; `deploy.sh` runs `s3-init` on every deploy, so
+  a running server gets it with its next deploy. To check it:
+  `echo fs.configure | docker compose exec -T seaweedfs weed shell -master=seaweedfs:9333`.
+
+### Check it
+
+Locally (`.env.prod` from the example: `S3_HOST=s3.localhost`,
+`S3_PUBLIC_ENDPOINT=http://s3.localhost:58180`, `S3_ALLOWED_ORIGINS=http://localhost:58180`):
+sign in on `http://localhost:58180`, attach a file in a channel and send it, then click it in the
+feed. In the browser's network tab the `PUT` and the `GET` go to `s3.localhost:58180` and answer 200.
+
+On the server, from the console of a page on `https://<APP_HOST>` (signed in), with
+`<channel id>` of a channel you can write to:
+
+```js
+// A fresh access token from the session cookie (this rotates the refresh token, as the app does).
+const { accessToken } = await fetch('/api/auth/refresh', { method: 'POST' }).then((r) => r.json());
+const api = (path, body) =>
+  fetch(`/api${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(body),
+  }).then((r) => r.json());
+const up = await api('/files/upload-url', {
+  channelId: '<channel id>',
+  name: 'check.txt',
+  size: 1,
+  mime: 'text/plain',
+});
+(await fetch(up.uploadUrl, { method: 'PUT', headers: up.uploadHeaders, body: 'x' })).status; // 200
+```
+
+The `PUT` must answer 200 with no CORS error in the console. Then, from a shell:
+
+```bash
+# Without a signature: 403 (AccessDenied), never the object or a bucket listing.
+curl -s -o /dev/null -w '%{http_code}\n' https://files.<domain>/<S3_BUCKET>/
+# A preflight from the app's origin: Access-Control-Allow-Origin is the app's origin.
+curl -s -D - -o /dev/null -X OPTIONS https://files.<domain>/<S3_BUCKET>/x \
+  -H 'Origin: https://app.<domain>' -H 'Access-Control-Request-Method: PUT'
+# From another origin: no Access-Control-Allow-Origin header.
+curl -s -D - -o /dev/null -X OPTIONS https://files.<domain>/<S3_BUCKET>/x \
+  -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: PUT'
+# The master's API is not behind this host (only the gateway is): no cluster JSON here.
+curl -s https://files.<domain>/cluster/status | head -c 200; echo
+```
+
+Then attach that file to a message and download it (or just attach any file in the UI and click
+it in the feed): the `GET` to `files.<domain>` answers 200 and has
+`Access-Control-Allow-Origin: https://<APP_HOST>`. The same `PUT` pasted into the console of a page
+on another origin fails with a CORS error.
 
 ## Environment
 
@@ -501,15 +591,15 @@ check"); ask again.
 ## Voice (LiveKit)
 
 `compose.livekit.yml` (UL-439) is the media server of the voice rooms (phase 15): LiveKit
-`v1.13.11` and a Redis of its own, project `livekit`. It is a separate file and project, not an
+`v1.14.0` and a Redis of its own, project `livekit`. It is a separate file and project, not an
 overlay of `compose.prod.yml`: one media server per host, started once, next to the edge and the
 app stacks. The config is `infra/livekit/livekit.yaml`; the variables are in
 `.env.livekit.example`.
 
-| Service         | Image                     | Network | Listens on                                                     |
-| --------------- | ------------------------- | ------- | -------------------------------------------------------------- |
-| `livekit`       | `livekit-server:v1.13.11` | host    | 7880/tcp API + signalling, 7881/tcp ICE, 50000-60000/udp media |
-| `livekit-redis` | `redis:8.10.3`            | host    | `127.0.0.1:56380` only, password, no persistence               |
+| Service         | Image                    | Network | Listens on                                                     |
+| --------------- | ------------------------ | ------- | -------------------------------------------------------------- |
+| `livekit`       | `livekit-server:v1.14.0` | host    | 7880/tcp API + signalling, 7881/tcp ICE, 50000-60000/udp media |
+| `livekit-redis` | `redis:8.10.3`           | host    | `127.0.0.1:56380` only, password, no persistence               |
 
 **Why the host network.** Media takes two UDP ports per participant out of 50000-60000. Behind
 a compose bridge each of them is a NAT rule and ICE sees the bridge address; on the host network
@@ -520,8 +610,15 @@ production, and its config generator does the same. The price: ports of the host
 
 **Why its own Redis.** The app's Redis sits on the internal `data` network, which a host-network
 container cannot reach, and publishing it would expose the Socket.IO adapter. LiveKit keeps
-only room and participant state there, so `livekit-redis` runs without persistence, on loopback,
-with its own password.
+only room and participant state and the token revocation list there, so `livekit-redis` runs
+without persistence, on loopback, with its own password.
+
+**Token revocation.** `infra/livekit/livekit.yaml` turns on LiveKit's token revocation list
+(v1.14.0+). When someone loses access to a channel, the api removes them from its room with a
+cutoff (UL-442), and the server then refuses their join tokens signed before it, so they cannot
+rejoin with a token issued earlier. The list is kept in `livekit-redis` for 11m10s, longer than
+a join token lives (10 minutes). A restart of `livekit-redis` forgets it; that reopens the
+window only for tokens issued less than 10 minutes before a removal.
 
 **How clients reach it.** Three paths, each with its own rule:
 
@@ -657,8 +754,11 @@ Not done in the repository: these steps need the server, DNS and the firewall.
   in this image). A separate non-superuser role for the api, with `migrate` keeping the owner,
   is a later hardening step.
 - SeaweedFS's master, filer and volume ports have no authentication; only the S3 gateway checks
-  keys. They are reachable only from the `data` network. Phase 7 must not attach `seaweedfs` to
-  `edge`: route presigned URLs to port 8333 alone, or proxy them through the api.
+  keys. They are reachable from the `data` network and, since UL-274, from Traefik on the `s3`
+  network; Traefik routes port 8333 alone, and `seaweedfs` is not on `edge`. A compromised
+  Traefik could reach them (it already holds the Docker socket, see above).
+- The S3 CORS rule (`-s3.allowedOrigins`) allows every method for the app's origin, not only
+  `PUT` and `GET`; each still needs a signed URL.
 - Traefik's access log records request paths with their query strings (headers and cookies are
   dropped). Never put a token in a query string.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.
@@ -666,8 +766,9 @@ Not done in the repository: these steps need the server, DNS and the firewall.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through
   Cloudflare: every participant of a call learns the address Cloudflare otherwise hides, and
   those ports have no Cloudflare protection.
-- One LiveKit per host: staging and production would share it. Rooms are named after channel
-  ids, so two key pairs (one per stack, `LIVEKIT_KEYS` takes several) keep tokens apart but
-  not room names. Which stacks get voice is the lead's call before UL-441 ships.
+- One LiveKit per host: staging and production share it, and its room names are one namespace
+  for every key pair. So every room is `<LIVEKIT_ROOM_PREFIX>:ch_<channelId>` (UL-441): each
+  stack sets its own prefix (`staging`, `prod`) next to its own key pair (`LIVEKIT_KEYS` takes
+  several), and a token of one stack never names a room of the other.
 - LiveKit's port 7880 listens on every interface of the host; only `ufw` keeps it closed from
   outside.

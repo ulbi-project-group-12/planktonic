@@ -1,0 +1,109 @@
+// The push subscription table on PostgreSQL (UL-361): one row per browser endpoint, owned by the
+// last user who subscribed from it, and gone with its user.
+import { expect, it } from 'vitest';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import {
+  MAX_PUSH_SUBSCRIPTIONS_PER_USER,
+  PushSubscriptionsRepository,
+} from '../../src/modules/push/push-subscriptions.repository.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: [], realtime: false });
+
+function repository() {
+  return new PushSubscriptionsRepository(stand.prisma as unknown as PrismaService);
+}
+
+function createUser(name: string) {
+  return stand.prisma.user.create({
+    data: { name, email: `${name}-${crypto.randomUUID()}@push.invalid`, passwordHash: '!' },
+  });
+}
+
+const subscription = (endpoint: string, auth = 'auth-1') => ({
+  endpoint,
+  keys: { p256dh: 'p256dh-1', auth },
+});
+
+it('keeps one row per browser: a second subscribe from it updates the keys and the owner', async () => {
+  const ada = await createUser('ada');
+  const grace = await createUser('grace');
+  const endpoint = `https://push.example/${crypto.randomUUID()}`;
+  const push = repository();
+
+  await push.upsert(ada.id, subscription(endpoint), 'Safari');
+  await push.upsert(ada.id, subscription(endpoint, 'auth-2'), 'Safari');
+  expect(await push.listForUser(ada.id)).toEqual([
+    expect.objectContaining({ endpoint, auth: 'auth-2' }),
+  ]);
+
+  // Grace signs in on the same computer and turns push on: Ada must not get her notifications.
+  await push.upsert(grace.id, subscription(endpoint, 'auth-3'), 'Safari');
+  expect(await push.listForUser(ada.id)).toEqual([]);
+  expect(await push.listForUser(grace.id)).toHaveLength(1);
+});
+
+it("rebinds a browser to B after A's session expired silently, and B's sign-out removes it", async () => {
+  const ada = await createUser('ada');
+  const bea = await createUser('bea');
+  const endpoint = `https://push.example/${crypto.randomUUID()}`;
+  const push = repository();
+  await push.upsert(ada.id, subscription(endpoint), 'Safari');
+
+  // Ada's session ends without a sign-out, so nothing reaches the api. Bea signs in on the same
+  // browser, and the web client sends the browser's unchanged subscription again (UL-361).
+  await push.upsert(bea.id, subscription(endpoint), 'Safari');
+  expect(await push.listForUser(ada.id)).toEqual([]);
+  expect(await push.listForUser(bea.id)).toEqual([expect.objectContaining({ endpoint })]);
+  expect(await stand.prisma.pushSubscription.count({ where: { endpoint } })).toBe(1);
+
+  // A stale tab of Ada's cannot take it back by unsubscribing; Bea's sign-out removes it.
+  await push.deleteOwn(ada.id, endpoint);
+  expect(await push.listForUser(bea.id)).toHaveLength(1);
+  await push.deleteOwn(bea.id, endpoint);
+  expect(await stand.prisma.pushSubscription.count({ where: { endpoint } })).toBe(0);
+});
+
+it('lets a user remove only their own subscription', async () => {
+  const ada = await createUser('ada');
+  const grace = await createUser('grace');
+  const endpoint = `https://push.example/${crypto.randomUUID()}`;
+  const push = repository();
+  await push.upsert(ada.id, subscription(endpoint), null);
+
+  await push.deleteOwn(grace.id, endpoint);
+  expect(await push.listForUser(ada.id)).toHaveLength(1);
+
+  await push.deleteOwn(ada.id, endpoint);
+  expect(await push.listForUser(ada.id)).toEqual([]);
+});
+
+it('deletes gone subscriptions by id and drops all of them with their user', async () => {
+  const ada = await createUser('ada');
+  const push = repository();
+  await push.upsert(ada.id, subscription(`https://push.example/${crypto.randomUUID()}`), null);
+  await push.upsert(ada.id, subscription(`https://push.example/${crypto.randomUUID()}`), null);
+  const [first] = await push.listForUser(ada.id);
+
+  await push.deleteByIds([first!.id]);
+  expect(await push.listForUser(ada.id)).toHaveLength(1);
+
+  await stand.prisma.user.delete({ where: { id: ada.id } });
+  expect(await stand.prisma.pushSubscription.count({ where: { userId: ada.id } })).toBe(0);
+});
+
+it('keeps at most MAX_PUSH_SUBSCRIPTIONS_PER_USER browsers per user, dropping the oldest', async () => {
+  const ada = await createUser('ada');
+  const push = repository();
+  const endpoints = Array.from(
+    { length: MAX_PUSH_SUBSCRIPTIONS_PER_USER + 2 },
+    (_, index) => `https://push.example/${String(index)}-${crypto.randomUUID()}`,
+  );
+  for (const endpoint of endpoints) await push.upsert(ada.id, subscription(endpoint), null);
+
+  const kept = (await push.listForUser(ada.id)).map(({ endpoint }) => endpoint);
+  expect(kept).toHaveLength(MAX_PUSH_SUBSCRIPTIONS_PER_USER);
+  expect(kept).not.toContain(endpoints[0]);
+  expect(kept).not.toContain(endpoints[1]);
+  expect(kept).toContain(endpoints.at(-1));
+});

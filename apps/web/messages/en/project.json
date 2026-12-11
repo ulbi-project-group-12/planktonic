@@ -39,6 +39,48 @@
     "meta": "In workspace {workspace} · Key {key}",
     "noDescription": "No description",
     "edit": "Edit",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "decisions": "Decisions"
+  },
+  "decisions": {
+    "list": {
+      "title": "Decisions",
+      "subtitle": "What the team of {project} agreed on, newest first",
+      "loading": "Loading decisions",
+      "empty": "No decisions yet. Save one from a message menu: “Save as decision”.",
+      "meta": "{author} · {date}",
+      "notFound": "Project not found",
+      "notFoundHint": "The project was deleted or the key in the address is wrong.",
+      "forbidden": "You can’t see the decisions of this project",
+      "loadFailed": "Couldn’t load decisions",
+      "refreshFailed": "Couldn’t refresh decisions",
+      "backToProject": "Back to project"
+    },
+    "source": {
+      "open": "Open the discussion",
+      "openDeleted": "Open the discussion (the message was deleted)",
+      "noAccess": "The discussion is in a channel you can’t read"
+    },
+    "save": {
+      "action": "Save as decision",
+      "title": "Save as decision",
+      "submit": "Save decision",
+      "failed": "Couldn’t save the decision",
+      "saved": "Decision saved",
+      "openDecisions": "Open decisions"
+    },
+    "form": {
+      "title": "Decision",
+      "titlePlaceholder": "Use PostgreSQL for the main database",
+      "body": "Context and reasons",
+      "bodyHint": "Write it so it makes sense without the chat: what was decided and why.",
+      "bodyPlaceholder": "We need transactions and JSON; the team already knows it.",
+      "validation": {
+        "titleRequired": "Enter the decision",
+        "titleTooLong": "The decision must be {max} characters or fewer",
+        "bodyRequired": "Describe the context and reasons",
+        "bodyTooLong": "The description must be {max} characters or fewer"
+      }
+    }
   }
 }
