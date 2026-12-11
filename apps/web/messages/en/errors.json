@@ -62,6 +62,9 @@
       "update_required": "Update the app to version {minVersion} or later to continue.",
       "version_invalid": "The app sent an invalid version. Update the app."
     },
+    "push": {
+      "not_configured": "Push notifications are not set up on this server."
+    },
     "auth": {
       "account_not_linked": "This account is not linked.",
       "email_link_invalid": "This link or code is wrong, used or expired. Request a new email.",

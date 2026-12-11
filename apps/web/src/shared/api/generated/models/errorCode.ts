@@ -42,6 +42,7 @@ export const ErrorCode = {
   appupdate_required: 'app.update_required',
   appclient_invalid: 'app.client_invalid',
   appversion_invalid: 'app.version_invalid',
+  pushnot_configured: 'push.not_configured',
   authunauthorized: 'auth.unauthorized',
   authinvalid_credentials: 'auth.invalid_credentials',
   authtoo_many_login_attempts: 'auth.too_many_login_attempts',

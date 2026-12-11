@@ -431,6 +431,18 @@ import type {
   ProjectUpdate403,
   ProjectUpdate404,
   ProjectUpdateBody,
+  PushConfig401,
+  PushConfigResponse,
+  PushSubscribe400,
+  PushSubscribe401,
+  PushSubscribe503,
+  PushSubscriptionRequest,
+  PushTest401,
+  PushTest503,
+  PushTestResponse,
+  PushUnsubscribe400,
+  PushUnsubscribe401,
+  PushUnsubscribeRequest,
   RateLimitedResponse,
   SearchMessages200,
   SearchMessages400,
@@ -9524,6 +9536,174 @@ export const getPinsUnpinResponseMock403 = (
 export const getPinsUnpinResponseMock404 = (
   overrideResponse: Partial<Extract<PinsUnpin404, object>> = {},
 ): PinsUnpin404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushConfigResponseMock = (
+  overrideResponse: Partial<Extract<PushConfigResponse, object>> = {},
+): PushConfigResponse => ({
+  publicKey: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getPushConfigResponseMock200 = (
+  overrideResponse: Partial<Extract<PushConfigResponse, object>> = {},
+): PushConfigResponse => ({
+  publicKey: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getPushConfigResponseMock401 = (
+  overrideResponse: Partial<Extract<PushConfig401, object>> = {},
+): PushConfig401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushSubscribeResponseMock400 = (
+  overrideResponse: Partial<Extract<PushSubscribe400, object>> = {},
+): PushSubscribe400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getPushSubscribeResponseMock401 = (
+  overrideResponse: Partial<Extract<PushSubscribe401, object>> = {},
+): PushSubscribe401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushSubscribeResponseMock503 = (
+  overrideResponse: Partial<Extract<PushSubscribe503, object>> = {},
+): PushSubscribe503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushUnsubscribeResponseMock400 = (
+  overrideResponse: Partial<Extract<PushUnsubscribe400, object>> = {},
+): PushUnsubscribe400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getPushUnsubscribeResponseMock401 = (
+  overrideResponse: Partial<Extract<PushUnsubscribe401, object>> = {},
+): PushUnsubscribe401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushTestResponseMock = (
+  overrideResponse: Partial<Extract<PushTestResponse, object>> = {},
+): PushTestResponse => ({
+  sent: faker.number.int({ min: 0, max: 9007199254740991 }),
+  removed: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getPushTestResponseMock200 = (
+  overrideResponse: Partial<Extract<PushTestResponse, object>> = {},
+): PushTestResponse => ({
+  sent: faker.number.int({ min: 0, max: 9007199254740991 }),
+  removed: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getPushTestResponseMock401 = (
+  overrideResponse: Partial<Extract<PushTest401, object>> = {},
+): PushTest401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushTestResponseMock503 = (
+  overrideResponse: Partial<Extract<PushTest503, object>> = {},
+): PushTest503 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -23774,6 +23954,368 @@ export const getPinsUnpinMockHandler404 = (
   );
 };
 
+export const getPushConfigMockHandler = (
+  overrideResponse?:
+    | PushConfigResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<PushConfigResponse> | PushConfigResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/push/config',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushConfigResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushConfigMockHandler200 = (
+  overrideResponse?:
+    | PushConfigResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<PushConfigResponse> | PushConfigResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/push/config',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushConfigResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushConfigMockHandler401 = (
+  overrideResponse?:
+    | PushConfig401
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PushConfig401> | PushConfig401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/push/config',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushConfigResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushSubscribeMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, PushSubscriptionRequest>(
+    '*/api/push/subscriptions',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushSubscribeMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, PushSubscriptionRequest>(
+    '*/api/push/subscriptions',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushSubscribeMockHandler400 = (
+  overrideResponse?:
+    | PushSubscribe400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0],
+      ) => Promise<PushSubscribe400> | PushSubscribe400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, PushSubscriptionRequest>(
+    '*/api/push/subscriptions',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushSubscribeResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushSubscribeMockHandler401 = (
+  overrideResponse?:
+    | PushSubscribe401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0],
+      ) => Promise<PushSubscribe401> | PushSubscribe401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, PushSubscriptionRequest>(
+    '*/api/push/subscriptions',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushSubscribeResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushSubscribeMockHandler503 = (
+  overrideResponse?:
+    | PushSubscribe503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0],
+      ) => Promise<PushSubscribe503> | PushSubscribe503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<PathParams, PushSubscriptionRequest>(
+    '*/api/push/subscriptions',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushSubscriptionRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushSubscribeResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushUnsubscribeMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, PushUnsubscribeRequest>(
+    '*/api/push/unsubscribe',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushUnsubscribeMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, PushUnsubscribeRequest>(
+    '*/api/push/unsubscribe',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushUnsubscribeMockHandler400 = (
+  overrideResponse?:
+    | PushUnsubscribe400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0],
+      ) => Promise<PushUnsubscribe400> | PushUnsubscribe400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, PushUnsubscribeRequest>(
+    '*/api/push/unsubscribe',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushUnsubscribeResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushUnsubscribeMockHandler401 = (
+  overrideResponse?:
+    | PushUnsubscribe401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0],
+      ) => Promise<PushUnsubscribe401> | PushUnsubscribe401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, PushUnsubscribeRequest>(
+    '*/api/push/unsubscribe',
+    async (info: Parameters<HttpResponseResolver<PathParams, PushUnsubscribeRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushUnsubscribeResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushTestMockHandler = (
+  overrideResponse?:
+    | PushTestResponse
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PushTestResponse> | PushTestResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/push/test',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushTestResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushTestMockHandler200 = (
+  overrideResponse?:
+    | PushTestResponse
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PushTestResponse> | PushTestResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/push/test',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushTestResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushTestMockHandler401 = (
+  overrideResponse?:
+    | PushTest401
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PushTest401> | PushTest401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/push/test',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushTestResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushTestMockHandler503 = (
+  overrideResponse?:
+    | PushTest503
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PushTest503> | PushTest503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/push/test',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushTestResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelMarkReadMockHandler = (
   overrideResponse?:
     | ChannelMarkRead200
@@ -27574,6 +28116,10 @@ export const getApiMock = () => [
   getPinsListMockHandler(),
   getPinsPinMockHandler(),
   getPinsUnpinMockHandler(),
+  getPushConfigMockHandler(),
+  getPushSubscribeMockHandler(),
+  getPushUnsubscribeMockHandler(),
+  getPushTestMockHandler(),
   getChannelMarkReadMockHandler(),
   getSearchMessagesMockHandler(),
   getDecisionCreateMockHandler(),

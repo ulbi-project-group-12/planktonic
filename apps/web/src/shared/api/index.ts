@@ -33,6 +33,7 @@ export {
 export {
   clearSignedOutFlag,
   completeTwoFactorSignIn,
+  ensurePushBinding,
   ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,

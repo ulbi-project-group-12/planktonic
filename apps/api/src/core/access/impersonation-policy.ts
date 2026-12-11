@@ -31,6 +31,8 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/files/{fileId}/download',
   'GET /api/health',
   'GET /api/health/ready',
+  // Only the public VAPID key; subscribing is a write and stays blocked (UL-361).
+  'GET /api/push/config',
   'GET /api/workspaces',
   'GET /api/workspaces/{slug}',
   'GET /api/workspaces/{slug}/channels/{channelId}',
