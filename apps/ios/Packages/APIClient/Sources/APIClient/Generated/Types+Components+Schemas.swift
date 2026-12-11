@@ -278,6 +278,7 @@ extension Components {
             case file_downloadForbidden = "file.download_forbidden"
             case file_typeNotAllowed = "file.type_not_allowed"
             case file_typeMismatch = "file.type_mismatch"
+            case thread_nestedReply = "thread.nested_reply"
             case invite_notFound = "invite.not_found"
             case invite_expired = "invite.expired"
             case invite_consumed = "invite.consumed"

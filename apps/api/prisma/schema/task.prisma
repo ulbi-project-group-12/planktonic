@@ -47,7 +47,11 @@ model Task {
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   /// UL-283: the message the task was created from. Messages are soft-deleted, so the link
   /// survives deletion; the card then shows a tombstone instead of the text.
-  sourceMessageId String?      @map("source_message_id") @db.Uuid
+  sourceMessageId String?  @map("source_message_id") @db.Uuid
+  /// UL-288: the root of the task's discussion thread. A task created from a message discusses
+  /// in that message's thread: the message itself, or its root when it was a thread reply
+  /// (threads are one level deep). The card and the channel show the same thread.
+  threadRootId    String?  @map("thread_root_id") @db.Uuid
   /// UL-278: who does the task, null for nobody. Assigned only to an active project member; the
   /// assignment outlives the person leaving the project (the card still shows who it was, and the
   /// next editor reassigns or clears it), so no membership change rewrites tasks behind the history.
@@ -59,11 +63,12 @@ model Task {
   /// `due_at` within the next 24 hours.
   dueAt           DateTime?    @map("due_at") @db.Timestamptz(3)
 
-  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  author        User         @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: Restrict)
-  assignee      User?        @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  column        BoardColumn  @relation(fields: [columnId], references: [id], onDelete: Restrict)
-  sourceMessage Message?     @relation("TaskSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author        User        @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  assignee      User?       @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  column        BoardColumn @relation(fields: [columnId], references: [id], onDelete: Restrict)
+  sourceMessage Message?    @relation("TaskSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
+  threadRoot    Message?    @relation("TaskThreadRoot", fields: [threadRootId], references: [id], onDelete: Restrict)
   events        TaskEvent[]
   /// Files attached to the task (UL-263 creates the table; task attachments come later).
   attachments   Attachment[]
@@ -71,6 +76,7 @@ model Task {
   @@unique([projectId, number])
   @@index([columnId])
   @@index([sourceMessageId])
+  @@index([threadRootId])
   @@index([assigneeId])
   @@map("tasks")
 }

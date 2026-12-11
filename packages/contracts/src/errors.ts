@@ -177,6 +177,8 @@ export const ERROR_MESSAGES = {
   'file.type_not_allowed': 'Files of this type cannot be uploaded',
   'file.type_mismatch': 'The file content does not match its type',
 
+  'thread.nested_reply': 'A thread reply cannot have replies of its own',
+
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',
   'invite.consumed': 'Invite has already been used',

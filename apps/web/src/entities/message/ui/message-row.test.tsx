@@ -272,6 +272,70 @@ describe('MessageRow task plaques (UL-284)', () => {
     expect(screen.queryByRole('list', { name: 'Files' })).not.toBeInTheDocument();
   });
 
+  describe('thread line (UL-244)', () => {
+    const REPLIER = '019a8f00-0000-7000-8000-000000000401';
+    const thread = {
+      replyCount: 3,
+      lastReplyAt: '2026-11-30T10:05:00.000Z',
+      recentReplierIds: [REPLIER],
+    };
+
+    it('shows the count, the last reply time and opens the thread of its message', async () => {
+      const onOpenThread = vi.fn();
+      const { container } = renderWithIntl(
+        row({
+          message: { ...message, thread },
+          onOpenThread,
+          authorNames: new Map([[REPLIER, 'Иван Петров']]),
+        }),
+      );
+
+      expect(screen.getByText('3 replies')).toBeInTheDocument();
+      expect(container.querySelectorAll('time')[1]).toHaveAttribute('dateTime', thread.lastReplyAt);
+      await userEvent.click(screen.getByRole('button', { name: /3 replies.*Open thread/ }));
+      expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(message.id);
+    });
+
+    it('has no line without replies or without a way to open the thread', () => {
+      const { rerender } = renderWithIntl(row({ onOpenThread: vi.fn() }));
+      expect(screen.queryByText(/repl/)).not.toBeInTheDocument();
+
+      rerender(row({ message: { ...message, thread } }));
+      expect(screen.queryByText('3 replies')).not.toBeInTheDocument();
+    });
+
+    it('shows one avatar per replier even when their names repeat', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const OTHER = '019a8f00-0000-7000-8000-000000000402';
+      const { container } = renderWithIntl(
+        row({
+          message: { ...message, thread: { ...thread, recentReplierIds: [REPLIER, OTHER] } },
+          onOpenThread: vi.fn(),
+        }),
+      );
+
+      const avatars = container.querySelectorAll('[data-slot="avatar-group"] > div > *');
+      expect(avatars).toHaveLength(2);
+      expect(error).not.toHaveBeenCalledWith(
+        expect.stringContaining('same key'),
+        expect.anything(),
+        expect.anything(),
+      );
+      error.mockRestore();
+    });
+
+    it('keeps the line under a deleted root, so its thread stays reachable', () => {
+      renderWithIntl(
+        row({
+          message: { ...message, thread, deletedAt: '2026-11-30T10:06:00.000Z' },
+          onOpenThread: vi.fn(),
+        }),
+      );
+
+      expect(screen.getByText('3 replies')).toBeInTheDocument();
+    });
+  });
+
   it('links task keys of the channel project to the task card (UL-290)', () => {
     // The mention reads its status through the query cache (UL-291), so the row needs a client;
     // the task exists, so the link stays once the status arrives too.

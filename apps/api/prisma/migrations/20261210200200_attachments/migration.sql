@@ -1,7 +1,7 @@
 -- Message attachments (UL-263, ADR-0003): a file belongs to exactly one message or task.
 
 -- AlterTable
--- The same columns as UL-266's 20261210140000_file_dimensions (#269), which the worker fills with
+-- The same columns as UL-266's 20261210200100_file_dimensions (#269), which the worker fills with
 -- the previews. IF NOT EXISTS so that either branch can land first: whichever runs second is a
 -- no-op here, and both leave one nullable INTEGER each.
 ALTER TABLE "files" ADD COLUMN IF NOT EXISTS "width" INTEGER,

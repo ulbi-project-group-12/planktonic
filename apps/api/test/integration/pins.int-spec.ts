@@ -8,7 +8,13 @@ import type { INestApplication } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { GetPinsResponse, MessageResponse, PinResponse } from '@app/contracts';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { authorization, createChannel, deleteMessage, postMessage } from './support/http.js';
+import {
+  authorization,
+  createChannel,
+  deleteMessage,
+  postMessage,
+  postReply,
+} from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -175,6 +181,19 @@ describe('pins against Postgres', () => {
     expect(crossChannel.status).toBe(404);
     expect(await crossChannel.json()).toMatchObject({ code: 'message.not_found' });
     expect((await pin(channelId, randomUUID())).status).toBe(404);
+    expect(await stand.prisma.pin.count()).toBe(0);
+  });
+
+  it('a thread reply is not a channel message: pinning it is 404 message.not_found', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const root = await send(channelId, 'root');
+    const response = await postReply(app(), channelId, root.id, 'in the thread');
+    expect(response.status).toBe(201);
+    const { id: replyId } = (await response.json()) as { id: string };
+
+    const pinned = await pin(channelId, replyId);
+    expect(pinned.status).toBe(404);
+    expect(await pinned.json()).toMatchObject({ code: 'message.not_found' });
     expect(await stand.prisma.pin.count()).toBe(0);
   });
 

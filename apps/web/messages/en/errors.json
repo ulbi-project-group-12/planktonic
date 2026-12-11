@@ -161,6 +161,9 @@
       "type_not_allowed": "Files of this type cannot be uploaded.",
       "type_mismatch": "The file content does not match its type."
     },
+    "thread": {
+      "nested_reply": "Replies go to the thread of the original message, not to a reply."
+    },
     "pin": {
       "forbidden": "You cannot pin or unpin messages in this channel."
     },

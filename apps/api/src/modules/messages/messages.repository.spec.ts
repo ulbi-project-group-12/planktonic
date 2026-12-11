@@ -21,6 +21,10 @@ const row: MessageRow = {
   version: 1,
   deletedAt: null,
   deletedById: null,
+  parentId: null,
+  threadSeq: null,
+  replyCount: 0,
+  lastReplyAt: null,
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -163,6 +167,8 @@ describe('MessagesRepository.update', () => {
       where: {
         id: row.id,
         channelId: CHANNEL,
+        // Channel routes never touch a thread reply (UL-242).
+        parentId: null,
         authorId: AUTHOR.toLowerCase(),
         version: 1,
         deletedAt: null,
@@ -338,6 +344,8 @@ describe('MessagesRepository.delete', () => {
       where: {
         id: row.id,
         channelId: CHANNEL,
+        // Channel routes never touch a thread reply (UL-242).
+        parentId: null,
         authorId: AUTHOR.toLowerCase(),
         deletedAt: null,
       },
@@ -438,7 +446,7 @@ describe('MessagesRepository.delete', () => {
         tombstone,
       );
       expect(updateMany).toHaveBeenCalledWith({
-        where: { id: row.id, channelId: CHANNEL, deletedAt: null },
+        where: { id: row.id, channelId: CHANNEL, parentId: null, deletedAt: null },
         data: expect.objectContaining({ deletedById: ADMIN }) as unknown,
       });
     });

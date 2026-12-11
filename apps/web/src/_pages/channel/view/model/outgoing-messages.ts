@@ -147,16 +147,19 @@ function isConfirmed(confirmed: readonly MessageResponse[], clientMsgId: string)
  * independent of client/server clock skew. Retries keep the original position; confirmation removes
  * the outgoing row and lets the canonical message take its natural `seq` position.
  */
-export type FeedRow =
-  | { readonly status: 'confirmed'; readonly key: string; readonly message: MessageResponse }
+/** What the merge needs of a confirmed message: a channel message or a thread reply (UL-243). */
+type ConfirmedMessage = Pick<MessageResponse, 'id' | 'clientMsgId' | 'authorId'>;
+
+export type FeedRow<M extends ConfirmedMessage = MessageResponse> =
+  | { readonly status: 'confirmed'; readonly key: string; readonly message: M }
   | ({ readonly status: 'pending' | 'failed'; readonly key: string } & OutgoingMessage);
 
-export function buildFeedRows(
-  confirmed: readonly MessageResponse[],
+export function buildFeedRows<M extends ConfirmedMessage = MessageResponse>(
+  confirmed: readonly M[],
   outgoing: readonly OutgoingMessage[],
   currentUserId: string | undefined,
-): readonly FeedRow[] {
-  const confirmedRows: FeedRow[] = confirmed.map((message) => ({
+): readonly FeedRow<M>[] {
+  const confirmedRows: FeedRow<M>[] = confirmed.map((message) => ({
     status: 'confirmed',
     key: message.id,
     message,
@@ -170,7 +173,7 @@ export function buildFeedRows(
       .filter((message) => currentUserId === undefined || message.authorId === currentUserId)
       .map((message) => keyOf(message.clientMsgId)),
   );
-  const outgoingRows: FeedRow[] = outgoing
+  const outgoingRows: FeedRow<M>[] = outgoing
     .filter((row) => !confirmedKeys.has(keyOf(row.clientMsgId)))
     .map((row) => ({ ...row, key: `unsent:${row.clientMsgId}` }));
   return [...confirmedRows, ...outgoingRows];
