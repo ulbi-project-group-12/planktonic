@@ -68,10 +68,12 @@ export class VoiceService {
     channelId: string,
     user: { id: string; name: string },
   ): Promise<VoiceTokenResponse> {
+    const workspaceId = await this.repository.findWorkspaceIdBySlug(slug);
     // 404 for a channel the caller cannot read, as everywhere (ADR-0002 §0: no existence leak).
+    // The last database read before signing: a removal committed before it is seen here, and one
+    // committed after it revokes this token too (UL-442 cuts off at the end of its second).
     const channel = await this.access.assertCanRead(user, channelId);
     // An id minted under another workspace answers 404 under this slug, as GET channels/:id does.
-    const workspaceId = await this.repository.findWorkspaceIdBySlug(slug);
     if (workspaceId !== channel.workspaceId) throw apiError(404, 'channel.not_found');
     // An archive keeps the history readable but closes the channel to anything new (ADR-0002 §5):
     // a call is new activity, like sending a message.

@@ -125,6 +125,16 @@ describe('VoiceService.issueToken (UL-441)', () => {
     });
   });
 
+  it('checks read access after its other reads, right before signing', async () => {
+    const { service, access, repository } = setup();
+
+    await service.issueToken('team', CHANNEL_ID, USER);
+
+    const [slugLookup] = repository.findWorkspaceIdBySlug.mock.invocationCallOrder;
+    const [accessCheck] = access.assertCanRead.mock.invocationCallOrder;
+    expect(accessCheck).toBeGreaterThan(slugLookup ?? Infinity);
+  });
+
   it('does not reveal that voice is off to someone who cannot read the channel', async () => {
     const { service, access } = setup({ env: {} });
     access.assertCanRead.mockRejectedValue(apiError(404, 'channel.not_found'));

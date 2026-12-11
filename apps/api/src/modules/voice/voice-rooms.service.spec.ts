@@ -2,7 +2,9 @@ import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { RoomServiceClient, ServerError } from 'livekit-server-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
+import { apiError } from '../../core/errors/api-error.js';
 import {
   type VoiceRoomClient,
   VoiceRoomsService,
@@ -18,6 +20,20 @@ function fakeClient() {
   return { rooms: { client: { removeParticipant }, roomPrefix: 'staging' }, removeParticipant };
 }
 
+/** The service with test retry pauses (none by default) and an access check that refuses. */
+function makeService(
+  rooms: ConstructorParameters<typeof VoiceRoomsService>[0],
+  options: { retryDelaysMs?: number[]; assertCanRead?: AccessService['assertCanRead'] } = {},
+) {
+  const assertCanRead =
+    options.assertCanRead ??
+    vi.fn<AccessService['assertCanRead']>().mockRejectedValue(apiError(404, 'channel.not_found'));
+  class TestVoiceRoomsService extends VoiceRoomsService {
+    protected override retryDelaysMs = options.retryDelaysMs ?? [];
+  }
+  return new TestVoiceRoomsService(rooms, { assertCanRead } as unknown as AccessService);
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -29,7 +45,7 @@ describe('VoiceRoomsService.removeFromRooms (UL-442)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-10T12:00:00.000Z'));
     try {
-      await new VoiceRoomsService(rooms).removeFromRooms([CHANNEL_A, CHANNEL_B], USER_ID);
+      await makeService(rooms).removeFromRooms([CHANNEL_A, CHANNEL_B], USER_ID);
     } finally {
       vi.useRealTimers();
     }
@@ -45,10 +61,8 @@ describe('VoiceRoomsService.removeFromRooms (UL-442)', () => {
   it('does nothing when voice is off or there is no room to leave', async () => {
     const { rooms, removeParticipant } = fakeClient();
 
-    await expect(
-      new VoiceRoomsService(null).removeFromRooms([CHANNEL_A], USER_ID),
-    ).resolves.toBeUndefined();
-    await new VoiceRoomsService(rooms).removeFromRooms([], USER_ID);
+    await expect(makeService(null).removeFromRooms([CHANNEL_A], USER_ID)).resolves.toBeUndefined();
+    await makeService(rooms).removeFromRooms([], USER_ID);
 
     expect(removeParticipant).not.toHaveBeenCalled();
   });
@@ -60,9 +74,7 @@ describe('VoiceRoomsService.removeFromRooms (UL-442)', () => {
       new ServerError('not_found', 'participant not found', 404, 'not_found'),
     );
 
-    await expect(
-      new VoiceRoomsService(rooms).removeFromRooms([CHANNEL_A], USER_ID),
-    ).resolves.toBeUndefined();
+    await expect(makeService(rooms).removeFromRooms([CHANNEL_A], USER_ID)).resolves.toBeUndefined();
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -71,7 +83,7 @@ describe('VoiceRoomsService.removeFromRooms (UL-442)', () => {
     const { rooms, removeParticipant } = fakeClient();
     removeParticipant.mockRejectedValue(new ServerError('unknown', 'Not Found', 404));
 
-    await new VoiceRoomsService(rooms).removeFromRooms([CHANNEL_A], USER_ID);
+    await makeService(rooms).removeFromRooms([CHANNEL_A], USER_ID);
 
     expect(warn).toHaveBeenCalledOnce();
   });
@@ -84,11 +96,71 @@ describe('VoiceRoomsService.removeFromRooms (UL-442)', () => {
       .mockRejectedValueOnce(new ServerError('internal', 'boom', 500));
 
     await expect(
-      new VoiceRoomsService(rooms).removeFromRooms([CHANNEL_A, CHANNEL_B], USER_ID),
+      makeService(rooms).removeFromRooms([CHANNEL_A, CHANNEL_B], USER_ID),
     ).resolves.toBeUndefined();
 
     expect(removeParticipant).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('VoiceRoomsService.removeFromRooms retries (UL-442)', () => {
+  it('retries a removal LiveKit did not get, with the same revocation cutoff', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { rooms, removeParticipant } = fakeClient();
+    removeParticipant
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockRejectedValueOnce(new ServerError('internal', 'boom', 503));
+
+    await makeService(rooms, { retryDelaysMs: [0, 0, 0] }).removeFromRooms([CHANNEL_A], USER_ID);
+
+    expect(removeParticipant).toHaveBeenCalledTimes(3);
+    const cutoffs = removeParticipant.mock.calls.map(([, , options]) => options?.revokeTokenTs);
+    expect(new Set(cutoffs).size).toBe(1);
+  });
+
+  it('gives up after the last retry and still never throws', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { rooms, removeParticipant } = fakeClient();
+    removeParticipant.mockRejectedValue(new TypeError('fetch failed'));
+
+    await expect(
+      makeService(rooms, { retryDelaysMs: [0, 0] }).removeFromRooms([CHANNEL_A], USER_ID),
+    ).resolves.toBeUndefined();
+
+    expect(removeParticipant).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry once the user may read the channel again (added back)', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { rooms, removeParticipant } = fakeClient();
+    removeParticipant.mockRejectedValue(new TypeError('fetch failed'));
+    const assertCanRead = vi.fn<AccessService['assertCanRead']>().mockResolvedValue({} as never);
+
+    await makeService(rooms, { retryDelaysMs: [0, 0, 0], assertCanRead }).removeFromRooms(
+      [CHANNEL_A],
+      USER_ID,
+    );
+
+    expect(removeParticipant).toHaveBeenCalledOnce();
+    expect(assertCanRead).toHaveBeenCalledWith({ id: USER_ID }, CHANNEL_A);
+  });
+
+  it('revokes tokens signed in the same second as the removal', async () => {
+    const { rooms, removeParticipant } = fakeClient();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T12:00:00.400Z'));
+    try {
+      await makeService(rooms).removeFromRooms([CHANNEL_A], USER_ID);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // A token signed at 12:00:00.300 has nbf 12:00:00; the cutoff is the end of that second.
+    expect(removeParticipant.mock.calls[0]?.[2]).toEqual({
+      revokeTokenTs: BigInt(Date.parse('2026-12-10T12:00:01.000Z') / 1000),
+    });
   });
 });
 

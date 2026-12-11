@@ -8,7 +8,8 @@ import {
 } from 'livekit-client';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/shared/api';
-import { createVoiceRoomStore, type VoiceRoomDeps } from './voice-room-store';
+import { createStore } from 'zustand';
+import { createVoiceRoomStore, endCallOnSessionLoss, type VoiceRoomDeps } from './voice-room-store';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -65,11 +66,19 @@ type FakeScreenTrack = ReturnType<typeof fakeScreenTrack>;
 
 /** The part of a `LocalAudioTrack` the store uses. */
 function fakeMic() {
-  return {
-    mute: vi.fn(() => Promise.resolve()),
-    unmute: vi.fn(() => Promise.resolve()),
+  const mic = {
+    isMuted: false,
+    mute: vi.fn(() => {
+      mic.isMuted = true;
+      return Promise.resolve();
+    }),
+    unmute: vi.fn(() => {
+      mic.isMuted = false;
+      return Promise.resolve();
+    }),
     stop: vi.fn(),
   };
+  return mic;
 }
 type FakeMic = ReturnType<typeof fakeMic>;
 
@@ -692,5 +701,104 @@ describe('voice room store', () => {
 
       expect(store.getState().screenSharing).toBe(false);
     });
+  });
+});
+
+describe('voice room store: review fixes', () => {
+  it('reports a refused connect as a failed connect, not as a dropped call', async () => {
+    const { store } = setup({}, (room) => {
+      // Like livekit-client 2.25: the disconnect event comes before connect() rejects.
+      room.connect.mockImplementation(() => {
+        room.emit(RoomEvent.Disconnected, DisconnectReason.UNKNOWN_REASON);
+        return Promise.reject(new Error('could not establish signal connection'));
+      });
+    });
+
+    await store.getState().join('acme', 'c1');
+
+    expect(store.getState()).toMatchObject({ status: 'idle', error: 'connectFailed' });
+  });
+
+  it('keeps a forced reason during the connect (the same identity joined elsewhere)', async () => {
+    const { store } = setup({}, (room) => {
+      room.connect.mockImplementation(() => {
+        room.emit(RoomEvent.Disconnected, DisconnectReason.DUPLICATE_IDENTITY);
+        return Promise.reject(new Error('duplicate'));
+      });
+    });
+
+    await store.getState().join('acme', 'c1');
+
+    expect(store.getState().error).toBe('duplicate');
+  });
+
+  it('shows the microphone muted when Mute was pressed while it was being published', async () => {
+    let publish: () => void = () => {};
+    const { store, mics } = setup({}, (room) => {
+      room.localParticipant.publishTrack.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            publish = () => {
+              resolve({});
+            };
+          }),
+      );
+    });
+
+    const joining = store.getState().join('acme', 'c1');
+    await vi.waitFor(() => {
+      expect(mics).toHaveLength(1);
+    });
+    // Unmute, then Mute, before the publish settles.
+    await store.getState().toggleMic();
+    await store.getState().toggleMic();
+    publish();
+    await joining;
+
+    expect(mics[0]?.isMuted).toBe(true);
+    expect(store.getState().micEnabled).toBe(false);
+  });
+
+  it('drops a switch that waited for the old call when another join started meanwhile', async () => {
+    const { store, rooms, fetchToken } = setup();
+    await store.getState().join('acme', 'a');
+    let closeA: () => void = () => {};
+    rooms[0]?.disconnect.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          closeA = resolve;
+        }),
+    );
+
+    const toB = store.getState().join('acme', 'b');
+    const toC = store.getState().join('acme', 'c');
+    await toC;
+    closeA();
+    await toB;
+
+    expect(store.getState()).toMatchObject({ status: 'connected', channelId: 'c' });
+    expect(fetchToken.mock.calls.map(([, channelId]) => channelId)).toEqual(['a', 'c']);
+    // Only A (closed) and C: B never opened a room that nobody controls.
+    expect(rooms).toHaveLength(2);
+    expect(rooms[1]?.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('ends the call when the session ends, and keeps it through a token refresh', async () => {
+    const { store, rooms } = setup();
+    const session = createStore<{ accessToken: string | undefined }>(() => ({
+      accessToken: 'token-1',
+    }));
+    const stop = endCallOnSessionLoss(store, session);
+    await store.getState().join('acme', 'c1');
+
+    session.setState({ accessToken: 'token-2' });
+    expect(store.getState().status).toBe('connected');
+
+    session.setState({ accessToken: undefined });
+    await vi.waitFor(() => {
+      expect(store.getState().status).toBe('idle');
+    });
+    expect(rooms[0]?.disconnect).toHaveBeenCalledWith(true);
+    stop();
   });
 });

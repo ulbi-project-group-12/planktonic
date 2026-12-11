@@ -185,10 +185,37 @@ describe('CallSummary (UL-448)', () => {
 
     store.setState({ status: 'idle', channelId: null });
 
+    expect(screen.getByLabelText('What did you agree on?')).toHaveValue('Almost done');
+  });
+
+  it('lets a started write-up be reopened and sent after the call ends', async () => {
+    const posts = capturePosts();
+    const store = createStore<{ status: string; channelId: string | null }>(() => ({
+      status: 'connected',
+      channelId: CHANNEL,
+    }));
+    const user = userEvent.setup();
+    renderWithApi(
+      <CallSummary channelId={CHANNEL} voiceStore={store as unknown as VoiceRoomStore} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Write up agreements' }));
+    await user.type(screen.getByLabelText('What did you agree on?'), 'We ship on Friday');
+    store.setState({ status: 'idle', channelId: null });
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Write up agreements' }));
+    await user.click(screen.getByRole('button', { name: 'Post to channel' }));
+
+    await waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
+    // Sent: with no call and no draft left, a new write-up is not offered.
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Write up agreements' })).toBeNull();
     });
-    expect(screen.getByLabelText('What did you agree on?')).toHaveValue('Almost done');
   });
 
   it('keeps the text when the form is dismissed with Escape', async () => {

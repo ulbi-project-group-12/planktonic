@@ -61,8 +61,13 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
     handleSubmit,
     reset,
     clearErrors,
+    watch,
     formState: { errors },
   } = useForm<{ text: string }>({ resolver: zodResolver(schema), defaultValues: { text: '' } });
+
+  // A started write-up stays reachable after the call ends (Esc hides it, see below); a new one
+  // is offered only during this channel's call.
+  const hasDraft = watch('text').trim() !== '';
 
   // Esc, an overlay click or a swipe only hide the form: a long write-up survives a stray click.
   // Cancel and a successful send start the next one empty.
@@ -101,7 +106,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
 
   return (
     <>
-      {inCall ? (
+      {inCall || hasDraft ? (
         <Button
           type="button"
           variant="subtle"

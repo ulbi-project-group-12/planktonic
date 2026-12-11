@@ -322,7 +322,8 @@ export class ChannelsService {
       channelIds: [channelId.toLowerCase()],
     });
     // Also committed: a call the user is in ends now, not when they hang up (UL-442). A new join
-    // token is refused by the read check, so they cannot come back.
+    // token is refused by the read check; one issued before is revoked only where LiveKit supports
+    // it (see VoiceRoomsService).
     void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], targetId);
   }
 

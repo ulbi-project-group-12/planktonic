@@ -195,25 +195,25 @@ export class WorkspaceService {
    * After a committed removal, takes the user out of the calls of this workspace (UL-442): without
    * a workspace membership they may read none of its channels (ADR-0002 §4), so every room they
    * could be in goes. Unlike `channel:removed` this is not only a UI hint (a join token is checked
-   * only at connect), so when the channels readable before could not be read it falls back to
-   * every channel of the workspace. Never throws: the removal is already committed.
+   * only at connect), so it lists every channel of the workspace after the commit: a channel
+   * created after `readableBefore` was read may hold a call the user joined in between. Falls back
+   * to `readableBefore` when that list fails. Never throws: the removal is already committed.
    */
   private async leaveVoiceRooms(
     workspaceId: string,
     userId: string,
     readableBefore: readonly string[] | null,
   ): Promise<void> {
-    let channelIds = readableBefore;
-    if (!channelIds) {
-      try {
-        channelIds = await this.repository.listChannelIds(workspaceId);
-      } catch (error) {
-        this.logger.error(
-          `Failed to list the voice rooms of workspace:${workspaceId} for user:${userId}`,
-          error instanceof Error ? error.stack : String(error),
-        );
-        return;
-      }
+    let channelIds: readonly string[];
+    try {
+      channelIds = await this.repository.listChannelIds(workspaceId);
+    } catch (error) {
+      this.logger.error(
+        `Failed to list the voice rooms of workspace:${workspaceId} for user:${userId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      if (!readableBefore) return;
+      channelIds = readableBefore;
     }
     await this.voiceRooms.removeFromRooms(channelIds, userId);
   }

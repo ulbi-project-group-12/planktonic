@@ -387,13 +387,16 @@ describe('WorkspaceService.removeMember', () => {
     logError.mockRestore();
   });
 
-  it('takes the removed member out of the calls of every channel they could read (UL-442)', async () => {
+  it('takes the removed member out of the calls of every channel of the workspace, read after the commit (UL-442)', async () => {
     const setupResult = setup();
     const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-dm', 'channel-never']);
+    // `channel-new` is created after the before-set was read: the member may have joined its call.
+    setupResult.listChannelIds
+      .mockResolvedValueOnce(['channel-a', 'channel-dm', 'channel-never'])
+      .mockResolvedValue(['channel-a', 'channel-dm', 'channel-never', 'channel-new']);
     setupResult.listAllReadableChannelIds
       .mockResolvedValueOnce(['channel-a', 'channel-dm', 'other-workspace'])
       .mockResolvedValueOnce(['other-workspace']);
@@ -404,10 +407,39 @@ describe('WorkspaceService.removeMember', () => {
 
     await service.removeMember(input.slug, userId, targetId);
 
-    expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-      ['channel-a', 'channel-dm'],
-      targetId,
-    );
+    await vi.waitFor(() => {
+      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
+        ['channel-a', 'channel-dm', 'channel-never', 'channel-new'],
+        targetId,
+      );
+    });
+    // The UI hint still names only the channels the member could read before.
+    expect(setupResult.publish).toHaveBeenCalledWith(`user:${targetId}`, 'channel:removed', {
+      channelIds: ['channel-a', 'channel-dm'],
+    });
+  });
+
+  it('uses the channels readable before when the workspace list fails after the commit', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    removeMember.mockResolvedValue({ handedOver: [] });
+    setupResult.listChannelIds
+      .mockResolvedValueOnce(['channel-a', 'channel-b'])
+      .mockRejectedValue(new Error('db hiccup'));
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+
+    await service.removeMember(input.slug, userId, targetId);
+
+    await vi.waitFor(() => {
+      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(['channel-a'], targetId);
+    });
+    logError.mockRestore();
   });
 
   it('falls back to every channel of the workspace when the readable ones could not be read', async () => {

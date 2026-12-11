@@ -12,7 +12,7 @@ import {
   Track,
 } from 'livekit-client';
 import { createStore, type StoreApi } from 'zustand';
-import { hasApiStatus, voiceCreateToken } from '@/shared/api';
+import { hasApiStatus, sessionStore, voiceCreateToken } from '@/shared/api';
 
 /**
  * The tab's voice call (UL-443, STACK §3.3): client state, not server data, so it lives in a
@@ -211,6 +211,9 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
   let generation = 0;
   // The microphone request in flight (permission prompt, publish), if any.
   let micRequest: Promise<void> | null = null;
+  // Bumped by every join call: a switch that waited for the previous call to close gives up when
+  // another join started meanwhile (leave() bumps `generation`, so that cannot tell).
+  let joinSeq = 0;
   const audioElements = new Set<HTMLMediaElement>();
 
   function teardown() {
@@ -273,9 +276,12 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
         // Our own leave() tears down first, so only a drop gets here as current.
         if (!current()) return;
-        const { channelId } = store.getState();
+        const { channelId, status } = store.getState();
         teardown();
-        fail(disconnectError(reason), channelId);
+        // The SDK also reports a refused connect as a disconnect, before connect() rejects: a call
+        // that never started did not drop. A forced reason (removed, duplicate) is kept as is.
+        const error = disconnectError(reason);
+        fail(status === 'connecting' && error === 'dropped' ? 'connectFailed' : error, channelId);
       });
   }
 
@@ -322,7 +328,10 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
       }
       return;
     }
-    if (isCurrent()) store.setState({ micEnabled: true, ...clearedMicError(store.getState()) });
+    // Mute may have been pressed while the track was being published: show what the track does.
+    if (isCurrent()) {
+      store.setState({ micEnabled: !track.isMuted, ...clearedMicError(store.getState()) });
+    }
   }
 
   async function leave() {
@@ -337,7 +346,12 @@ export function createVoiceRoomStore(deps: VoiceRoomDeps): VoiceRoomStore {
   async function join(workspaceSlug: string, channelId: string) {
     const state = store.getState();
     if (state.status !== 'idle' && state.channelId === channelId) return;
-    if (state.status !== 'idle') await leave();
+    joinSeq += 1;
+    const ticket = joinSeq;
+    if (state.status !== 'idle') {
+      await leave();
+      if (ticket !== joinSeq) return;
+    }
 
     generation += 1;
     const own = generation;
@@ -520,6 +534,23 @@ export function getVoiceRoomStore(): VoiceRoomStore {
   window.addEventListener('pagehide', () => {
     void store.getState().leave();
   });
+  endCallOnSessionLoss(store, sessionStore);
   browserStore = store;
   return store;
+}
+
+/**
+ * Ends the call when the session ends (sign-out, or a session the server no longer refreshes): the
+ * login screen comes by client navigation, which fires no `pagehide`, and has no call controls.
+ * A refreshed access token replaces the old one directly, so a refresh keeps the call.
+ */
+export function endCallOnSessionLoss(
+  store: VoiceRoomStore,
+  session: StoreApi<{ accessToken: string | undefined }>,
+): () => void {
+  return session.subscribe((state, previous) => {
+    if (previous.accessToken !== undefined && state.accessToken === undefined) {
+      void store.getState().leave();
+    }
+  });
 }
