@@ -14,6 +14,7 @@ import {
 } from '@app/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
+import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
 import type { DownloadTargetRow, FileRow, FilesRepository } from './files.repository.js';
 import { FilesService, previewKeyOf, storageKeyOf } from './files.service.js';
@@ -46,6 +47,9 @@ function fileRow(overrides: Partial<FileRow> = {}): FileRow {
     mime: 'application/pdf',
     status: 'PENDING',
     createdAt: new Date('2026-12-10T10:00:00.000Z'),
+    completedAt: null,
+    width: null,
+    height: null,
     ...overrides,
   };
 }
@@ -57,22 +61,40 @@ const repository = {
   settle: vi.fn<FilesRepository['settle']>(),
   findDownloadTarget: vi.fn<FilesRepository['findDownloadTarget']>(),
   findDownloadTargets: vi.fn<FilesRepository['findDownloadTargets']>(),
+  completeImage: vi.fn<FilesRepository['completeImage']>(),
 };
 const access = {
   assertCanRead: vi.fn<AccessService['assertCanRead']>(),
   can: vi.fn<AccessService['can']>(),
   listAllReadableChannelIds: vi.fn<AccessService['listAllReadableChannelIds']>(),
 };
+const outbox = {
+  add: vi.fn<OutboxService['add']>(),
+};
 const storage = {
   presignPut: vi.fn<StorageService['presignPut']>(),
   head: vi.fn<StorageService['head']>(),
   presignGet: vi.fn<StorageService['presignGet']>(),
+  readStart: vi.fn<StorageService['readStart']>(),
 };
+
+/** The first bytes of a real PDF: what `readStart` returns for the default file. */
+const PDF_HEAD = Buffer.from('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n', 'latin1');
+/** The start of a Windows executable (MZ header). */
+const EXE_HEAD = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(200, 0x90)]);
+/** The start of a PNG: signature and an IHDR chunk. */
+const PNG_HEAD = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.from([0, 0, 0, 13]),
+  Buffer.from('IHDR'),
+  Buffer.alloc(17, 1),
+]);
 
 const service = new FilesService(
   repository as unknown as FilesRepository,
   access as unknown as AccessService,
   storage as unknown as StorageService,
+  outbox as unknown as OutboxService,
 );
 
 const body = { channelId: CHANNEL, name: 'report.pdf', size: 1000, mime: 'application/pdf' };
@@ -82,6 +104,7 @@ beforeEach(() => {
     ...Object.values(repository),
     ...Object.values(access),
     ...Object.values(storage),
+    ...Object.values(outbox),
   ]) {
     mock.mockReset();
   }
@@ -91,6 +114,7 @@ beforeEach(() => {
   repository.create.mockImplementation((file) => Promise.resolve(fileRow(file)));
   storage.presignPut.mockResolvedValue('https://files.example.test/signed');
   storage.presignGet.mockResolvedValue('https://files.example.test/get');
+  storage.readStart.mockResolvedValue(PDF_HEAD);
 });
 
 describe('storageKeyOf', () => {
@@ -153,6 +177,24 @@ describe('FilesService.createUploadUrl', () => {
     expect(repository.create).not.toHaveBeenCalled();
   });
 
+  it.each(['image/svg+xml', 'application/x-msdownload', 'text/html', 'application/octet-stream'])(
+    'answers 415 file.type_not_allowed for a declared %s, and stores nothing',
+    async (mime) => {
+      await expect(service.createUploadUrl(USER, { ...body, mime })).rejects.toMatchObject({
+        response: { statusCode: 415, code: 'file.type_not_allowed' },
+      });
+      expect(repository.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stores and signs the canonical form of an alias', async () => {
+    await service.createUploadUrl(USER, { ...body, mime: 'image/jpg' });
+    expect(repository.create.mock.calls[0]?.[0].mime).toBe('image/jpeg');
+    expect(storage.presignPut).toHaveBeenCalledWith(
+      expect.objectContaining({ contentType: 'image/jpeg' }),
+    );
+  });
+
   it('accepts exactly 25 MiB', async () => {
     await service.createUploadUrl(USER, { ...body, size: FILE_MAX_SIZE_BYTES });
     expect(repository.create).toHaveBeenCalledOnce();
@@ -166,7 +208,17 @@ describe('FilesService.complete', () => {
     repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
 
     await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
-    expect(repository.settle).toHaveBeenCalledWith(FILE, 'READY', 1000);
+    expect(repository.settle).toHaveBeenCalledWith(FILE, 'READY', 1000, 'application/pdf');
+  });
+
+  it('rejects content of another type than declared, with 415 file.type_mismatch', async () => {
+    repository.findById.mockResolvedValue(fileRow({ mime: 'image/png', name: 'cat.png' }));
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'image/png' });
+    storage.readStart.mockResolvedValue(EXE_HEAD);
+    await expect(service.complete(USER, FILE)).rejects.toMatchObject({
+      response: { statusCode: 415, code: 'file.type_mismatch' },
+    });
+    expect(repository.settle).toHaveBeenCalledWith(FILE, 'REJECTED', 1000);
   });
 
   it.each([
@@ -231,6 +283,62 @@ describe('FilesService.complete', () => {
     repository.settle.mockResolvedValue(fileRow({ status: 'REJECTED' }));
     await expect(service.complete(USER, FILE)).rejects.toMatchObject({
       response: { statusCode: 409, code: 'file.rejected' },
+    });
+  });
+
+  describe('an image (UL-266)', () => {
+    const image = { mime: 'image/png', name: 'cat.png' };
+    const tx = { marker: 'tx' };
+
+    beforeEach(() => {
+      storage.head.mockResolvedValue({ size: 1000, contentType: 'image/png' });
+      storage.readStart.mockResolvedValue(PNG_HEAD);
+      repository.completeImage.mockImplementation(async (_id, _size, _mime, afterUpdate) => {
+        await afterUpdate(tx as never);
+        return fileRow({ ...image, completedAt: new Date() });
+      });
+    });
+
+    it('stays PENDING and writes file.uploaded in the same transaction', async () => {
+      repository.findById.mockResolvedValue(fileRow(image));
+
+      await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'PENDING' });
+      expect(repository.completeImage).toHaveBeenCalledWith(
+        FILE,
+        1000,
+        'image/png',
+        expect.any(Function),
+      );
+      expect(outbox.add).toHaveBeenCalledWith(tx, 'file.uploaded', { fileId: FILE });
+      expect(repository.settle).not.toHaveBeenCalled();
+    });
+
+    it('returns a completed image as it is, without a second event', async () => {
+      repository.findById.mockResolvedValue(fileRow({ ...image, completedAt: new Date() }));
+
+      await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'PENDING' });
+      expect(storage.head).not.toHaveBeenCalled();
+      expect(repository.completeImage).not.toHaveBeenCalled();
+      expect(outbox.add).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 file.rejected when the worker rejected it meanwhile', async () => {
+      repository.findById.mockResolvedValue(fileRow(image));
+      repository.completeImage.mockResolvedValue(fileRow({ ...image, status: 'REJECTED' }));
+      await expect(service.complete(USER, FILE)).rejects.toMatchObject({
+        response: { statusCode: 409, code: 'file.rejected' },
+      });
+    });
+
+    it('settles a non-image READY at once, with no event', async () => {
+      repository.findById.mockResolvedValue(fileRow());
+      storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+      storage.readStart.mockResolvedValue(PDF_HEAD);
+      repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+
+      await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+      expect(repository.completeImage).not.toHaveBeenCalled();
+      expect(outbox.add).not.toHaveBeenCalled();
     });
   });
 });

@@ -93,6 +93,11 @@ export const ERROR_MESSAGES = {
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
+  // Platform admin (ADR-0007).
+  'platform.two_factor_required': 'Turn on two-factor authentication to use the platform admin',
+  'platform.admin_has_no_workspace_roles':
+    'A platform admin account cannot create or join workspaces',
+
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
   'workspace.slug_reserved': 'This slug is reserved',
@@ -145,6 +150,8 @@ export const ERROR_MESSAGES = {
   'file.size_mismatch': 'The uploaded file does not match its declared size',
   'file.rejected': 'The file was rejected',
   'file.download_forbidden': 'You may not download this file',
+  'file.type_not_allowed': 'Files of this type cannot be uploaded',
+  'file.type_mismatch': 'The file content does not match its type',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

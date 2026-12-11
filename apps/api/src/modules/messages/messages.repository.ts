@@ -52,6 +52,8 @@ interface LockedFileRow {
   channel_id: string;
   uploader_id: string;
   status: 'PENDING' | 'READY' | 'REJECTED';
+  /** `complete` accepted it: for an image still PENDING, its previews are on the way (UL-266). */
+  completed: boolean;
   attached: boolean;
 }
 
@@ -241,7 +243,9 @@ export class MessagesRepository {
 
   /**
    * Whether every file may go with a new message (UL-263): it exists, the author uploaded it into
-   * this channel, it is READY and it has no owner yet. The file rows are locked `FOR UPDATE`, so
+   * this channel, it is READY, or an image `complete` accepted whose previews the worker is still
+   * making (PENDING with `completed_at`, UL-268: the feed shows a placeholder until `file:ready`),
+   * and it has no owner yet. The file rows are locked `FOR UPDATE`, so
    * two sends racing for one file serialize here and the second sees the first one's attachment;
    * the `attachments` primary key is the last guard.
    */
@@ -256,7 +260,7 @@ export class MessagesRepository {
     if (unique.length !== fileIds.length) return false;
     const rows = await tx.$queryRaw<LockedFileRow[]>`
       SELECT f.id::text AS id, f.channel_id::text AS channel_id, f.uploader_id::text AS uploader_id,
-             f.status,
+             f.status, f.completed_at IS NOT NULL AS completed,
              EXISTS (SELECT 1 FROM attachments a WHERE a.file_id = f.id) AS attached
       FROM files f
       WHERE f.id = ANY(${unique}::uuid[])
@@ -268,7 +272,7 @@ export class MessagesRepository {
         (file) =>
           file.channel_id === channelId.toLowerCase() &&
           file.uploader_id === authorId.toLowerCase() &&
-          file.status === 'READY' &&
+          (file.status === 'READY' || (file.status === 'PENDING' && file.completed)) &&
           !file.attached,
       )
     );

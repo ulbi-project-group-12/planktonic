@@ -1,7 +1,12 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { FILE_MAX_SIZE_BYTES, type FileResponse, type UploadUrlResponse } from '@app/contracts';
+import {
+  FILE_MAX_SIZE_BYTES,
+  type FileResponse,
+  isAllowedFileType,
+  type UploadUrlResponse,
+} from '@app/contracts';
 import { filesComplete, filesCreateUploadUrl, getApiErrorCode } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 
@@ -59,6 +64,35 @@ export function uploadErrorCode(error: unknown): string {
   return getApiErrorCode(error)?.code ?? 'request.failed';
 }
 
+/** Types browsers leave empty or name oddly, by extension: text formats have no magic bytes. */
+const BY_EXTENSION: Record<string, string> = {
+  txt: 'text/plain',
+  md: 'text/markdown',
+  markdown: 'text/markdown',
+  csv: 'text/csv',
+};
+
+/**
+ * The type sent for a file: the browser's, unless it is empty or a spreadsheet alias for a
+ * .csv (Windows reports `application/vnd.ms-excel`). The api checks the content anyway (UL-262).
+ */
+export function fileTypeOf(file: File): string {
+  const extension = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() : undefined;
+  const guessed = extension === undefined ? undefined : BY_EXTENSION[extension];
+  if (file.type === '' || (extension === 'csv' && file.type === 'application/vnd.ms-excel')) {
+    return guessed ?? 'application/octet-stream';
+  }
+  return file.type;
+}
+
+/** A file of a type the api does not accept, refused before any request. */
+export class FileTypeNotAllowedError extends Error {
+  constructor() {
+    super('file type not allowed');
+    this.name = 'FileTypeNotAllowedError';
+  }
+}
+
 /**
  * Uploads one file into a channel: `upload-url`, the PUT straight to S3, then `complete`. A file
  * over the limit is refused here, before any request; the api checks again on both calls.
@@ -71,12 +105,15 @@ export async function uploadFile(
   if (file.size > FILE_MAX_SIZE_BYTES) {
     throw new FileTooLargeError();
   }
+  const mime = fileTypeOf(file);
+  if (!isAllowedFileType(mime.toLowerCase())) {
+    throw new FileTypeNotAllowedError();
+  }
   const issued = await transport.createUploadUrl({
     channelId,
     name: file.name,
     size: file.size,
-    // The browser leaves the type empty when it does not know the file.
-    mime: file.type === '' ? 'application/octet-stream' : file.type,
+    mime,
   });
   await transport.put(issued.uploadUrl, issued.uploadHeaders, file);
   return transport.complete(issued.file.id);
@@ -91,7 +128,9 @@ export class FileTooLargeError extends Error {
 }
 
 function errorCodeOf(error: unknown): string {
-  return error instanceof FileTooLargeError ? 'file.too_large' : uploadErrorCode(error);
+  if (error instanceof FileTooLargeError) return 'file.too_large';
+  if (error instanceof FileTypeNotAllowedError) return 'file.type_not_allowed';
+  return uploadErrorCode(error);
 }
 
 /**

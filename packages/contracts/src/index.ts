@@ -171,6 +171,8 @@ export {
   UpdateMessageBody,
 } from './message.js';
 export {
+  ALLOWED_FILE_TYPES,
+  type AllowedFileType,
   CreateUploadUrlBody,
   FILE_MAX_SIZE_BYTES,
   FILE_NAME_MAX_LENGTH,
@@ -189,6 +191,10 @@ export {
   SignedFile,
   SignFilesBody,
   SignFilesResponse,
+  IMAGE_FILE_TYPES,
+  isAllowedFileType,
+  OOXML_FILE_TYPES,
+  TEXT_FILE_TYPES,
   UploadUrlResponse,
 } from './file.js';
 export {
@@ -215,6 +221,8 @@ export {
   ChannelRemovedEvent,
   ChannelUpdatedEvent,
   type ClientToServerEvents,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   CONNECTION_STATES,
   type ConnectionState,
   MESSAGE_DELETED_EVENT,
@@ -224,6 +232,7 @@ export {
   MessageNewEvent,
   MessageUpdatedEvent,
   type ServerToClientEvents,
+  SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   type SocketConnectErrorCode,

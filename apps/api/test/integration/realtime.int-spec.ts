@@ -186,8 +186,8 @@ describe('Redis Streams realtime delivery', () => {
     };
     const app = await stand.startApp(instanceId);
     try {
-      // Publisher plus the adapter's read and sub duplicates.
-      await expect.poll(connectionsOf, { timeout: 5_000 }).toBe(3);
+      // Publisher, the adapter's read and sub duplicates, and the rt:relay subscriber (UL-259).
+      await expect.poll(connectionsOf, { timeout: 5_000 }).toBe(4);
     } finally {
       await stand.closeApp(app);
     }
