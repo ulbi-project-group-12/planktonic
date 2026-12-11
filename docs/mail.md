@@ -1,7 +1,11 @@
 # Mail
 
 The api sends mail through one module, `apps/api/src/core/mail` (UL-458). Today it sends the
-sign-in letter of passwordless sign-in; email confirmation (UL-158) reuses the same module. Code
+sign-in letter of passwordless sign-in; email confirmation (UL-158) and the two-factor notices
+of enabling, disabling and recovery-code reissue (UL-485) reuse the same module. The notices are
+sent independently of the answer, which does not wait for them, so either may arrive first; a lost
+letter changes nothing, the factor change stands.
+Code
 that needs mail renders a template (`core/mail/templates/*`, English and Russian, plain text and
 simple HTML) and calls `MailService.send(kind, message)`. The template's language is the
 recipient's, from `letterLocale(savedLocale, acceptLanguage)` (UL-451; the rule is in

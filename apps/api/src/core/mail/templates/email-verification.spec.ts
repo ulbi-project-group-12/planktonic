@@ -5,6 +5,7 @@ import { emailVerificationLetter } from './email-verification.js';
 const letter = {
   url: 'https://app.example.com/verify-email#tok_en-1',
   ttlHours: 24,
+  logoUrl: 'https://app.example.com/brand/logo-light-640.png',
   productName: PRODUCT_DISPLAY_NAME,
 };
 

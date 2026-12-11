@@ -156,6 +156,8 @@ function PresenceDot({ presence }: { presence: Presence }) {
 }
 
 interface AvatarUser {
+  /** A stable key when names can repeat (two people with one name, or unknown users). */
+  id?: string;
   name: string;
   src?: string;
   presence?: Presence;
@@ -179,7 +181,7 @@ function AvatarGroup({ users, max = 3, size = 'm', className }: AvatarGroupProps
       <div className="flex -space-x-2.5">
         {shown.map((user) => (
           <Avatar
-            key={user.name}
+            key={user.id ?? user.name}
             name={user.name}
             src={user.src}
             size={size}

@@ -175,6 +175,8 @@ export const ERROR_MESSAGES = {
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
 
+  'thread.nested_reply': 'A thread reply cannot have replies of its own',
+
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',
   'invite.consumed': 'Invite has already been used',
