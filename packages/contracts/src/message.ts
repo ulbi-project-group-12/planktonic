@@ -153,7 +153,10 @@ const seqQueryParam = (name: string, zero: boolean) =>
  *   `"0"` is allowed ("after nothing").
  * - `beforeSeq`: only messages with a smaller `seq`, newest first in the database and then reversed
  *   into the response's oldest-first order (history scrolling, UL-183).
- * - `afterSeq` and `beforeSeq` are mutually exclusive. Both absent: the newest page.
+ * - `aroundSeq`: a window around one message (the first unread, UL-233): up to `floor(limit / 2)`
+ *   messages with a smaller `seq`, then the rest of `limit` from `aroundSeq` itself onwards. The
+ *   message need not exist (a deleted row is a tombstone, a seq past the end gives the tail).
+ * - The three cursors are mutually exclusive. All absent: the newest page.
  * - `limit`: page size, `1..MESSAGES_PAGE_LIMIT`, default `MESSAGES_PAGE_LIMIT`.
  *
  * Unknown keys are dropped, not rejected: caches and proxies add their own.
@@ -162,6 +165,7 @@ export const GetMessagesQuery = z
   .object({
     afterSeq: seqQueryParam('afterSeq', true),
     beforeSeq: seqQueryParam('beforeSeq', false),
+    aroundSeq: seqQueryParam('aroundSeq', false),
     limit: z
       .string()
       .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
@@ -170,9 +174,18 @@ export const GetMessagesQuery = z
       .pipe(z.number().max(MESSAGES_PAGE_LIMIT))
       .default(MESSAGES_PAGE_LIMIT),
   })
-  .refine((query) => query.afterSeq === undefined || query.beforeSeq === undefined, {
-    message: 'afterSeq and beforeSeq cannot be used together',
-  });
+  .refine(
+    (query) =>
+      [query.afterSeq, query.beforeSeq, query.aroundSeq].filter((cursor) => cursor !== undefined)
+        .length <= 1,
+    { message: 'afterSeq, beforeSeq and aroundSeq cannot be used together' },
+  );
+
+/** How a `GET` with `aroundSeq` splits `limit`: this many older messages, the rest from the seq on. */
+export const aroundSplit = (limit: number): { before: number; after: number } => {
+  const before = Math.floor(limit / 2);
+  return { before, after: limit - before };
+};
 
 /** The query as the client writes it (strings), before parsing. */
 export type GetMessagesQueryInput = z.input<typeof GetMessagesQuery>;
@@ -186,11 +199,16 @@ export type GetMessagesQuery = z.output<typeof GetMessagesQuery>;
  * - with `afterSeq`: more messages newer than the page exist (the client fell too far behind, so
  *   it drops its feed and loads the newest page instead of paging forward, UL-130);
  * - with `beforeSeq`: older messages exist before the page;
- * - without either cursor (the newest page): older messages exist.
+ * - with `aroundSeq`: older messages exist before the window (and `hasMoreAfter` says whether newer
+ *   ones exist after it);
+ * - without a cursor (the newest page): older messages exist.
+ *
+ * `hasMoreAfter` is sent only with `aroundSeq` (UL-233).
  */
 export const GetMessagesResponse = z.object({
   messages: z.array(MessageResponse),
   hasMore: z.boolean(),
+  hasMoreAfter: z.boolean().optional(),
 });
 
 export type GetMessagesResponse = z.infer<typeof GetMessagesResponse>;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { HttpErrorResponse, ValidationIssue } from './errors.js';
+import { ChannelUnreadSchema } from './read-state.js';
 import { WorkspaceSlugParamsSchema } from './workspace.js';
 
 /** Channel address in URLs: its uuid (the name can change, the id cannot). */
@@ -109,14 +110,20 @@ export type CreateGroupConversationResponse = z.infer<typeof CreateGroupConversa
 
 /** `GET /api/workspaces/:slug/direct-messages`: the caller's DMs in the workspace, newest first. */
 export const ListDirectMessagesResponseSchema = z.array(
-  OpenDirectMessageResponseSchema.extend({ peer: DirectMessagePeerSchema }),
+  OpenDirectMessageResponseSchema.extend({
+    peer: DirectMessagePeerSchema,
+    ...ChannelUnreadSchema.shape,
+  }),
 );
 
 export type ListDirectMessagesResponse = z.infer<typeof ListDirectMessagesResponseSchema>;
 
 /** The caller's groups, newest first, with the other participants in each group. */
 export const ListGroupConversationsResponseSchema = z.array(
-  CreateGroupConversationResponseSchema.extend({ participants: z.array(DirectMessagePeerSchema) }),
+  CreateGroupConversationResponseSchema.extend({
+    participants: z.array(DirectMessagePeerSchema),
+    ...ChannelUnreadSchema.shape,
+  }),
 );
 
 export type ListGroupConversationsResponse = z.infer<typeof ListGroupConversationsResponseSchema>;
@@ -136,7 +143,12 @@ export const ChannelDetailsResponseSchema = ChannelResponseSchema.extend({
 
 export type ChannelDetailsResponse = z.infer<typeof ChannelDetailsResponseSchema>;
 
-export const ListChannelsResponseSchema = z.array(ChannelResponseSchema);
+/** A project channel in the sidebar list: the channel and the caller's unread state (UL-229). */
+export const ChannelListItemSchema = ChannelResponseSchema.extend(ChannelUnreadSchema.shape);
+
+export type ChannelListItem = z.infer<typeof ChannelListItemSchema>;
+
+export const ListChannelsResponseSchema = z.array(ChannelListItemSchema);
 
 export type ListChannelsResponse = z.infer<typeof ListChannelsResponseSchema>;
 
