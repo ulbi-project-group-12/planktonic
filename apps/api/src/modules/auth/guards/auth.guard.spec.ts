@@ -1,8 +1,14 @@
-import { type ExecutionContext, HttpException, UnauthorizedException } from '@nestjs/common';
+import {
+  type ExecutionContext,
+  HttpException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { RequireAccess } from '../../../core/access/access.decorator.js';
 import { AccessTokenVerifier } from '../access-token.verifier.js';
 import type { AuthRequest } from '../auth.request.js';
 import { AllowUnverifiedEmail } from '../decorators/allow-unverified-email.decorator.js';
@@ -71,11 +77,16 @@ class TestController {
 
   @AllowUnverifiedEmail()
   unverifiedAllowedRoute() {}
+
+  @RequireAccess({ kind: 'platform', permission: 'platform.settings.read' })
+  platformRoute() {}
 }
 
 function requestWithToken(token?: string, route: keyof TestController = 'protectedRoute') {
   const request: AuthRequest = {
     headers: token ? { authorization: `Bearer ${token}` } : {},
+    method: 'GET',
+    originalUrl: '/api/admin/settings',
   };
   return {
     getHandler: () => TestController.prototype[route],
@@ -212,5 +223,30 @@ describe('AuthGuard.canActivate', () => {
       ...profile,
       emailVerified: false,
     });
+  });
+
+  it('answers an unconfirmed account on a platform route like a missing path (ADR-0007 §2)', async () => {
+    const { guard, jwt, findActiveSessionById } = await setup();
+    findActiveSessionById.mockResolvedValue({
+      ...session,
+      user: { ...row, emailVerifiedAt: null },
+    });
+    const token = jwt.sign({ sub: userId, sid: sessionId }, { expiresIn: '15m' });
+
+    const context = requestWithToken(token, 'platformRoute');
+    const refusal = await guard.canActivate(context).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(NotFoundException);
+    expect((refusal as NotFoundException).getResponse()).toEqual(
+      new NotFoundException('Cannot GET /api/admin/settings').getResponse(),
+    );
+    expect(context.switchToHttp().getRequest<AuthRequest>().user).toBeUndefined();
+  });
+
+  it('still answers 401 on a platform route without a session', async () => {
+    const { guard } = await setup();
+
+    await expect(
+      guard.canActivate(requestWithToken(undefined, 'platformRoute')),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });

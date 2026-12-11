@@ -24,4 +24,9 @@ export type ChannelList200Item = {
    * @maximum 9007199254740991
    */
   unreadCount: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  mentionCount: number;
 };

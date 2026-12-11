@@ -13,7 +13,7 @@ const SLUG = 'read-state-test';
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 const OTHER_ID = '019a8f00-0000-7000-8000-0000000000c2';
 
-function channel(id: string, lastReadSeq: string, unreadCount: number) {
+function channel(id: string, lastReadSeq: string, unreadCount: number, mentionCount = 0) {
   return {
     id,
     name: id === CHANNEL_ID ? 'general' : 'random',
@@ -22,6 +22,7 @@ function channel(id: string, lastReadSeq: string, unreadCount: number) {
     archivedAt: null,
     lastReadSeq,
     unreadCount,
+    mentionCount,
   };
 }
 
@@ -37,7 +38,7 @@ function recordMarks() {
       const { seq } = (await request.json()) as { seq: string };
       const channelId = String(params.channelId);
       marks.push({ channelId, seq });
-      return HttpResponse.json({ channelId, lastReadSeq: seq, unreadCount: 0 });
+      return HttpResponse.json({ channelId, lastReadSeq: seq, unreadCount: 0, mentionCount: 0 });
     }),
   );
   return marks;

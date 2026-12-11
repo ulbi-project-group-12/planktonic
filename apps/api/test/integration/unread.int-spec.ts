@@ -139,11 +139,13 @@ describe('POST /channels/:channelId/read (UL-229)', () => {
       channelId: channel.id,
       lastReadSeq: '50',
       unreadCount: 10,
+      mentionCount: 0,
     });
     expect(await markRead(scope.member.id, channel.id, '40')).toEqual({
       channelId: channel.id,
       lastReadSeq: '50',
       unreadCount: 10,
+      mentionCount: 0,
     });
     expect(await storedPointer(scope.member.id, channel.id)).toBe(50n);
   });
@@ -193,6 +195,7 @@ describe('POST /channels/:channelId/read (UL-229)', () => {
       channelId: channel.id,
       lastReadSeq: '7',
       unreadCount: 0,
+      mentionCount: 0,
     });
     // A message sent after the over-eager mark is still unread.
     await send(DEFAULT_AUTHOR_ID, channel.id);
@@ -208,6 +211,7 @@ describe('POST /channels/:channelId/read (UL-229)', () => {
       channelId: channel.id,
       lastReadSeq: '7',
       unreadCount: 0,
+      mentionCount: 0,
     });
   });
 
@@ -350,6 +354,109 @@ describe('unread counts in the lists (UL-229)', () => {
     const authorDms = await api(DEFAULT_AUTHOR_ID, '/workspaces/team/direct-messages');
     expect(ListDirectMessagesResponseSchema.parse(await authorDms.json())).toEqual([
       expect.objectContaining({ channelId: dm.id, lastReadSeq: '2', unreadCount: 0 }),
+    ]);
+  });
+});
+
+describe('unread mentions in the lists (UL-236)', () => {
+  it('counts the mentions above the pointer, and a mark leaves only the ones above it', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    await send(DEFAULT_AUTHOR_ID, channel.id, `hi <@${scope.member.id}>`);
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'no mention here');
+    await send(DEFAULT_AUTHOR_ID, channel.id, `again <@${scope.member.id}>`);
+
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      unreadCount: 3,
+      mentionCount: 2,
+    });
+    // Nobody mentioned the author: their own messages are read and count no mentions.
+    expect((await listChannels(DEFAULT_AUTHOR_ID))[0]).toMatchObject({
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+
+    expect(await markRead(scope.member.id, channel.id, '1')).toMatchObject({
+      lastReadSeq: '1',
+      unreadCount: 2,
+      mentionCount: 1,
+    });
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ mentionCount: 1 });
+
+    expect(await markRead(scope.member.id, channel.id, '3')).toMatchObject({ mentionCount: 0 });
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+  });
+
+  it('counts each channel apart, in one list', async () => {
+    const scope = await setup();
+    const general = await createChannel(scope, 'general');
+    const random = await createChannel(scope, 'random');
+    await send(DEFAULT_AUTHOR_ID, random.id, `<@${scope.member.id}> look`);
+    await send(DEFAULT_AUTHOR_ID, general.id, 'nothing for you');
+
+    const listed = await listChannels(scope.member.id);
+    expect(listed.map(({ id, mentionCount }) => ({ id, mentionCount }))).toEqual([
+      { id: general.id, mentionCount: 0 },
+      { id: random.id, mentionCount: 1 },
+    ]);
+  });
+
+  it('sends DMs and groups with their unread mentions', async () => {
+    const scope = await setup();
+    const dm = await stand.prisma.channel.create({
+      data: {
+        workspaceId: scope.workspace.id,
+        type: ChannelType.DM,
+        dmKey: `${scope.workspace.id}:dm-mentions`,
+        createdById: DEFAULT_AUTHOR_ID,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: ChannelRole.MEMBER },
+            { userId: scope.member.id, role: ChannelRole.MEMBER },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    const group = await stand.prisma.channel.create({
+      data: {
+        workspaceId: scope.workspace.id,
+        type: ChannelType.GROUP,
+        createdById: DEFAULT_AUTHOR_ID,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: ChannelRole.MEMBER },
+            { userId: scope.member.id, role: ChannelRole.MEMBER },
+            { userId: scope.wsMember.id, role: ChannelRole.MEMBER },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    await send(DEFAULT_AUTHOR_ID, dm.id, 'plain');
+    await send(DEFAULT_AUTHOR_ID, group.id, `<@${scope.member.id}> and <@${scope.wsMember.id}>`);
+    await send(DEFAULT_AUTHOR_ID, group.id, `<@${scope.member.id}> once more`);
+
+    const dms = await api(scope.member.id, '/workspaces/team/direct-messages');
+    expect(ListDirectMessagesResponseSchema.parse(await dms.json())).toEqual([
+      expect.objectContaining({ channelId: dm.id, unreadCount: 1, mentionCount: 0 }),
+    ]);
+    const groups = await api(scope.member.id, '/workspaces/team/group-conversations');
+    expect(ListGroupConversationsResponseSchema.parse(await groups.json())).toEqual([
+      expect.objectContaining({ channelId: group.id, unreadCount: 2, mentionCount: 2 }),
+    ]);
+    const other = await api(scope.wsMember.id, '/workspaces/team/group-conversations');
+    expect(ListGroupConversationsResponseSchema.parse(await other.json())).toEqual([
+      expect.objectContaining({ channelId: group.id, mentionCount: 1 }),
+    ]);
+
+    await markRead(scope.member.id, group.id, '2');
+    const after = await api(scope.member.id, '/workspaces/team/group-conversations');
+    expect(ListGroupConversationsResponseSchema.parse(await after.json())).toEqual([
+      expect.objectContaining({ channelId: group.id, unreadCount: 0, mentionCount: 0 }),
     ]);
   });
 });
