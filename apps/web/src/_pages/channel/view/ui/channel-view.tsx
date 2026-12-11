@@ -14,6 +14,7 @@ import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { MessageComposer } from './message-composer';
+import { TypingIndicator } from './typing-indicator';
 
 interface ChannelViewProps {
   workspaceSlug: string;
@@ -181,6 +182,7 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           return document.activeElement === input;
         }}
       />
+      <TypingIndicator workspaceSlug={workspaceSlug} channelId={channelId} />
       {isDirectMessage && peer?.active !== true ? (
         <Typography color="text-secondary" role="status">
           {t('directMessageUnavailable')}

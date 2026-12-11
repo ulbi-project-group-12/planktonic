@@ -75,6 +75,11 @@
     "keyboardHint": "Enter — отправить · Shift+Enter — новая строка",
     "tooLong": "Сократите сообщение до {max} символов"
   },
+  "typing": {
+    "one": "{name} печатает…",
+    "two": "{first} и {second} печатают…",
+    "many": "{first}, {second} и ещё {count, plural, one {# человек} few {# человека} many {# человек} other {# человека}} печатают…"
+  },
   "editor": {
     "label": "Редактировать сообщение",
     "save": "Сохранить",

@@ -14,6 +14,7 @@ import {
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import { useSendMessage } from '../model/messages';
+import { useTypingSender } from '../model/typing';
 import { ComposerToolbar } from './composer-toolbar';
 
 // The counter appears at 80% of the limit (3200 of 4000).
@@ -45,6 +46,7 @@ export function MessageComposer({
   const t = useTranslations('chat.composer');
   const draft = useComposerDraft(channelId);
   const send = useSendMessage();
+  const typing = useTypingSender(channelId);
   const pendingSends = usePendingChannelSends(channelId);
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -87,6 +89,8 @@ export function MessageComposer({
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = event.target.value;
+    // Only adding text counts as typing (UL-241): clearing the field is not.
+    if (next.length > draft.length && next.trim() !== '') typing.typed();
     setChannelDraft(channelId, next);
     setActiveFormat(null);
   };
@@ -106,6 +110,8 @@ export function MessageComposer({
       status: 'pending',
     });
     send.mutate({ channelId, data: { clientMsgId, body } });
+    // Receivers drop the indicator on this message's `message:new`; the next keystroke starts anew.
+    typing.sent();
     setChannelDraft(channelId, '');
     onSend?.();
   };
