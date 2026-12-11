@@ -8,7 +8,7 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
  * `word_similarity` a fallback hit needs (UL-367), as text for `set_config`. Below the 0.6
  * default so a letter dropped inside a short word is still found; lower pulls in noise.
  */
-const WORD_SIMILARITY_THRESHOLD = '0.5';
+export const WORD_SIMILARITY_THRESHOLD = '0.5';
 
 export interface MessageHitRow {
   id: string;
