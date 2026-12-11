@@ -72,7 +72,7 @@ Plain http is allowed only in the debug build (`src/debug/res/xml/network_securi
 - **GitHub sign-in** (UL-514): PKCE S256 over the api's native routes (UL-495). The app makes the
   verifier, `POST /api/auth/github/native/start` returns GitHub's address and the `state`, the page
   opens in a Custom Tab, and GitHub returns to `<scheme>:/oauth/github`
-  (`auth/GitHubRedirectActivity.kt`). Only a redirect with the started `state` goes on to
+  (`auth/OAuthRedirectActivity.kt`). Only a redirect with the started `state` goes on to
   `native/complete`; the code is exchanged by the api, which holds the client secret. The verifier
   waits encrypted, so the flow survives the system stopping the app. Coming back without a redirect
   counts as cancelled. The scheme is `app.<slug>` with `.staging` / `.dev` like the application id;
@@ -93,6 +93,14 @@ signing certificate>` for each signing key, and the site's `assetlinks.json` (UL
   `-PgoogleWebClientId=…` or `GOOGLE_WEB_CLIENT_ID` and never committed; a build without it has no
   Google button. The Android OAuth client (package name + SHA-1 of the signing key) only has to exist
   in the same project.
+- **Apple sign-in** (UL-525): Apple has no Android SDK, so the app opens Apple's web authorization in
+  a Custom Tab through the api's relay (`docs/apple-android.md`): `POST /api/auth/apple/android/start`
+  with a PKCE challenge, Apple posts to the api, the api sends the browser to
+  `<scheme>:/oauth/apple?code=…&state=…`, and `POST /api/auth/apple/android/complete` spends the code
+  with the verifier. The server's `APPLE_SIGNIN_ANDROID_REDIRECT_URI` must be that address for the
+  build (`app.<slug>:/oauth/apple` for release; an https App Link is not supported by the app yet).
+  Without the server setup the button answers "not available". The relay's docs arrive with the
+  api's UL-525 PR (`docs/apple-android.md`).
 - **Theme**: light and dark after the system setting, colors from the web tokens
   (`ui/theme/Theme.kt`). **Strings**: English in `res/values`, Russian in `res/values-ru` (the only
   place under `apps/` where the Cyrillic guard allows Russian here); the app's language follows the

@@ -98,6 +98,7 @@ private fun SignedOutFlow(viewModel: AuthViewModel) {
             onGitHub = viewModel::signInWithGitHub,
             onPasskey = viewModel::signInWithPasskey,
             onGoogle = viewModel::signInWithGoogle.takeIf { viewModel.googleEnabled },
+            onApple = viewModel::signInWithApple,
         )
     }
 }
@@ -176,6 +177,7 @@ fun SignInScreen(
     onPasskey: () -> Unit = {},
     /** null in a build without a Google client id: no button. */
     onGoogle: (() -> Unit)? = null,
+    onApple: () -> Unit = {},
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -193,6 +195,9 @@ fun SignInScreen(
             OutlinedButton(onClick = it, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.sign_in_google))
             }
+        }
+        OutlinedButton(onClick = onApple, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.sign_in_apple))
         }
         OutlinedButton(onClick = onGitHub, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.sign_in_github))
@@ -423,6 +428,8 @@ private fun ResultText(result: AuthResult?) {
         AuthResult.ReauthenticationFailed -> stringResource(R.string.error_reauthentication_failed)
         AuthResult.PasskeyLimit -> stringResource(R.string.error_passkey_limit)
         AuthResult.GoogleCancelled -> return
+        AuthResult.AppleCancelled -> stringResource(R.string.error_apple_cancelled)
+        AuthResult.AppleUnavailable -> stringResource(R.string.error_apple_unavailable)
         AuthResult.NoGoogleAccount -> stringResource(R.string.error_no_google_account)
         AuthResult.GoogleUnavailable -> stringResource(R.string.error_google_unavailable)
         AuthResult.ExternalTokenInvalid -> stringResource(R.string.error_external_token_invalid)
@@ -433,7 +440,7 @@ private fun ResultText(result: AuthResult?) {
                 "auth.external_email_ambiguous" -> R.string.error_external_email_ambiguous
                 "auth.external_unlinked" -> R.string.error_external_unlinked
                 "auth.external_account_taken" -> R.string.error_external_account_taken
-                else -> R.string.error_google_unavailable
+                else -> R.string.error_external_refused
             },
         )
         AuthResult.AccountDeactivated -> stringResource(R.string.error_account_deactivated)

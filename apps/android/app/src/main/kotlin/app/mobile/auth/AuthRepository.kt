@@ -108,6 +108,12 @@ sealed interface AuthResult {
     /** The ID token or its nonce did not check out (expired, replayed): start again. */
     data object ExternalTokenInvalid : AuthResult
 
+    /** The user closed Apple's page or cancelled there (UL-525). */
+    data object AppleCancelled : AuthResult
+
+    /** Sign in with Apple is not set up on this server, or Apple failed. */
+    data object AppleUnavailable : AuthResult
+
     /** The provider proved the account, but it cannot sign in here; [code] says why (`auth.external_unlinked`, …). */
     data class ExternalRefused(val code: String) : AuthResult
 }

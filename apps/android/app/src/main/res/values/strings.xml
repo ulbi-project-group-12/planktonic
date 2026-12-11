@@ -58,7 +58,11 @@
     <string name="error_github_cancelled">GitHub sign-in was cancelled.</string>
     <string name="error_github_expired">The GitHub sign-in was interrupted or took too long. Try again.</string>
     <string name="error_github_unavailable">Sign-in with GitHub is not available right now. Try again later or use your email.</string>
-    <string name="error_no_browser">There is no browser to open GitHub with. Turn one on and try again.</string>
+    <string name="error_no_browser">There is no browser to sign in with. Turn one on and try again.</string>
+    <string name="error_external_refused">This account cannot sign in here. Use your email or another way to sign in.</string>
+    <string name="sign_in_apple">Continue with Apple</string>
+    <string name="error_apple_cancelled">Sign-in with Apple was cancelled.</string>
+    <string name="error_apple_unavailable">Sign-in with Apple is not available right now. Try again later or use your email.</string>
     <string name="sign_in_google">Continue with Google</string>
     <string name="error_no_google_account">There is no Google account on this device. Add one in the system settings, or sign in another way.</string>
     <string name="error_google_unavailable">Sign-in with Google is not available right now. Try again later or use your email.</string>

@@ -12,6 +12,7 @@ import app.mobile.api.apis.RefreshApi
 import app.mobile.api.apis.RegisterApi
 import app.mobile.api.infrastructure.Serializer
 import app.mobile.auth.BearerTokenInterceptor
+import app.mobile.auth.AppleAndroidApi
 import app.mobile.auth.EncryptedPendingGitHubStore
 import app.mobile.auth.EncryptedTokenStore
 import app.mobile.auth.GitHubNativeApi
@@ -60,6 +61,11 @@ annotation class ApplicationScope
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class RefreshClient
+
+/** Where Apple's pending flow waits, apart from GitHub's (UL-525). */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class AppleFlowStore
 
 /** The web OAuth client id for Sign in with Google, empty when the build has none (UL-529). */
 @Qualifier
@@ -179,6 +185,15 @@ object AppModule {
 
     @Provides
     fun logoutApi(retrofit: Retrofit): LogoutApi = retrofit.create(LogoutApi::class.java)
+
+    @Provides
+    fun appleAndroidApi(retrofit: Retrofit): AppleAndroidApi = retrofit.create(AppleAndroidApi::class.java)
+
+    @Provides
+    @Singleton
+    @AppleFlowStore
+    fun appleFlowStore(@ApplicationContext context: Context): PendingGitHubStore =
+        EncryptedPendingGitHubStore(KeystoreCipher(), PreferencesSecretFile(context, "apple_flow"))
 
     @Provides
     fun googleApi(retrofit: Retrofit): GoogleApi = retrofit.create(GoogleApi::class.java)

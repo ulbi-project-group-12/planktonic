@@ -2,9 +2,10 @@ package app.mobile
 
 import app.mobile.api.models.AuthLogin200Response
 import app.mobile.auth.AuthRepository
+import app.mobile.auth.AppleSignIn
 import app.mobile.auth.AuthResult
 import app.mobile.auth.EncryptedPendingGitHubStore
-import app.mobile.auth.GitHubRedirects
+import app.mobile.auth.OAuthRedirects
 import app.mobile.auth.GitHubSignIn
 import app.mobile.auth.GoogleApi
 import app.mobile.auth.GoogleNonceResponse
@@ -128,9 +129,10 @@ class GoogleSignInTest {
     private fun viewModel() = AuthViewModel(
         auth,
         GitHubSignIn(FakeGitHubNativeApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev"),
-        GitHubRedirects(),
+        OAuthRedirects(),
         PasskeyRepository(FakePasskeyApi(), store, auth),
         google,
+        AppleSignIn(FakeAppleAndroidApi(), EncryptedPendingGitHubStore(FakeCipher(), MemorySecretFile()), store, auth, "app.example.dev"),
     )
 
     @Test
