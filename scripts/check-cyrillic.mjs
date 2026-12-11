@@ -4,8 +4,9 @@
 // (web, api, contracts, config) a Cyrillic letter is allowed only in
 //
 // - a dictionary: any path inside a `messages/ru/` directory (apps/web/messages/ru/*.json,
-//   apps/api/src/core/mail/messages/ru/*), or an Apple string catalog `*.xcstrings`
-//   (apps/ios/App/Localizable.xcstrings), which keeps every language of an iOS app in one file;
+//   apps/api/src/core/mail/messages/ru/*), an Android `res/values-ru/` directory, or an Apple string
+//   catalog `*.xcstrings` (apps/ios/App/Localizable.xcstrings), which keeps every language of an iOS
+//   app in one file;
 // - a test: `*.test.*`, `*.spec.*`, `*.e2e-spec.*`, `*.int-spec.*`, or anything under a
 //   `test/`, `tests/`, `__tests__/` or `e2e/` directory;
 // - a fixture: `*.stories.*` (Storybook sample data and play tests), or anything under a
@@ -35,7 +36,11 @@ import { parseArgs } from 'node:util';
 const ROOTS = ['apps/', 'packages/'];
 // Cyrillic, Cyrillic Supplement, Extended-A/B/C: the letters, not just U+0400–U+04FF.
 const CYRILLIC = /\p{Script=Cyrillic}/u;
-const DICTIONARY_DIRS = [['messages', 'ru']];
+// Android keeps its Russian strings in res/values-ru (apps/android/app/src/main/res/values-ru).
+const DICTIONARY_DIRS = [
+  ['messages', 'ru'],
+  ['res', 'values-ru'],
+];
 const EXEMPT_DIRS = new Set([
   'test',
   'tests',
