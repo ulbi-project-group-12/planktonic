@@ -6,8 +6,14 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { rateLimitedException, UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { PushProducer } from '../push/push.producer.js';
+import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
-import { type MessageRow, MessagesRepository } from './messages.repository.js';
+import {
+  type MentionTarget,
+  type MessageMentions,
+  type MessageRow,
+  MessagesRepository,
+} from './messages.repository.js';
 import { MessagesService } from './messages.service.js';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -48,6 +54,7 @@ const canReadChannelFacts = vi.fn<AccessService['canReadChannelFacts']>();
 const canModerateMessageFacts = vi.fn<AccessService['canModerateMessageFacts']>();
 const canDeleteMessageFacts = vi.fn<AccessService['canDeleteMessageFacts']>();
 const enforce = vi.fn<UserRateLimits['enforce']>();
+const summarize = vi.fn<ReactionsRepository['summarize']>();
 
 const readableChannel = {
   id: CHANNEL,
@@ -70,6 +77,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
   canModerateMessageFacts.mockReset().mockReturnValue(false);
   canDeleteMessageFacts.mockReset().mockReturnValue(true);
   enforce.mockReset().mockResolvedValue(undefined);
+  summarize.mockReset().mockResolvedValue(new Map());
   const moduleRef = await Test.createTestingModule({
     providers: [
       MessagesService,
@@ -92,6 +100,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         provide: TasksRepository,
         useValue: { findBySourceMessages: vi.fn().mockResolvedValue([]) },
       },
+      { provide: ReactionsRepository, useValue: { summarize } },
       {
         provide: AccessService,
         useValue: {
@@ -148,7 +157,7 @@ describe('MessagesService', () => {
       KEY,
       'hello',
       expect.any(Function),
-      expect.objectContaining({ userIds: [] }),
+      expect.any(Function),
       undefined,
       [],
     );
@@ -397,6 +406,33 @@ describe('MessagesService', () => {
     expect(result.hasMore).toBe(false);
   });
 
+  it("attaches the reader's reaction chips from one summary query, none to a tombstone", async () => {
+    const tombstone = {
+      ...row,
+      id: '00000000-0000-7000-8000-00000000000a',
+      seq: 8n,
+      deletedAt: new Date('2026-11-16T11:00:00.000Z'),
+      deletedById: AUTHOR,
+    };
+    const plain = { ...row, id: '00000000-0000-7000-8000-00000000000b', seq: 9n };
+    const findLatest = vi.fn().mockResolvedValue([row, tombstone, plain]);
+    const service = await setup({ findLatest });
+    summarize.mockResolvedValue(
+      new Map([
+        [row.id, [{ emoji: '👍', count: 2, mine: true }]],
+        [tombstone.id, [{ emoji: '🎉', count: 1, mine: false }]],
+      ]),
+    );
+
+    const { messages } = await service.list(CHANNEL, AUTHOR, { limit: 100 });
+
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(summarize).toHaveBeenCalledWith([row.id, plain.id], AUTHOR);
+    expect(messages[0]?.reactions).toEqual([{ emoji: '👍', count: 2, mine: true }]);
+    expect(messages[1]).not.toHaveProperty('reactions');
+    expect(messages[2]).not.toHaveProperty('reactions');
+  });
+
   it('newest page: one row past the limit means older ones exist and is not returned', async () => {
     const rows = [5n, 6n, 7n].map((seq) => ({
       ...row,
@@ -572,6 +608,8 @@ describe('MessagesService', () => {
           canRead: expect.any(Function) as unknown,
           canSend: expect.any(Function) as unknown,
         }),
+        null,
+        expect.any(Function),
       );
     });
 
@@ -1023,7 +1061,7 @@ describe('forward (UL-200)', () => {
       NOTE_KEY,
       'look',
       expect.any(Function),
-      expect.objectContaining({ userIds: [] }),
+      expect.any(Function),
       {
         fromId: row.id,
         channelId: CHANNEL,
@@ -1073,7 +1111,7 @@ describe('forward (UL-200)', () => {
       NOTE_KEY,
       'look',
       expect.any(Function),
-      expect.objectContaining({ userIds: [] }),
+      expect.any(Function),
       {
         fromId: '00000000-0000-7000-8000-0000000000aa',
         channelId: ORIGIN,
@@ -1222,40 +1260,77 @@ describe('forward (UL-200)', () => {
   });
 });
 
-describe('MessagesService mentions (UL-234)', () => {
+describe('MessagesService mentions (UL-234, UL-235)', () => {
   const ANN = '00000000-0000-7000-8000-0000000000a1';
   const BOB = '00000000-0000-7000-8000-0000000000b2';
   const tx = { tx: true } as never;
 
-  async function mentionSetup(mentioned: string[], stillReaders: string[]) {
-    const create = vi.fn().mockResolvedValue({ row, created: true, mentionedUserIds: mentioned });
+  async function mentionSetup(mentioned: MentionTarget[], stillReaders: string[]) {
+    const create = vi.fn().mockResolvedValue({ row, created: true, mentions: mentioned });
     const filterChannelReaders = vi
       .fn<AccessService['filterChannelReaders']>()
       .mockResolvedValue(stillReaders);
-    const service = await setup({ create }, { filterChannelReaders });
-    return { service, create, filterChannelReaders };
+    const listChannelReaders = vi.fn<AccessService['listChannelReaders']>();
+    const service = await setup({ create }, { filterChannelReaders, listChannelReaders });
+    return { service, create, filterChannelReaders, listChannelReaders };
   }
 
-  it('passes the body mentions, without the author, to the insert transaction', async () => {
-    const { service, create, filterChannelReaders } = await mentionSetup([], []);
+  /** The mention resolver the service handed to the repository's insert. */
+  function resolverOf(create: ReturnType<typeof vi.fn>): MessageMentions {
+    return create.mock.calls[0]![5] as MessageMentions;
+  }
+
+  it('resolves the named users, without the author, by the read rule in the transaction', async () => {
+    const { service, create, filterChannelReaders, listChannelReaders } = await mentionSetup(
+      [],
+      [],
+    );
     const body = `<@${ANN}> <@${AUTHOR.toUpperCase()}> <@${BOB}> <@${ANN}>`;
 
     await service.create(CHANNEL, AUTHOR, KEY, body);
 
-    const mentions = create.mock.calls[0]![5] as {
-      userIds: string[];
-      filterReaders: (tx: never, ids: string[]) => Promise<string[]>;
-    };
-    expect(mentions.userIds).toEqual([ANN, BOB]);
-    // The access rule runs with the transaction's client.
-    await mentions.filterReaders(tx, [ANN]);
-    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN], tx);
+    filterChannelReaders.mockResolvedValueOnce([BOB]);
+    await expect(resolverOf(create)(tx)).resolves.toEqual([{ userId: BOB, kind: 'USER' }]);
+    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN, BOB], tx);
+    expect(listChannelReaders).not.toHaveBeenCalled();
   });
 
-  it('sends mention:new after the commit to the user room of each mentioned reader', async () => {
-    const { service, filterChannelReaders } = await mentionSetup([ANN, BOB], [BOB]);
+  it('resolves <!here> to every other reader, a named one as USER (UL-235)', async () => {
+    const { service, create, listChannelReaders } = await mentionSetup([], []);
 
-    await service.create(CHANNEL, AUTHOR, KEY, `<@${ANN}> <@${BOB}>`);
+    await service.create(CHANNEL, AUTHOR, KEY, `<!here> <@${BOB}>`);
+
+    listChannelReaders.mockResolvedValueOnce([ANN, AUTHOR, BOB]);
+    await expect(resolverOf(create)(tx)).resolves.toEqual([
+      { userId: ANN, kind: 'HERE' },
+      { userId: BOB, kind: 'USER' },
+    ]);
+    expect(listChannelReaders).toHaveBeenCalledWith(CHANNEL, tx);
+  });
+
+  it('does not treat a hand-typed @here as <!here>', async () => {
+    const { service, create, filterChannelReaders, listChannelReaders } = await mentionSetup(
+      [],
+      [],
+    );
+
+    await service.create(CHANNEL, AUTHOR, KEY, '@here look');
+
+    filterChannelReaders.mockResolvedValueOnce([]);
+    await expect(resolverOf(create)(tx)).resolves.toEqual([]);
+    expect(listChannelReaders).not.toHaveBeenCalled();
+  });
+
+  it('sends mention:new after the commit, with its kind, to each mentioned reader', async () => {
+    const { service, filterChannelReaders } = await mentionSetup(
+      [
+        { userId: ANN, kind: 'USER' },
+        { userId: BOB, kind: 'HERE' },
+      ],
+      [BOB],
+    );
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<!here> <@${ANN}>`);
 
     // Re-read after the commit: ANN lost access since the insert and gets nothing.
     expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN, BOB]);
@@ -1265,7 +1340,7 @@ describe('MessagesService mentions (UL-234)', () => {
       messageId: row.id,
       seq: '7',
       authorId: AUTHOR,
-      kind: 'USER',
+      kind: 'HERE',
     });
   });
 
@@ -1288,5 +1363,54 @@ describe('MessagesService mentions (UL-234)', () => {
     expect(filterChannelReaders).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
     expect(publishToUser).not.toHaveBeenCalled();
+  });
+
+  describe('on an edit (UL-235)', () => {
+    const edited = { ...row, body: `<@${BOB}>`, version: 2, editedAt: new Date() };
+
+    it('hands the repository a resolver for the new text', async () => {
+      const update = vi.fn().mockResolvedValue({ ...edited, newMentions: [] });
+      const filterChannelReaders = vi
+        .fn<AccessService['filterChannelReaders']>()
+        .mockResolvedValue([BOB]);
+      const service = await setup({ update }, { filterChannelReaders });
+
+      await service.update(CHANNEL, row.id, AUTHOR, `<@${BOB}> <@${AUTHOR}>`, 1);
+
+      const resolve = update.mock.calls[0]![7] as MessageMentions;
+      await expect(resolve(tx)).resolves.toEqual([{ userId: BOB, kind: 'USER' }]);
+      expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [BOB], tx);
+    });
+
+    it('sends mention:new only to the newly mentioned', async () => {
+      const update = vi
+        .fn()
+        .mockResolvedValue({ ...edited, newMentions: [{ userId: BOB, kind: 'USER' }] });
+      const filterChannelReaders = vi
+        .fn<AccessService['filterChannelReaders']>()
+        .mockResolvedValue([BOB]);
+      const service = await setup({ update }, { filterChannelReaders });
+
+      await service.update(CHANNEL, row.id, AUTHOR, `<@${ANN}> <@${BOB}>`, 1);
+
+      expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [BOB]);
+      expect(publishToUser).toHaveBeenCalledTimes(1);
+      expect(publishToUser).toHaveBeenCalledWith(
+        `user:${BOB}`,
+        'mention:new',
+        expect.objectContaining({ messageId: row.id, kind: 'USER' }),
+      );
+    });
+
+    it('sends no mention:new when the edit mentions nobody new', async () => {
+      const update = vi.fn().mockResolvedValue({ ...edited, newMentions: [] });
+      const filterChannelReaders = vi.fn<AccessService['filterChannelReaders']>();
+      const service = await setup({ update }, { filterChannelReaders });
+
+      await service.update(CHANNEL, row.id, AUTHOR, `<@${BOB}> again`, 1);
+
+      expect(filterChannelReaders).not.toHaveBeenCalled();
+      expect(publishToUser).not.toHaveBeenCalled();
+    });
   });
 });

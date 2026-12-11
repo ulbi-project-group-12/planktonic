@@ -10,6 +10,7 @@ import {
   MENTION_NEW_EVENT,
   type MessageResponse,
   mentionedUserIds,
+  mentionsHere,
   type MessageTask,
   THREAD_RECENT_REPLIERS_LIMIT,
   type ThreadReplyResponse,
@@ -22,9 +23,12 @@ import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { PushProducer } from '../push/push.producer.js';
+import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import {
   type ForwardSnapshot,
+  type MentionTarget,
+  type MessageMentions,
   type MessageRow,
   MessagesRepository,
 } from './messages.repository.js';
@@ -105,6 +109,7 @@ export class MessagesService {
     private readonly metrics: MetricsService,
     private readonly tasks: TasksRepository,
     private readonly limits: UserRateLimits,
+    private readonly reactions: ReactionsRepository,
     // Absent only in unit tests that build the service by hand.
     @Optional() private readonly push?: PushProducer,
   ) {}
@@ -127,7 +132,8 @@ export class MessagesService {
    * except the author who may read the channel gets a `mentions` row in the insert transaction and,
    * after the commit, `mention:new` in their `user:{id}` room if they still read it then. Naming
    * someone who cannot see the channel is not an error: they are skipped, so the send neither
-   * fails nor tells the author whether that person can see the channel.
+   * fails nor tells the author whether that person can see the channel. `<!here>` mentions every
+   * other reader of the channel (UL-235, `mentionsOf`).
    */
   async create(
     channelId: string,
@@ -153,17 +159,13 @@ export class MessagesService {
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
-    const author = authorId.toLowerCase();
     const result = await this.repository.create(
       channelId,
       authorId,
       clientMsgId,
       body,
       (facts) => this.access.canSendMessageFacts(facts),
-      {
-        userIds: mentionedUserIds(body).filter((id) => id !== author),
-        filterReaders: (tx, userIds) => this.access.filterChannelReaders(channelId, userIds, tx),
-      },
+      this.mentionsOf(channelId, authorId, body),
       forward,
       attachmentIds,
     );
@@ -182,7 +184,7 @@ export class MessagesService {
     }
     const message = await this.attachmentsOf(toResponse(result.row));
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
-    await this.announceMentions(message, result.mentionedUserIds ?? []);
+    await this.announceMentions(message, result.mentions ?? []);
     // Push to phones (UL-497): queued for the worker without holding the response or the latency
     // metric; messageCreated never rejects.
     void this.push?.messageCreated(message.id);
@@ -265,20 +267,52 @@ export class MessagesService {
   }
 
   /**
+   * Who `body` mentions (UL-234, UL-235), decided in the write transaction by the channel's read
+   * rule, never the author:
+   * - `<@userId>`: that person, `USER`, if they may read the channel; anyone else is skipped;
+   * - `<!here>`: every reader of the channel, `HERE`, or `USER` for someone also named.
+   *
+   * `<!here>` counts every reader, online or not (the rule is in `HERE_MENTION`): a mention stays
+   * unread until read, so it must not depend on presence at one instant. A body with neither
+   * reads nothing.
+   */
+  private mentionsOf(channelId: string, authorId: string, body: string): MessageMentions {
+    const author = authorId.toLowerCase();
+    const named = mentionedUserIds(body).filter((id) => id !== author);
+    const here = mentionsHere(body);
+    return async (tx) => {
+      if (!here) {
+        const readers = await this.access.filterChannelReaders(channelId, named, tx);
+        return readers.map((userId) => ({ userId, kind: 'USER' }));
+      }
+      const byName = new Set(named);
+      const readers = await this.access.listChannelReaders(channelId, tx);
+      return readers
+        .filter((userId) => userId !== author)
+        .map((userId) => ({ userId, kind: byName.has(userId) ? 'USER' : 'HERE' }));
+    };
+  }
+
+  /**
    * `mention:new` to each mentioned user who can still read the channel after the commit (one
    * query; access may have ended since the insert). At most once, like every event: the
-   * `mentions` row is the truth, the event only a hint (UL-234).
+   * `mentions` row is the truth, the event only a hint (UL-234). After an edit, only the newly
+   * mentioned (UL-235).
    */
-  private async announceMentions(message: MessageResponse, userIds: string[]): Promise<void> {
-    if (userIds.length === 0) return;
-    const readers = await this.access.filterChannelReaders(message.channelId, userIds);
+  private async announceMentions(
+    message: MessageResponse,
+    targets: readonly MentionTarget[],
+  ): Promise<void> {
+    if (targets.length === 0) return;
+    const kinds = new Map(targets.map(({ userId, kind }) => [userId, kind]));
+    const readers = await this.access.filterChannelReaders(message.channelId, [...kinds.keys()]);
     for (const userId of readers) {
       this.realtime.publish(userRoom(userId), MENTION_NEW_EVENT, {
         channelId: message.channelId,
         messageId: message.id,
         seq: message.seq,
         authorId: message.authorId,
-        kind: 'USER',
+        kind: kinds.get(userId) ?? 'USER',
       });
     }
   }
@@ -360,10 +394,14 @@ export class MessagesService {
 
   /**
    * Channel messages as the reader sees them: with their files (UL-263), their task plaques
-   * (UL-284) and, on roots with replies, the thread summary (UL-242). Also the root of the thread `GET`.
+   * (UL-284), their reaction chips (UL-246) and, on roots with replies, the thread summary
+   * (UL-242). Also the root of the thread `GET`.
    */
   async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = await this.withAttachments(await this.withTasks(rows, user, toResponse));
+    const messages = await this.withReactions(
+      await this.withAttachments(await this.withTasks(rows, user, toResponse)),
+      user.id,
+    );
     const summaries = await this.threadSummaries(rows);
     if (summaries.size === 0) return messages;
     return messages.map((message) => {
@@ -400,6 +438,26 @@ export class MessagesService {
       });
     }
     return summaries;
+  }
+
+  /**
+   * The page with its reaction chips (UL-246), summarised for the reader in one grouped query for
+   * the whole page. A tombstone shows no chips: what was reacted to is gone.
+   */
+  private async withReactions(
+    messages: MessageResponse[],
+    userId: string,
+  ): Promise<MessageResponse[]> {
+    const active = messages.filter((message) => message.deletedAt === null);
+    const byMessage = await this.reactions.summarize(
+      active.map((message) => message.id),
+      userId,
+    );
+    if (byMessage.size === 0) return messages;
+    return messages.map((message) => {
+      const reactions = message.deletedAt === null ? byMessage.get(message.id) : undefined;
+      return reactions === undefined ? message : { ...message, reactions };
+    });
   }
 
   /**
@@ -483,6 +541,9 @@ export class MessagesService {
    * A missing or inaccessible channel is `404` (also when read access ends mid-request); a readable
    * channel that is archived or the caller cannot write to is `403 message.edit_forbidden`. A message that does not exist, belongs to someone else, or
    * was edited concurrently is classified into `404`, `403` and `409` respectively.
+   *
+   * The edit re-syncs the message's mentions to the new text in its transaction (UL-235) and, after
+   * the commit, sends `mention:new` only to the people it newly mentions.
    */
   async update(
     channelId: string,
@@ -501,16 +562,26 @@ export class MessagesService {
       }
       throw apiError(403, 'message.edit_forbidden');
     }
-    const result = await this.repository.update(channelId, messageId, userId, body, version, {
-      canRead: (facts) => this.access.canReadChannelFacts(facts),
-      canSend: (facts) => this.access.canSendMessageFacts(facts),
-    });
+    const result = await this.repository.update(
+      channelId,
+      messageId,
+      userId,
+      body,
+      version,
+      {
+        canRead: (facts) => this.access.canReadChannelFacts(facts),
+        canSend: (facts) => this.access.canSendMessageFacts(facts),
+      },
+      null,
+      this.mentionsOf(channelId, userId, body),
+    );
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
     // An edit changes the text only: the event carries the files, so clients keep showing them.
     const message = await this.attachmentsOf(toResponse(result));
     await this.realtime.publishToChannel(message.channelId, MESSAGE_UPDATED_EVENT, { message });
+    await this.announceMentions(message, result.newMentions ?? []);
     return message;
   }
 
@@ -522,6 +593,8 @@ export class MessagesService {
    * archived channel or someone else's message without a moderator role is
    * `403 message.delete_forbidden`. A `DM` whose peer left still allows deleting (ADR-0002 §7).
    * Read access lost after `assertCanRead` is caught by the locked re-check in the repository.
+   * The message's mentions go in the same transaction (UL-235), so it drops out of every mention
+   * counter.
    */
   async delete(channelId: string, messageId: string, userId: string): Promise<MessageResponse> {
     const user = { id: userId };

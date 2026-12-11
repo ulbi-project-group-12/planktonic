@@ -326,12 +326,22 @@ export {
   ThreadSeq,
 } from './thread.js';
 export {
+  HERE_MENTION,
   MENTION_KINDS,
   MENTION_PATTERN,
   MentionKind,
   mentionedUserIds,
+  mentionsHere,
   mentionToken,
 } from './mention.js';
+export {
+  MessageReactionParams,
+  MessageReactionSchema,
+  type MessageReaction,
+  MessageReactionsResponse,
+  REACTION_EMOJI_MAX_LENGTH,
+  ReactionEmoji,
+} from './reaction.js';
 export {
   applyCatchUp,
   catchUp,
@@ -376,6 +386,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  REACTION_CHANGED_EVENT,
+  ReactionChangedEvent,
   PIN_ADDED_EVENT,
   PIN_REMOVED_EVENT,
   PinAddedEvent,

@@ -134,6 +134,29 @@ export function applyChannelMessage(
 }
 
 /**
+ * `message:updated` / `message:deleted` (UL-587): the server drops a mention row when its message is
+ * deleted or edited so that it no longer names the user, and the change can only lower a mention
+ * badge that is still showing. The lists that show mentions above the pointer for the message's
+ * channel are reloaded, and the server count wins. Every other edit or delete (the common case)
+ * costs nothing: no badge to fix, no request.
+ */
+export function reloadMentionedUnreadLists(
+  queryClient: QueryClient,
+  message: { channelId: string; seq: string },
+): void {
+  const id = message.channelId.toLowerCase();
+  const seq = BigInt(message.seq);
+  void queryClient.invalidateQueries({
+    predicate: (query) => {
+      if (!isUnreadListKey(query.queryKey)) return false;
+      const entries = query.state.data as ListEntry[] | undefined;
+      const entry = entries?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
+      return entry !== undefined && entry.mentionCount > 0 && seq > BigInt(entry.lastReadSeq);
+    },
+  });
+}
+
+/**
  * A list request still in flight read the database before the change just written into the cache
  * and would undo it when it lands: drop that answer and load the list again.
  */

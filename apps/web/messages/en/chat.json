@@ -77,7 +77,8 @@
     },
     "forwardAction": "Forward",
     "forwarded": "Forwarded",
-    "forwardedOpen": "Open original"
+    "forwardedOpen": "Open original",
+    "reactAction": "Add reaction"
   },
   "pins": {
     "open": "Pinned",
@@ -263,5 +264,14 @@
     "done": "Message forwarded",
     "openCopy": "Open",
     "groupFallback": "Group conversation"
+  },
+  "reactions": {
+    "label": "Reactions",
+    "chip": "{emoji} {count, plural, one {# reaction} other {# reactions}}. React too",
+    "chipMine": "{emoji} {count, plural, one {# reaction} other {# reactions}}, including yours. Remove yours",
+    "add": "Add reaction",
+    "pickerTitle": "Add reaction",
+    "pick": "React with {emoji}",
+    "failed": "The reaction was not saved. Try again."
   }
 }

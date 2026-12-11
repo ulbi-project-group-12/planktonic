@@ -20,6 +20,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  SmilePlus,
   Trash2,
 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
@@ -35,10 +36,11 @@ import {
   usePinActions,
   usePinnedMessageIds,
 } from '@/features/pin-message';
+import { ReactionPicker } from '@/features/react';
 import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-message';
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
-import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
+import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import {
   Button,
   MentionsProvider,
@@ -74,6 +76,7 @@ import {
   useOutbox,
   usePendingChannelSends,
 } from '../model/composer-drafts';
+import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
 import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
@@ -227,6 +230,7 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  useLiveChannelReactions(channelId, currentUserId);
   useLiveThreads(channelId);
   // A channel whose unread messages do not fit on the live page opens on the first of them, in a
   // window of its own (UL-233); the live feed keeps loading and listening underneath.
@@ -291,6 +295,24 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the reaction picker is open for (UL-246); null while it is closed.
+  const [reactingTo, setReactingTo] = useState<string | null>(null);
+  const tReactions = useTranslations('chat.reactions');
+  const toggleReaction = useToggleReaction(channelId, {
+    onError: (error) => {
+      // A coded refusal (403 `message.react_forbidden`, …) says why; anything else is "try again".
+      toast({
+        palette: 'danger',
+        title: getApiErrorCode(error) ? errorText(error) : tReactions('failed'),
+      });
+    },
+  });
+  // Stable for the memoized rows: `mutate` is read through a ref at click time.
+  const toggleReactionRef = useRef(toggleReaction.mutate);
+  toggleReactionRef.current = toggleReaction.mutate;
+  const handleToggleReaction = useCallback((messageId: string, emoji: string, on: boolean) => {
+    toggleReactionRef.current({ messageId, emoji, on });
+  }, []);
   // The message the save-decision window is open for (UL-377); null while it is closed.
   const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The message the forward dialog is open for (UL-200); null while it is closed.
@@ -303,6 +325,7 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setReactingTo(null);
     setDecisionSource(null);
     setForwardSource(null);
   }
@@ -394,6 +417,15 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) startEditRef.current(full);
+        },
+      },
+      {
+        id: 'react',
+        label: t('reactAction'),
+        icon: <SmilePlus className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          setReactingTo(message.id);
         },
       },
       {
@@ -944,6 +976,8 @@ export function ChannelMessages({
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
+          onToggleReaction={isArchived ? undefined : handleToggleReaction}
+          onAddReaction={isArchived ? undefined : setReactingTo}
           onOpenThread={openThreadOf}
           authorNames={memberNames}
           timeAccessories={timeAccessoriesOf(message)}
@@ -1095,6 +1129,21 @@ export function ChannelMessages({
           if (editingId === deleted.id) {
             editing.close();
           }
+        }}
+      />
+      <ReactionPicker
+        isShown={reactingTo !== null}
+        mine={
+          (inUnreadWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed)
+            .find((message) => message.id === reactingTo)
+            ?.reactions?.filter((chip) => chip.mine)
+            .map((chip) => chip.emoji) ?? []
+        }
+        onPick={(emoji, on) => {
+          if (reactingTo !== null) handleToggleReaction(reactingTo, emoji, on);
+        }}
+        onClose={() => {
+          setReactingTo(null);
         }}
       />
       {taskSource ? (
