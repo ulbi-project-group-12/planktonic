@@ -77,7 +77,8 @@
     },
     "forwardAction": "Переслать",
     "forwarded": "Переслано",
-    "forwardedOpen": "Открыть оригинал"
+    "forwardedOpen": "Открыть оригинал",
+    "reactAction": "Добавить реакцию"
   },
   "pins": {
     "open": "Закреплённые",
@@ -263,5 +264,14 @@
     "done": "Сообщение переслано",
     "openCopy": "Открыть",
     "groupFallback": "Групповой чат"
+  },
+  "reactions": {
+    "label": "Реакции",
+    "chip": "{emoji} — {count, plural, one {# реакция} few {# реакции} many {# реакций} other {# реакции}}. Поставить тоже",
+    "chipMine": "{emoji} — {count, plural, one {# реакция} few {# реакции} many {# реакций} other {# реакции}}, включая вашу. Снять свою",
+    "add": "Добавить реакцию",
+    "pickerTitle": "Добавить реакцию",
+    "pick": "Реакция {emoji}",
+    "failed": "Реакция не сохранилась. Попробуйте ещё раз."
   }
 }

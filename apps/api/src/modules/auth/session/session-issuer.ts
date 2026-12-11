@@ -93,7 +93,7 @@ export class SessionIssuer {
     verifiedPasswordHash: string,
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
-    verifiedTwoFactorSecret: string | null,
+    verifiedTwoFactorGeneration: number | null,
     client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
     const { row, ...session } = await this.prepare(userId, userAgent, client);
@@ -101,7 +101,7 @@ export class SessionIssuer {
       row,
       verifiedPasswordHash,
       fillLocale,
-      verifiedTwoFactorSecret,
+      verifiedTwoFactorGeneration,
     );
     return created ? session : null;
   }
@@ -114,14 +114,14 @@ export class SessionIssuer {
     userId: string,
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
-    verifiedTwoFactorSecret: string,
+    verifiedTwoFactorGeneration: number,
     client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
     const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfTwoFactorUnchanged(
       row,
       fillLocale,
-      verifiedTwoFactorSecret,
+      verifiedTwoFactorGeneration,
     );
     return created ? session : null;
   }

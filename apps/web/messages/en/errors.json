@@ -179,7 +179,8 @@
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again.",
       "attachment_invalid": "One of the files cannot be attached: it was not uploaded by you, is not ready yet or is already attached. Remove it and attach it again.",
-      "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel."
+      "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel.",
+      "react_forbidden": "You cannot react to messages in this channel."
     },
     "file": {
       "not_found": "File not found.",

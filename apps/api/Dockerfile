@@ -33,9 +33,11 @@ RUN pnpm --filter @app/api build
 # Copies the package `files` (dist and the migration inputs), package.json and production
 # node_modules only.
 RUN pnpm --filter @app/api deploy --prod /out
-# The three entry points of the image: the api (CMD), the worker (UL-254) and the server CLI
-# (UL-543, `docker compose exec api node dist/cli.js platform-admin …`, docs/platform-admin.md).
-RUN test -f /out/dist/main.js && test -f /out/dist/worker.js && test -f /out/dist/cli.js
+# The entry points of the image: the api (CMD), the worker (UL-254), the server CLI (UL-543,
+# `docker compose exec api node dist/cli.js platform-admin …`, docs/platform-admin.md) and the 2FA
+# key re-encryption (UL-482, docs/two-factor-key-rotation.md).
+RUN test -f /out/dist/main.js && test -f /out/dist/worker.js && test -f /out/dist/cli.js \
+  && test -f /out/dist/reencrypt-two-factor.js
 # The product's display name for letters, from the one place it is spelled (D-07). The runtime
 # cannot import @app/config (a dev dependency with TypeScript source), so the name ships as a
 # file next to dist; a PRODUCT_NAME env value still wins (core/mail/product-name.ts).

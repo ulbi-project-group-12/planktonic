@@ -72,7 +72,8 @@ const env = {
   JWT_ACCESS_SECRET: 'e2e-multi-access-token-secret-for-playwright-tests',
   JWT_REFRESH_SECRET: 'e2e-multi-refresh-token-secret-for-playwright-tests',
   // E2E-only dummy key: 32 ASCII bytes, base64-encoded here so no key literal sits in the repo.
-  TWO_FACTOR_ENCRYPTION_KEY: Buffer.from('e2e-only-two-factor-key-32-bytes').toString('base64'),
+  TWO_FACTOR_ENCRYPTION_KEYS: `v1:${Buffer.from('e2e-only-two-factor-key-32-bytes').toString('base64')}`,
+  TWO_FACTOR_ENCRYPTION_KEY: '',
   ENABLE_PROTOTYPES: 'false',
   // The host-side steps (migrate, seed, clearing rate limits) reach the stand's published ports.
   DATABASE_URL: databaseUrl,
