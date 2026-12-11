@@ -7,6 +7,10 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+import app.mobile.api.models.AdminAudit400Response
+import app.mobile.api.models.AdminAudit401Response
+import app.mobile.api.models.AdminAudit403Response
+import app.mobile.api.models.AdminEnterMode429Response
 import app.mobile.api.models.AuthLogin200Response
 import app.mobile.api.models.AuthPasskeyList200Response
 import app.mobile.api.models.AuthPasskeyLogin429Response
@@ -15,11 +19,7 @@ import app.mobile.api.models.AuthPasskeyLoginRequest
 import app.mobile.api.models.AuthPasskeyRegisterRequest
 import app.mobile.api.models.AuthPasskeyRegistrationOptions200Response
 import app.mobile.api.models.AuthPasskeyRegistrationOptions429Response
-import app.mobile.api.models.AuthPasskeyRegistrationOptions429ResponseAnyOf
 import app.mobile.api.models.AuthPasskeyRegistrationOptionsRequest
-import app.mobile.api.models.AuthRequestEmailLink400Response
-import app.mobile.api.models.AuthRequestEmailLink503Response
-import app.mobile.api.models.AuthTwoFactorLogin401Response
 import app.mobile.api.models.Passkey
 
 interface PasskeyApi {

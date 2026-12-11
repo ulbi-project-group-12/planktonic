@@ -41,17 +41,10 @@ import kotlinx.serialization.encoding.Encoder
  */
 @Serializable
 
-<<<<<<<< HEAD:apps/android/api/src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptions429ResponseAnyOf.kt
-data class AuthPasskeyRegistrationOptions429ResponseAnyOf (
-
-    @SerialName(value = "code")
-    val code: AuthPasskeyRegistrationOptions429ResponseAnyOf.Code,
-========
 data class AdminEnterMode429Response (
 
     @SerialName(value = "code")
     val code: AdminEnterMode429Response.Code,
->>>>>>>> origin/main:apps/android/api/src/main/kotlin/app/mobile/api/models/AdminEnterMode429Response.kt
 
     @SerialName(value = "error")
     val error: kotlin.String,

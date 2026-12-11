@@ -91,7 +91,6 @@ src/main/kotlin/app/mobile/api/models/AuthPasskeyRegisterRequestCredential.kt
 src/main/kotlin/app/mobile/api/models/AuthPasskeyRegisterRequestCredentialResponse.kt
 src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptions200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptions429Response.kt
-src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptions429ResponseAnyOf.kt
 src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptionsRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthRefresh200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthRefresh401Response.kt
