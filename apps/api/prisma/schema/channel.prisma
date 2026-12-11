@@ -42,6 +42,7 @@ model Channel {
   invites    ChannelInvite[]
   readStates ChannelReadState[]
   mentions   Mention[]
+  files      File[]
 
   @@index([workspaceId])
   @@index([projectId])

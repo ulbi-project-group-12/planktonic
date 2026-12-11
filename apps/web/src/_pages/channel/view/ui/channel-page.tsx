@@ -1,4 +1,4 @@
-import { ChannelId } from '@app/contracts';
+import { ChannelId, MessageSeq } from '@app/contracts';
 import { notFound } from 'next/navigation';
 import { ChannelView } from './channel-view';
 
@@ -23,11 +23,22 @@ export async function ChannelPage({ params, searchParams }: ChannelPageProps) {
     notFound();
   }
 
+  // `?aroundSeq=` opens the channel on one message (a search hit, UL-366). Anything but a seq that
+  // fits a Postgres bigint (18 digits always do) is ignored: the channel then opens as usual.
+  const aroundSeq = (await searchParams)?.aroundSeq;
+  const jumpToSeq =
+    typeof aroundSeq === 'string' &&
+    aroundSeq.length <= 18 &&
+    MessageSeq.safeParse(aroundSeq).success
+      ? aroundSeq
+      : null;
+
   return (
     <ChannelView
       workspaceSlug={workspaceSlug}
       channelId={channelId}
       targetMessageId={target.success ? target.data.toLowerCase() : undefined}
+      jumpToSeq={jumpToSeq}
     />
   );
 }

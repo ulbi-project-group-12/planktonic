@@ -30,5 +30,18 @@ export const formats = {
     compact: { notation: 'compact', maximumFractionDigits: 1 },
     /** 42% / 42 % */
     percent: { style: 'percent', maximumFractionDigits: 0 },
+    /** 1.5 MB (1,5 in the ru locale): a file size, see `fileSizeParts` */
+    megabytes: { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 },
+    /** 340 KB */
+    kilobytes: { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 },
   },
 } satisfies Formats;
+
+/**
+ * A byte count as the arguments of `format.number`: megabytes from 1 MB up, otherwise kilobytes
+ * (never below 0.1 KB). `format.number(...fileSizeParts(bytes))` renders `1.5 MB` / `340 KB`.
+ */
+export function fileSizeParts(bytes: number): [number, 'megabytes' | 'kilobytes'] {
+  const megabytes = bytes / 1024 / 1024;
+  return megabytes >= 1 ? [megabytes, 'megabytes'] : [Math.max(bytes / 1024, 0.1), 'kilobytes'];
+}

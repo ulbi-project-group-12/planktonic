@@ -7,14 +7,23 @@
 import type { ErrorCode } from './errorCode';
 import type { ErrorParams } from './errorParams';
 
-export type AuthGithubComplete401 = {
-  /**
-   * @minimum -9007199254740991
-   * @maximum 9007199254740991
-   */
-  statusCode: number;
-  code: ErrorCode;
-  params?: ErrorParams;
-  message: string;
-  error: string;
-};
+export type AuthGithubComplete401 =
+  | {
+      statusCode: 401;
+      code: 'auth.two_factor_required';
+      message: 'Two-factor authentication required';
+      error: 'Unauthorized';
+      /** @minLength 32 */
+      twoFactorTicket: string;
+    }
+  | {
+      /**
+       * @minimum -9007199254740991
+       * @maximum 9007199254740991
+       */
+      statusCode: number;
+      code: ErrorCode;
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    };

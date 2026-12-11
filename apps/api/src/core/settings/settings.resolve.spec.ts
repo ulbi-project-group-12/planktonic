@@ -5,6 +5,13 @@ import { assertEnvLocks, resolveSetting, type SettingOverride } from './settings
 const env = validateEnv({
   DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
+  // Required since UL-260; any well-formed values do.
+  S3_ENDPOINT: 'http://127.0.0.1:58333',
+  S3_PUBLIC_ENDPOINT: 'https://files.example.test',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'app-dev',
+  S3_ACCESS_KEY_ID: 'test-access-key',
+  S3_SECRET_ACCESS_KEY: 'test-secret-key',
 });
 
 function override(value: unknown): SettingOverride {

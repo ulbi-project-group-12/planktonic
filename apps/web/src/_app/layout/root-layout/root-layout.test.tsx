@@ -1,3 +1,4 @@
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateMetadata, RootLayout, viewport } from './root-layout';
 
@@ -78,6 +79,14 @@ describe('RootLayout', () => {
   it('builds absolute metadata URLs from the public origin', async () => {
     state.headers = new Headers({ host: 'staging.example.com', 'x-forwarded-proto': 'https' });
     expect(String((await generateMetadata()).metadataBase)).toBe('https://staging.example.com/');
+  });
+
+  it('opens the app added to an iPhone home screen in its own window under the product name', async () => {
+    expect((await generateMetadata()).appleWebApp).toEqual({
+      capable: true,
+      title: PRODUCT_DISPLAY_NAME,
+      statusBarStyle: 'default',
+    });
   });
 
   it('tints the browser UI in the brand colour', () => {

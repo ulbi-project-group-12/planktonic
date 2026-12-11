@@ -7,6 +7,7 @@ import {
   HERE_PICK_ID,
   insertMention,
   keepPresentPicks,
+  withMentionLabels,
 } from './mention-input';
 
 const IVAN = '0190a6f2-7c4e-7a10-8b2a-0123456789ab';
@@ -126,7 +127,32 @@ describe('keepPresentPicks', () => {
   });
 });
 
+describe('withMentionLabels', () => {
+  it('numbers people who share a name, so each pick points at one of them', () => {
+    const labelled = withMentionLabels([
+      { userId: ANN, name: 'Ann' },
+      { userId: IVAN, name: 'Ivan' },
+      { userId: ANN_LEE, name: 'Ann' },
+    ]);
+    expect(labelled.map((c) => c.label)).toEqual(['Ann (1)', 'Ivan', 'Ann (2)']);
+    const picks = labelled
+      .filter((c) => c.name === 'Ann')
+      .map((c) => ({ label: c.label ?? '', userId: c.userId }));
+    expect(encodeMentions('@Ann (2) and @Ann (1)', picks)).toBe(`<@${ANN_LEE}> and <@${ANN}>`);
+  });
+});
+
 describe('codeRanges', () => {
+  it('agrees with the renderer on indented code, fences in lists and escaped backticks', () => {
+    const picks = [{ label: 'Ann', userId: ANN }];
+    expect(encodeMentions('text\n\n    @Ann\n', picks)).toBe('text\n\n    @Ann\n');
+    expect(encodeMentions('- item\n  ```\n  @Ann\n  ```\n- @Ann', picks)).toBe(
+      `- item\n  \`\`\`\n  @Ann\n  \`\`\`\n- <@${ANN}>`,
+    );
+    expect(encodeMentions('\\`x @Ann \\`', picks)).toBe(`\\\`x <@${ANN}> \\\``);
+    expect(findMentionTrigger('- a\n  ```\n  @', 13)).toBeNull();
+  });
+
   it('covers inline spans and fenced blocks, unclosed fences to the end', () => {
     expect(codeRanges('a `b` c')).toEqual([[2, 5]]);
     expect(codeRanges('a ``b`c`` d')).toEqual([[2, 9]]);

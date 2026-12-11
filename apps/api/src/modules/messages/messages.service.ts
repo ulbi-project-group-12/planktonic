@@ -6,6 +6,7 @@ import {
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
+  type MessageAttachment,
   MENTION_NEW_EVENT,
   type MessageResponse,
   mentionedUserIds,
@@ -131,6 +132,7 @@ export class MessagesService {
     clientMsgId: string,
     body: string,
     forward?: ForwardSnapshot,
+    attachmentIds: readonly string[] = [],
   ): Promise<CreateMessageResult> {
     const endTimer = this.metrics.messageSendLatency.startTimer();
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
@@ -159,7 +161,8 @@ export class MessagesService {
         userIds: mentionedUserIds(body).filter((id) => id !== author),
         filterReaders: (tx, userIds) => this.access.filterChannelReaders(channelId, userIds, tx),
       },
-      ...(forward ? [forward] : []),
+      forward,
+      attachmentIds,
     );
     if (result === null) {
       throw apiError(404, 'channel.not_found');
@@ -167,11 +170,14 @@ export class MessagesService {
     if (result === 'forbidden') {
       throw apiError(403, 'message.send_forbidden');
     }
+    if (result === 'attachment_invalid') {
+      throw apiError(400, 'message.attachment_invalid');
+    }
     if (!result.created) {
       // A concurrent copy of the same send won the insert.
       return this.retried(result.row, channelId);
     }
-    const message = toResponse(result.row);
+    const message = await this.attachmentsOf(toResponse(result.row));
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
     await this.announceMentions(message, result.mentionedUserIds ?? []);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
@@ -276,12 +282,39 @@ export class MessagesService {
    * client bug, not a retry: 409. The path keeps its letter case (ChannelMessagesParams) and
    * Postgres returns lowercase: compare lowercased. A retry publishes nothing: the first did.
    */
-  private retried(row: MessageRow, channelId: string): CreateMessageResult {
+  private async retried(row: MessageRow, channelId: string): Promise<CreateMessageResult> {
     // A thread reply under this key (UL-242) is another message too, not this send's retry.
     if (row.channelId !== channelId.toLowerCase() || row.parentId !== null) {
       throw apiError(409, 'message.client_msg_id_reused');
     }
-    return { message: toResponse(row), created: false };
+    const message = await this.attachmentsOf(toResponse(row));
+    return { message, created: false };
+  }
+
+  /** One message with its files. */
+  private async attachmentsOf(message: MessageResponse): Promise<MessageResponse> {
+    return (await this.withAttachments([message]))[0] ?? message;
+  }
+
+  /**
+   * The messages with their files (UL-263), read in one query for the whole page. A deleted
+   * message lists none: its files go with its text. `attachments` is left out when there are
+   * none, as the contract allows.
+   */
+  private async withAttachments(messages: MessageResponse[]): Promise<MessageResponse[]> {
+    const active = messages.filter((message) => message.deletedAt === null).map((m) => m.id);
+    const rows = await this.repository.findAttachments(active);
+    if (rows.length === 0) return messages;
+    const byMessage = new Map<string, MessageAttachment[]>();
+    for (const { messageId, ...attachment } of rows) {
+      const list = byMessage.get(messageId) ?? [];
+      list.push(attachment);
+      byMessage.set(messageId, list);
+    }
+    return messages.map((message) => {
+      const attachments = byMessage.get(message.id);
+      return attachments === undefined ? message : { ...message, attachments };
+    });
   }
 
   /**
@@ -320,11 +353,11 @@ export class MessagesService {
   }
 
   /**
-   * Channel messages as the reader sees them: with their task plaques (UL-284) and, on roots with
-   * replies, the thread summary (UL-242). Also the root of the thread `GET`.
+   * Channel messages as the reader sees them: with their files (UL-263), their task plaques
+   * (UL-284) and, on roots with replies, the thread summary (UL-242). Also the root of the thread `GET`.
    */
   async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = await this.withTasks(rows, user, toResponse);
+    const messages = await this.withAttachments(await this.withTasks(rows, user, toResponse));
     const summaries = await this.threadSummaries(rows);
     if (summaries.size === 0) return messages;
     return messages.map((message) => {
@@ -469,7 +502,8 @@ export class MessagesService {
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
-    const message = toResponse(result);
+    // An edit changes the text only: the event carries the files, so clients keep showing them.
+    const message = await this.attachmentsOf(toResponse(result));
     await this.realtime.publishToChannel(message.channelId, MESSAGE_UPDATED_EVENT, { message });
     return message;
   }

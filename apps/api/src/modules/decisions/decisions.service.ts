@@ -1,0 +1,183 @@
+import { Injectable } from '@nestjs/common';
+import {
+  type CreateDecisionRequest,
+  type DecisionResponse,
+  DecisionResponseSchema,
+  type DecisionSourceMessage,
+  type ListDecisionsResponse,
+  ListDecisionsResponseSchema,
+} from '@app/contracts';
+import { AccessService } from '../../core/access/access.service.js';
+import { apiError } from '../../core/errors/api-error.js';
+import { DecisionsRepository, type DecisionRow } from './decisions.repository.js';
+
+interface SourceFacts {
+  id: string;
+  channelId: string;
+  deletedAt: Date | null;
+}
+
+function toResponse(
+  decision: DecisionRow,
+  sourceMessage: DecisionSourceMessage | null,
+): DecisionResponse {
+  return {
+    id: decision.id,
+    projectKey: decision.project.key,
+    title: decision.title,
+    body: decision.body,
+    status: decision.status,
+    author: decision.author,
+    createdAt: decision.createdAt.toISOString(),
+    sourceMessage,
+  };
+}
+
+/** Team decisions of a project (UL-377): save from a message, list, read one. */
+@Injectable()
+export class DecisionsService {
+  constructor(
+    private readonly repository: DecisionsRepository,
+    private readonly access: AccessService,
+  ) {}
+
+  /**
+   * The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). Then
+   * the decision permission itself: a workspace admin outside the project sees the project card
+   * but not its decisions (403).
+   */
+  private async requireProject(
+    slug: string,
+    key: string,
+    userId: string,
+    permission: 'project.decision.read' | 'project.decision.write',
+  ) {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    const user = { id: userId };
+    const scope = workspace && project && { workspaceId: workspace.id, projectId: project.id };
+    if (!workspace || !project || !scope || !(await this.access.can(user, 'project.read', scope))) {
+      throw apiError(404, 'project.not_found');
+    }
+    if (!(await this.access.can(user, permission, scope))) {
+      throw apiError(
+        403,
+        permission === 'project.decision.write'
+          ? 'decision.write_forbidden'
+          : 'decision.read_forbidden',
+      );
+    }
+    return { user, workspace, project };
+  }
+
+  /**
+   * The source blocks of several decisions for one reader: one message query for the page and
+   * one channel check per distinct channel, not per decision.
+   */
+  private async resolveSources(
+    decisions: DecisionRow[],
+    user: { id: string },
+  ): Promise<Map<string, DecisionSourceMessage>> {
+    const ids = [
+      ...new Set(decisions.flatMap((d) => (d.sourceMessageId === null ? [] : [d.sourceMessageId]))),
+    ];
+    const messages: SourceFacts[] = await this.repository.findSourceMessages(ids);
+    const readable = new Map<string, boolean>();
+    for (const channelId of new Set(messages.map((m) => m.channelId))) {
+      readable.set(channelId, await this.access.can(user, 'channel.read', { channelId }));
+    }
+    return new Map(
+      messages.map((message) => [
+        message.id,
+        {
+          messageId: message.id,
+          channelId: message.channelId,
+          deleted: message.deletedAt !== null,
+          channelReadable: readable.get(message.channelId) ?? false,
+        },
+      ]),
+    );
+  }
+
+  private async toResponses(
+    decisions: DecisionRow[],
+    user: { id: string },
+  ): Promise<DecisionResponse[]> {
+    const sources = await this.resolveSources(decisions, user);
+    return decisions.map((decision) =>
+      toResponse(
+        decision,
+        decision.sourceMessageId === null ? null : (sources.get(decision.sourceMessageId) ?? null),
+      ),
+    );
+  }
+
+  async listDecisions(slug: string, key: string, userId: string): Promise<ListDecisionsResponse> {
+    const { user, project } = await this.requireProject(slug, key, userId, 'project.decision.read');
+    const decisions = await this.repository.listByProject(project.id);
+    return ListDecisionsResponseSchema.parse(await this.toResponses(decisions, user));
+  }
+
+  async getDecision(
+    slug: string,
+    key: string,
+    decisionId: string,
+    userId: string,
+  ): Promise<DecisionResponse> {
+    const { user, project } = await this.requireProject(slug, key, userId, 'project.decision.read');
+    const decision = await this.repository.findById(project.id, decisionId);
+    if (!decision) throw apiError(404, 'decision.not_found');
+    const [response] = await this.toResponses([decision], user);
+    return DecisionResponseSchema.parse(response);
+  }
+
+  /**
+   * Saves a message as a decision of the project. The source must be a live message in a
+   * channel of this very project that the author can read: a DM or a group belongs to no project
+   * (its participants are not the project's team), and another project's channel would link the
+   * log to a discussion its readers cannot follow. An unknown id, a deleted message and any of
+   * those are the same 403, so the existence of a message is never leaked.
+   */
+  async createDecision(
+    slug: string,
+    key: string,
+    input: CreateDecisionRequest,
+    userId: string,
+  ): Promise<DecisionResponse> {
+    const { user, workspace, project } = await this.requireProject(
+      slug,
+      key,
+      userId,
+      'project.decision.write',
+    );
+    const message = await this.repository.findMessageForSource(input.sourceMessageId);
+    const allowed =
+      message !== null &&
+      message.deletedAt === null &&
+      message.channel.workspaceId === workspace.id &&
+      message.channel.projectId === project.id &&
+      (await this.access.can(user, 'channel.read', { channelId: message.channelId }));
+    if (!allowed) throw apiError(403, 'decision.source_message_forbidden');
+
+    const decision = await this.repository.createDecision(
+      workspace.id,
+      project.id,
+      input,
+      userId,
+      (workspaceRole, projectRole) => this.access.canWriteDecisionFacts(workspaceRole, projectRole),
+    );
+    if (decision === 'project_not_found') throw apiError(404, 'project.not_found');
+    if (decision === 'forbidden') throw apiError(403, 'decision.write_forbidden');
+    if (decision === 'source_gone') throw apiError(403, 'decision.source_message_forbidden');
+    // Past the gate the source is known, readable and live: no second read after the commit,
+    // which could fail and turn a saved decision into a 500 that invites a duplicate retry.
+    return DecisionResponseSchema.parse(
+      toResponse(decision, {
+        messageId: message.id,
+        channelId: message.channelId,
+        deleted: false,
+        channelReadable: true,
+      }),
+    );
+  }
+}
