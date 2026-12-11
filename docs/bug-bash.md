@@ -112,8 +112,13 @@ tickets in "arrives with" say which parts are still in progress today.
   confirmed, not duplicated.
 - Long history: scroll up through a long channel; no jumps, no duplicates (`long-history` on the
   stand, see demo-3 F1).
-- Arrives with: threads (phase 6), reactions, mentions, pins (phase 6), unread counters and jump
-  to first unread (UL-229, UL-233), presence and typing (UL-237, UL-240), send rate limit (UL-417).
+- Unread: counters in the sidebar grow live and clear when the channel is read, in every tab
+  (UL-229, UL-230); the "New" divider and the jump to the first unread (UL-232, UL-233).
+- Send rate limit (UL-417): more than 5 messages in 5 s answer `429 request.rate_limited`; the
+  message stays in the feed as failed with Retry, and Retry a few seconds later sends it once
+  (the client's "retry in N s" arrives with UL-419).
+- Arrives with: threads (phase 6), reactions, mentions, pins (phase 6), presence and typing
+  (UL-237, UL-240).
 
 ### 4. Files
 

@@ -150,12 +150,13 @@ Times are estimates; the total target is 20–25 minutes with questions afterwar
 
 ### 8. Notifications, unread, presence — 2 min
 
+- **Today on `main`:** unread counters (UL-229, UL-230). **Teammate** posts in a channel; its
+  counter in window A's sidebar grows live. The presenter opens the channel in a second tab of
+  window A; reading it there clears the counter in the first tab too (`read:updated`).
 - **Not on `main` yet:** the notification centre and its live badge (UL-341, UL-342), Telegram
-  delivery (UL-356), unread counters synced across tabs (UL-229) and presence across several tabs
-  (UL-237).
+  delivery (UL-356) and presence across several tabs (UL-237).
 - **When they merge:** **Teammate** mentions the presenter; the badge lights up in window A;
-  reading the channel in one tab clears the counter in another tab; closing one of two tabs keeps
-  the user online.
+  closing one of two tabs keeps the user online.
 
 ### 9. Standups, decisions, search, AI — 3 min
 
@@ -179,8 +180,11 @@ to the top: the feed stays smooth and loads history in pages.
 times; the next attempt answers **Too many login attempts** with the time to wait (`429`, code
 `auth.too_many_login_attempts`, `retryAfterSeconds`).
 
-- **Not on `main` yet:** the limit on sending messages (UL-417) and the client's "retry in N s"
-  (UL-419). When they merge, show the send limit instead.
+- **Also on `main`:** the limit on sending messages (UL-417): more than 5 messages in 5 s (or 60
+  in a minute) answer `429`, code `request.rate_limited`, with `retryAfterMs`. Paste six short
+  messages quickly and show the sixth response in DevTools → Network.
+- **Not on `main` yet:** the client's "retry in N s" (UL-419). When it merges, show the send
+  limit in the composer instead of the login one.
 - **Fallback:** the response in DevTools → Network.
 
 **F3. Access refused (1 min).**
