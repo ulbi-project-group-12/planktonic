@@ -4389,7 +4389,11 @@ describe('ChannelView', () => {
 
       const item = (await screen.findByText('frozen')).closest('article')!;
       expect(await screen.findByText('Archived')).toBeInTheDocument();
-      expect(queryFeedButton('Message actions', item)).not.toBeInTheDocument();
+      // Reading is still allowed, so the menu stays for Forward (UL-200): only the changes go.
+      await userEvent.click(feedButton('Message actions', item));
+      expect(screen.getByRole('menuitem', { name: 'Forward' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     });
 
     it('closes the open editor when its message was deleted elsewhere and shows the tombstone', async () => {

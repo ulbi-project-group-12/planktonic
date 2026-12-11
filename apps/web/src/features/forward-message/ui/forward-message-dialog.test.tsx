@@ -79,7 +79,7 @@ describe('ForwardMessageDialog (UL-200)', () => {
     const user = userEvent.setup();
 
     expect(screen.getByText('Ship on Friday')).toBeInTheDocument();
-    await user.click(await screen.findByRole('combobox', { name: 'Send to' }));
+    await user.click(await screen.findByRole('button', { name: 'Send to' }));
     expect(await screen.findByRole('option', { name: '# secret' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Bob' })).toBeInTheDocument();
     // Neither the source itself nor a public channel is offered.
