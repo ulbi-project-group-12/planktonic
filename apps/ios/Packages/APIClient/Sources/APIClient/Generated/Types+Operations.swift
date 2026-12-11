@@ -25124,6 +25124,8 @@ public enum Operations {
                         public var channelId: Swift.String
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/read/POST/responses/200/content/json/lastReadSeq`.
                         public var lastReadSeq: Swift.String
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/read/POST/responses/200/content/json/mentionCount`.
+                        public var mentionCount: Swift.Int
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/read/POST/responses/200/content/json/unreadCount`.
                         public var unreadCount: Swift.Int
                         /// Creates a new `JsonPayload`.
@@ -25131,19 +25133,23 @@ public enum Operations {
                         /// - Parameters:
                         ///   - channelId:
                         ///   - lastReadSeq:
+                        ///   - mentionCount:
                         ///   - unreadCount:
                         public init(
                             channelId: Swift.String,
                             lastReadSeq: Swift.String,
+                            mentionCount: Swift.Int,
                             unreadCount: Swift.Int
                         ) {
                             self.channelId = channelId
                             self.lastReadSeq = lastReadSeq
+                            self.mentionCount = mentionCount
                             self.unreadCount = unreadCount
                         }
                         public enum CodingKeys: String, CodingKey {
                             case channelId
                             case lastReadSeq
+                            case mentionCount
                             case unreadCount
                         }
                         public init(from decoder: any Swift.Decoder) throws {
@@ -25156,6 +25162,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .lastReadSeq
                             )
+                            self.mentionCount = try container.decode(
+                                Swift.Int.self,
+                                forKey: .mentionCount
+                            )
                             self.unreadCount = try container.decode(
                                 Swift.Int.self,
                                 forKey: .unreadCount
@@ -25163,6 +25173,7 @@ public enum Operations {
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
                                 "channelId",
                                 "lastReadSeq",
+                                "mentionCount",
                                 "unreadCount"
                             ])
                         }
@@ -38779,6 +38790,8 @@ public enum Operations {
                         public var channelId: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/direct-messages/GET/responses/200/content/JsonPayload/lastReadSeq`.
                         public var lastReadSeq: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/direct-messages/GET/responses/200/content/JsonPayload/mentionCount`.
+                        public var mentionCount: Swift.Int
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/direct-messages/GET/responses/200/content/JsonPayload/peer`.
                         public struct PeerPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/direct-messages/GET/responses/200/content/JsonPayload/peer/active`.
@@ -38837,22 +38850,26 @@ public enum Operations {
                         /// - Parameters:
                         ///   - channelId:
                         ///   - lastReadSeq:
+                        ///   - mentionCount:
                         ///   - peer:
                         ///   - unreadCount:
                         public init(
                             channelId: Swift.String,
                             lastReadSeq: Swift.String,
+                            mentionCount: Swift.Int,
                             peer: Operations.ChannelListDirectMessages.Output.Ok.Body.JsonPayloadPayload.PeerPayload,
                             unreadCount: Swift.Int
                         ) {
                             self.channelId = channelId
                             self.lastReadSeq = lastReadSeq
+                            self.mentionCount = mentionCount
                             self.peer = peer
                             self.unreadCount = unreadCount
                         }
                         public enum CodingKeys: String, CodingKey {
                             case channelId
                             case lastReadSeq
+                            case mentionCount
                             case peer
                             case unreadCount
                         }
@@ -38866,6 +38883,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .lastReadSeq
                             )
+                            self.mentionCount = try container.decode(
+                                Swift.Int.self,
+                                forKey: .mentionCount
+                            )
                             self.peer = try container.decode(
                                 Operations.ChannelListDirectMessages.Output.Ok.Body.JsonPayloadPayload.PeerPayload.self,
                                 forKey: .peer
@@ -38877,6 +38898,7 @@ public enum Operations {
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
                                 "channelId",
                                 "lastReadSeq",
+                                "mentionCount",
                                 "peer",
                                 "unreadCount"
                             ])
@@ -40285,6 +40307,8 @@ public enum Operations {
                         public var channelId: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/group-conversations/GET/responses/200/content/JsonPayload/lastReadSeq`.
                         public var lastReadSeq: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/group-conversations/GET/responses/200/content/JsonPayload/mentionCount`.
+                        public var mentionCount: Swift.Int
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/group-conversations/GET/responses/200/content/JsonPayload/ParticipantsPayload`.
                         public struct ParticipantsPayloadPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/workspaces/{slug}/group-conversations/GET/responses/200/content/JsonPayload/ParticipantsPayload/active`.
@@ -40345,22 +40369,26 @@ public enum Operations {
                         /// - Parameters:
                         ///   - channelId:
                         ///   - lastReadSeq:
+                        ///   - mentionCount:
                         ///   - participants:
                         ///   - unreadCount:
                         public init(
                             channelId: Swift.String,
                             lastReadSeq: Swift.String,
+                            mentionCount: Swift.Int,
                             participants: Operations.ChannelListGroupConversations.Output.Ok.Body.JsonPayloadPayload.ParticipantsPayload,
                             unreadCount: Swift.Int
                         ) {
                             self.channelId = channelId
                             self.lastReadSeq = lastReadSeq
+                            self.mentionCount = mentionCount
                             self.participants = participants
                             self.unreadCount = unreadCount
                         }
                         public enum CodingKeys: String, CodingKey {
                             case channelId
                             case lastReadSeq
+                            case mentionCount
                             case participants
                             case unreadCount
                         }
@@ -40374,6 +40402,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .lastReadSeq
                             )
+                            self.mentionCount = try container.decode(
+                                Swift.Int.self,
+                                forKey: .mentionCount
+                            )
                             self.participants = try container.decode(
                                 Operations.ChannelListGroupConversations.Output.Ok.Body.JsonPayloadPayload.ParticipantsPayload.self,
                                 forKey: .participants
@@ -40385,6 +40417,7 @@ public enum Operations {
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
                                 "channelId",
                                 "lastReadSeq",
+                                "mentionCount",
                                 "participants",
                                 "unreadCount"
                             ])
@@ -49701,6 +49734,8 @@ public enum Operations {
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/channels/GET/responses/200/content/JsonPayload/lastReadSeq`.
                         public var lastReadSeq: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/channels/GET/responses/200/content/JsonPayload/mentionCount`.
+                        public var mentionCount: Swift.Int
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/channels/GET/responses/200/content/JsonPayload/name`.
                         public var name: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/channels/GET/responses/200/content/JsonPayload/type`.
@@ -49721,6 +49756,7 @@ public enum Operations {
                         ///   - description:
                         ///   - id:
                         ///   - lastReadSeq:
+                        ///   - mentionCount:
                         ///   - name:
                         ///   - _type:
                         ///   - unreadCount:
@@ -49729,6 +49765,7 @@ public enum Operations {
                             description: Swift.String,
                             id: Swift.String,
                             lastReadSeq: Swift.String,
+                            mentionCount: Swift.Int,
                             name: Swift.String,
                             _type: Operations.ChannelList.Output.Ok.Body.JsonPayloadPayload._TypePayload,
                             unreadCount: Swift.Int
@@ -49737,6 +49774,7 @@ public enum Operations {
                             self.description = description
                             self.id = id
                             self.lastReadSeq = lastReadSeq
+                            self.mentionCount = mentionCount
                             self.name = name
                             self._type = _type
                             self.unreadCount = unreadCount
@@ -49746,6 +49784,7 @@ public enum Operations {
                             case description
                             case id
                             case lastReadSeq
+                            case mentionCount
                             case name
                             case _type = "type"
                             case unreadCount
@@ -49768,6 +49807,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .lastReadSeq
                             )
+                            self.mentionCount = try container.decode(
+                                Swift.Int.self,
+                                forKey: .mentionCount
+                            )
                             self.name = try container.decode(
                                 Swift.String.self,
                                 forKey: .name
@@ -49785,6 +49828,7 @@ public enum Operations {
                                 "description",
                                 "id",
                                 "lastReadSeq",
+                                "mentionCount",
                                 "name",
                                 "type",
                                 "unreadCount"

@@ -44,8 +44,8 @@ interface UnreadWindowFeedProps {
   feed: UnreadWindowQuery;
   currentUserId: string | undefined;
   renderRow: (row: FeedRow) => ReactNode;
-  /** The newest message on screen so far: the read mark follows it. */
-  onSeen: (seq: string) => void;
+  /** Receives the list's scroller: the read marks watch its rows (UL-231). */
+  scrollerRef: (element: HTMLElement | Window | null) => void;
   /**
    * Back to the live feed: at the newest messages (the button), or at `newestSeq` when the window
    * reached its end (newer messages that arrived meanwhile then wait below it).
@@ -126,7 +126,7 @@ export function UnreadWindowFeed({
   feed,
   currentUserId,
   renderRow,
-  onSeen,
+  scrollerRef,
   onLeave,
   centered = false,
   highlightSeq = null,
@@ -199,11 +199,7 @@ export function UnreadWindowFeed({
         endReached={() => {
           if (hasNextPage && !feed.isFetching) void fetchNextPage({ cancelRefetch: false });
         }}
-        rangeChanged={({ endIndex }) => {
-          // The range counts from `firstItemIndex`; the newest row on screen moves the read mark.
-          const row = rows[endIndex - firstIndex];
-          if (row?.status === 'confirmed') onSeen(row.message.seq);
-        }}
+        scrollerRef={scrollerRef}
         atBottomStateChange={(atBottom) => {
           // The newest message is on screen: the live feed shows the same end, and keeps it live.
           if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);

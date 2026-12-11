@@ -230,6 +230,13 @@ export {
   SearchTextFragmentSchema,
 } from './search.js';
 export {
+  MENTION_KINDS,
+  MENTION_PATTERN,
+  MentionKind,
+  mentionedUserIds,
+  mentionToken,
+} from './mention.js';
+export {
   applyCatchUp,
   catchUp,
   type CatchUpPage,
@@ -249,6 +256,7 @@ export {
   AccountImpersonationEvent,
   CHANNEL_REMOVED_EVENT,
   CHANNEL_UPDATED_EVENT,
+  READ_UPDATED_EVENT,
   TASK_CREATED_EVENT,
   TASK_UPDATED_EVENT,
   TaskCreatedEvent,
@@ -258,12 +266,15 @@ export {
   DirectMessagesChangedEvent,
   ChannelRemovedEvent,
   ChannelUpdatedEvent,
+  ReadUpdatedEvent,
   type ClientToServerEvents,
   CONNECTION_STATES,
   type ConnectionState,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
+  MENTION_NEW_EVENT,
+  MentionNewEvent,
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,

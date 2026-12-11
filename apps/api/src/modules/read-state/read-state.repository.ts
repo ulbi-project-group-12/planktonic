@@ -49,25 +49,38 @@ export class ReadStateRepository {
   /**
    * `POST /channels/:id/read`: the same upsert, with `seq` clamped to the channel's `last_seq` so
    * a client cannot read ahead of messages that do not exist yet. Returns the stored pointer and
-   * the unread count against the `last_seq` read in the same statement, or `undefined` when the
-   * channel does not exist.
+   * the unread count against the `last_seq` read in the same statement, with the unread mentions
+   * left above the stored pointer (UL-236), or `undefined` when the channel does not exist.
    */
   async markRead(
     userId: string,
     channelId: string,
     seq: bigint,
-  ): Promise<{ lastReadSeq: bigint; unreadCount: bigint } | undefined> {
+  ): Promise<{ lastReadSeq: bigint; unreadCount: bigint; mentionCount: bigint } | undefined> {
     // The channel row drives the insert: a channel deleted after the access check writes nothing.
     const source = Prisma.sql`
       SELECT ${userId}::uuid, c.id, LEAST(${seq > MAX_SEQ ? MAX_SEQ : seq}::bigint, c.last_seq)
       FROM channels c
       WHERE c.id = ${channelId}::uuid`;
-    const rows = await this.prisma.$queryRaw<{ last_read_seq: bigint; unread_count: bigint }[]>`
+    const rows = await this.prisma.$queryRaw<
+      { last_read_seq: bigint; unread_count: bigint; mention_count: bigint }[]
+    >`
       WITH marked AS (${upsertReadPointer(source)} RETURNING rs.last_read_seq)
-      SELECT marked.last_read_seq, GREATEST(c.last_seq - marked.last_read_seq, 0) AS unread_count
+      SELECT marked.last_read_seq, GREATEST(c.last_seq - marked.last_read_seq, 0) AS unread_count,
+        (
+          SELECT count(*) FROM mentions m
+          WHERE m.user_id = ${userId}::uuid AND m.channel_id = c.id
+            AND m.seq > marked.last_read_seq
+        ) AS mention_count
       FROM marked, channels c
       WHERE c.id = ${channelId}::uuid`;
     const row = rows[0];
-    return row && { lastReadSeq: row.last_read_seq, unreadCount: row.unread_count };
+    return (
+      row && {
+        lastReadSeq: row.last_read_seq,
+        unreadCount: row.unread_count,
+        mentionCount: row.mention_count,
+      }
+    );
   }
 }

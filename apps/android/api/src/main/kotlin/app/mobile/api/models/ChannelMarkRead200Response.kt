@@ -31,6 +31,7 @@ import kotlinx.serialization.Contextual
 /**
  * @param channelId
  * @param lastReadSeq
+ * @param mentionCount
  * @param unreadCount
  */
 @Serializable
@@ -42,6 +43,9 @@ data class ChannelMarkRead200Response (
 
     @SerialName(value = "lastReadSeq")
     val lastReadSeq: kotlin.String,
+
+    @SerialName(value = "mentionCount")
+    val mentionCount: kotlin.Int,
 
     @SerialName(value = "unreadCount")
     val unreadCount: kotlin.Int

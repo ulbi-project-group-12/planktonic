@@ -299,6 +299,7 @@ describe('useUnreadWindowTarget', () => {
             archivedAt: null,
             lastReadSeq: '100',
             unreadCount: 120,
+            mentionCount: 0,
           },
         ]);
       }),
@@ -343,6 +344,7 @@ describe('useUnreadWindowTarget', () => {
         peer: { userId: AUTHOR, name: 'Boris', active: true },
         lastReadSeq: '100',
         unreadCount: 120,
+        mentionCount: 0,
       },
     ]);
     let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
@@ -359,6 +361,7 @@ describe('useUnreadWindowTarget', () => {
         peer: { userId: AUTHOR, name: 'Boris', active: true },
         lastReadSeq: '220',
         unreadCount: 0,
+        mentionCount: 0,
       },
     ]);
     rerender(<TargetProbe channelId={CHANNEL} observe={(next) => (target = next)} />);

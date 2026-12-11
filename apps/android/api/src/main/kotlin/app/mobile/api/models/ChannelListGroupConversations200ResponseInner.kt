@@ -32,6 +32,7 @@ import kotlinx.serialization.Contextual
 /**
  * @param channelId
  * @param lastReadSeq
+ * @param mentionCount
  * @param participants
  * @param unreadCount
  */
@@ -44,6 +45,9 @@ data class ChannelListGroupConversations200ResponseInner (
 
     @SerialName(value = "lastReadSeq")
     val lastReadSeq: kotlin.String,
+
+    @SerialName(value = "mentionCount")
+    val mentionCount: kotlin.Int,
 
     @SerialName(value = "participants")
     val participants: kotlin.collections.List<ChannelGetById200ResponseDirectMessagePeer>,

@@ -152,6 +152,7 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
 | `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
 | `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
+| `WORKER_METRICS_PORT`        | worker's metrics port (UL-258); same switch and host as above  | `9465`                                                   |
 | `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
 | `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
 | `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
@@ -395,6 +396,14 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 `/api/workspaces/:slug`; unmatched URLs use the fixed value `unmatched`. Socket.IO transport
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
+
+**Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
+(`http://127.0.0.1:9465/metrics` in host development), switched by the same
+`API_METRICS_ENABLED`. Besides the Node.js defaults it serves `bullmq_queue_jobs{queue, state}`:
+the jobs of every queue in `QUEUES` in the states `waiting`, `active`, `failed` and `delayed`,
+read from Redis at each scrape (`Queue.getJobCounts`). Only the worker reports it: the counts
+belong to the queue, so two api replicas would count each job twice. If Redis does not answer
+within 3 s the scrape carries no queue series rather than stale counts.
 
 ## Logs
 

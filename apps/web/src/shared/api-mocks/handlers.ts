@@ -1098,7 +1098,8 @@ interface MockReadState {
 function mockUnread(readState: MockReadState, channelId: string) {
   const lastSeq = readState.lastSeq(channelId);
   const lastReadSeq = Math.min(readState.pointers.get(channelId) ?? 0, lastSeq);
-  return { lastReadSeq: String(lastReadSeq), unreadCount: lastSeq - lastReadSeq };
+  // The mock writes no mention rows: the mention badge (UL-236) stays at zero in the demo.
+  return { lastReadSeq: String(lastReadSeq), unreadCount: lastSeq - lastReadSeq, mentionCount: 0 };
 }
 
 function markMockRead(readState: MockReadState, channelId: string, seq: number) {

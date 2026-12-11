@@ -102,7 +102,7 @@ async function api(
 
 const LIST = '/workspaces/team/projects/WEB/channels';
 /** The unread state of a channel nobody has written in yet (UL-229). */
-const NOTHING_UNREAD = { lastReadSeq: '0', unreadCount: 0 };
+const NOTHING_UNREAD = { lastReadSeq: '0', unreadCount: 0, mentionCount: 0 };
 const byId = (channelId: string, slug = 'team') => `/workspaces/${slug}/channels/${channelId}`;
 const directMessages = '/workspaces/team/direct-messages';
 

@@ -3132,6 +3132,7 @@ export const getChannelListDirectMessagesResponseMock = (): ChannelListDirectMes
     lastReadSeq: (() =>
       faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListDirectMessagesResponseMock200 = (): ChannelListDirectMessages200Item[] =>
@@ -3145,6 +3146,7 @@ export const getChannelListDirectMessagesResponseMock200 = (): ChannelListDirect
     lastReadSeq: (() =>
       faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListDirectMessagesResponseMock400 = (
@@ -3329,6 +3331,7 @@ export const getChannelListGroupConversationsResponseMock =
       lastReadSeq: (() =>
         faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
     }));
 
 export const getChannelListGroupConversationsResponseMock200 =
@@ -3346,6 +3349,7 @@ export const getChannelListGroupConversationsResponseMock200 =
       lastReadSeq: (() =>
         faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
     }));
 
 export const getChannelListGroupConversationsResponseMock400 = (
@@ -3670,6 +3674,7 @@ export const getChannelListResponseMock = (): ChannelList200Item[] =>
     lastReadSeq: (() =>
       faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListResponseMock200 = (): ChannelList200Item[] =>
@@ -3685,6 +3690,7 @@ export const getChannelListResponseMock200 = (): ChannelList200Item[] =>
     lastReadSeq: (() =>
       faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListResponseMock400 = (
@@ -6538,6 +6544,7 @@ export const getChannelMarkReadResponseMock = (
   lastReadSeq: (() =>
     faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   channelId: faker.string.uuid(),
   ...overrideResponse,
 });
@@ -6548,6 +6555,7 @@ export const getChannelMarkReadResponseMock200 = (
   lastReadSeq: (() =>
     faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   channelId: faker.string.uuid(),
   ...overrideResponse,
 });
