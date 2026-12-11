@@ -105,6 +105,10 @@ describe('pnpm openapi:export', () => {
       'post /api/admin/impersonations Admin_startImpersonation',
       'post /api/admin/mode Admin_enterMode',
       'post /api/admin/settings/restore Admin_restoreSetting',
+      'post /api/auth/apple Auth_appleSignIn',
+      'post /api/auth/apple/android/complete Auth_appleAndroidComplete',
+      'post /api/auth/apple/android/start Auth_appleAndroidStart',
+      'post /api/auth/apple/nonce Auth_appleNonce',
       'post /api/auth/email-link Auth_requestEmailLink',
       'post /api/auth/email-link/verify Auth_verifyEmailLink',
       'post /api/auth/github/complete Auth_githubComplete',
@@ -112,6 +116,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/github/link/complete Auth_completeGithubLink',
       'post /api/auth/github/native/complete Auth_completeGithubNative',
       'post /api/auth/github/native/start Auth_startGithubNative',
+      'post /api/auth/google Auth_googleSignIn',
+      'post /api/auth/google/nonce Auth_googleNonce',
       'post /api/auth/impersonation/exchange Auth_exchangeImpersonation',
       'post /api/auth/impersonation/stop Auth_stopImpersonation',
       'post /api/auth/login Auth_login',
@@ -372,6 +378,21 @@ describe('pnpm openapi:export', () => {
 
     expect(responsesOf('/api/auth/github/complete')).toEqual(['200', '400', '401', '429', '503']);
     expect(responsesOf('/api/auth/github/link')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/google/nonce')).toEqual(['200', '429', '503']);
+    expect(responsesOf('/api/auth/google')).toEqual(['200', '400', '401', '403', '429', '503']);
+    expect(responsesOf('/api/auth/apple/nonce')).toEqual(['200', '429', '503']);
+    expect(responsesOf('/api/auth/apple')).toEqual(['200', '400', '401', '403', '429', '503']);
+    expect(responsesOf('/api/auth/apple/android/start')).toEqual(['200', '400', '429', '503']);
+    // Apple's return URL, not a client route.
+    expect(document.paths['/api/auth/apple/android-callback']).toBeUndefined();
+    expect(responsesOf('/api/auth/apple/android/complete')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '503',
+    ]);
     expect(responsesOf('/api/auth/github/native/start')).toEqual(['200', '400', '429', '503']);
     expect(responsesOf('/api/auth/github/native/complete')).toEqual([
       '200',
