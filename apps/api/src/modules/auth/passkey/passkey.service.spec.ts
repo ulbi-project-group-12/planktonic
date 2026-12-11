@@ -9,6 +9,7 @@ import type { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import type { AuthenticatedUser } from '../auth.request.js';
 import { SessionClient } from '../session/session-client.js';
 import type { SessionIssuer } from '../session/session-issuer.js';
+import type { PasskeyUse } from '../session/session.repository.js';
 import type { TwoFactorService } from '../two-factor/two-factor.service.js';
 import type { PasskeyChallengeConnection } from './passkey.connection.js';
 import type {
@@ -59,11 +60,17 @@ class MemoryPasskeys {
     return { kind: 'created', passkey: row };
   }
 
-  recordUse(id: string, verified: bigint, next: bigint, backedUp: boolean): Promise<boolean> {
-    const row = this.rows.get(id);
-    if (row?.counter !== verified) return Promise.resolve(false);
-    this.rows.set(id, { ...row, counter: next, backedUp, lastUsedAt: new Date() });
-    return Promise.resolve(true);
+  /** What SessionRepository.createIfPasskeyRecorded does to the passkey row. */
+  recordUse(userId: string, use: PasskeyUse): boolean {
+    const row = this.rows.get(use.passkeyId);
+    if (row?.userId !== userId || row.counter !== use.verifiedCounter) return false;
+    this.rows.set(row.id, {
+      ...row,
+      counter: use.newCounter,
+      backedUp: use.backedUp,
+      lastUsedAt: new Date(),
+    });
+    return true;
   }
 
   delete(userId: string, id: string): Promise<boolean> {
@@ -94,9 +101,14 @@ function setup(env: Partial<Env> = {}) {
   };
   const sessions = {
     secrets: vi.fn(),
-    issueIfActive: vi
-      .fn()
-      .mockResolvedValue({ accessToken: 'access', refreshToken: 'refresh', sessionId: 's' }),
+    // The session is written only if the use is recorded, like the real one transaction.
+    issueForPasskey: vi.fn((userId: string, use: PasskeyUse) =>
+      Promise.resolve(
+        repository.recordUse(userId, use)
+          ? { accessToken: 'access', refreshToken: 'refresh', sessionId: 's' }
+          : null,
+      ),
+    ),
   };
   const limiter = { consume: vi.fn().mockResolvedValue({ allowed: true }) };
   const values: Partial<Env> = {
@@ -211,8 +223,9 @@ describe('PasskeyService', () => {
     const session = await signIn(context, authenticator);
 
     expect(session.accessToken).toBe('access');
-    expect(context.sessions.issueIfActive).toHaveBeenCalledWith(
+    expect(context.sessions.issueForPasskey).toHaveBeenCalledWith(
       user.id,
+      expect.objectContaining({ passkeyId: passkey.id, verifiedCounter: 0n, newCounter: 1n }),
       'test-agent',
       'en',
       SessionClient.WEB,
@@ -392,7 +405,7 @@ describe('PasskeyService', () => {
     });
 
     const { authenticator } = await registered(context);
-    context.sessions.issueIfActive.mockResolvedValueOnce(null);
+    context.sessions.issueForPasskey.mockResolvedValueOnce(null);
     expect(await statusOf(signIn(context, authenticator))).toEqual({
       status: 401,
       code: 'auth.passkey_invalid',

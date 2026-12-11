@@ -11,6 +11,7 @@ import {
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { appPublicUrl } from '../../src/core/config/env.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { SessionIssuer } from '../../src/modules/auth/session/session-issuer.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { SoftAuthenticator } from './support/soft-authenticator.js';
 import { useStand } from './support/stand.js';
@@ -202,6 +203,30 @@ describe('passkeys API (UL-530)', () => {
     const signIn = await passkeySignIn(authenticator);
     expect(signIn.status).toBe(401);
     expect(await codeOf(signIn)).toBe('auth.passkey_invalid');
+  });
+
+  it('issues no session when the passkey is removed after its signature was verified', async () => {
+    const { id, accessToken } = await signUp(`passkey-race-${crypto.randomUUID()}@example.com`);
+    const authenticator = await addPasskey(accessToken, { password });
+    const sessionsBefore = await stand.prisma.session.count({ where: { userId: id } });
+
+    // The owner removes the key (and would then end the other sessions) right after the
+    // verification: the use and the session are one transaction, so the sign-in gets nothing.
+    const issue = SessionIssuer.prototype.issueForPasskey;
+    const spy = vi
+      .spyOn(SessionIssuer.prototype, 'issueForPasskey')
+      .mockImplementationOnce(async function (this: SessionIssuer, ...args) {
+        await stand.prisma.passkey.deleteMany({ where: { userId: id } });
+        return issue.apply(this, args);
+      });
+    try {
+      const signIn = await passkeySignIn(authenticator);
+      expect(signIn.status).toBe(401);
+      expect(await codeOf(signIn)).toBe('auth.passkey_invalid');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await stand.prisma.session.count({ where: { userId: id } })).toBe(sessionsBefore);
   });
 
   it('asks an account without a password or 2FA for a recent sign-in instead', async () => {

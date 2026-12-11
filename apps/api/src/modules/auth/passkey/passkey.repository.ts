@@ -83,24 +83,6 @@ export class PasskeyRepository {
     }
   }
 
-  /**
-   * Records a sign-in: the new signature counter and when. Bound to the counter the verification
-   * read, so of two parallel sign-ins with one counter value (a cloned authenticator, or a replay
-   * race) only one is recorded.
-   */
-  async recordUse(
-    id: string,
-    verifiedCounter: bigint,
-    newCounter: bigint,
-    backedUp: boolean,
-  ): Promise<boolean> {
-    const { count } = await this.prisma.passkey.updateMany({
-      where: { id, counter: verifiedCounter },
-      data: { counter: newCounter, backedUp, lastUsedAt: new Date() },
-    });
-    return count === 1;
-  }
-
   async delete(userId: string, id: string): Promise<boolean> {
     const { count } = await this.prisma.passkey.deleteMany({ where: { id, userId } });
     return count === 1;

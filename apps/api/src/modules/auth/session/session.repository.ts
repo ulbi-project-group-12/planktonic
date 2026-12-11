@@ -80,6 +80,15 @@ export interface CreateSessionData {
   client?: SessionClient;
 }
 
+/** A verified passkey sign-in to record with its session (createIfPasskeyRecorded). */
+export interface PasskeyUse {
+  passkeyId: string;
+  /** The signature counter the verification read. */
+  verifiedCounter: bigint;
+  newCounter: bigint;
+  backedUp: boolean;
+}
+
 @Injectable()
 export class SessionRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -194,6 +203,40 @@ export class SessionRepository {
       if (user.totp_enabled_at === null || user.totp_secret_encrypted !== verifiedTwoFactorSecret) {
         return false;
       }
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
+  /**
+   * Inserts a passkey sign-in's session in the same transaction that records the passkey's use
+   * (UL-530). The use is bound to the counter the verification read and to the passkey still
+   * belonging to this active user, and the UPDATE holds the passkey row lock until the session is
+   * written: a removal is ordered either before (no row, nothing is written) or after (the session
+   * exists, so revoking the other sessions afterwards reaches it). Of two parallel sign-ins with one
+   * counter value only one is recorded. Returns false, and writes nothing, otherwise.
+   */
+  async createIfPasskeyRecorded(
+    data: CreateSessionData,
+    use: PasskeyUse,
+    fillLocale?: Locale,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+      if (!user) return false;
+      const { count } = await tx.passkey.updateMany({
+        where: { id: use.passkeyId, userId: data.userId, counter: use.verifiedCounter },
+        data: { counter: use.newCounter, backedUp: use.backedUp, lastUsedAt: new Date() },
+      });
+      if (count !== 1) return false;
       if (fillLocale) {
         await tx.user.updateMany({
           where: { id: data.userId, locale: null },

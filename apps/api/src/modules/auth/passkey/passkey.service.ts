@@ -343,16 +343,15 @@ export class PasskeyService {
     const { verified, authenticationInfo } = verification;
     if (!verified || !authenticationInfo.userVerified) throw invalidPasskey(401);
 
-    const recorded = await this.repository.recordUse(
-      passkey.id,
-      passkey.counter,
-      BigInt(authenticationInfo.newCounter),
-      authenticationInfo.credentialBackedUp,
-    );
-    if (!recorded) throw invalidPasskey(401);
-
-    const session = await this.sessions.issueIfActive(
+    // The use and the session are one transaction, so a passkey removed meanwhile issues nothing.
+    const session = await this.sessions.issueForPasskey(
       passkey.userId,
+      {
+        passkeyId: passkey.id,
+        verifiedCounter: passkey.counter,
+        newCounter: BigInt(authenticationInfo.newCounter),
+        backedUp: authenticationInfo.credentialBackedUp,
+      },
       userAgent,
       fillLocale,
       client,
