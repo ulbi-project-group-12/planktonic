@@ -6,10 +6,11 @@ import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
-import { VoiceRoomControls } from '@/features/voice-room';
+import { ScreenShareStage, VoiceParticipants, VoiceRoomControls } from '@/features/voice-room';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { CallSummary } from './call-summary';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
@@ -114,6 +115,15 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
                 channelId={channelId}
                 disabled={isArchived}
               />
+              {/* Keyed: an open form never follows the user to another channel. */}
+              <CallSummary
+                key={channelId}
+                channelId={channelId}
+                disabled={isArchived}
+                onSend={() => {
+                  setSendCount((count) => count + 1);
+                }}
+              />
               <ChannelMembers
                 key={channelId}
                 workspaceSlug={workspaceSlug}
@@ -172,6 +182,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
+      <VoiceParticipants channelId={channelId} />
+      <ScreenShareStage channelId={channelId} />
       <ChannelMessages
         workspaceSlug={workspaceSlug}
         channelId={channelId}
