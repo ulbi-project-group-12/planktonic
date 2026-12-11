@@ -32,7 +32,8 @@
     "search:measure": "tsx prisma/measure-search.ts",
     "db:seed:load": "tsx prisma/seed-long-channel.ts --load",
     "load:run": "tsx load/run.ts",
-    "webhook:send": "node --env-file-if-exists=../../.env test/fixtures/github-webhooks/send.ts"
+    "webhook:send": "node --env-file-if-exists=../../.env test/fixtures/github-webhooks/send.ts",
+    "two-factor:reencrypt": "tsx src/reencrypt-two-factor.ts"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",

@@ -6,6 +6,7 @@
  */
 import type { MessagesCreate201AttachmentsItem } from './messagesCreate201AttachmentsItem';
 import type { MessagesCreate201Forwarded } from './messagesCreate201Forwarded';
+import type { MessagesCreate201ReactionsItem } from './messagesCreate201ReactionsItem';
 import type { MessagesCreate201TasksItem } from './messagesCreate201TasksItem';
 import type { MessagesCreate201Thread } from './messagesCreate201Thread';
 
@@ -43,4 +44,5 @@ export type MessagesCreate201 = {
   thread?: MessagesCreate201Thread;
   attachments?: MessagesCreate201AttachmentsItem[];
   forwarded?: MessagesCreate201Forwarded;
+  reactions?: MessagesCreate201ReactionsItem[];
 };

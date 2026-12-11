@@ -22,6 +22,7 @@ import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { PushProducer } from '../push/push.producer.js';
+import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
 import {
   type ForwardSnapshot,
@@ -105,6 +106,7 @@ export class MessagesService {
     private readonly metrics: MetricsService,
     private readonly tasks: TasksRepository,
     private readonly limits: UserRateLimits,
+    private readonly reactions: ReactionsRepository,
     // Absent only in unit tests that build the service by hand.
     @Optional() private readonly push?: PushProducer,
   ) {}
@@ -360,10 +362,14 @@ export class MessagesService {
 
   /**
    * Channel messages as the reader sees them: with their files (UL-263), their task plaques
-   * (UL-284) and, on roots with replies, the thread summary (UL-242). Also the root of the thread `GET`.
+   * (UL-284), their reaction chips (UL-246) and, on roots with replies, the thread summary
+   * (UL-242). Also the root of the thread `GET`.
    */
   async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = await this.withAttachments(await this.withTasks(rows, user, toResponse));
+    const messages = await this.withReactions(
+      await this.withAttachments(await this.withTasks(rows, user, toResponse)),
+      user.id,
+    );
     const summaries = await this.threadSummaries(rows);
     if (summaries.size === 0) return messages;
     return messages.map((message) => {
@@ -400,6 +406,26 @@ export class MessagesService {
       });
     }
     return summaries;
+  }
+
+  /**
+   * The page with its reaction chips (UL-246), summarised for the reader in one grouped query for
+   * the whole page. A tombstone shows no chips: what was reacted to is gone.
+   */
+  private async withReactions(
+    messages: MessageResponse[],
+    userId: string,
+  ): Promise<MessageResponse[]> {
+    const active = messages.filter((message) => message.deletedAt === null);
+    const byMessage = await this.reactions.summarize(
+      active.map((message) => message.id),
+      userId,
+    );
+    if (byMessage.size === 0) return messages;
+    return messages.map((message) => {
+      const reactions = message.deletedAt === null ? byMessage.get(message.id) : undefined;
+      return reactions === undefined ? message : { ...message, reactions };
+    });
   }
 
   /**
