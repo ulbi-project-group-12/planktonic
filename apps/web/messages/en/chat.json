@@ -62,7 +62,10 @@
       "lastReply": "Last reply {ago}",
       "open": "{replies}, last reply {ago}. Open thread",
       "unknownReplier": "Member"
-    }
+    },
+    "forwardAction": "Forward",
+    "forwarded": "Forwarded",
+    "forwardedOpen": "Open original"
   },
   "composer": {
     "form": "Send a message",
@@ -182,5 +185,20 @@
     "loadMore": "Load more replies",
     "placeholder": "Reply…",
     "replyCount": "{count, plural, =0 {No replies yet} one {# reply} other {# replies}}"
+  },
+  "forward": {
+    "title": "Forward message",
+    "target": "Send to",
+    "targetPlaceholder": "Choose a channel or conversation",
+    "loadingTargets": "Loading channels…",
+    "closedToPublicHint": "Public channels are not offered: a message from a private channel or a conversation stays out of them.",
+    "note": "Note",
+    "notePlaceholder": "Add a note (optional)",
+    "noteTooLong": "Shorten the note to {max} characters",
+    "submit": "Forward",
+    "failed": "Couldn’t forward the message",
+    "done": "Message forwarded",
+    "openCopy": "Open",
+    "groupFallback": "Group conversation"
   }
 }

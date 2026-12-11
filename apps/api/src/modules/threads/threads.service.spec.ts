@@ -34,6 +34,10 @@ const root: MessageRow = {
   threadSeq: null,
   replyCount: 1,
   lastReplyAt: new Date('2026-12-10T10:01:00.000Z'),
+  forwardedFromId: null,
+  forwardedChannelId: null,
+  forwardedBody: null,
+  forwardedCreatedAt: null,
 };
 
 const reply: MessageRow = {

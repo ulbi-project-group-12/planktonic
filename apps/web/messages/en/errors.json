@@ -146,7 +146,8 @@
       "not_found": "Message not found.",
       "edit_forbidden": "You cannot edit this message.",
       "delete_forbidden": "You cannot delete this message.",
-      "version_conflict": "The message was edited elsewhere. Review it and try again."
+      "version_conflict": "The message was edited elsewhere. Review it and try again.",
+      "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel."
     },
     "thread": {
       "nested_reply": "Replies go to the thread of the original message, not to a reply."

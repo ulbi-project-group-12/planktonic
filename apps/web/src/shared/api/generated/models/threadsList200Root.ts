@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ThreadsList200RootForwarded } from './threadsList200RootForwarded';
 import type { ThreadsList200RootTasksItem } from './threadsList200RootTasksItem';
 import type { ThreadsList200RootThread } from './threadsList200RootThread';
 
@@ -39,4 +40,5 @@ export type ThreadsList200Root = {
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: ThreadsList200RootThread;
+  forwarded?: ThreadsList200RootForwarded;
 };
