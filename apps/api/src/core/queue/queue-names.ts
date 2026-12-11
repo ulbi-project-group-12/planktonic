@@ -12,6 +12,8 @@ export const QUEUES = {
   taskAssigned: 'task.assigned',
   /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
   scheduledMessages: 'messages.scheduled',
+  /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
+  githubWebhook: 'github.webhook',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

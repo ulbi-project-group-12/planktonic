@@ -8,6 +8,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
+import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
@@ -45,6 +46,7 @@ describe('processor registration', () => {
       TaskAssignedProcessor,
       OutboxRelayProcessor,
       ScheduledMessagesProcessor,
+      GithubWebhookProcessor,
     ]);
   });
 });

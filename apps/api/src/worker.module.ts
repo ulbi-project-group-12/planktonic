@@ -15,6 +15,7 @@ import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { SettingsModule } from './core/settings/settings.module.js';
+import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesWorkerModule } from './modules/scheduled-messages/scheduled-messages.worker-module.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
@@ -47,6 +48,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // targets (UL-256), processed here or not.
     QueueModule.forFeature(...Object.values(QUEUES)),
     ScheduledMessagesWorkerModule,
+    GithubWorkerModule,
   ],
   providers: [
     WorkerMaintenance,
