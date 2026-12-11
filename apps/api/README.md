@@ -133,29 +133,30 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable                     | Rule                                                           | Default                                                  |
-| ---------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| `NODE_ENV`                   | `development`, `test` or `production`                          | `development`                                            |
-| `API_PORT`                   | integer 1–65535                                                | `3001`                                                   |
-| `API_HOST`                   | interface to bind; image: `0.0.0.0`                            | `127.0.0.1`                                              |
-| `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
-| `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
-| `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
-| `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
-| `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
-| `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
-| `SENTRY_ENVIRONMENT`         | environment the events are filed under                         | `NODE_ENV`                                               |
-| `DATABASE_URL`               | `postgres://` or `postgresql://` URL                           | required                                                 |
-| `REDIS_URL`                  | Redis connection URL (`redis://` or `rediss://`)               | required                                                 |
-| `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                    | required                                                 |
-| `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
-| `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
-| `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
-| `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
-| `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
-| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
-| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the 426                  | none                                                     |
+| Variable                        | Rule                                                             | Default                                                  |
+| ------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `NODE_ENV`                      | `development`, `test` or `production`                            | `development`                                            |
+| `API_PORT`                      | integer 1–65535                                                  | `3001`                                                   |
+| `API_HOST`                      | interface to bind; image: `0.0.0.0`                              | `127.0.0.1`                                              |
+| `API_METRICS_ENABLED`           | `true` or `false`: metrics listener; image: `true`               | `false`                                                  |
+| `API_METRICS_PORT`              | integer 1–65535; not `API_PORT` while metrics are on             | `9464`                                                   |
+| `API_METRICS_HOST`              | metrics interface to bind; image: `0.0.0.0`                      | `127.0.0.1`                                              |
+| `API_LOG_LEVEL`                 | pino level name or `silent` (the default in tests)               | `info`                                                   |
+| `API_BEHIND_TRAEFIK`            | `true` or `false`: trust one proxy's `X-Forwarded-For`           | `false`                                                  |
+| `SENTRY_DSN`                    | http(s) DSN of the GlitchTip `api` project ([Errors](#errors))   | off                                                      |
+| `SENTRY_ENVIRONMENT`            | environment the events are filed under                           | `NODE_ENV`                                               |
+| `DATABASE_URL`                  | `postgres://` or `postgresql://` URL                             | required                                                 |
+| `REDIS_URL`                     | Redis connection URL (`redis://` or `rediss://`)                 | required                                                 |
+| `JWT_ACCESS_SECRET`             | at least 32 characters, signs access tokens                      | required                                                 |
+| `JWT_REFRESH_SECRET`            | at least 32 characters, not the access secret                    | required                                                 |
+| `TWO_FACTOR_ENCRYPTION_KEY`     | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key      | required in production; unset elsewhere: 2FA answers 503 |
+| `FILE_DOWNLOAD_URL_TTL_SECONDS` | Lifetime of a file download link, 1–300 s (the e2e stand uses 5) | `120`                                                    |
+| `REALTIME_DEBUG`                | `true` or `false`: diagnostic room and ping endpoint             | `false`                                                  |
+| `QUEUE_DEBUG`                   | `true` or `false`: `POST /api/debug/queue/ping` (worker check)   | `false`                                                  |
+| `MOBILE_MIN_VERSION_IOS`        | `major.minor.patch`: lowest iOS app version served, else 426     | `0.0.0` (no minimum)                                     |
+| `MOBILE_MIN_VERSION_ANDROID`    | `major.minor.patch`: lowest Android app version served           | `0.0.0` (no minimum)                                     |
+| `MOBILE_STORE_URL_IOS`          | `https://` App Store page sent with the 426                      | none                                                     |
+| `MOBILE_STORE_URL_ANDROID`      | `https://` Google Play page sent with the 426                    | none                                                     |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
@@ -305,6 +306,33 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
+is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
+service writes an event inside its transaction, and the worker relays it:
+
+```ts
+await this.prisma.$transaction(async (tx) => {
+  // …the change, through repositories that take tx…
+  await this.outbox.add(tx, 'file.uploaded', { fileId }); // OutboxService
+});
+```
+
+The event type, its queue, job name and payload schema live in `src/core/outbox/outbox-events.ts`.
+The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their queues with
+`jobId = outbox.id` and sets `processed_at`, taking rows with `FOR UPDATE SKIP LOCKED` so two
+workers never relay the same row. One row gives one job; the job itself can still run twice
+(UL-255), so its processor deduplicates on `job.id`.
+
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
+
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
 `{ jobId, requestedBy }`; the worker logs `Processed debug.ping job <id> from <api> on <worker>`.
@@ -336,7 +364,7 @@ Links live 900 s unless `expiresIn` (seconds, under a week) says otherwise.
 
 **Download (UL-264).** `GET /files/:fileId/download` checks, on every call, that the caller may
 read the channel of the file's message (403 `file.download_forbidden` otherwise) and answers
-`{ url, expiresAt }`: a presigned GET for `FILE_DOWNLOAD_URL_TTL_SECONDS` (120 s). It is JSON,
+`{ url, expiresAt }`: a presigned GET for `FILE_DOWNLOAD_URL_TTL_SECONDS` (120 s unless the environment sets it). It is JSON,
 not a redirect, because the web client sends its token in `Authorization`, which a plain link
 would not carry. A link cannot be revoked, hence the short life. Raster images (`INLINE_FILE_TYPES`)
 come back `inline`; everything else, SVG included, as `attachment`, with the type the api checked.
@@ -363,6 +391,31 @@ and `Content-Length` headers. The browser must send exactly the signed type, and
 length is fixed, so a client cannot store a bigger or differently typed object than the api
 allowed. The SDK's default CRC32 checksum on uploads is switched off
 (`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
+
+**Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
+GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and
+the same transaction writes a `file.uploaded` outbox event. The worker's `files.process` job
+(`modules/files/file-preview.processor.ts`, 3 attempts, exponential backoff) reads the original,
+renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
+(`ws/{ws}/ch/{ch}/{fileId}/thumb_320.webp`), records the upright `width`/`height` and sets READY.
+
+- `.rotate()` applies the EXIF orientation; the output keeps no EXIF, XMP or ICC (GPS stays out).
+- `limitInputPixels` (40 MP) refuses a "pixel bomb" from its header, before decoding.
+- An image sharp cannot decode, one over the limit, or one of another format than `complete`
+  detected (the object may have been replaced since) is set REJECTED and the job fails without
+  retries. Any other error (S3, Postgres, a worker out of memory) throws and is retried; after the
+  last attempt the file stays PENDING with `completed_at` set and the job stays in the failed set,
+  where it can be retried by hand. There is no automatic recovery yet.
+- Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
+  set only from a completed PENDING row, so a second run finds the file settled and does nothing.
+  A repeated `complete` returns the PENDING file and writes no second event.
+- A completed image may be sent with a message while still PENDING (UL-268): the feed shows a
+  placeholder. Once READY (or REJECTED) is stored, the job sends `file:ready` (`publishToChannel`,
+  through `rt:relay`) to the readers of that message's channel, and the client updates the
+  attachment in its cached feed. A repeated job that finds the image settled sends it again. An
+  image settled before its message is sent gets no event; a client that missed the event reads
+  the status with the message. Known gap: after three failed attempts (S3 or Postgres down) the
+  image stays PENDING, so its placeholder stays until someone retries the job.
 
 ## Prisma 7
 

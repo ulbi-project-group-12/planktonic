@@ -30,6 +30,7 @@ export class FilesController {
   @ApiZodResponse(403, 'Uploading to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
   @ApiZodResponse(413, 'The declared size is over the limit', HttpErrorResponse)
+  @ApiZodResponse(415, 'Files of the declared type are not allowed', HttpErrorResponse)
   createUploadUrl(
     @Body({ schema: CreateUploadUrlBody }) body: CreateUploadUrlBody,
     @CurrentUser() user: AuthenticatedUser,
@@ -49,6 +50,7 @@ export class FilesController {
     HttpErrorResponse,
   )
   @ApiZodResponse(413, 'The stored object is over the limit', HttpErrorResponse)
+  @ApiZodResponse(415, 'The content is not of the declared type', HttpErrorResponse)
   complete(
     @Param({ schema: FileIdParams }) { fileId }: FileIdParams,
     @CurrentUser() user: AuthenticatedUser,

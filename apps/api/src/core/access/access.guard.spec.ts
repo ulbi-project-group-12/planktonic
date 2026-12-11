@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Get,
   Controller,
+  HttpException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -28,12 +29,17 @@ class ExampleController {
   @Get('create')
   @RequireAccess({ kind: 'permission', permission: 'workspace.create' })
   create() {}
+
+  @Get('admin/settings')
+  @RequireAccess({ kind: 'platform', permission: 'platform.settings.read' })
+  settings() {}
 }
 
 describe('AccessGuard', () => {
   const access = {
     can: vi.fn<AccessService['can']>(),
     getWorkspaceRole: vi.fn<AccessService['getWorkspaceRole']>(),
+    platformAccess: vi.fn<AccessService['platformAccess']>(),
   };
   const guard = new AccessGuard(new Reflector(), access as unknown as AccessService);
 
@@ -48,6 +54,7 @@ describe('AccessGuard', () => {
   beforeEach(() => {
     access.can.mockReset().mockResolvedValue(false);
     access.getWorkspaceRole.mockReset().mockResolvedValue(null);
+    access.platformAccess.mockReset().mockResolvedValue('hidden');
   });
 
   it('uses controller metadata when the handler has no rule', async () => {
@@ -93,5 +100,46 @@ describe('AccessGuard', () => {
     await expect(
       guard.canActivate(context('update', { user, params: { id: workspaceId } })),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe('platform routes (ADR-0007 §2)', () => {
+    const request = { user, method: 'GET', originalUrl: '/admin/settings?tab=mail' };
+
+    it('answers a caller without the platform permission like a route that does not exist', async () => {
+      const refusal = await guard
+        .canActivate(context('settings', request))
+        .catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(NotFoundException);
+      // Nest's own body for an unknown path: no code or wording that would reveal the route.
+      expect((refusal as NotFoundException).getResponse()).toEqual(
+        new NotFoundException('Cannot GET /admin/settings?tab=mail').getResponse(),
+      );
+      expect(access.platformAccess).toHaveBeenCalledExactlyOnceWith(user, 'platform.settings.read');
+      expect(access.can).not.toHaveBeenCalled();
+    });
+
+    it('asks a role holder without 2FA to turn it on', async () => {
+      access.platformAccess.mockResolvedValue('two_factor_required');
+      const refusal = await guard
+        .canActivate(context('settings', request))
+        .catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(HttpException);
+      expect((refusal as HttpException).getStatus()).toBe(403);
+      expect((refusal as HttpException).getResponse()).toMatchObject({
+        code: 'platform.two_factor_required',
+      });
+    });
+
+    it('lets a granted caller through', async () => {
+      access.platformAccess.mockResolvedValue('granted');
+      await expect(guard.canActivate(context('settings', request))).resolves.toBe(true);
+    });
+
+    it('still requires an authenticated user', async () => {
+      await expect(guard.canActivate(context('settings', {}))).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(access.platformAccess).not.toHaveBeenCalled();
+    });
   });
 });

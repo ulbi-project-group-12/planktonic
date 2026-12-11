@@ -5,6 +5,7 @@ import type { Namespace, Server } from 'socket.io';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
+import type { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { sessionRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
@@ -18,6 +19,16 @@ type BroadcastOptions = Parameters<Namespace['adapter']['disconnectSockets']>[0]
  */
 interface ClusterRoomOps {
   disconnectSockets(opts: BroadcastOptions, close: boolean): Promise<void> | undefined;
+}
+
+/**
+ * The emit arguments of a relayed event. Its payload was parsed with the schema of its event
+ * (relay-message.ts), which the type system cannot follow from a string read off Redis.
+ */
+function relayedArgs(
+  payload: unknown,
+): Parameters<ServerToClientEvents[keyof ServerToClientEvents]> {
+  return [payload] as Parameters<ServerToClientEvents[keyof ServerToClientEvents]>;
 }
 
 /** Diagnostic room every socket joins while debug is on. Clients never choose rooms. */
@@ -35,7 +46,10 @@ export interface DebugPing {
  * this class or the gateway (an adapter in nest() terms).
  */
 @Injectable()
-export class RealtimeService extends RealtimePublisher implements SessionSockets {
+export class RealtimeService
+  extends RealtimePublisher
+  implements SessionSockets, LocalRealtimeEmitter
+{
   readonly debugEnabled: boolean;
 
   private readonly logger = new Logger(RealtimeService.name);
@@ -61,12 +75,31 @@ export class RealtimeService extends RealtimePublisher implements SessionSockets
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): void {
-    this.emit([room], event, ...args);
+    this.emit([room], event, { local: false }, ...args);
   }
 
+  emitLocal(room: string, event: keyof ServerToClientEvents, payload: unknown): void {
+    this.emit([room], event, { local: true }, ...relayedArgs(payload));
+  }
+
+  async emitLocalToChannel(
+    channelId: string,
+    event: keyof ServerToClientEvents,
+    payload: unknown,
+  ): Promise<void> {
+    const sessions = await this.readerSessions(channelId, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: true }, ...relayedArgs(payload));
+  }
+
+  /**
+   * `local`: this replica's sockets only (`server.local`), for an event every replica receives on
+   * its own (the worker's relay, UL-259); otherwise through the adapter to every replica.
+   */
   private emit<E extends keyof ServerToClientEvents>(
     rooms: string[],
     event: E,
+    options: { local: boolean },
     ...args: Parameters<ServerToClientEvents[E]>
   ): void {
     const target = rooms.length === 1 ? rooms[0] : `${String(rooms.length)} rooms`;
@@ -84,7 +117,7 @@ export class RealtimeService extends RealtimePublisher implements SessionSockets
     // sockets included, rather than delivering it later to recipients chosen before the outage.
     // One emit to several rooms reaches a socket in more than one of them once.
     try {
-      this.server.to(rooms).emit(event, ...args);
+      (options.local ? this.server.local : this.server).to(rooms).emit(event, ...args);
     } catch (error) {
       this.logger.error(
         `Failed to publish ${event} to ${String(target)}`,
@@ -98,20 +131,24 @@ export class RealtimeService extends RealtimePublisher implements SessionSockets
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): Promise<void> {
-    let sessions: string[];
+    const sessions = await this.readerSessions(channelId, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: false }, ...args);
+  }
+
+  /** The channel's reader sessions; none (logged) if they cannot be read. */
+  private async readerSessions(channelId: string, event: string): Promise<string[]> {
     try {
       // After the caller's commit, in a statement of its own: every access change and session
       // revocation committed before this read counts, on whichever replica it happened.
-      sessions = await this.access.listReaderSessionIds(channelId);
+      return await this.access.listReaderSessionIds(channelId);
     } catch (error) {
       this.logger.error(
         `Dropped ${event} for channel ${channelId}: could not read its readers`,
         error instanceof Error ? error.stack : String(error),
       );
-      return;
+      return [];
     }
-    if (sessions.length === 0) return;
-    this.emit(sessions.map(sessionRoom), event, ...args);
   }
 
   /**

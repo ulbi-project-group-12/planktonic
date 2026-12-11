@@ -14,6 +14,38 @@ import { MessageComposer } from './message-composer';
 const CHANNEL_A = '00000000-0000-7000-8000-000000000001';
 const CHANNEL_B = '00000000-0000-7000-8000-000000000002';
 
+/**
+ * The test S3 answers CORS like the real one (UL-274, `-s3.allowedOrigins`): the PUT goes
+ * through XMLHttpRequest (UL-270), and jsdom's XHR sends a preflight to the other origin first
+ * and drops an answer without `Access-Control-Allow-Origin` as a network error.
+ */
+const S3_CORS = { 'Access-Control-Allow-Origin': '*' };
+
+function s3Response(
+  status: number,
+  body: string | null = null,
+  headers: Record<string, string> = {},
+) {
+  return new HttpResponse(body, { status, headers: { ...S3_CORS, ...headers } });
+}
+
+beforeEach(() => {
+  server.use(
+    http.options(
+      'https://files.example.test/*',
+      () =>
+        new HttpResponse(null, {
+          status: 204,
+          headers: {
+            ...S3_CORS,
+            'Access-Control-Allow-Methods': 'PUT',
+            'Access-Control-Allow-Headers': 'Content-Type',
+          },
+        }),
+    ),
+  );
+});
+
 function view(channelId: string, isArchived = false, onSend?: () => void, channelName = 'general') {
   return (
     <MessageComposer
@@ -676,7 +708,7 @@ describe('MessageComposer', () => {
       }),
       http.put('https://files.example.test/bucket/key', ({ request }) => {
         put(request.headers.get('content-type'));
-        return new HttpResponse(null, { status: 200 });
+        return s3Response(200);
       }),
       http.post(`*/api/files/${fileId}/complete`, () =>
         HttpResponse.json({
@@ -753,10 +785,7 @@ describe('MessageComposer', () => {
           { status: 201 },
         ),
       ),
-      http.put(
-        'https://files.example.test/bucket/key2',
-        () => new HttpResponse(null, { status: 200 }),
-      ),
+      http.put('https://files.example.test/bucket/key2', () => s3Response(200)),
       http.post(`*/api/files/${fileId}/complete`, () => HttpResponse.json(file)),
       http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
@@ -808,5 +837,137 @@ describe('MessageComposer', () => {
       );
     });
     expect(screen.queryByRole('list', { name: 'Attached files' })).not.toBeInTheDocument();
+  });
+});
+
+describe('MessageComposer upload errors (UL-272)', () => {
+  const FILE_ID = '00000000-0000-7000-8000-00000000000f';
+  const stored = {
+    id: FILE_ID,
+    channelId: CHANNEL_A,
+    uploaderId: '00000000-0000-7000-8000-000000000002',
+    name: 'notes.txt',
+    size: 5,
+    mime: 'text/plain',
+    status: 'READY',
+    createdAt: '2026-12-10T10:00:00.000Z',
+  };
+  const issued = () =>
+    HttpResponse.json(
+      {
+        file: { ...stored, status: 'PENDING' },
+        uploadUrl: 'https://files.example.test/bucket/key?X-Amz-Signature=abc',
+        uploadHeaders: { 'Content-Type': 'text/plain' },
+        expiresAt: '2026-12-10T10:05:00.000Z',
+      },
+      { status: 201 },
+    );
+  const notes = () => new File(['hello'], 'notes.txt', { type: 'text/plain' });
+
+  async function pick(file: File) {
+    const user = userEvent.setup();
+    renderWithApi(view(CHANNEL_A));
+    await user.upload(screen.getByTestId('composer-file-input'), file);
+    return user;
+  }
+
+  it('too large: says so in an alert and offers only Remove', async () => {
+    const file = new File(['x'], 'huge.txt', { type: 'text/plain' });
+    Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
+    await pick(file);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The file is larger than 25 MB.');
+    expect(screen.queryByRole('button', { name: 'Retry uploading huge.txt' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove huge.txt' })).toBeInTheDocument();
+  });
+
+  it('a type the api refuses (415): says so and offers only Remove', async () => {
+    server.use(
+      http.post('*/api/files/upload-url', () =>
+        HttpResponse.json(
+          { statusCode: 415, code: 'file.type_not_allowed', message: 'File type not allowed' },
+          { status: 415 },
+        ),
+      ),
+    );
+    await pick(notes());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Files of this type cannot be uploaded.',
+    );
+    expect(screen.queryByRole('button', { name: 'Retry uploading notes.txt' })).toBeNull();
+  });
+
+  it('no network: says so and Retry uploads the file again', async () => {
+    let attempts = 0;
+    server.use(
+      http.post('*/api/files/upload-url', () => {
+        attempts += 1;
+        return attempts === 1 ? HttpResponse.error() : issued();
+      }),
+      http.put('https://files.example.test/bucket/key', () => s3Response(200)),
+      http.post(`*/api/files/${FILE_ID}/complete`, () => HttpResponse.json(stored)),
+    );
+    const user = await pick(notes());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No connection.');
+    await user.click(screen.getByRole('button', { name: 'Retry uploading notes.txt' }));
+
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(attempts).toBe(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('an expired link (S3 403 with an XML body): says so, and Retry asks for a new link', async () => {
+    let links = 0;
+    let puts = 0;
+    server.use(
+      http.post('*/api/files/upload-url', () => {
+        links += 1;
+        return issued();
+      }),
+      http.put('https://files.example.test/bucket/key', () => {
+        puts += 1;
+        return puts === 1
+          ? s3Response(
+              403,
+              '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>',
+              { 'Content-Type': 'application/xml' },
+            )
+          : s3Response(200);
+      }),
+      http.post(`*/api/files/${FILE_ID}/complete`, () => HttpResponse.json(stored)),
+    );
+    const user = await pick(notes());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The upload link has expired.');
+    await user.click(screen.getByRole('button', { name: 'Retry uploading notes.txt' }));
+
+    expect(await screen.findByText('Uploaded')).toBeInTheDocument();
+    expect(links).toBe(2);
+  });
+
+  it('RATE_LIMITED: names the wait and enables Retry once it is over', async () => {
+    server.use(
+      http.post('*/api/files/upload-url', () =>
+        HttpResponse.json(
+          { statusCode: 429, code: 'request.too_many', message: 'Too many', retryAfterMs: 2000 },
+          { status: 429 },
+        ),
+      ),
+    );
+    await pick(notes());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry in 2 s');
+    const retry = screen.getByRole('button', { name: 'Retry uploading notes.txt' });
+    expect(retry).toBeDisabled();
+
+    await waitFor(
+      () => {
+        expect(retry).toBeEnabled();
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('You can retry now.');
   });
 });

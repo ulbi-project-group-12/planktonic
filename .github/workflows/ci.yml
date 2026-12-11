@@ -242,6 +242,38 @@ jobs:
       - name: Install the browser's system libraries
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter @app/e2e exec playwright install-deps chromium
+      # Object storage for the file tests (UL-273): scripts/e2e.mjs pins the api to
+      # 127.0.0.1:58333 and the bucket app-dev, as the dev stand's compose.yaml has them. Same
+      # image and digest as compose.yaml and the integration job; a plain container because a
+      # service container cannot set `server -s3`.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 58333:8333 \
+            -e AWS_ACCESS_KEY_ID=dev-access-key -e AWS_SECRET_ACCESS_KEY=dev-secret-key \
+            chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8 \
+            server -s3 -dir=/data -ip.bind=0.0.0.0
+      # `weed shell` exits 0 even when a command fails, so the bucket is listed again afterwards,
+      # compared literally as compose.yaml's s3-init does.
+      - name: Wait for SeaweedFS and create the bucket
+        run: |
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:58333/healthz; then ready=true; break; fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then docker logs seaweedfs; exit 1; fi
+          has_bucket() {
+            docker exec seaweedfs sh -c 'echo s3.bucket.list | weed shell -master=localhost:9333' \
+              2>/dev/null | awk '{ print $1 }' | grep -Fxq -- app-dev
+          }
+          for _ in $(seq 1 10); do
+            has_bucket && exit 0
+            docker exec seaweedfs sh -c \
+              'echo "s3.bucket.create -name app-dev" | weed shell -master=localhost:9333' || true
+            sleep 2
+          done
+          docker logs seaweedfs
+          exit 1
       - name: Run browser tests
         run: pnpm e2e
       - name: Upload Playwright failure artifacts

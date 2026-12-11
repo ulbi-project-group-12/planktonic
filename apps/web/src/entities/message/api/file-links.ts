@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { type QueryClient, skipToken, useQuery } from '@tanstack/react-query';
 import {
   FILE_SIGN_MAX_IDS,
   FILE_SIGN_URL_TTL_SECONDS,
@@ -83,4 +83,35 @@ export function useFileLink(fileId: string, enabled = true) {
     gcTime: FILE_SIGN_URL_TTL_SECONDS * 1000,
     retry: 1,
   });
+}
+
+/**
+ * How the worker settled an image, as `file:ready` announced it (UL-268): READY with its upright
+ * size, or REJECTED.
+ */
+export type SettledFile =
+  { status: 'READY'; width: number; height: number } | { status: 'REJECTED' };
+
+export function settledFileQueryKey(fileId: string) {
+  return ['files', 'settled', fileId] as const;
+}
+
+/**
+ * Records how the worker settled an image (UL-268). Kept by file id, not only in the cached
+ * feed: the event can arrive before `message:new` brings the row (they come from different
+ * processes), and the row it then brings still says PENDING. The image reads this record too, so
+ * it shows the result whichever came first.
+ */
+export function markFileSettled(queryClient: QueryClient, fileId: string, settled: SettledFile) {
+  queryClient.setQueryData<SettledFile>(settledFileQueryKey(fileId), settled);
+}
+
+/** What `markFileSettled` recorded for this file, if anything; never fetches. */
+export function useSettledFile(fileId: string): SettledFile | undefined {
+  return useQuery<SettledFile>({
+    queryKey: settledFileQueryKey(fileId),
+    queryFn: skipToken,
+    staleTime: Infinity,
+    gcTime: 30 * 60 * 1000,
+  }).data;
 }

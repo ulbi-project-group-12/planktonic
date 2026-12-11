@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import type { MessageAttachment } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { markFileSettled } from '../api/file-links';
 import type { DownloadEnvironment } from '../api/download-attachment';
 import { MessageAttachments } from './message-attachments';
 import { imageBox, IMAGE_MAX_HEIGHT, IMAGE_MAX_WIDTH } from './message-image';
@@ -224,5 +225,59 @@ describe('ImageLightbox (UL-269)', () => {
 
     expect(within(dialog).getByText(/could not be loaded/)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Download original' })).toBeEnabled();
+  });
+});
+
+describe('MessageImage on file:ready (UL-268)', () => {
+  it('turns a PENDING placeholder into the preview, in a box of the real size', async () => {
+    const calls: string[][] = [];
+    signs(calls);
+    const pending = image(1, { status: 'PENDING', width: null, height: null });
+    const { queryClient } = renderWithApi(<MessageAttachments attachments={[pending]} />);
+    expect(screen.getByText('Preparing preview…')).toBeInTheDocument();
+    expect(screen.getByTestId('message-image-box')).toHaveStyle({ aspectRatio: '240 / 180' });
+
+    // The cached row may still say PENDING (the event came first): the record by file id wins.
+    act(() => {
+      markFileSettled(queryClient, pending.fileId, { status: 'READY', width: 900, height: 1600 });
+    });
+
+    const picture = await screen.findByAltText('photo-1.jpg');
+    expect(picture).toHaveAttribute('src', expect.stringContaining('/thumb_320.webp'));
+    expect(screen.getByTestId('message-image-box')).toHaveStyle({ aspectRatio: '900 / 1600' });
+    expect(calls).toEqual([[pending.fileId]]);
+  });
+
+  it('shows a PENDING image as unavailable once it is recorded REJECTED', async () => {
+    const pending = image(1, { status: 'PENDING' });
+    const { queryClient } = renderWithApi(<MessageAttachments attachments={[pending]} />);
+    act(() => {
+      markFileSettled(queryClient, pending.fileId, { status: 'REJECTED' });
+    });
+    // The query cache notifies its observers on a scheduled tick, after act() returns.
+    await waitFor(() => {
+      expect(screen.getByTestId('message-image-box')).toHaveTextContent(
+        'Image photo-1.jpg is unavailable',
+      );
+    });
+  });
+
+  it('cannot be opened while the preview is being made', () => {
+    const environment = {
+      fetchLink: vi.fn(() => Promise.resolve({ url: 'https://files.example.test/get' })),
+      openTab: vi.fn(() => null),
+      navigate: vi.fn(),
+    };
+    renderWithApi(
+      <MessageAttachments
+        attachments={[image(1, { status: 'PENDING' })]}
+        downloadEnvironment={environment}
+      />,
+    );
+    const box = screen.getByRole('button', { name: 'Open image photo-1.jpg' });
+    expect(box).toBeDisabled();
+    fireEvent.click(box);
+    expect(environment.openTab).not.toHaveBeenCalled();
+    expect(environment.fetchLink).not.toHaveBeenCalled();
   });
 });

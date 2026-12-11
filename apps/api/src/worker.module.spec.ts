@@ -7,6 +7,8 @@ import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
+import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
+import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { WorkerModule } from './worker.module.js';
 
@@ -37,6 +39,10 @@ describe('processor registration', () => {
   });
 
   it('registers the processors in WorkerModule', async () => {
-    expect(await processorsOf(WorkerModule)).toEqual([QueueDebugProcessor]);
+    expect(await processorsOf(WorkerModule)).toEqual([
+      QueueDebugProcessor,
+      OutboxRelayProcessor,
+      FilePreviewProcessor,
+    ]);
   });
 });

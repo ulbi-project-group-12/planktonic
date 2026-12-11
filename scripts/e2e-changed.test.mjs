@@ -71,6 +71,7 @@ describe('coversE2e', () => {
       '.github/actions/setup/action.yml',
       '.github/workflows/ci.yml',
       'scripts/e2e.mjs',
+      'scripts/e2e-run.mjs',
       'package.json',
       'pnpm-lock.yaml',
       'pnpm-workspace.yaml',
