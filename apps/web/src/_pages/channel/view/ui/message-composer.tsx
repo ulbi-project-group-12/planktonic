@@ -292,6 +292,7 @@ export function MessageComposer({
     }
     setChannelDraft(draftKey, '');
     setChannelMentions(draftKey, []);
+    typing.sent();
     toast({
       palette: 'success',
       title: tSchedule('scheduled', { time: format.dateTime(sendAt, 'dateTime') }),
@@ -502,6 +503,7 @@ export function MessageComposer({
             {onSubmitMessage === undefined ? (
               <ScheduleSendMenu
                 disabled={scheduleDisabled}
+                disabledReason={uploads.length > 0 ? tSchedule('noFiles') : undefined}
                 pending={schedule.isPending}
                 onSchedule={handleSchedule}
               />

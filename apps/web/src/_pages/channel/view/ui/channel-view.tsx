@@ -274,7 +274,7 @@ export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: Chan
             </Typography>
           ) : (
             <>
-              <ScheduledMessagesPanel channelId={channelId} />
+              <ScheduledMessagesPanel workspaceSlug={workspaceSlug} channelId={channelId} />
               <MessageComposer
                 channelId={channelId}
                 channelName={channelDisplayName}

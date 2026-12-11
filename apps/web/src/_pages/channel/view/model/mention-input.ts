@@ -1,5 +1,5 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import { HERE_MENTION, userMentionToken } from '@/shared/lib';
+import { HERE_MENTION, USER_MENTION_PATTERN, userMentionToken } from '@/shared/lib';
 
 /**
  * The composer side of mentions (UL-253). The textarea shows `@Name`; next to the draft the
@@ -168,4 +168,44 @@ export function encodeMentions(text: string, picks: readonly MentionPick[]): str
       return userId === HERE_PICK_ID ? HERE_MENTION : userMentionToken(userId);
     },
   );
+}
+
+/**
+ * The reverse of `encodeMentions`, for editing a stored body (UL-201): every `<@userId>` of a person
+ * `nameOf` knows becomes `@Label` and `<!here>` becomes `@here`, with the picks that encode them
+ * back on save. Labels are unique (`withMentionLabels`), so two people with one name stay apart.
+ * Tokens in code stay as written, and so does the token of someone `nameOf` does not know: there
+ * is no name to show, and keeping it loses no mention.
+ */
+export function decodeMentions(
+  body: string,
+  nameOf: (userId: string) => string | undefined,
+): { text: string; picks: MentionPick[] } {
+  const code = codeRanges(body);
+  const pattern = new RegExp(`${USER_MENTION_PATTERN.source}|${escapeRegExp(HERE_MENTION)}`, 'g');
+  const ids: string[] = [];
+  for (const match of body.matchAll(pattern)) {
+    const id = match[1]?.toLowerCase();
+    if (id !== undefined && !ids.includes(id) && !inRanges(match.index, code)) ids.push(id);
+  }
+  const candidates = withMentionLabels(
+    ids.flatMap((userId) => {
+      const name = nameOf(userId);
+      return name === undefined ? [] : [{ userId, name }];
+    }),
+  );
+  const labelOf = new Map(candidates.map(({ userId, label }) => [userId, label ?? userId]));
+  const picks = new Map<string, MentionPick>();
+  const text = body.replace(pattern, (token, id: string | undefined, offset: number) => {
+    if (inRanges(offset, code)) return token;
+    if (id === undefined) {
+      picks.set(HERE_PICK_ID, { label: HERE_PICK_ID, userId: HERE_PICK_ID });
+      return '@here';
+    }
+    const label = labelOf.get(id.toLowerCase());
+    if (label === undefined) return token;
+    picks.set(id.toLowerCase(), { label, userId: id.toLowerCase() });
+    return `@${label}`;
+  });
+  return { text, picks: [...picks.values()] };
 }

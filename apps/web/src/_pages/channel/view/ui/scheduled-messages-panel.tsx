@@ -1,11 +1,20 @@
 'use client';
 
 import { useFormatter, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertCircle, CalendarClock } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ScheduledMessageResponse } from '@app/contracts';
-import { useApiErrorText } from '@/shared/api';
-import { Button, Modal, Textarea, Typography } from '@/shared/ui';
+import { useWorkspaceMembers } from '@/entities/workspace';
+import { useApiErrorText, useAuthMe } from '@/shared/api';
+import {
+  Button,
+  Markdown,
+  type MentionDirectory,
+  MentionsProvider,
+  Modal,
+  Textarea,
+  Typography,
+} from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import {
   useChannelScheduledMessages,
@@ -13,16 +22,38 @@ import {
   useSendScheduledMessageNow,
   useUpdateScheduledMessage,
 } from '../model/scheduled-messages';
+import {
+  decodeMentions,
+  encodeMentions,
+  keepPresentPicks,
+  type MentionPick,
+} from '../model/mention-input';
 import { ScheduleTimeDialog } from './schedule-time-dialog';
 
 /**
  * "Scheduled" of one channel (UL-201): the author's messages waiting for their time, each with
  * edit, move, send now and delete. Hidden while there are none. A failed one says why, in the
- * author's language, and stays until it is moved or deleted.
+ * author's language, and stays until it is moved or deleted. A body shows its mentions as the feed
+ * does (`@Name`, not `<@userId>`), and edits as the composer writes them.
  */
-export function ScheduledMessagesPanel({ channelId }: { channelId: string }) {
+export function ScheduledMessagesPanel({
+  workspaceSlug,
+  channelId,
+}: {
+  workspaceSlug: string;
+  channelId: string;
+}) {
   const t = useTranslations('chat.schedule');
   const list = useChannelScheduledMessages(channelId);
+  const members = useWorkspaceMembers(workspaceSlug);
+  const me = useAuthMe();
+  const currentUserId = me.data?.id;
+  const directory = useMemo<MentionDirectory>(() => {
+    const names = new Map(
+      (members.data ?? []).map((member) => [member.userId.toLowerCase(), member.name]),
+    );
+    return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
+  }, [members.data, currentUserId]);
   const [open, setOpen] = useState(false);
   const items = list.data?.scheduledMessages ?? [];
   if (items.length === 0) return null;
@@ -56,11 +87,18 @@ export function ScheduledMessagesPanel({ channelId }: { channelId: string }) {
           setOpen(false);
         }}
       >
-        <ul className="flex flex-col divide-y divide-line">
-          {items.map((item) => (
-            <ScheduledMessageItem key={item.id} channelId={channelId} item={item} />
-          ))}
-        </ul>
+        <MentionsProvider value={directory}>
+          <ul className="flex flex-col divide-y divide-line">
+            {items.map((item) => (
+              <ScheduledMessageItem
+                key={item.id}
+                channelId={channelId}
+                item={item}
+                nameOf={directory.nameOf}
+              />
+            ))}
+          </ul>
+        </MentionsProvider>
       </Modal>
     </>
   );
@@ -69,9 +107,11 @@ export function ScheduledMessagesPanel({ channelId }: { channelId: string }) {
 function ScheduledMessageItem({
   channelId,
   item,
+  nameOf,
 }: {
   channelId: string;
   item: ScheduledMessageResponse;
+  nameOf: MentionDirectory['nameOf'];
 }) {
   const t = useTranslations('chat.schedule');
   const format = useFormatter();
@@ -80,6 +120,8 @@ function ScheduledMessageItem({
   const sendNow = useSendScheduledMessageNow(channelId);
   const remove = useDeleteScheduledMessage(channelId);
   const [editing, setEditing] = useState<string | null>(null);
+  // The mentions of the text being edited, so `@Name` goes back as `<@userId>` on save.
+  const [picks, setPicks] = useState<MentionPick[]>([]);
   const [moving, setMoving] = useState(false);
   const busy =
     item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
@@ -108,9 +150,7 @@ function ScheduledMessageItem({
         </p>
       ) : null}
       {editing === null ? (
-        <Typography as="p" className="wrap-anywhere whitespace-pre-wrap">
-          {item.body}
-        </Typography>
+        <Markdown content={item.body} className="wrap-anywhere" softBreaks mentions />
       ) : (
         <div className="flex flex-col gap-2">
           <Textarea
@@ -128,7 +168,10 @@ function ScheduledMessageItem({
               disabled={busy || editing.trim() === ''}
               onClick={() => {
                 update.mutate(
-                  { ...id, data: { body: editing } },
+                  {
+                    ...id,
+                    data: { body: encodeMentions(editing, keepPresentPicks(editing, picks)) },
+                  },
                   {
                     onSuccess: () => {
                       setEditing(null);
@@ -183,7 +226,9 @@ function ScheduledMessageItem({
             variant="subtle"
             disabled={busy}
             onClick={() => {
-              setEditing(item.body);
+              const decoded = decodeMentions(item.body, nameOf);
+              setPicks(decoded.picks);
+              setEditing(decoded.text);
             }}
           >
             {t('edit')}

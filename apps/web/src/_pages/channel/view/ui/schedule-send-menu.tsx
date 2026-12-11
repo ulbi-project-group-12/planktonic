@@ -11,6 +11,7 @@ import {
   DropdownLabel,
   DropdownSeparator,
   DropdownTrigger,
+  Tooltip,
 } from '@/shared/ui';
 import { type SchedulePreset, schedulePresetTime } from '../model/scheduled-messages';
 import { ScheduleTimeDialog } from './schedule-time-dialog';
@@ -19,6 +20,8 @@ const PRESETS: SchedulePreset[] = ['in1Hour', 'tomorrowMorning', 'mondayMorning'
 
 interface ScheduleSendMenuProps {
   disabled: boolean;
+  /** Why it is off, shown on hover and focus; only for a reason the author can act on. */
+  disabledReason?: string;
   pending: boolean;
   error?: string;
   /** Resolves once the message is scheduled; the custom-time dialog then closes. */
@@ -26,13 +29,39 @@ interface ScheduleSendMenuProps {
 }
 
 /** The menu at the send button (UL-201): ready-made times, or a custom one. */
-export function ScheduleSendMenu({ disabled, pending, error, onSchedule }: ScheduleSendMenuProps) {
+export function ScheduleSendMenu({
+  disabled,
+  disabledReason,
+  pending,
+  error,
+  onSchedule,
+}: ScheduleSendMenuProps) {
   const t = useTranslations('chat.schedule');
   const format = useFormatter();
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(false);
   // The presets are computed when the menu opens, so "in 1 hour" means an hour from that moment.
   const [now, setNow] = useState<Date | null>(null);
+
+  if (disabled && disabledReason !== undefined) {
+    // A disabled button gets no pointer or focus events, so the tooltip hangs on a focusable wrapper.
+    return (
+      <Tooltip content={disabledReason}>
+        <span tabIndex={0} className="inline-flex rounded-m" aria-label={disabledReason}>
+          <Button
+            type="button"
+            size="l"
+            variant="secondary"
+            className="w-10 px-0"
+            disabled
+            aria-label={t('menu')}
+          >
+            <ChevronDown />
+          </Button>
+        </span>
+      </Tooltip>
+    );
+  }
 
   return (
     <>

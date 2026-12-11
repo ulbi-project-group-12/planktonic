@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   codeRanges,
+  decodeMentions,
   encodeMentions,
   filterMentionCandidates,
   findMentionTrigger,
@@ -159,5 +160,32 @@ describe('codeRanges', () => {
     expect(codeRanges('x\n```\ny\n```\nz')).toEqual([[2, 11]]);
     expect(codeRanges('~~~\nopen')).toEqual([[0, 8]]);
     expect(codeRanges('a `b')).toEqual([]);
+  });
+});
+
+describe('decodeMentions (UL-201)', () => {
+  const ANN_1 = '019a8f00-0000-7000-8000-0000000000a1';
+  const ANN_2 = '019a8f00-0000-7000-8000-0000000000a2';
+  const GONE = '019a8f00-0000-7000-8000-0000000000ff';
+  const names = new Map([
+    [ANN_1, 'Ann'],
+    [ANN_2, 'Ann'],
+  ]);
+  const nameOf = (userId: string) => names.get(userId);
+
+  it('turns tokens into labels and back into the same body', () => {
+    const body = `hi <@${ANN_1}>, <@${ANN_2}> and <!here>; again <@${ANN_1}>`;
+    const { text, picks } = decodeMentions(body, nameOf);
+
+    expect(text).toBe('hi @Ann (1), @Ann (2) and @here; again @Ann (1)');
+    expect(encodeMentions(text, picks)).toBe(body);
+  });
+
+  it('keeps tokens in code and of people it does not know', () => {
+    const body = `\`<@${ANN_1}>\` <@${GONE}> <@${ANN_1}>`;
+    const { text, picks } = decodeMentions(body, nameOf);
+
+    expect(text).toBe(`\`<@${ANN_1}>\` <@${GONE}> @Ann`);
+    expect(encodeMentions(text, picks)).toBe(body);
   });
 });

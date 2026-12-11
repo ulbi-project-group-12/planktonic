@@ -163,7 +163,8 @@
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
-    "actionFailed": "That did not work"
+    "actionFailed": "That did not work",
+    "noFiles": "Files cannot be scheduled: send them now or remove them first."
   },
   "typing": {
     "one": "{name} is typing…",
