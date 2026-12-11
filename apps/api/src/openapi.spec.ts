@@ -114,6 +114,7 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/verify-email/resend Auth_resendEmailVerification',
       'post /api/channels/{channelId}/messages Messages_create',
       'post /api/channels/{channelId}/messages/{messageId}/replies Threads_create',
+      'post /api/channels/{channelId}/read Channel_markRead',
       'post /api/invites/{inviteId}/revoke Invite_revoke',
       'post /api/invites/{token}/accept Invite_accept',
       'post /api/workspaces Workspace_create',
@@ -228,6 +229,7 @@ describe('pnpm openapi:export', () => {
         { name: 'channelId', in: 'path', required: true, schema: { format: 'uuid' } },
         { name: 'afterSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'beforeSeq', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'aroundSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'limit', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {

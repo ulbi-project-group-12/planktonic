@@ -50,7 +50,9 @@ model Message {
   standupRun  StandupRun? @relation("StandupRunThread")
 
   /// Tasks created from this message (UL-283).
-  sourceTasks Task[] @relation("TaskSourceMessage")
+  sourceTasks Task[]    @relation("TaskSourceMessage")
+  /// The people this message mentions (UL-234).
+  mentions    Mention[]
 
   // The channel's `seq` uniqueness is the partial index messages_channel_id_seq_key
   // `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` (raw SQL, ADR-0003 Р-3): replies have no `seq`.
