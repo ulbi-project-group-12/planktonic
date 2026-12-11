@@ -93494,6 +93494,61 @@ public enum Operations {
                                 public var forwarded: Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ForwardedPayload?
                                 /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/id`.
                                 public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/ReactionsPayload`.
+                                public struct ReactionsPayloadPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/ReactionsPayload/count`.
+                                    public var count: Swift.Int
+                                    /// Exactly one emoji (RGI), skin tone included
+                                    ///
+                                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/ReactionsPayload/emoji`.
+                                    public var emoji: Swift.String
+                                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/ReactionsPayload/mine`.
+                                    public var mine: Swift.Bool
+                                    /// Creates a new `ReactionsPayloadPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - count:
+                                    ///   - emoji: Exactly one emoji (RGI), skin tone included
+                                    ///   - mine:
+                                    public init(
+                                        count: Swift.Int,
+                                        emoji: Swift.String,
+                                        mine: Swift.Bool
+                                    ) {
+                                        self.count = count
+                                        self.emoji = emoji
+                                        self.mine = mine
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case count
+                                        case emoji
+                                        case mine
+                                    }
+                                    public init(from decoder: any Swift.Decoder) throws {
+                                        let container = try decoder.container(keyedBy: CodingKeys.self)
+                                        self.count = try container.decode(
+                                            Swift.Int.self,
+                                            forKey: .count
+                                        )
+                                        self.emoji = try container.decode(
+                                            Swift.String.self,
+                                            forKey: .emoji
+                                        )
+                                        self.mine = try container.decode(
+                                            Swift.Bool.self,
+                                            forKey: .mine
+                                        )
+                                        try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                            "count",
+                                            "emoji",
+                                            "mine"
+                                        ])
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/reactions`.
+                                public typealias ReactionsPayload = [Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ReactionsPayloadPayload]
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/reactions`.
+                                public var reactions: Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ReactionsPayload?
                                 /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/seq`.
                                 public var seq: Swift.String
                                 /// - Remark: Generated from `#/paths/api/workspaces/{slug}/saved-messages/GET/responses/200/content/json/ItemsPayload/message/TasksPayload`.
@@ -93634,6 +93689,7 @@ public enum Operations {
                                 ///   - editedAt:
                                 ///   - forwarded:
                                 ///   - id:
+                                ///   - reactions:
                                 ///   - seq:
                                 ///   - tasks:
                                 ///   - thread:
@@ -93650,6 +93706,7 @@ public enum Operations {
                                     editedAt: Foundation.Date? = nil,
                                     forwarded: Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ForwardedPayload? = nil,
                                     id: Swift.String,
+                                    reactions: Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ReactionsPayload? = nil,
                                     seq: Swift.String,
                                     tasks: Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.TasksPayload? = nil,
                                     thread: Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ThreadPayload? = nil,
@@ -93666,6 +93723,7 @@ public enum Operations {
                                     self.editedAt = editedAt
                                     self.forwarded = forwarded
                                     self.id = id
+                                    self.reactions = reactions
                                     self.seq = seq
                                     self.tasks = tasks
                                     self.thread = thread
@@ -93683,6 +93741,7 @@ public enum Operations {
                                     case editedAt
                                     case forwarded
                                     case id
+                                    case reactions
                                     case seq
                                     case tasks
                                     case thread
@@ -93734,6 +93793,10 @@ public enum Operations {
                                         Swift.String.self,
                                         forKey: .id
                                     )
+                                    self.reactions = try container.decodeIfPresent(
+                                        Operations.SavedMessageList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ReactionsPayload.self,
+                                        forKey: .reactions
+                                    )
                                     self.seq = try container.decode(
                                         Swift.String.self,
                                         forKey: .seq
@@ -93762,6 +93825,7 @@ public enum Operations {
                                         "editedAt",
                                         "forwarded",
                                         "id",
+                                        "reactions",
                                         "seq",
                                         "tasks",
                                         "thread",

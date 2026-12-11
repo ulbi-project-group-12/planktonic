@@ -952,6 +952,7 @@ export * from './savedMessageList200ItemsItemMessage';
 export * from './savedMessageList200ItemsItemMessageAttachmentsItem';
 export * from './savedMessageList200ItemsItemMessageAttachmentsItemStatus';
 export * from './savedMessageList200ItemsItemMessageForwarded';
+export * from './savedMessageList200ItemsItemMessageReactionsItem';
 export * from './savedMessageList200ItemsItemMessageTasksItem';
 export * from './savedMessageList200ItemsItemMessageTasksItemStatus';
 export * from './savedMessageList200ItemsItemMessageThread';
