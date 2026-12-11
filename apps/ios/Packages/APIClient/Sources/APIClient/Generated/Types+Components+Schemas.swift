@@ -211,6 +211,8 @@ extension Components {
             case user_timeZoneInvalid = "user.time_zone_invalid"
             case platform_twoFactorRequired = "platform.two_factor_required"
             case platform_adminHasNoWorkspaceRoles = "platform.admin_has_no_workspace_roles"
+            case platform_adminModeRequired = "platform.admin_mode_required"
+            case platform_twoFactorLocked = "platform.two_factor_locked"
             case workspace_notFound = "workspace.not_found"
             case workspace_slugInvalid = "workspace.slug_invalid"
             case workspace_slugReserved = "workspace.slug_reserved"
