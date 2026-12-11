@@ -58,9 +58,13 @@ describe('TaskResponseSchema checklist', () => {
     title: 'Task',
     description: '',
     status: 'TODO',
+    column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'To do', category: 'TODO' },
     author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Anna' },
+    assignee: null,
     version: 1,
     createdAt: '2026-12-10T10:00:00.000Z',
+    priority: 'MEDIUM',
+    dueAt: null,
   };
 
   it('is optional and carries items when present', () => {
