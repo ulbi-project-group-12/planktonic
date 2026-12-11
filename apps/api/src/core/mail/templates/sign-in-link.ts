@@ -10,6 +10,8 @@ export interface SignInLinkLetter {
   /** The 6-digit code. */
   code: string;
   ttlMinutes: number;
+  /** The logo lockup of the header, served from the web origin. */
+  logoUrl: string;
   /** The product's display name; the api reads it from PRODUCT_NAME (see product-name.ts). */
   productName: string;
 }
@@ -22,7 +24,7 @@ const copyFor = (product: string): Record<MailLocale, SignInLinkCopy> => ({
 /** The sign-in letter in `locale`: subject, plain text and HTML with the same content. */
 export function signInLinkLetter(
   locale: MailLocale,
-  { url, code, ttlMinutes, productName }: SignInLinkLetter,
+  { url, code, ttlMinutes, logoUrl, productName }: SignInLinkLetter,
 ): { subject: string; text: string; html: string } {
   const copy = copyFor(productName)[locale];
   const subject = copy.subject(code);
@@ -42,6 +44,7 @@ export function signInLinkLetter(
   const html = layout({
     lang: locale,
     title: subject,
+    logo: { url: logoUrl, alt: productName },
     paragraphs: [
       `<p style="margin:0 0 24px;font-size:15px;line-height:22px">${escapeHtml(copy.intro)}</p>`,
       `<p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#4f46e5;color:#ffffff;font-weight:700;text-decoration:none">${escapeHtml(copy.button)}</a></p>`,
