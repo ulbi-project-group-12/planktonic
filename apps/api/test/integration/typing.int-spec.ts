@@ -194,8 +194,13 @@ describe('typing (UL-240)', () => {
 
     expect(bob.typing.events).toHaveLength(1);
     expect(await stand.prisma.message.count()).toBe(messagesBefore);
-    // The adapter's own stream is the only key the relay touches.
+    // The relay touches only the adapter's own stream; the per-user typing counter (UL-417) is
+    // the limit's state, not something typing stores.
     const added = (await stand.redis.keys('*')).filter((key) => !keysBefore.includes(key));
-    expect(added.every((key) => key.startsWith('socket.io'))).toBe(true);
+    expect(
+      added.filter(
+        (key) => !key.startsWith('socket.io') && !key.startsWith('ratelimit:user:typing:'),
+      ),
+    ).toEqual([]);
   });
 });
