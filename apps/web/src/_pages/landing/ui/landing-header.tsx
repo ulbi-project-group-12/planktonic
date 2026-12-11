@@ -8,7 +8,8 @@ import { LandingCta, LandingLoginButton } from './landing-cta';
 
 /**
  * The landing header: the logo, anchors to the sections, the language switch and the entry
- * actions. There is no theme switch: the landing follows the system theme (UL-584). Sticky, so the sign-up button is always at hand while scrolling.
+ * actions. There is no theme switch: the landing follows the system theme (UL-584). Sticky,
+ * so the sign-up button is always at hand while scrolling.
  */
 export function LandingHeader() {
   const t = useTranslations('landing.header');
