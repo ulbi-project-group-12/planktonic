@@ -38,10 +38,11 @@ log="$work/step.log"
 suffix=$(basename "$work" | tr -dc 'a-zA-Z0-9' | tr '[:upper:]' '[:lower:]')
 pg="local-ci-pg-$suffix"
 rd="local-ci-redis-$suffix"
+s3="local-ci-s3-$suffix"
 ok=""
 
 cleanup() {
-  docker rm -fv "$pg" "$rd" >/dev/null 2>&1 || true
+  docker rm -fv "$pg" "$rd" "$s3" >/dev/null 2>&1 || true
   git -C "$repo" worktree remove --force "$wt" >/dev/null 2>&1 || true
   git -C "$repo" worktree prune >/dev/null 2>&1 || true
   if [ -n "$ok" ]; then
@@ -92,7 +93,10 @@ ci_image() {
 }
 pg_image=$(ci_image pgvector/pgvector)
 rd_image=$(ci_image redis)
-[ -n "$pg_image" ] && [ -n "$rd_image" ] || fail "could not read the service images from ci.yml"
+# SeaweedFS runs as a plain container in ci.yml (`docker run ... chrislusf/seaweedfs:...`).
+s3_image=$(grep -Eo 'chrislusf/seaweedfs:[^[:space:]]+' .github/workflows/ci.yml | head -1)
+[ -n "$pg_image" ] && [ -n "$rd_image" ] && [ -n "$s3_image" ] ||
+  fail "could not read the service images from ci.yml"
 
 export HUSKY=0 TURBO_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1 CI=true
 step pnpm install --frozen-lockfile
@@ -109,24 +113,29 @@ step node scripts/check-product-name.mjs --expect-image-prefix "$image_prefix"
 
 # The integration job, on throwaway containers. The credentials are the throwaway literals ci.yml
 # uses; the ports are random and bound to localhost only.
-echo "--- integration services: $pg_image, $rd_image"
+echo "--- integration services: $pg_image, $rd_image, $s3_image"
 docker run -d --name "$pg" -e POSTGRES_DB=app_test -e POSTGRES_USER=app \
   -e POSTGRES_PASSWORD=app_ci_password -p 127.0.0.1::5432 "$pg_image" >/dev/null
 docker run -d --name "$rd" -p 127.0.0.1::6379 "$rd_image" >/dev/null
+docker run -d --name "$s3" -p 127.0.0.1::8333 -e AWS_ACCESS_KEY_ID=dev-access-key \
+  -e AWS_SECRET_ACCESS_KEY=dev-secret-key "$s3_image" server -s3 -dir=/data -ip.bind=0.0.0.0 >/dev/null
 pg_port=$(docker port "$pg" 5432/tcp | head -1 | awk -F: '{print $NF}')
 rd_port=$(docker port "$rd" 6379/tcp | head -1 | awk -F: '{print $NF}')
+s3_port=$(docker port "$s3" 8333/tcp | head -1 | awk -F: '{print $NF}')
 ready=""
 for _ in $(seq 1 30); do
   if docker exec "$pg" pg_isready -h 127.0.0.1 -U app -d app_test >/dev/null 2>&1 \
-    && docker exec "$rd" redis-cli ping 2>/dev/null | grep -q PONG; then
+    && docker exec "$rd" redis-cli ping 2>/dev/null | grep -q PONG \
+    && curl -fsS -o /dev/null "http://127.0.0.1:$s3_port/healthz"; then
     ready=1
     break
   fi
   sleep 2
 done
-[ -n "$ready" ] || fail "Postgres or Redis did not become ready"
+[ -n "$ready" ] || fail "Postgres, Redis or SeaweedFS did not become ready"
 export DATABASE_URL="postgresql://app:app_ci_password@127.0.0.1:$pg_port/app_test"
 export REDIS_URL="redis://127.0.0.1:$rd_port/1"
+export S3_ENDPOINT="http://127.0.0.1:$s3_port"
 step pnpm --filter @app/contracts build
 step pnpm --filter @app/api generate
 step pnpm db:migrate

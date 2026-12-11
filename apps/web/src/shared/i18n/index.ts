@@ -16,7 +16,7 @@ export {
   type Namespace,
 } from './config';
 export { errorMessages } from './error-messages';
-export { formats } from './formats';
+export { fileSizeParts, formats } from './formats';
 export {
   forgetProfileLocale,
   readCookie,

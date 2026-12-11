@@ -12,6 +12,9 @@ const USER_AGENT = 'app-api';
 /** The scopes the flow needs: the profile for the display name, the addresses for identity. */
 const SCOPE = 'read:user user:email';
 
+/** Which OAuth flow a request belongs to: the browser's (UL-160) or the native apps' (UL-495). */
+export type GithubFlow = 'web' | 'native';
+
 /** GitHub answered with an error, in an unexpected shape, or not at all: the flow cannot continue. */
 export class GithubUpstreamError extends Error {}
 
@@ -47,13 +50,21 @@ export class GithubClient {
     return this.clientId() !== undefined && this.secret() !== undefined;
   }
 
+  /**
+   * The native apps' flow (UL-495) is on when its redirect is set and some pair of credentials
+   * exists: the native OAuth App's own, else the web one's.
+   */
+  isNativeConfigured(): boolean {
+    return this.nativeRedirectUri() !== undefined && this.credentials('native') !== undefined;
+  }
+
   /** Where the browser is sent to approve the flow. */
-  authorizeUrl(state: string, codeChallenge: string): string {
-    const clientId = this.clientId();
+  authorizeUrl(state: string, codeChallenge: string, flow: GithubFlow = 'web'): string {
+    const clientId = this.credentials(flow)?.clientId;
     if (!clientId) throw new Error('GitHub OAuth is not configured');
     const params = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: this.callbackUrl(),
+      redirect_uri: this.redirectUri(flow),
       scope: SCOPE,
       state,
       code_challenge: codeChallenge,
@@ -66,15 +77,14 @@ export class GithubClient {
    * Exchanges the callback's code for an access token. The PKCE verifier rides here, never in
    * the browser: a stolen code is worthless without it.
    */
-  async exchangeCode(code: string, verifier: string): Promise<string> {
-    const clientId = this.clientId();
-    const secret = this.secret();
-    if (!clientId || !secret) throw new Error('GitHub OAuth is not configured');
+  async exchangeCode(code: string, verifier: string, flow: GithubFlow = 'web'): Promise<string> {
+    const credentials = this.credentials(flow);
+    if (!credentials) throw new Error('GitHub OAuth is not configured');
     const body = {
-      client_id: clientId,
-      client_secret: secret,
+      client_id: credentials.clientId,
+      client_secret: credentials.secret,
       code,
-      redirect_uri: this.callbackUrl(),
+      redirect_uri: this.redirectUri(flow),
       code_verifier: verifier,
     };
     let response: Response;
@@ -137,6 +147,36 @@ export class GithubClient {
   callbackUrl(): string {
     const APP_PUBLIC_URL = this.config.get('APP_PUBLIC_URL', { infer: true });
     return `${appPublicUrl({ APP_PUBLIC_URL })}/api/auth/github/callback`;
+  }
+
+  /** The native apps' redirect (an app scheme or a universal link), or undefined when unset. */
+  nativeRedirectUri(): string | undefined {
+    return nonBlank(this.config.get('GITHUB_OAUTH_NATIVE_REDIRECT_URI', { infer: true }));
+  }
+
+  private redirectUri(flow: GithubFlow): string {
+    if (flow === 'web') return this.callbackUrl();
+    const uri = this.nativeRedirectUri();
+    if (!uri) throw new Error('GitHub native sign-in is not configured');
+    return uri;
+  }
+
+  /**
+   * The OAuth App a flow uses. The native flow prefers its own app (a custom-scheme callback
+   * cannot share the web app's single callback URL) and falls back to the web pair, for a
+   * universal link registered as a subpath of the web callback.
+   */
+  private credentials(flow: GithubFlow): { clientId: string; secret: string } | undefined {
+    if (flow === 'native') {
+      const clientId = nonBlank(this.config.get('GITHUB_OAUTH_NATIVE_CLIENT_ID', { infer: true }));
+      const secret = nonBlank(
+        this.config.get('GITHUB_OAUTH_NATIVE_CLIENT_SECRET', { infer: true }),
+      );
+      if (clientId && secret) return { clientId, secret };
+    }
+    const clientId = this.clientId();
+    const secret = this.secret();
+    return clientId && secret ? { clientId, secret } : undefined;
   }
 
   private async apiGet(path: string, token: string): Promise<unknown> {

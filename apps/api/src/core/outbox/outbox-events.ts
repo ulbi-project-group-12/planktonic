@@ -1,3 +1,4 @@
+import type { JobsOptions } from 'bullmq';
 import { z } from 'zod';
 import { QUEUES, type QueueName } from '../queue/queue-names.js';
 
@@ -7,6 +8,8 @@ export interface OutboxRoute<Schema extends z.ZodType = z.ZodType> {
   job: string;
   /** Checked by OutboxService.add, so a malformed payload fails the writer's transaction. */
   payload: Schema;
+  /** Job options the relay adds with (attempts, backoff); `jobId` is always the outbox id. */
+  options?: Omit<JobsOptions, 'jobId'>;
 }
 
 const person = z.object({ id: z.uuid(), name: z.string() });
@@ -63,6 +66,16 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.taskAssigned,
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
+  }),
+  /**
+   * An image passed `complete` (UL-266): the worker writes its previews and sets it READY. Three
+   * attempts with backoff for S3 or Redis hiccups; an image it cannot decode fails at once.
+   */
+  'file.uploaded': route({
+    queue: QUEUES.filesProcess,
+    job: 'preview',
+    payload: z.object({ fileId: z.uuid() }),
+    options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
   }),
 } as const;
 

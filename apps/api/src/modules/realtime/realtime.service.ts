@@ -79,6 +79,15 @@ export class RealtimeService
     this.emit([room], event, { local: false }, ...args);
   }
 
+  publishToUsers<E extends keyof ServerToClientEvents>(
+    userIds: readonly string[],
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): void {
+    if (userIds.length === 0) return;
+    this.emit(userIds.map(userRoom), event, { local: false }, ...args);
+  }
+
   emitLocal(room: string, event: keyof ServerToClientEvents, payload: unknown): void {
     this.emit([room], event, { local: true }, ...relayedArgs(payload));
   }

@@ -10,6 +10,7 @@ import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
+import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
 import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 import { TypingHandlers } from './typing.gateway-handlers.js';
@@ -65,7 +66,9 @@ interface Handshake {
   /** What the client put into `socket.auth`; the default is a token the verifier accepts. */
   auth?: unknown;
   /** The verifier's answer; the default accepts `TOKEN` only. */
-  verify?: (token: string | undefined) => Promise<typeof access | null>;
+  verify?: (
+    token: string | undefined,
+  ) => Promise<(typeof access & { impersonation?: unknown }) | null>;
   accessProvider?: ReturnType<typeof accessWith>;
   join?: (rooms: string[]) => unknown;
 }
@@ -81,6 +84,11 @@ async function realtimeWith(
   }: Handshake = {},
 ) {
   const verifier = { verify: vi.fn(verify) };
+  const presence = {
+    connected: vi.fn().mockResolvedValue(undefined),
+    disconnected: vi.fn().mockResolvedValue(undefined),
+    startHeartbeat: vi.fn(),
+  };
   const limits = { consume: vi.fn().mockResolvedValue({ allowed: true }) };
   const moduleRef = await Test.createTestingModule({
     controllers: [RealtimeDebugController],
@@ -93,6 +101,7 @@ async function realtimeWith(
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: (key: keyof typeof env) => env[key] } },
       MetricsService,
+      { provide: PresenceService, useValue: presence },
       { provide: UserRateLimits, useValue: limits },
     ],
   }).compile();
@@ -105,7 +114,13 @@ async function realtimeWith(
   const on = vi.fn();
   gateway.afterInit({ to, use, on } as unknown as Server);
   expect(use).toHaveBeenCalledOnce();
-  const socket = { id: 'socket-1', join, handshake: { auth }, data: {} as Partial<SocketData> };
+  const socket = {
+    id: 'socket-1',
+    join,
+    use: vi.fn(),
+    handshake: { auth },
+    data: {} as Partial<SocketData>,
+  };
   const nextError = await new Promise<Error | undefined>((resolve) => {
     (use.mock.calls[0]![0] as Middleware)(socket as unknown as Socket, resolve);
   });
@@ -125,7 +140,7 @@ async function realtimeWith(
     const once = (event: string, listener: () => void) => {
       if (event === 'disconnect') disconnectListeners.push(listener);
     };
-    onConnection?.({ ...socket, disconnect, once, on: socketOn, use: socketUse });
+    onConnection?.({ ...socket, connected: true, disconnect, once, on: socketOn, use: socketUse });
     await vi.waitFor(() => {
       expect(verifier.verify.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
@@ -146,6 +161,7 @@ async function realtimeWith(
     disconnected,
     metrics,
     socketOn,
+    presence,
     limits,
     socketUse,
   };
@@ -340,6 +356,66 @@ describe('Rooms on connect', () => {
       // Socket.IO emits `disconnect` once; a second one must not take the gauge below zero.
       disconnected();
       expect(await open()).toBe(0);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('reports an admitted socket to presence when it opens and when it closes', async () => {
+    const { moduleRef, connected, disconnected, presence } = await realtimeWith({
+      NODE_ENV: 'production',
+    });
+    try {
+      expect(presence.startHeartbeat).toHaveBeenCalledOnce();
+      await connected();
+      await vi.waitFor(() => {
+        expect(presence.connected).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'socket-1' }),
+        );
+      });
+      expect(presence.disconnected).not.toHaveBeenCalled();
+      disconnected();
+      expect(presence.disconnected).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'socket-1' }),
+      );
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('reports nothing to presence for a socket the re-check drops (UL-237)', async () => {
+    const answers = [access, null];
+    const { moduleRef, connected, disconnected, presence } = await realtimeWith(
+      { NODE_ENV: 'production' },
+      { verify: () => Promise.resolve(answers.shift() ?? null) },
+    );
+    try {
+      const disconnect = await connected();
+      await vi.waitFor(() => {
+        expect(disconnect).toHaveBeenCalledWith(true);
+      });
+      disconnected();
+      await Promise.resolve();
+      expect(presence.connected).not.toHaveBeenCalled();
+      expect(presence.disconnected).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('never reports an impersonation socket to presence: the admin is not the user (ADR-0007 §7.5)', async () => {
+    const impersonation = { ...access, impersonation: { impersonationId: 'imp-1' } };
+    const { moduleRef, connected, disconnected, presence, socket, nextError } = await realtimeWith(
+      { NODE_ENV: 'production' },
+      { verify: (token) => Promise.resolve(token === TOKEN ? impersonation : null) },
+    );
+    try {
+      expect(nextError).toBeUndefined();
+      expect(socket.data).toMatchObject({ userId: USER_ID, impersonating: true });
+      await connected();
+      disconnected();
+      expect(presence.connected).not.toHaveBeenCalled();
+      expect(presence.disconnected).not.toHaveBeenCalled();
     } finally {
       await moduleRef.close();
     }
