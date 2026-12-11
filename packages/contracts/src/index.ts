@@ -326,10 +326,12 @@ export {
   ThreadSeq,
 } from './thread.js';
 export {
+  HERE_MENTION,
   MENTION_KINDS,
   MENTION_PATTERN,
   MentionKind,
   mentionedUserIds,
+  mentionsHere,
   mentionToken,
 } from './mention.js';
 export {
