@@ -124,6 +124,8 @@ export const ErrorCode = {
   filenot_uploaded: 'file.not_uploaded',
   filesize_mismatch: 'file.size_mismatch',
   filerejected: 'file.rejected',
+  filetype_not_allowed: 'file.type_not_allowed',
+  filetype_mismatch: 'file.type_mismatch',
   invitenot_found: 'invite.not_found',
   inviteexpired: 'invite.expired',
   inviteconsumed: 'invite.consumed',

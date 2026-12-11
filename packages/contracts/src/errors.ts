@@ -144,6 +144,8 @@ export const ERROR_MESSAGES = {
   'file.not_uploaded': 'The file has not been uploaded yet',
   'file.size_mismatch': 'The uploaded file does not match its declared size',
   'file.rejected': 'The file was rejected',
+  'file.type_not_allowed': 'Files of this type cannot be uploaded',
+  'file.type_mismatch': 'The file content does not match its type',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

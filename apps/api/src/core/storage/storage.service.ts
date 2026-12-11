@@ -173,6 +173,25 @@ export class StorageService implements OnModuleDestroy {
     return Buffer.from(await object.Body.transformToByteArray());
   }
 
+  /**
+   * The first `bytes` of an object (a range GET), or all of it when it is shorter: enough to read
+   * a file's magic bytes without downloading 25 MiB.
+   */
+  async readStart(key: string, bytes: number): Promise<Buffer> {
+    if (!Number.isSafeInteger(bytes) || bytes < 1) {
+      throw new RangeError('bytes must be a positive whole number');
+    }
+    const object = await this.internal.send(
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Range: `bytes=0-${String(bytes - 1)}`,
+      }),
+    );
+    if (!object.Body) throw new Error(`S3 returned no body for an object`);
+    return Buffer.from(await object.Body.transformToByteArray()).subarray(0, bytes);
+  }
+
   /** Stores `body` under `key`, replacing any object there (the worker writes previews). */
   async write(key: string, body: Uint8Array, contentType: string): Promise<void> {
     await this.internal.send(
