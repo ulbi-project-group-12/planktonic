@@ -171,6 +171,8 @@ export {
   UpdateMessageBody,
 } from './message.js';
 export {
+  ALLOWED_FILE_TYPES,
+  type AllowedFileType,
   CreateUploadUrlBody,
   FILE_MAX_SIZE_BYTES,
   FILE_NAME_MAX_LENGTH,
@@ -184,6 +186,10 @@ export {
   FileStatus,
   INLINE_FILE_TYPES,
   isInlineFileType,
+  IMAGE_FILE_TYPES,
+  isAllowedFileType,
+  OOXML_FILE_TYPES,
+  TEXT_FILE_TYPES,
   UploadUrlResponse,
 } from './file.js';
 export {

@@ -150,6 +150,8 @@ export const ERROR_MESSAGES = {
   'file.size_mismatch': 'The uploaded file does not match its declared size',
   'file.rejected': 'The file was rejected',
   'file.download_forbidden': 'You may not download this file',
+  'file.type_not_allowed': 'Files of this type cannot be uploaded',
+  'file.type_mismatch': 'The file content does not match its type',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

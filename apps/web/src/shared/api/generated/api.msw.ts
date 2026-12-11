@@ -196,11 +196,13 @@ import type {
   FilesComplete404,
   FilesComplete409,
   FilesComplete413,
+  FilesComplete415,
   FilesCreateUploadUrl201,
   FilesCreateUploadUrl400,
   FilesCreateUploadUrl403,
   FilesCreateUploadUrl404,
   FilesCreateUploadUrl413,
+  FilesCreateUploadUrl415,
   FilesCreateUploadUrlBody,
   FilesDownload200,
   FilesDownload400,
@@ -3670,6 +3672,27 @@ export const getFilesCreateUploadUrlResponseMock413 = (
   ...overrideResponse,
 });
 
+export const getFilesCreateUploadUrlResponseMock415 = (
+  overrideResponse: Partial<Extract<FilesCreateUploadUrl415, object>> = {},
+): FilesCreateUploadUrl415 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getFilesCompleteResponseMock = (
   overrideResponse: Partial<Extract<FilesComplete200, object>> = {},
 ): FilesComplete200 => ({
@@ -3791,6 +3814,27 @@ export const getFilesCompleteResponseMock409 = (
 export const getFilesCompleteResponseMock413 = (
   overrideResponse: Partial<Extract<FilesComplete413, object>> = {},
 ): FilesComplete413 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getFilesCompleteResponseMock415 = (
+  overrideResponse: Partial<Extract<FilesComplete415, object>> = {},
+): FilesComplete415 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -12227,6 +12271,30 @@ export const getFilesCreateUploadUrlMockHandler413 = (
   );
 };
 
+export const getFilesCreateUploadUrlMockHandler415 = (
+  overrideResponse?:
+    | FilesCreateUploadUrl415
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, FilesCreateUploadUrlBody>>[0],
+      ) => Promise<FilesCreateUploadUrl415> | FilesCreateUploadUrl415),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, FilesCreateUploadUrlBody>(
+    '*/api/files/upload-url',
+    async (info: Parameters<HttpResponseResolver<PathParams, FilesCreateUploadUrlBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFilesCreateUploadUrlResponseMock415(),
+        { status: 415 },
+      );
+    },
+    options,
+  );
+};
+
 export const getFilesCompleteMockHandler = (
   overrideResponse?:
     | FilesComplete200
@@ -12389,6 +12457,30 @@ export const getFilesCompleteMockHandler413 = (
             : overrideResponse
           : getFilesCompleteResponseMock413(),
         { status: 413 },
+      );
+    },
+    options,
+  );
+};
+
+export const getFilesCompleteMockHandler415 = (
+  overrideResponse?:
+    | FilesComplete415
+    | ((
+        info: Parameters<HttpResponseResolver<{ fileId: string }>>[0],
+      ) => Promise<FilesComplete415> | FilesComplete415),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ fileId: string }>(
+    '*/api/files/:fileId/complete',
+    async (info: Parameters<HttpResponseResolver<{ fileId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFilesCompleteResponseMock415(),
+        { status: 415 },
       );
     },
     options,

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { FileStatus } from '../../generated/prisma/client.js';
+import type { FileStatus, Prisma } from '../../generated/prisma/client.js';
 
 export interface FileRow {
   id: string;
@@ -13,6 +13,8 @@ export interface FileRow {
   mime: string;
   status: FileStatus;
   createdAt: Date;
+  /** Set by `complete`; for an image still PENDING it means "waiting for its previews". */
+  completedAt: Date | null;
 }
 
 const fileSelect = {
@@ -26,6 +28,7 @@ const fileSelect = {
   mime: true,
   status: true,
   createdAt: true,
+  completedAt: true,
 } as const;
 
 /** A file with the message it is attached to: what a download checks (UL-264). */
@@ -81,14 +84,64 @@ export class FilesRepository {
   }
 
   /**
-   * Moves a PENDING file to its final status with the stored size. Conditional on PENDING, so two
+   * Moves a PENDING file to its final status with the stored size and, when READY, the type the
+   * server detected (UL-262). Conditional on PENDING, so two
    * concurrent `complete` calls settle the row once; the loser reads the winner's result.
    */
-  async settle(id: string, status: 'READY' | 'REJECTED', size: number): Promise<FileRow | null> {
+  async settle(
+    id: string,
+    status: 'READY' | 'REJECTED',
+    size: number,
+    mime?: string,
+  ): Promise<FileRow | null> {
     await this.prisma.file.updateMany({
       where: { id, status: 'PENDING' },
-      data: { status, size, completedAt: new Date() },
+      data: { status, size, completedAt: new Date(), ...(mime === undefined ? {} : { mime }) },
     });
     return this.findById(id);
+  }
+
+  /**
+   * `complete` of an image (UL-266): records the stored size, the detected type and the completion
+   * time, keeps the file PENDING, and runs `afterUpdate` (the outbox event for the worker) in the
+   * same transaction. Conditional on a PENDING row that was never completed, so two concurrent
+   * `complete` calls write one event; the loser reads the winner's row.
+   */
+  async completeImage(
+    id: string,
+    size: number,
+    mime: string,
+    afterUpdate: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  ): Promise<FileRow | null> {
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.file.updateMany({
+        where: { id, status: 'PENDING', completedAt: null },
+        data: { size, mime, completedAt: new Date() },
+      });
+      if (count === 1) await afterUpdate(tx);
+    });
+    return this.findById(id);
+  }
+
+  /**
+   * The worker's result for an image (UL-266): READY with its displayed size. Conditional on a
+   * completed PENDING row, so a repeated job leaves a READY (or REJECTED) file as it is. Returns
+   * whether the row changed.
+   */
+  async markImageReady(id: string, width: number, height: number): Promise<boolean> {
+    const { count } = await this.prisma.file.updateMany({
+      where: { id, status: 'PENDING', completedAt: { not: null } },
+      data: { status: 'READY', width, height },
+    });
+    return count === 1;
+  }
+
+  /** An image the worker cannot decode, or one with too many pixels (UL-266). */
+  async rejectImage(id: string): Promise<boolean> {
+    const { count } = await this.prisma.file.updateMany({
+      where: { id, status: 'PENDING', completedAt: { not: null } },
+      data: { status: 'REJECTED' },
+    });
+    return count === 1;
   }
 }
