@@ -34,6 +34,7 @@
     "db:seed": "pnpm --filter @app/api db:seed",
     "db:seed:long-history": "pnpm --filter @app/api db:seed:long-history",
     "db:seed:load": "pnpm --filter @app/api db:seed:load",
+    "load:run": "pnpm --filter @app/api load:run",
     "e2e": "node scripts/e2e.mjs",
     "ios:build": "make -C apps/ios build",
     "android:build": "make -C apps/android build",
