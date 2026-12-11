@@ -48,6 +48,27 @@ store app; the release build is unsigned until the store build ticket (UL-521).
 
 Plain http is allowed only in the debug build (`src/debug/res/xml/network_security_config.xml`).
 
+## App Links
+
+The sign-in letter links to `https://<web origin>/login/link#<token>` (UL-513). The activity has an
+`autoVerify` intent filter for that path on the build's own host: `app.<domain>` for release,
+`staging.<domain>` for staging (from `appDomain`). The debug build and a build without a domain name
+`app-links.invalid`, so no link reaches them; type the code from the letter instead.
+
+Android verifies the host with `https://<host>/.well-known/assetlinks.json`, which the web app
+serves from `ANDROID_CERT_SHA256` (UL-494): it must list the certificate that signed the installed
+build (Play App Signing for store installs, the upload or debug key for side-loaded ones). Check it on
+a device:
+
+```bash
+adb shell pm verify-app-links --re-verify app.<slug>.staging
+adb shell pm get-app-links --user cur app.<slug>.staging
+```
+
+A link opened while the user is signed in is not spent: the app says so instead of switching accounts.
+A `next` path the link was requested with (an invite) is kept for the signed-in screens as
+`AuthViewModel.destination`.
+
 ## Architecture
 
 - **Offline-first** ([guide](https://developer.android.com/topic/architecture/data-layer/offline-first)):

@@ -3,6 +3,7 @@ package app.mobile.di
 import android.content.Context
 import androidx.room.Room
 import app.mobile.BuildConfig
+import app.mobile.api.apis.EmailLinkApi
 import app.mobile.api.apis.EmailVerificationApi
 import app.mobile.api.apis.LoginApi
 import app.mobile.api.apis.LogoutApi
@@ -12,6 +13,7 @@ import app.mobile.api.apis.RefreshApi
 import app.mobile.api.apis.RegisterApi
 import app.mobile.api.apis.TwoFactorApi
 import app.mobile.auth.BearerTokenInterceptor
+import app.mobile.auth.EmailLinkSignInApi
 import app.mobile.auth.EncryptedTokenStore
 import app.mobile.auth.RefreshAuthenticator
 import app.mobile.auth.TokenRefresher
@@ -166,6 +168,12 @@ object AppModule {
 
     @Provides
     fun twoFactorApi(retrofit: Retrofit): TwoFactorApi = retrofit.create(TwoFactorApi::class.java)
+
+    @Provides
+    fun emailLinkApi(retrofit: Retrofit): EmailLinkApi = retrofit.create(EmailLinkApi::class.java)
+
+    @Provides
+    fun emailLinkSignInApi(retrofit: Retrofit): EmailLinkSignInApi = retrofit.create(EmailLinkSignInApi::class.java)
 }
 
 @Module

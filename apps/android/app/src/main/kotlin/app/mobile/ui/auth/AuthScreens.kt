@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mobile.R
 import app.mobile.auth.AuthRepository
 import app.mobile.auth.AuthResult
+import app.mobile.auth.EmailLink
 import app.mobile.auth.Session
 import app.mobile.auth.User
 import kotlinx.coroutines.delay
@@ -70,21 +71,39 @@ fun SessionRoot(
     }
 }
 
+/** The signed-out screens; only one form is on screen at a time. */
+private enum class SignedOutScreen { SIGN_IN, REGISTER, EMAIL_LINK }
+
 @Composable
 private fun SignedOutFlow(viewModel: AuthViewModel) {
-    var registering by rememberSaveable { mutableStateOf(false) }
+    var screen by rememberSaveable { mutableStateOf(SignedOutScreen.SIGN_IN) }
     val form by viewModel.form.collectAsStateWithLifecycle()
-    val switch = { value: Boolean ->
+    val switch = { value: SignedOutScreen ->
         viewModel.clearResult()
-        registering = value
+        viewModel.cancelEmailLink()
+        screen = value
     }
     val twoFactorPending by viewModel.twoFactorPending.collectAsStateWithLifecycle()
-    if (twoFactorPending) {
-        TwoFactorScreen(form, onSubmit = viewModel::completeTwoFactor, onBack = viewModel::cancelTwoFactor)
-    } else if (registering) {
-        RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(false) })
-    } else {
-        SignInScreen(form, onSignIn = viewModel::signIn, onRegister = { switch(true) })
+    val emailLinkSentTo by viewModel.emailLinkSentTo.collectAsStateWithLifecycle()
+    when {
+        twoFactorPending -> TwoFactorScreen(form, onSubmit = viewModel::completeTwoFactor, onBack = viewModel::cancelTwoFactor)
+        // Shown after an opened link failed too: the form explains why, whatever screen was open.
+        screen == SignedOutScreen.REGISTER ->
+            RegisterScreen(form, onRegister = viewModel::register, onSignIn = { switch(SignedOutScreen.SIGN_IN) })
+        screen == SignedOutScreen.EMAIL_LINK || emailLinkSentTo != null -> EmailLinkScreen(
+            form,
+            sentTo = emailLinkSentTo,
+            onRequest = viewModel::requestEmailLink,
+            onCode = viewModel::signInWithEmailCode,
+            onChangeAddress = viewModel::cancelEmailLink,
+            onPassword = { switch(SignedOutScreen.SIGN_IN) },
+        )
+        else -> SignInScreen(
+            form,
+            onSignIn = viewModel::signIn,
+            onRegister = { switch(SignedOutScreen.REGISTER) },
+            onEmailLink = { switch(SignedOutScreen.EMAIL_LINK) },
+        )
     }
 }
 
@@ -103,7 +122,7 @@ private fun FormColumn(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister: () -> Unit) {
+fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister: () -> Unit, onEmailLink: () -> Unit = {}) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     FormColumn {
@@ -117,11 +136,81 @@ fun SignInScreen(form: FormState, onSignIn: (String, String) -> Unit, onRegister
             enabled = !form.busy && retryIn == 0 && email.isNotBlank() && password.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.sign_in_action)) }
+        OutlinedButton(onClick = onEmailLink, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.email_link_open))
+        }
         TextButton(onClick = onRegister, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.sign_in_to_register))
         }
     }
 }
+
+/**
+ * Sign-in by email (UL-513): the address, then "check your email" with a field for the letter's
+ * 6-digit code. Opening the link from the letter signs in without this screen.
+ */
+@Composable
+fun EmailLinkScreen(
+    form: FormState,
+    sentTo: String?,
+    onRequest: (String) -> Unit,
+    onCode: (String) -> Unit,
+    onChangeAddress: () -> Unit,
+    onPassword: () -> Unit,
+) {
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable(sentTo) { mutableStateOf("") }
+    val retryIn = rememberRetryCountdown(form.result)
+    FormColumn {
+        Text(stringResource(R.string.email_link_title), style = MaterialTheme.typography.headlineMedium)
+        if (sentTo == null) {
+            Text(
+                stringResource(R.string.email_link_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            EmailField(email) { email = it }
+            ResultText(form.result, retryIn)
+            Button(
+                onClick = { onRequest(email) },
+                enabled = !form.busy && retryIn == 0 && email.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.email_link_send)) }
+        } else {
+            Text(
+                stringResource(R.string.email_link_sent, sentTo),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                label = { Text(stringResource(R.string.email_link_code_field)) },
+                placeholder = { Text("123456") },
+                singleLine = true,
+                isError = (form.result as? AuthResult.Invalid)?.code == EMAIL_LINK_INVALID,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.SmsOtpCode },
+            )
+            ResultText(form.result, retryIn)
+            Button(
+                onClick = { onCode(code) },
+                enabled = !form.busy && retryIn == 0 && EmailLink.isCode(code),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.sign_in_action)) }
+            TextButton(onClick = onChangeAddress, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.email_link_change_address))
+            }
+        }
+        TextButton(onClick = onPassword, enabled = !form.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.email_link_to_password))
+        }
+    }
+}
+
+/** The error code of a wrong, used or expired link or code (apps/api email-link.service.ts). */
+private const val EMAIL_LINK_INVALID = "auth.email_link_invalid"
+
 
 @Composable
 fun RegisterScreen(form: FormState, onRegister: (String, String, String, String) -> Unit, onSignIn: () -> Unit) {
@@ -267,6 +356,7 @@ fun SignedInHome(user: User?, viewModel: AuthViewModel, onSignOut: () -> Unit) {
         when (notice) {
             Notice.EMAIL_CONFIRMED -> Text(stringResource(R.string.verify_confirmed), color = MaterialTheme.colorScheme.primary)
             Notice.CONFIRMATION_SENT -> Text(stringResource(R.string.verify_sent), color = MaterialTheme.colorScheme.primary)
+            Notice.ALREADY_SIGNED_IN -> Text(stringResource(R.string.email_link_already_signed_in), color = MaterialTheme.colorScheme.primary)
             null -> Unit
         }
         if (user != null && !user.emailVerified) {
@@ -353,6 +443,7 @@ private fun ResultText(result: AuthResult?, retryIn: Int) {
             "auth.password_compromised" -> stringResource(R.string.error_password_compromised)
             "auth.passwords_mismatch" -> stringResource(R.string.error_passwords_mismatch)
             "auth.email_verification_invalid" -> stringResource(R.string.error_link_expired)
+            EMAIL_LINK_INVALID -> stringResource(R.string.error_email_link_invalid)
             else -> stringResource(R.string.error_invalid_fields)
         }
         AuthResult.LinkUsed -> stringResource(R.string.error_link_used)

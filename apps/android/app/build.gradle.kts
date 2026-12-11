@@ -60,6 +60,13 @@ val devApiUrl: String = providers.gradleProperty("devApiUrl")
     .orElse(providers.environmentVariable("DEV_API_URL")).getOrElse("http://10.0.2.2:3001").trim()
 require(Regex("""^https?://[^\s"\\]+$""").matches(devApiUrl)) { "devApiUrl must be an http(s) URL, got '$devApiUrl'" }
 
+// App Links (UL-513): the host of the sign-in links in letters, the same web origin the build's api
+// lives on. Without a domain (CI) or in the debug build (a local http server, which cannot verify)
+// the filter names a host that cannot exist, so no link is ever routed to that build.
+val noAppLinkHost = "app-links.invalid"
+
+fun appLinkHost(subdomain: String) = if (appDomain.isEmpty()) noAppLinkHost else "$subdomain.$appDomain"
+
 /** A Kotlin string literal for a BuildConfig field; the values above hold no quote or backslash. */
 fun quoted(value: String) = "\"$value\""
 
@@ -78,12 +85,14 @@ android {
         resValue("string", "app_name", androidStringResource(productDisplayName))
         buildConfigField("String", "APP_DOMAIN", quoted(appDomain))
         buildConfigField("String", "DEV_API_URL", quoted(devApiUrl))
+        manifestPlaceholders["appLinkHost"] = appLinkHost("app")
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("dev"))
+            manifestPlaceholders["appLinkHost"] = noAppLinkHost
         }
         create("staging") {
             initWith(getByName("release"))
@@ -92,6 +101,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             buildConfigField("String", "APP_ENVIRONMENT", quoted("staging"))
+            manifestPlaceholders["appLinkHost"] = appLinkHost("staging")
         }
         release {
             buildConfigField("String", "APP_ENVIRONMENT", quoted("prod"))

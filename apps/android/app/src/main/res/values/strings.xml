@@ -64,4 +64,14 @@
     <string name="error_link_expired">This link is invalid or has expired. Send a new letter.</string>
     <string name="error_offline">No connection to the server. Check the network and try again.</string>
     <string name="error_unavailable">The server cannot do this right now. Try again later.</string>
+    <string name="email_link_open">Sign in with an email link</string>
+    <string name="email_link_title">Sign in by email</string>
+    <string name="email_link_hint">We will send a sign-in link and a 6-digit code. Open the link on this phone, or type the code here.</string>
+    <string name="email_link_send">Send the letter</string>
+    <string name="email_link_sent">If %1$s has an account, a letter with a link and a code is on its way. Open the link, or type the code.</string>
+    <string name="email_link_code_field">Code from the letter</string>
+    <string name="email_link_change_address">Use another address</string>
+    <string name="email_link_to_password">Sign in with a password</string>
+    <string name="email_link_already_signed_in">You are already signed in. To use that sign-in link, sign out first and open it again.</string>
+    <string name="error_email_link_invalid">This link or code is wrong, already used or expired. Send a new letter.</string>
 </resources>
