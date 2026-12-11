@@ -15,6 +15,7 @@ import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { SettingsModule } from './core/settings/settings.module.js';
+import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
@@ -50,6 +51,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // Every queue: QueueMetrics counts each one (UL-258), and the outbox relay writes to its
     // targets (UL-256), processed here or not.
     QueueModule.forFeature(...Object.values(QUEUES)),
+    GithubWorkerModule,
   ],
   providers: [
     WorkerMaintenance,
