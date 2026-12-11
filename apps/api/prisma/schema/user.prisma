@@ -57,6 +57,7 @@ model User {
   impersonationsAsTarget    Impersonation[]            @relation("ImpersonationTarget")
   externalAccounts          ExternalAccount[]
   externalAccountTombstones ExternalAccountTombstone[]
+  appleRefreshTokens        AppleRefreshToken[]
   signInLinks               SignInLink[]
   emailVerifications        EmailVerification[]
   createdChannels           Channel[]

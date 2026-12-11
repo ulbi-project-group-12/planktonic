@@ -37,7 +37,9 @@ import {
   GithubUpstreamResponseSchema,
   HttpErrorResponse,
   LinkedAccountSchema,
+  LoginTwoFactorRequiredResponseSchema,
 } from '@app/contracts';
+import { z } from 'zod';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
@@ -256,7 +258,7 @@ export class GithubController {
   @ApiOperation({
     summary: 'Spend the sign-in ticket',
     description:
-      'The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.',
+      'The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.',
     operationId: 'Auth_githubComplete',
   })
   @ApiZodResponse(
@@ -269,7 +271,11 @@ export class GithubController {
     'Invalid, used or expired ticket, or a body that fails the contract',
     GithubTicketBadRequestResponseSchema,
   )
-  @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
+  @ApiZodResponse(
+    401,
+    'The account is no longer active, or the second factor is due',
+    z.union([LoginTwoFactorRequiredResponseSchema, HttpErrorResponse]),
+  )
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
   complete(
@@ -331,7 +337,7 @@ export class GithubController {
   @ApiOperation({
     summary: 'Finish sign-in with GitHub in a native app',
     description:
-      "Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.",
+      "Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.",
     operationId: 'Auth_completeGithubNative',
   })
   @ApiZodResponse(200, 'A native session', GithubNativeCompleteResponseSchema)
@@ -340,7 +346,11 @@ export class GithubController {
     'Unknown, spent or expired state, a verifier that does not match, a request without a native X-Client, or a body that fails the contract',
     GithubNativeBadRequestResponseSchema,
   )
-  @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
+  @ApiZodResponse(
+    401,
+    'The account is no longer active, or the second factor is due',
+    z.union([LoginTwoFactorRequiredResponseSchema, HttpErrorResponse]),
+  )
   @ApiZodResponse(403, 'This GitHub account cannot sign in here', GithubNativeRefusedResponseSchema)
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
   @ApiZodResponse(502, 'GitHub refused the code or did not answer', GithubUpstreamResponseSchema)
