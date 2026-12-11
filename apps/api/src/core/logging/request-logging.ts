@@ -205,9 +205,9 @@ export function generateRequestId(request: LoggingRequest, response: GenReqIdRes
 }
 
 /**
- * The pino level: API_LOG_LEVEL when set, else info, and silent in tests. An empty value counts
- * as unset here too: the env schema maps `API_LOG_LEVEL=` to undefined, and ConfigService then
- * falls back to process.env and hands out the empty string, which pino refuses at startup.
+ * The pino level: API_LOG_LEVEL when set, else info, and silent in tests. An empty value still
+ * counts as unset (defence in depth): the env schema maps `API_LOG_LEVEL=` to undefined and
+ * ConfigService reads only the validated env since UL-585, but pino refuses '' at startup.
  */
 export function resolveLogLevel(
   configured: LevelWithSilent | '' | undefined,
