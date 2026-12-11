@@ -38,7 +38,7 @@ import {
   type OutgoingHistory,
 } from '../model/outgoing-messages';
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
-import { openThread } from '../model/thread';
+import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
@@ -153,6 +153,7 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  useLiveThreads(channelId);
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);

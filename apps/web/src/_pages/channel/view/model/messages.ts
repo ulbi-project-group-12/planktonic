@@ -24,6 +24,7 @@ import {
   MessageUpdatedEvent,
   resetFeed,
   syncedSeq,
+  type ThreadSummary,
 } from '@app/contracts';
 import {
   registerCatchUp,
@@ -1066,6 +1067,34 @@ function keepReadOnlyFields(cached: MessageResponse, message: MessageResponse): 
     next = { ...next, thread: cached.thread };
   }
   return next;
+}
+
+/**
+ * Puts a root's thread summary from a `thread:reply:new` event (UL-245) on its cached copy in the
+ * feed, whichever page holds it, so the thread line under it counts the reply without a refetch.
+ * Summaries of concurrent replies can arrive out of order and `replyCount` never goes down, so a
+ * cached summary with a greater count is kept. A root that is not loaded is left alone: it comes
+ * with its summary when its page is read.
+ */
+export function applyThreadSummary(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  thread: ThreadSummary,
+): void {
+  queryClient.setQueryData<ChannelMessagesData>(messagesQueryKey(channelId), (data) => {
+    if (!data) return data;
+    const pages = data.pages.map((page) => {
+      const cached = page.messages.find((item) => item.id === rootId);
+      if (cached === undefined) return page;
+      if (cached.thread !== undefined && cached.thread.replyCount > thread.replyCount) return page;
+      return {
+        ...page,
+        messages: page.messages.map((item) => (item.id === rootId ? { ...item, thread } : item)),
+      };
+    });
+    return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+  });
 }
 
 /**

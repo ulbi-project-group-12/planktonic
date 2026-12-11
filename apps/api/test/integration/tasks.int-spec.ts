@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  GetThreadResponse,
   ListTasksResponseSchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
@@ -8,7 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { authorization } from './support/http.js';
+import { authorization, getThread, postReply } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -1058,5 +1059,144 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
       expect(await response.json()).toMatchObject({ code: 'task.not_found' });
     }
     expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+});
+
+describe('task discussion thread (UL-288)', () => {
+  async function publicSource(workspaceId: string, projectId: string) {
+    return addChannelMessage({
+      workspaceId,
+      projectId,
+      type: 'PUBLIC',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: 'let us discuss',
+    });
+  }
+
+  it('makes the source message the thread root, in the create answer and in the card', async () => {
+    const { workspace, project } = await fixture();
+    const { channel, message } = await publicSource(workspace.id, project.id);
+
+    const created = await createTaskFrom(workspace.slug, 'Discussed task', message.id);
+    expect(created.status).toBe(201);
+    const task = TaskResponseSchema.parse(await created.json());
+    const thread = { readable: true, rootId: message.id, channelId: channel.id };
+    expect(task.thread).toEqual(thread);
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, task.key)).json());
+    expect(card.thread).toEqual(thread);
+    const row = await stand.prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    expect(row.threadRootId).toBe(message.id);
+  });
+
+  it('joins the root thread when the source message is itself a thread reply', async () => {
+    const { workspace, project } = await fixture();
+    const { channel, message } = await publicSource(workspace.id, project.id);
+    const app = stand.apps[0]!;
+    const replied = await postReply(app, channel.id, message.id, 'a reply worth a task');
+    expect(replied.status).toBe(201);
+    const reply = (await replied.json()) as { id: string };
+
+    const created = await createTaskFrom(workspace.slug, 'From a reply', reply.id);
+    expect(created.status).toBe(201);
+    const task = TaskResponseSchema.parse(await created.json());
+    // Threads are one level deep: the task discusses in the reply's root thread.
+    expect(task.thread).toEqual({ readable: true, rootId: message.id, channelId: channel.id });
+  });
+
+  it('shows one thread to the card and the channel: a reply from either side is in both', async () => {
+    const { workspace, project } = await fixture();
+    const { channel, message } = await publicSource(workspace.id, project.id);
+    const created = TaskResponseSchema.parse(
+      await (await createTaskFrom(workspace.slug, 'Shared thread', message.id)).json(),
+    );
+    const app = stand.apps[0]!;
+    if (!created.thread?.readable) throw new Error('expected a readable thread');
+
+    // The card writes through the same thread api the channel panel uses, on the card's root.
+    const fromCard = await postReply(app, created.thread.channelId, created.thread.rootId, 'card');
+    expect(fromCard.status).toBe(201);
+    const fromChannel = await postReply(app, channel.id, message.id, 'channel');
+    expect(fromChannel.status).toBe(201);
+
+    const thread = GetThreadResponse.parse(
+      await (await getThread(app, created.thread.channelId, created.thread.rootId)).json(),
+    );
+    expect(thread.replies.map((reply) => reply.body)).toEqual(['card', 'channel']);
+  });
+
+  it('hides the thread from a task reader who cannot read its channel', async () => {
+    const { workspace, project } = await fixture();
+    const { channel, message } = await addChannelMessage({
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PRIVATE',
+      authorId: DEFAULT_AUTHOR_ID,
+      memberIds: [DEFAULT_AUTHOR_ID],
+      body: 'private discussion',
+    });
+    const task = TaskResponseSchema.parse(
+      await (await createTaskFrom(workspace.slug, 'Private thread', message.id)).json(),
+    );
+    const member = await createUser('Task reader', `ul288-${randomUUID()}@users.invalid`);
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { projectId: project.id, userId: member.id, role: 'MEMBER' },
+    });
+
+    const card = await getTask(workspace.slug, task.key, member.id);
+    expect(card.status).toBe(200);
+    // Only that a thread exists: no root, no channel.
+    expect(TaskResponseSchema.parse(await card.json()).thread).toEqual({ readable: false });
+
+    // The edit answers resolve the thread for the editor too: a success and a stale-version 409.
+    const edited = await patchTask(
+      workspace.slug,
+      task.key,
+      { version: 1, title: 'Edited' },
+      member.id,
+    );
+    expect(edited.status).toBe(200);
+    expect(TaskResponseSchema.parse(await edited.json()).thread).toEqual({ readable: false });
+    const stale = await patchTask(
+      workspace.slug,
+      task.key,
+      { version: 1, title: 'Stale' },
+      member.id,
+    );
+    expect(stale.status).toBe(409);
+    const conflict = TaskVersionConflictResponseSchema.parse(await stale.json());
+    expect(conflict.task.thread).toEqual({ readable: false });
+
+    // Even with the ids in hand, the thread api neither reads nor accepts a reply: the channel is
+    // as invisible to them as a missing one.
+    const app = stand.apps[0]!;
+    expect((await getThread(app, channel.id, message.id, {}, member.id)).status).toBe(404);
+    expect(
+      (await postReply(app, channel.id, message.id, 'sneaky', undefined, member.id)).status,
+    ).toBe(404);
+  });
+
+  it('derives the root from the source when a task was stored without one', async () => {
+    const { workspace, project } = await fixture();
+    const { channel, message } = await publicSource(workspace.id, project.id);
+    const task = TaskResponseSchema.parse(
+      await (await createTaskFrom(workspace.slug, 'Rolling deploy', message.id)).json(),
+    );
+    // As if an instance of the previous release had created it after the migration ran.
+    await stand.prisma.task.update({ where: { id: task.id }, data: { threadRootId: null } });
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, task.key)).json());
+    expect(card.thread).toEqual({ readable: true, rootId: message.id, channelId: channel.id });
+  });
+
+  it('has no thread for a task created on its own', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Standalone');
+    const card = (await (await getTask(workspace.slug, 'WEB-1')).json()) as Record<string, unknown>;
+    expect(card).toHaveProperty('thread', null);
   });
 });

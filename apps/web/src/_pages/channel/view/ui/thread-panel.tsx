@@ -22,6 +22,7 @@ import {
   useEditReply,
   useSendReply,
   useThread,
+  useThreadCatchUp,
 } from '../model/thread';
 import { MessageComposer } from './message-composer';
 
@@ -61,6 +62,7 @@ export function ThreadPanel({
   const currentUserId = me.data?.id;
   const members = useWorkspaceMembers(workspaceSlug);
   const thread = useThread(channelId, rootId);
+  useThreadCatchUp(channelId, rootId);
   const send = useSendReply();
   const draftKey = threadDraftKey(rootId);
   const pendingSends = usePendingChannelSends(draftKey);
