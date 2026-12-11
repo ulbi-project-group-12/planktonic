@@ -25,7 +25,7 @@ describe('PushSender', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(
       { endpoint: subscription.endpoint, keys: { p256dh: 'p256dh-key', auth: 'auth-secret' } },
       JSON.stringify(payload),
-      { vapidDetails: vapid, TTL: 600, urgency: 'high' },
+      { vapidDetails: vapid, TTL: 600, timeout: 10_000, urgency: 'high' },
     );
   });
 

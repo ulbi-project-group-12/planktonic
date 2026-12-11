@@ -26,6 +26,8 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/config/mobile',
   'GET /api/health',
   'GET /api/health/ready',
+  // Only the public VAPID key; subscribing is a write and stays blocked (UL-361).
+  'GET /api/push/config',
   'GET /api/workspaces',
   'GET /api/workspaces/{slug}',
   'GET /api/workspaces/{slug}/channels/{channelId}',
@@ -36,8 +38,11 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects',
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
+  'GET /api/workspaces/{slug}/projects/{key}/columns',
+  'GET /api/workspaces/{slug}/projects/{key}/assignees',
   'GET /api/workspaces/{slug}/projects/{key}/tasks',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}',
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events',
 ]);
 
 /** GET routes closed to an impersonation session, by exact route or by prefix (`…/*`). */

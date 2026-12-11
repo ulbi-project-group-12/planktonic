@@ -30,6 +30,7 @@ import {
   type RefreshResult,
 } from './http-client';
 import { bumpSessionGeneration, getSessionGeneration } from './session-generation';
+import { clearStoredSends } from './outbox-storage';
 
 interface SessionState {
   accessToken: string | undefined;
@@ -375,6 +376,8 @@ export async function signOut(): Promise<void> {
   // The saved language belonged to the account (UL-451); the switcher's cookie keeps the
   // language on screen for the next visitor.
   forgetProfileLocale();
+  // Unsent messages kept for a reload (UL-194) belong to the account that is leaving.
+  void clearStoredSends();
   // Web push belonged to the account (UL-361): the next person on this browser must not get it.
   void dropBrowserPushSubscription();
   let localTimeout: ReturnType<typeof setTimeout> | undefined;
