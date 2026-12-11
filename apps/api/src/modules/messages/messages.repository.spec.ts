@@ -141,7 +141,10 @@ describe('MessagesRepository.update', () => {
     const BOB = '00000000-0000-7000-8000-0000000000b2';
     const CAT = '00000000-0000-7000-8000-0000000000c3';
 
-    function mentionTransaction(had: { userId: string; kind: 'USER' | 'HERE' }[]) {
+    function mentionTransaction(
+      had: { userId: string; kind: 'USER' | 'HERE' }[],
+      bodyBefore = 'before',
+    ) {
       const mention = {
         findMany: vi.fn().mockResolvedValue(had),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -150,7 +153,7 @@ describe('MessagesRepository.update', () => {
       };
       const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
-          $queryRaw: mockQueryRaw(publicChannelFacts),
+          $queryRaw: mockQueryRaw([...publicChannelFacts, [{ body: bodyBefore }]]),
           message: {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             findUnique: vi.fn().mockResolvedValue(updatedRow),
@@ -216,6 +219,36 @@ describe('MessagesRepository.update', () => {
       expect(mention.deleteMany).not.toHaveBeenCalled();
       expect(mention.updateMany).not.toHaveBeenCalled();
       expect(mention.createMany).not.toHaveBeenCalled();
+    });
+
+    it('adds no HERE row when the text already said <!here>, only a newly named one', async () => {
+      // ANN had the send's <!here>; CAT became a reader since; BOB is named by the edit.
+      const { mention, repository } = mentionTransaction(
+        [{ userId: ANN, kind: 'HERE' }],
+        '<!here> before',
+      );
+      const resolve = vi.fn().mockResolvedValue([
+        { userId: ANN, kind: 'HERE' },
+        { userId: BOB, kind: 'USER' },
+        { userId: CAT, kind: 'HERE' },
+      ]);
+
+      const result = await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        resolve,
+      );
+
+      expect(result).toEqual({ ...updatedRow, newMentions: [{ userId: BOB, kind: 'USER' }] });
+      expect(mention.createMany).toHaveBeenCalledWith({
+        data: [{ userId: BOB, messageId: row.id, channelId: CHANNEL, seq: row.seq, kind: 'USER' }],
+      });
+      expect(mention.deleteMany).not.toHaveBeenCalled();
     });
 
     it('removes every row when the edit mentions nobody', async () => {

@@ -45,9 +45,10 @@ async function user(name: string): Promise<string> {
 
 /**
  * A PUBLIC channel of a fresh workspace: the seeded author, `member` and `second` are in its
- * project (all read the channel), `outsider` is only in the workspace (cannot read it).
+ * project (all read the channel), `outsider` is only in the workspace (cannot read it). A PRIVATE
+ * one has the author (ADMIN) and `member` in `channel_members`; `second` is only in the project.
  */
-async function team() {
+async function team(type: 'PUBLIC' | 'PRIVATE' = 'PUBLIC') {
   const unique = randomUUID().slice(0, 8);
   const member = await user('member');
   const second = await user('second');
@@ -82,15 +83,30 @@ async function team() {
   });
   const channel = await stand.prisma.channel.create({
     data: {
-      type: 'PUBLIC',
+      type,
       name: 'general',
       createdById: DEFAULT_AUTHOR_ID,
       workspaceId: workspace.id,
       projectId: workspace.projects[0]!.id,
+      ...(type === 'PRIVATE' && {
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: 'ADMIN' },
+            { userId: member, role: 'MEMBER' },
+          ],
+        },
+      }),
     },
     select: { id: true },
   });
-  return { channelId: channel.id, member, second, outsider };
+  return {
+    channelId: channel.id,
+    workspaceId: workspace.id,
+    projectId: workspace.projects[0]!.id,
+    member,
+    second,
+    outsider,
+  };
 }
 
 async function post(channelId: string, body: string): Promise<MessageResponse> {
@@ -295,5 +311,43 @@ describe('mentions: @here, edit and delete (UL-235)', () => {
     expect(response.status).toBe(200);
 
     expect(await mentionsOf(sent.id)).toEqual([]);
+  });
+
+  it('pings nobody who became a reader after the send when an old <!here> is edited', async () => {
+    const { channelId, workspaceId, projectId } = await team();
+    const sent = await post(channelId, `${HERE_MENTION} look`);
+    const before = await mentionsOf(sent.id);
+    const late = await user('late');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId, userId: late, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({ data: { projectId, userId: late, role: 'MEMBER' } });
+    const lateListener = await listen(apps[1]!, 'late on 2', late);
+
+    await edit(channelId, sent, `${HERE_MENTION} look again`);
+
+    expect(await mentionsOf(sent.id)).toEqual(before);
+    await expectOnly(late, lateListener.events, []);
+  });
+
+  it('mentions only channel members for <!here> in a PRIVATE channel, no deactivated one', async () => {
+    const { channelId, workspaceId, projectId, member, second } = await team('PRIVATE');
+    const gone = await user('gone');
+    await stand.prisma.workspaceMember.create({
+      data: { workspaceId, userId: gone, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({ data: { projectId, userId: gone, role: 'MEMBER' } });
+    await stand.prisma.channelMember.create({ data: { channelId, userId: gone, role: 'MEMBER' } });
+    const goneListener = await listen(apps[1]!, 'gone on 2', gone);
+    await stand.prisma.user.update({ where: { id: gone }, data: { deactivatedAt: new Date() } });
+    const notInChannel = await listen(apps[1]!, 'second on 2', second);
+
+    const message = await post(channelId, `${HERE_MENTION} private`);
+
+    expect(await mentionsOf(message.id)).toEqual([
+      { userId: member, channelId, seq: BigInt(message.seq), kind: 'HERE' },
+    ]);
+    await expectOnly(second, notInChannel.events, []);
+    await expectOnly(gone, goneListener.events, []);
   });
 });

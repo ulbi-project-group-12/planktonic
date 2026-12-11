@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { mentionsHere } from '@app/contracts';
 import {
   type ChannelRole,
   type ChannelType,
@@ -499,7 +500,10 @@ export class MessagesRepository {
    *
    * `mentions` (UL-235, channel messages only): the edit re-syncs the message's `mentions` rows to
    * the new text in the same transaction (rows nobody is mentioned by any more go, new ones come,
-   * a changed kind is updated) and returns the newly mentioned as `newMentions`.
+   * a changed kind is updated) and returns the newly mentioned as `newMentions`. If the text
+   * before the edit already said `<!here>`, the edit adds no `HERE` rows (as Zulip does with its
+   * wildcard flags): `<!here>` was announced to the readers of that moment, and someone who joined
+   * the channel since must not be pinged, or get an unread mention, for an old message.
    */
   async update(
     channelId: string,
@@ -521,6 +525,16 @@ export class MessagesRepository {
       if (!access.canSend(facts)) {
         return 'forbidden';
       }
+      // The text before the edit (UL-235), read under the row lock the UPDATE below would take
+      // anyway, so no concurrent edit can change it in between.
+      const hadHere =
+        mentions !== undefined &&
+        mentionsHere(
+          (
+            await tx.$queryRaw<{ body: string }[]>`
+              SELECT body FROM messages WHERE id = ${messageId}::uuid FOR UPDATE`
+          )[0]?.body ?? '',
+        );
       const { count } = await tx.message.updateMany({
         where: {
           id: messageId,
@@ -546,7 +560,13 @@ export class MessagesRepository {
           throw new Error(`Message ${messageId} vanished after a successful conditional update`);
         }
         if (mentions === undefined || row.seq === null) return row;
-        const newMentions = await this.syncMentions(tx, row.id, row.channelId, row.seq, mentions);
+        const { id, channelId: channel, seq } = row;
+        const newMentions = await this.syncMentions(
+          tx,
+          { id, channelId: channel, seq },
+          mentions,
+          hadHere,
+        );
         return { ...row, newMentions };
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
@@ -649,13 +669,15 @@ export class MessagesRepository {
    * mentioned are deleted, the newly mentioned get rows, and a person whose kind changed (named
    * now, only `<!here>` before, or the other way round) keeps the row with the new kind. Returns the
    * newly mentioned only: someone mentioned before and still mentioned is not told again.
+   *
+   * `hadHere`: the text before the edit said `<!here>` already, so only named (`USER`) people can
+   * be new; a reader without a row (joined since the send) gets none for it.
    */
   private async syncMentions(
     tx: Prisma.TransactionClient,
-    messageId: string,
-    channelId: string,
-    seq: bigint,
+    { id: messageId, channelId, seq }: { id: string; channelId: string; seq: bigint },
     mentions: MessageMentions,
+    hadHere: boolean,
   ): Promise<MentionTarget[]> {
     const wanted = await mentions(tx);
     const had = new Map(
@@ -680,7 +702,9 @@ export class MessagesRepository {
         });
       }
     }
-    const added = wanted.filter(({ userId }) => !had.has(userId));
+    const added = wanted.filter(
+      ({ userId, kind }) => !had.has(userId) && !(hadHere && kind === 'HERE'),
+    );
     await this.insertMentions(tx, messageId, channelId, seq, added);
     return added;
   }
