@@ -19,6 +19,7 @@ import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
+import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
 
@@ -51,6 +52,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // Every queue: QueueMetrics counts each one (UL-258), and the outbox relay writes to its
     // targets (UL-256), processed here or not.
     QueueModule.forFeature(...Object.values(QUEUES)),
+    GithubWorkerModule,
   ],
   providers: [
     WorkerMaintenance,

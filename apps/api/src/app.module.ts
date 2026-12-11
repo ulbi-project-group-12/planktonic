@@ -16,6 +16,7 @@ import { ImpersonationModule } from './modules/impersonation/impersonation.modul
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
 import { FilesModule } from './modules/files/files.module.js';
+import { GithubModule } from './modules/github/github.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
@@ -53,6 +54,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     ImpersonationModule,
     ChannelsModule,
     FilesModule,
+    GithubModule,
     HealthModule,
     MessagesModule,
     QueueDebugModule,
