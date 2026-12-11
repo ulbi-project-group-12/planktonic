@@ -16,6 +16,8 @@ import { createStore } from 'zustand/vanilla';
 import { forgetProfileLocale } from '@/shared/i18n';
 import {
   authGithubComplete,
+  authAppleSignIn,
+  authGoogleSignIn,
   authLogin,
   authTwoFactorLogin,
   authVerifyEmailLink,
@@ -307,6 +309,46 @@ export async function signInWithGithub(
   return parsed.success && parsed.data.next
     ? { accepted: true, next: parsed.data.next }
     : { accepted: true };
+}
+
+/**
+ * Sign in with Apple (UL-523): the identity token and authorization code Sign in with Apple JS
+ * returned, plus the name Apple shares on the first authorization only.
+ */
+export async function signInWithApple(
+  request: Parameters<typeof authAppleSignIn>[0],
+): Promise<PasswordSignInResult> {
+  try {
+    await startSession(() => authAppleSignIn(request));
+    return { kind: 'signed_in' };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return { kind: 'two_factor_required', ticket: challenge.data.twoFactorTicket };
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Signs in with a Google ID token (UL-526): the same answers as a password sign-in, including the
+ * second-factor challenge of an account with two-factor authentication.
+ */
+export async function signInWithGoogle(idToken: string): Promise<PasswordSignInResult> {
+  try {
+    await startSession(() => authGoogleSignIn({ idToken }));
+    return { kind: 'signed_in' };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const challenge = LoginTwoFactorRequiredResponseSchema.safeParse(error.body);
+      if (challenge.success) {
+        return { kind: 'two_factor_required', ticket: challenge.data.twoFactorTicket };
+      }
+    }
+    throw error;
+  }
 }
 
 type SessionStart = { accepted: true; body: unknown } | { accepted: false };
