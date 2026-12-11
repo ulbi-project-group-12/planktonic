@@ -283,6 +283,7 @@ export {
   MessageNewEvent,
   MessageUpdatedEvent,
   type ServerToClientEvents,
+  SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   type SocketConnectErrorCode,
