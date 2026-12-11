@@ -170,6 +170,50 @@ describe('AccessService channel checks on the database', () => {
       access.can(member, 'project.read', { workspaceId: workspace.id, projectId: project.id }),
     ).resolves.toBe(false);
   });
+
+  it('sends a task of one project with a source channel of another only to readers of both', async () => {
+    const access = stand.apps[0]!.get(AccessService);
+    const [both, onlyTasks] = await Promise.all(['both', 'only-tasks'].map(createUser));
+    const workspace = await createWorkspace('team', {
+      [both!.id]: WsRole.MEMBER,
+      [onlyTasks!.id]: WsRole.MEMBER,
+    });
+    const tasks = await stand.prisma.project.create({
+      data: {
+        workspaceId: workspace.id,
+        key: 'API',
+        name: 'Api',
+        members: {
+          create: [
+            { userId: both!.id, role: 'MEMBER' },
+            { userId: onlyTasks!.id, role: 'MEMBER' },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    // The source channel is a public one of another project, which only `both` belongs to.
+    const { channel } = await createProjectChannel(workspace.id, { [both!.id]: 'MEMBER' });
+    const sessions = await Promise.all(
+      [both!, onlyTasks!].map(({ id }) =>
+        stand.prisma.session.create({
+          data: {
+            userId: id,
+            refreshTokenHash: `hash-${id}`,
+            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          },
+          select: { id: true },
+        }),
+      ),
+    );
+
+    await expect(access.listProjectTaskReaderSessionIds(tasks.id, channel.id)).resolves.toEqual([
+      sessions[0]!.id,
+    ]);
+    await expect(access.listProjectTaskReaderSessionIds(tasks.id)).resolves.toEqual(
+      expect.arrayContaining(sessions.map(({ id }) => id)),
+    );
+  });
 });
 
 describe('GET /api/workspaces/:slug', () => {
