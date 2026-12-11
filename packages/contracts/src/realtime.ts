@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MessageResponse } from './message.js';
+import { ReactionEmoji } from './reaction.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -107,6 +108,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const REACTION_CHANGED_EVENT = 'reaction:changed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -210,6 +212,29 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `reaction:changed`: someone put or took back a reaction and it committed (UL-247). Sent
+ * after the commit to the live sessions of the channel's readers, the actor's other tabs included.
+ *
+ * It carries the message's full summary as counts, not a "+1": a client that missed an event is
+ * corrected by the next one for that message. The summary has no `mine`, since the event goes to
+ * every reader alike: a client keeps its own `mine` per chip and sets it for `emoji` only when
+ * `actorId` is the reader (a change from another tab of theirs). A repeated put or a take-back of
+ * a reaction that is not there changes nothing and sends nothing.
+ */
+export const ReactionChangedEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  actorId: z.uuid(),
+  emoji: ReactionEmoji,
+  /** `true` for a put, `false` for a take-back. */
+  added: z.boolean(),
+  /** Every chip of the message after the change, in display order. */
+  reactions: z.array(z.object({ emoji: ReactionEmoji, count: z.number().int().min(1) })),
+});
+
+export type ReactionChangedEvent = z.infer<typeof ReactionChangedEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -221,6 +246,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [REACTION_CHANGED_EVENT]: (event: ReactionChangedEvent) => void;
 }
 
 /** Client → server events. None yet: sending goes over REST, the socket only delivers. */

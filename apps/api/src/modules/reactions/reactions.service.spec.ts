@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { ReactionsRepository } from './reactions.repository.js';
 import { ReactionsService } from './reactions.service.js';
 
@@ -21,6 +22,7 @@ const channel = {
 
 const assertCanRead = vi.fn<AccessService['assertCanRead']>();
 const can = vi.fn<AccessService['can']>();
+const publishToChannel = vi.fn();
 const repository = {
   findMessage: vi.fn<ReactionsRepository['findMessage']>(),
   add: vi.fn<ReactionsRepository['add']>(),
@@ -37,7 +39,8 @@ beforeEach(async () => {
     .mockReset()
     .mockResolvedValue({ id: MESSAGE, channelId: CHANNEL, deletedAt: null });
   repository.add.mockReset().mockResolvedValue('added');
-  repository.remove.mockReset().mockResolvedValue();
+  repository.remove.mockReset().mockResolvedValue(true);
+  publishToChannel.mockReset().mockResolvedValue(undefined);
   repository.summarize
     .mockReset()
     .mockResolvedValue(new Map([[MESSAGE, [{ emoji: '👍', count: 1, mine: true }]]]));
@@ -46,6 +49,7 @@ beforeEach(async () => {
       ReactionsService,
       { provide: ReactionsRepository, useValue: repository },
       { provide: AccessService, useValue: { assertCanRead, can } },
+      { provide: RealtimePublisher, useValue: { publishToChannel } },
     ],
   }).compile();
   service = moduleRef.get(ReactionsService);
@@ -125,5 +129,55 @@ describe('ReactionsService', () => {
     );
     expect(repository.add).not.toHaveBeenCalled();
     expect(repository.remove).not.toHaveBeenCalled();
+  });
+
+  describe('reaction:changed (UL-247)', () => {
+    it('announces a put with the counts and without mine', async () => {
+      await service.add(CHANNEL, MESSAGE, USER, '👍');
+
+      expect(publishToChannel).toHaveBeenCalledWith(CHANNEL, 'reaction:changed', {
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        actorId: USER,
+        emoji: '👍',
+        added: true,
+        reactions: [{ emoji: '👍', count: 1 }],
+      });
+    });
+
+    it('announces a take-back', async () => {
+      repository.summarize.mockResolvedValue(new Map());
+
+      await service.remove(CHANNEL, MESSAGE, USER, '👍');
+
+      expect(publishToChannel).toHaveBeenCalledWith(CHANNEL, 'reaction:changed', {
+        channelId: CHANNEL,
+        messageId: MESSAGE,
+        actorId: USER,
+        emoji: '👍',
+        added: false,
+        reactions: [],
+      });
+    });
+
+    it('announces nothing for a repeated put or a take-back of a missing reaction', async () => {
+      repository.add.mockResolvedValue('unchanged');
+      repository.remove.mockResolvedValue(false);
+
+      await service.add(CHANNEL, MESSAGE, USER, '👍');
+      await service.remove(CHANNEL, MESSAGE, USER, '🎉');
+
+      expect(publishToChannel).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when the reaction is refused', async () => {
+      can.mockResolvedValue(false);
+
+      await expect(service.add(CHANNEL, MESSAGE, USER, '👍')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+
+      expect(publishToChannel).not.toHaveBeenCalled();
+    });
   });
 });

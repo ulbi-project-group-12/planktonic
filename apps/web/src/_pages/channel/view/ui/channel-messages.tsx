@@ -40,7 +40,7 @@ import {
   type OutgoingHistory,
 } from '../model/outgoing-messages';
 import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
-import { useToggleReaction } from '../model/reactions';
+import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
@@ -155,6 +155,7 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  useLiveChannelReactions(channelId, currentUserId);
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);

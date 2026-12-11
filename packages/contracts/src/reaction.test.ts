@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MessageResponse } from './message.js';
 import { MessageReactionParams, MessageReactionsResponse, ReactionEmoji } from './reaction.js';
+import { REACTION_CHANGED_EVENT, ReactionChangedEvent } from './realtime.js';
 
 describe('ReactionEmoji', () => {
   it.each(['👍', '👍🏽', '❤️', '🎉', '👩‍💻', '🇺🇦', '👨‍👩‍👧‍👦'])('accepts %s', (value) => {
@@ -76,5 +77,37 @@ describe('MessageResponse.reactions', () => {
     expect(
       MessageResponse.safeParse({ ...message, reactions: [{ emoji: '🎉', count: 1 }] }).success,
     ).toBe(false);
+  });
+});
+
+describe('ReactionChangedEvent (UL-247)', () => {
+  const event = {
+    channelId: '00000000-0000-7000-8000-000000000001',
+    messageId: '00000000-0000-7000-8000-000000000003',
+    actorId: '00000000-0000-7000-8000-000000000002',
+    emoji: '👍',
+    added: true,
+    reactions: [
+      { emoji: '👍', count: 2 },
+      { emoji: '🎉', count: 1 },
+    ],
+  };
+
+  it('is named reaction:changed', () => {
+    expect(REACTION_CHANGED_EVENT).toBe('reaction:changed');
+  });
+
+  it('carries the actor, the change and the full counts', () => {
+    expect(ReactionChangedEvent.parse(event)).toEqual(event);
+    expect(ReactionChangedEvent.parse({ ...event, added: false, reactions: [] }).reactions).toEqual(
+      [],
+    );
+  });
+
+  it('has no per-reader mine and rejects an empty chip', () => {
+    expect(
+      ReactionChangedEvent.safeParse({ ...event, reactions: [{ emoji: '👍', count: 0 }] }).success,
+    ).toBe(false);
+    expect(ReactionChangedEvent.safeParse({ ...event, emoji: 'ok' }).success).toBe(false);
   });
 });
