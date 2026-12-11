@@ -36,7 +36,9 @@ model User {
 
   messages                  Message[]                  @relation("MessageAuthor")
   deletedMessages           Message[]                  @relation("MessageDeletedBy")
-  tasks                     Task[]
+  mentions                  Mention[]
+  tasks                     Task[]                     @relation("TaskAuthor")
+  assignedTasks             Task[]                     @relation("TaskAssignee")
   taskEvents                TaskEvent[]
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
@@ -51,6 +53,7 @@ model User {
   emailVerifications        EmailVerification[]
   createdChannels           Channel[]
   channelMemberships        ChannelMember[]
+  channelReadStates         ChannelReadState[]
   receivedChannelInvites    ChannelInvite[]            @relation("ChannelInviteRecipient")
   createdChannelInvites     ChannelInvite[]            @relation("ChannelInviteCreator")
   twoFactorBackupCodes      TwoFactorBackupCode[]

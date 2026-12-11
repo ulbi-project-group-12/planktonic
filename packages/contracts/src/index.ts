@@ -35,6 +35,8 @@ export {
   ChannelPendingInviteSchema,
   type ListChannelInvitesResponse,
   ListChannelInvitesResponseSchema,
+  type ChannelListItem,
+  ChannelListItemSchema,
   type ListChannelsResponse,
   ListChannelsResponseSchema,
   type DirectMessagePeer,
@@ -52,6 +54,16 @@ export {
   type UpdateChannelRequest,
   UpdateChannelRequestSchema,
 } from './channel.js';
+export {
+  type ChannelUnread,
+  ChannelUnreadSchema,
+  MarkChannelReadParams,
+  type MarkChannelReadRequest,
+  MarkChannelReadRequestSchema,
+  type MarkChannelReadResponse,
+  MarkChannelReadResponseSchema,
+  ReadSeq,
+} from './read-state.js';
 export {
   type CreateProjectRequest,
   CreateProjectRequestSchema,
@@ -73,15 +85,24 @@ export {
   UpdateProjectRequestSchema,
 } from './project.js';
 export {
+  type BoardColumn,
+  BoardColumnSchema,
+  type ListBoardColumnsResponse,
+  ListBoardColumnsResponseSchema,
   type CreateTaskRequest,
   CreateTaskRequestSchema,
+  type ListTaskAssigneesResponse,
+  ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_KEY_PATTERN,
   TASK_MENTIONS_MAX_KEYS,
   TASK_TITLE_MAX_LENGTH,
+  type TaskAssigneeEventValue,
+  TaskAssigneeEventValueSchema,
   TaskDescriptionSchema,
+  TaskDueAtSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
   type TaskMention,
@@ -91,6 +112,10 @@ export {
   TaskMentionsQuerySchema,
   type TaskMentionsResponse,
   TaskMentionsResponseSchema,
+  type TaskPerson,
+  TaskPersonSchema,
+  type TaskPriority,
+  TaskPrioritySchema,
   type TaskResponse,
   TaskResponseSchema,
   type TaskSourceMessage,
@@ -179,6 +204,7 @@ export {
   ClientMsgId,
   CreateMessageBody,
   GetMessagesQuery,
+  aroundSplit,
   type GetMessagesQueryInput,
   GetMessagesResponse,
   MESSAGE_BODY_MAX_LENGTH,
@@ -189,6 +215,13 @@ export {
   type MessageTask,
   UpdateMessageBody,
 } from './message.js';
+export {
+  MENTION_KINDS,
+  MENTION_PATTERN,
+  MentionKind,
+  mentionedUserIds,
+  mentionToken,
+} from './mention.js';
 export {
   applyCatchUp,
   catchUp,
@@ -209,17 +242,25 @@ export {
   AccountImpersonationEvent,
   CHANNEL_REMOVED_EVENT,
   CHANNEL_UPDATED_EVENT,
+  READ_UPDATED_EVENT,
+  TASK_CREATED_EVENT,
+  TASK_UPDATED_EVENT,
+  TaskCreatedEvent,
+  TaskUpdatedEvent,
   ChannelChangedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   ChannelRemovedEvent,
   ChannelUpdatedEvent,
+  ReadUpdatedEvent,
   type ClientToServerEvents,
   CONNECTION_STATES,
   type ConnectionState,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
+  MENTION_NEW_EVENT,
+  MentionNewEvent,
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
@@ -242,6 +283,12 @@ export {
   ValidationErrorResponse,
   ValidationIssue,
 } from './errors.js';
+export {
+  RATE_LIMITED_CODE,
+  RateLimitedAck,
+  RateLimitedResponse,
+  retryAfterSeconds,
+} from './rate-limit.js';
 export { toValidationIssue, zodIssueCode, type ZodIssueWithInput } from './validation-issue.js';
 export { HealthResponse } from './health.js';
 export {

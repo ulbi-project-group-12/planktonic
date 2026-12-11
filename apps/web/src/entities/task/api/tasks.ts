@@ -3,6 +3,7 @@ import {
   getTaskGetByKeyQueryKey,
   getTaskListEventsQueryKey,
   getTaskListQueryKey,
+  useBoardColumnList,
   useTaskCreate,
   useTaskGetByKey,
   useTaskList,
@@ -63,4 +64,9 @@ export function useCreateTask(slug: string, key: string) {
       },
     },
   });
+}
+
+/** The board columns of a project (UL-280): the statuses a task of it can take. */
+export function useBoardColumns(slug: string, key: string) {
+  return useBoardColumnList(slug, key);
 }

@@ -1,14 +1,33 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateTaskRequest, UpdateTaskRequest } from '@app/contracts';
+import type { CreateTaskRequest, TaskAssigneeEventValue, UpdateTaskRequest } from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   type ColumnCategory,
   Prisma,
   type ProjectRole,
+  type TaskPriority,
   type WsRole,
 } from '../../generated/prisma/client.js';
-import { TASK_PATCH_FIELDS, type TaskPatchData } from './task-patch-fields.js';
+import { TASK_PATCH_FIELDS, type TaskPatchData, type TaskPatchValue } from './task-patch-fields.js';
+import {
+  findProjectColumnForMove,
+  recordTaskStatusChange,
+  type TaskStatusColumn,
+} from './task-status.repository.js';
+
+/** A `before` / `after` value of a task event column: JSON, or the JSON `null` literal. */
+type TaskEventValue = Prisma.InputJsonValue | typeof Prisma.JsonNull;
+
+/**
+ * The event value of an assignee (UL-278): its id and the name shown at the time of the change,
+ * like Jira's `from`/`fromString`, so the history still reads after a rename or a removal.
+ * Nobody is the JSON `null` literal — the column itself stays filled for every `ASSIGNEE` event.
+ */
+function assigneeEventValue(person: TaskAssigneeEventValue): TaskEventValue {
+  return person === null ? Prisma.JsonNull : { id: person.id, name: person.name };
+}
 
 export interface TaskRow {
   id: string;
@@ -18,15 +37,19 @@ export interface TaskRow {
   version: number;
   createdAt: Date;
   sourceMessageId: string | null;
+  priority: TaskPriority;
+  dueAt: Date | null;
   project: { key: string };
   author: { id: string; name: string };
-  column: { category: ColumnCategory };
+  column: TaskStatusColumn;
+  assignee: { id: string; name: string } | null;
 }
 
 const taskInclude = {
   project: { select: { key: true } },
   author: { select: { id: true, name: true } },
-  column: { select: { category: true } },
+  column: { select: { id: true, name: true, category: true } },
+  assignee: { select: { id: true, name: true } },
 } as const;
 
 export type UpdateTaskRepositoryResult =
@@ -35,7 +58,9 @@ export type UpdateTaskRepositoryResult =
   | { status: 'conflict'; task: TaskRow }
   | { status: 'project_not_found' }
   | { status: 'task_not_found' }
-  | { status: 'forbidden' };
+  | { status: 'column_not_in_project' }
+  | { status: 'forbidden' }
+  | { status: 'assignee_not_member' };
 
 export interface UpdateTaskAccess {
   canRead: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
@@ -50,7 +75,10 @@ interface TaskMembershipFacts {
 /** Prisma access for project tasks (STACK §3.1). */
 @Injectable()
 export class TasksRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   findWorkspaceBySlug(slug: string) {
     return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
@@ -60,6 +88,18 @@ export class TasksRepository {
     return this.prisma.project.findUnique({
       where: { workspaceId_key: { workspaceId, key } },
       select: { id: true, key: true },
+    });
+  }
+
+  /**
+   * The board columns of a project (UL-280), in board order: by category until column positions
+   * arrive (UL-293), then by id — uuidv7 grows with creation time, so the order is stable.
+   */
+  listColumns(projectId: string): Promise<TaskStatusColumn[]> {
+    return this.prisma.boardColumn.findMany({
+      where: { projectId },
+      select: { id: true, name: true, category: true },
+      orderBy: [{ category: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -81,6 +121,22 @@ export class TasksRepository {
       where: { projectId, number: { in: numbers } },
       orderBy: { number: 'asc' },
       select: { number: true, title: true, column: { select: { category: true } } },
+    });
+  }
+
+  /**
+   * The people a task may be assigned to (UL-278), by the rule the PATCH enforces in
+   * `findAssignableMember`: active users holding both the project and the workspace membership.
+   */
+  listAssignableMembers(workspaceId: string, projectId: string) {
+    return this.prisma.user.findMany({
+      where: {
+        deactivatedAt: null,
+        projectMemberships: { some: { projectId } },
+        workspaceMemberships: { some: { workspaceId } },
+      },
+      select: { id: true, name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -115,7 +171,10 @@ export class TasksRepository {
    * Membership facts every task write re-checks inside its transaction. The locks are the write
    * path's guard against a concurrent membership or account change; keep their shape identical
    * for create and patch so both operations serialize with membership administration in the same
-   * way.
+   * way. The actor's own project membership is share-locked, like the assignee's in
+   * `findAssignableMember`: two members assigning each other at once then hold compatible locks
+   * instead of a cycle of `FOR UPDATE` and `FOR SHARE` that Postgres breaks as a deadlock, while a
+   * role change or a removal still waits for the write.
    */
   private async readMembershipFacts(
     tx: Prisma.TransactionClient,
@@ -136,9 +195,33 @@ export class TasksRepository {
       JOIN users u ON u.id = pm.user_id
       WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
         AND u.deactivated_at IS NULL
-      FOR UPDATE OF pm FOR SHARE OF u
+      FOR SHARE OF pm, u
     `;
     return { workspaceRole, projectRole: projectMembers[0]?.role ?? null };
+  }
+
+  /**
+   * The person a task may be assigned to (UL-278): an active user who is a member of the project
+   * and of its workspace right now. The rows are share-locked, so removing that membership or
+   * deactivating the account waits for the patch transaction instead of racing it. `null` means
+   * the id names nobody the task may go to — a stranger, a former member and an unknown id get
+   * the same answer, so the check never tells which ids exist.
+   */
+  private async findAssignableMember(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    projectId: string,
+    userId: string,
+  ): Promise<{ id: string; name: string } | null> {
+    const rows = await tx.$queryRaw<{ id: string; name: string }[]>`
+      SELECT u.id, u.name FROM project_members pm
+      JOIN workspace_members wm ON wm.user_id = pm.user_id AND wm.workspace_id = ${workspaceId}::uuid
+      JOIN users u ON u.id = pm.user_id
+      WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
+        AND u.deactivated_at IS NULL
+      FOR SHARE OF pm, wm, u
+    `;
+    return rows[0] ?? null;
   }
 
   /**
@@ -293,16 +376,52 @@ export class TasksRepository {
 
       const changes: {
         field: (typeof TASK_PATCH_FIELDS)[number];
-        before: string;
-        after: string;
+        before: TaskPatchValue;
+        after: TaskPatchValue;
       }[] = [];
       for (const field of TASK_PATCH_FIELDS) {
-        const after = input[field.key];
+        const after = field.read ? field.read(input) : input[field.key];
         if (after === undefined) continue;
         const before = field.current(task);
         if (!Object.is(before, after)) changes.push({ field, before, after });
       }
-      if (changes.length === 0) return { status: 'unchanged', task };
+      // The status (UL-280) is a column of the task's own project: a foreign or missing column
+      // is refused before anything is written, the same way for both. Postgres renders uuids in
+      // lower case while the contract accepts any case: compare in lower case, or the current
+      // column spelled in capitals would bump the version for an event with equal sides.
+      let statusChange: { from: TaskStatusColumn; to: TaskStatusColumn } | null = null;
+      if (input.columnId !== undefined && input.columnId.toLowerCase() !== task.column.id) {
+        const to = await findProjectColumnForMove(tx, projectId, input.columnId);
+        if (to === null) return { status: 'column_not_in_project' };
+        statusChange = { from: task.column, to };
+      }
+      // UL-278: the assignee is a reference, so its event carries the id and the name shown at
+      // the time of the change (Jira's from/fromString), and a new one must be an active project
+      // member right now — checked under a share lock, so a concurrent removal waits for us.
+      let assignee: {
+        before: TaskEventValue;
+        after: TaskEventValue;
+        id: string | null;
+        next: { id: string; name: string } | null;
+      } | null = null;
+      // Postgres prints uuids in lower case; an upper-case id of the same person is no change.
+      const requested = input.assigneeId?.toLowerCase() ?? input.assigneeId;
+      if (requested !== undefined && requested !== (task.assignee?.id ?? null)) {
+        let next: { id: string; name: string } | null = null;
+        if (requested !== null) {
+          next = await this.findAssignableMember(tx, workspaceId, projectId, requested);
+          if (next === null) return { status: 'assignee_not_member' };
+        }
+        assignee = {
+          before: assigneeEventValue(task.assignee),
+          after: assigneeEventValue(next),
+          id: next?.id ?? null,
+          next,
+        };
+      }
+      if (changes.length === 0 && statusChange === null && assignee === null) {
+        return { status: 'unchanged', task };
+      }
 
       const patch = changes.reduce<TaskPatchData>(
         (update, { field, after }) => ({ ...update, ...field.write(after) }),
@@ -310,7 +429,12 @@ export class TasksRepository {
       );
       const { count } = await tx.task.updateMany({
         where: { id: task.id, projectId, number, version: input.version },
-        data: { ...patch, version: { increment: 1 } },
+        data: {
+          ...patch,
+          ...(statusChange === null ? {} : { columnId: statusChange.to.id }),
+          ...(assignee === null ? {} : { assigneeId: assignee.id }),
+          version: { increment: 1 },
+        },
       });
       if (count !== 1) {
         const current = await tx.task.findUnique({
@@ -321,12 +445,30 @@ export class TasksRepository {
         return { status: 'conflict', task: current };
       }
 
+      if (statusChange !== null) {
+        await recordTaskStatusChange(tx, {
+          taskId: task.id,
+          actor: { type: 'USER', id: userId },
+          ...statusChange,
+        });
+      }
+      const events: { kind: string; before: TaskEventValue; after: TaskEventValue }[] = changes.map(
+        ({ field, before, after }) => ({
+          kind: field.eventKind,
+          ...(field.event
+            ? field.event(before, after)
+            : { before: before ?? Prisma.JsonNull, after: after ?? Prisma.JsonNull }),
+        }),
+      );
+      if (assignee !== null) {
+        events.push({ kind: 'ASSIGNEE', before: assignee.before, after: assignee.after });
+      }
       await tx.taskEvent.createMany({
-        data: changes.map(({ field, before, after }) => ({
+        data: events.map(({ kind, before, after }) => ({
           taskId: task.id,
           actorType: 'USER' as const,
           actorId: userId,
-          kind: field.eventKind,
+          kind,
           before,
           after,
           deliveryId: null,
@@ -336,6 +478,31 @@ export class TasksRepository {
         where: { id: task.id },
         include: taskInclude,
       });
+      // UL-292: a new assignee is notified (UL-345) through an outbox event written in this very
+      // transaction — it commits with the change or not at all. A repeated PATCH and the same
+      // person again are no-ops above, so they never reach here; clearing the assignee notifies
+      // nobody and writes no event.
+      if (assignee?.next) {
+        const actor = await tx.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { id: true, name: true },
+        });
+        await this.outbox.add(tx, 'task.assigned', {
+          dedupeKey: `task.assigned:${updated.id}:${String(updated.version)}`,
+          task: {
+            id: updated.id,
+            key: `${updated.project.key}-${String(updated.number)}`,
+            title: updated.title,
+            version: updated.version,
+          },
+          project: { id: projectId, key: updated.project.key },
+          workspaceId,
+          assignee: assignee.next,
+          previousAssignee: task.assignee,
+          assignedBy: actor,
+          assignedAt: new Date().toISOString(),
+        });
+      }
       return { status: 'updated', task: updated };
     });
   }

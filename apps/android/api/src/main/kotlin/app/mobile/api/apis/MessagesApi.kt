@@ -13,6 +13,7 @@ import app.mobile.api.models.MessagesCreateRequest
 import app.mobile.api.models.MessagesList200Response
 import app.mobile.api.models.MessagesList200ResponseMessagesInner
 import app.mobile.api.models.MessagesUpdateRequest
+import app.mobile.api.models.RateLimitedResponse
 
 interface MessagesApi {
     /**
@@ -25,6 +26,7 @@ interface MessagesApi {
      *  - 403: Sending to this channel is forbidden
      *  - 404: No such channel
      *  - 409: clientMsgId was already used in another channel
+     *  - 429: Over the per-user send limit; `Retry-After` and `retryAfterMs` say when to retry
      *
      * @param channelId 
      * @param messagesCreateRequest 
@@ -62,11 +64,12 @@ interface MessagesApi {
      * @param channelId 
      * @param afterSeq  (optional)
      * @param beforeSeq  (optional)
+     * @param aroundSeq  (optional)
      * @param limit  (optional)
      * @return [MessagesList200Response]
      */
     @GET("api/channels/{channelId}/messages")
-    suspend fun messagesList(@Path("channelId") channelId: java.util.UUID, @Query("afterSeq") afterSeq: kotlin.String? = null, @Query("beforeSeq") beforeSeq: kotlin.String? = null, @Query("limit") limit: kotlin.String? = null): MessagesList200Response
+    suspend fun messagesList(@Path("channelId") channelId: java.util.UUID, @Query("afterSeq") afterSeq: kotlin.String? = null, @Query("beforeSeq") beforeSeq: kotlin.String? = null, @Query("aroundSeq") aroundSeq: kotlin.String? = null, @Query("limit") limit: kotlin.String? = null): MessagesList200Response
 
     /**
      * PATCH api/channels/{channelId}/messages/{messageId}

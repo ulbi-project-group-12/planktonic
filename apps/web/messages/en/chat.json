@@ -3,6 +3,7 @@
     "label": "Channel messages",
     "loading": "Loading messages",
     "loadingOlder": "Loading older messages",
+    "loadingNewer": "Loading newer messages",
     "loadOlder": "Load earlier messages",
     "retryOlder": "Retry loading older messages",
     "loadFailed": "Couldn't load messages.",
@@ -13,6 +14,7 @@
     "unknownAuthor": "Member",
     "backToLatest": "Back to latest messages",
     "newMessages": "{count, plural, one {# new message} other {# new messages}}",
+    "newDivider": "New",
     "messageActions": "Message actions",
     "editAction": "Edit",
     "edited": "edited",
@@ -43,6 +45,7 @@
     },
     "failure": {
       "unknown": "something went wrong",
+      "interrupted": "the page was closed before the server answered",
       "offline": "you are offline",
       "network": "no connection to the server",
       "timeout": "the server didn't answer in time",
