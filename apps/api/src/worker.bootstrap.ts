@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import * as Sentry from '@sentry/nestjs';
 import { Logger as PinoAppLogger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
+import { startWorkerMetrics } from './core/metrics/worker-metrics.setup.js';
 import { startHeartbeat } from './core/queue/worker-heartbeat.js';
 import { armShutdownDeadline, WORKER_SHUTDOWN_SIGNALS } from './core/queue/worker-shutdown.js';
 
@@ -49,6 +50,8 @@ async function bootstrap(rootModule: Type): Promise<void> {
     });
     // Runs onModuleInit, where @nestjs/bullmq starts a BullMQ Worker per processor.
     await app.init();
+    // Prometheus: bullmq_queue_jobs and the Node.js defaults (UL-258), when metrics are on.
+    await startWorkerMetrics(app);
     // The container's liveness signal (UL-257): only once the processors run.
     const heartbeatFile = config.get('WORKER_HEARTBEAT_FILE', { infer: true });
     if (heartbeatFile !== undefined) {
