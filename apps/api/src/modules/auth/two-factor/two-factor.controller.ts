@@ -125,10 +125,16 @@ export class TwoFactorController {
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: TwoFactorSetupConfirmRequestSchema }) body: TwoFactorSetupConfirmRequest,
     @CurrentSessionId() currentSessionId: string,
+    @Req() request: { headers: { 'accept-language'?: string } },
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<TwoFactorSetupConfirmResponse> {
     return withTwoFactorRetryAfter(response, () =>
-      this.twoFactor.confirmSetup(user, body.code, currentSessionId),
+      this.twoFactor.confirmSetup(
+        user,
+        body.code,
+        currentSessionId,
+        request.headers['accept-language'],
+      ),
     );
   }
 
@@ -149,10 +155,18 @@ export class TwoFactorController {
   async disable(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: TwoFactorDisableRequestSchema }) body: TwoFactorDisableRequest,
+    @CurrentSessionId() currentSessionId: string,
+    @Req() request: { headers: { 'accept-language'?: string } },
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<Record<string, never>> {
     await withTwoFactorRetryAfter(response, () =>
-      this.twoFactor.disable(user, body.password, body.code),
+      this.twoFactor.disable(
+        user,
+        body.password,
+        body.code,
+        currentSessionId,
+        request.headers['accept-language'],
+      ),
     );
     return {};
   }
@@ -174,10 +188,18 @@ export class TwoFactorController {
   recoveryCodes(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: TwoFactorDisableRequestSchema }) body: TwoFactorDisableRequest,
+    @CurrentSessionId() currentSessionId: string,
+    @Req() request: { headers: { 'accept-language'?: string } },
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<TwoFactorRecoveryCodesResponse> {
     return withTwoFactorRetryAfter(response, () =>
-      this.twoFactor.regenerateRecoveryCodes(user, body.password, body.code),
+      this.twoFactor.regenerateRecoveryCodes(
+        user,
+        body.password,
+        body.code,
+        currentSessionId,
+        request.headers['accept-language'],
+      ),
     );
   }
 
