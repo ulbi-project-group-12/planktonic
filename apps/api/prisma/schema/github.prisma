@@ -1,0 +1,43 @@
+// GitHub webhook deliveries (UL-318, architecture §8 "Webhook", §10 `github.webhook`): one row per
+// `X-GitHub-Delivery`, written by the webhook route before the job is queued, so a redelivery of
+// the same delivery is recognized by its primary key (INSERT … ON CONFLICT DO NOTHING) and never
+// processed twice. The payload stays here, not in Redis: the worker (UL-319) reads it by id.
+
+enum GithubDeliveryStatus {
+  /// Received and queued (or about to be); the worker has not finished it.
+  PENDING
+  /// Handled by the worker: a redelivery of it is a duplicate and does nothing.
+  DONE
+  /// An event or action the integration does not handle (architecture §8 "Events"): nothing to
+  /// do, and a redelivery is a duplicate too.
+  IGNORED
+  /// The worker gave up after its attempts (`attempts`, `last_error`): a manual redelivery
+  /// (same id) queues it again.
+  FAILED
+
+  @@map("github_delivery_status")
+}
+
+model GithubDelivery {
+  /// `X-GitHub-Delivery`: a GUID that stays the same on every redelivery.
+  deliveryId     String               @id @map("delivery_id") @db.VarChar(64)
+  /// `X-GitHub-Event`, e.g. `pull_request`.
+  event          String               @db.VarChar(64)
+  /// The payload's `action`, e.g. `opened`; null for events without one.
+  action         String?              @db.VarChar(64)
+  /// The payload's `installation.id`: which App installation the event belongs to.
+  installationId BigInt?              @map("installation_id")
+  /// The parsed JSON body; its signature was checked over the raw bytes before it got here.
+  payload        Json
+  status         GithubDeliveryStatus @default(PENDING)
+  receivedAt     DateTime             @default(now()) @map("received_at") @db.Timestamptz(3)
+  /// When the worker settled it (DONE, IGNORED or FAILED).
+  processedAt    DateTime?            @map("processed_at") @db.Timestamptz(3)
+  /// Processing attempts made by the worker so far, failed ones included.
+  attempts       Int                  @default(0)
+  /// The last attempt's error message, for a FAILED delivery; never the payload.
+  lastError      String?              @map("last_error") @db.VarChar(1000)
+
+  @@index([status, receivedAt])
+  @@map("github_deliveries")
+}

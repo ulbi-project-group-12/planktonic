@@ -318,6 +318,16 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  PinsList200,
+  PinsList400,
+  PinsList404,
+  PinsPin200,
+  PinsPin400,
+  PinsPin403,
+  PinsPin404,
+  PinsUnpin400,
+  PinsUnpin403,
+  PinsUnpin404,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -377,6 +387,10 @@ import type {
   TaskListEvents403,
   TaskListEvents404,
   TaskListEventsParams,
+  TaskMentions200Item,
+  TaskMentions400,
+  TaskMentions401,
+  TaskMentionsParams,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -7600,6 +7614,157 @@ export function useTaskList<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getTaskMentionsUrl = (slug: string, key: string, params: TaskMentionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions`;
+};
+
+/**
+ * @summary Key, title and status of the tasks among the given keys (task mentions)
+ */
+export const taskMentions = async (
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskMentions200Item[]> => {
+  return apiFetch<TaskMentions200Item[]>(getTaskMentionsUrl(slug, key, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskMentionsQueryKey = (slug: string, key: string, params?: TaskMentionsParams) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/tasks/mentions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getTaskMentionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskMentionsQueryKey(slug, key, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskMentions>>> = ({ signal }) =>
+    taskMentions(slug, key, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskMentionsQueryResult = NonNullable<Awaited<ReturnType<typeof taskMentions>>>;
+export type TaskMentionsQueryError = ErrorType<TaskMentions400 | TaskMentions401>;
+
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskMentionsQueryOptions(slug, key, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getTaskUpdateUrl = (slug: string, key: string, taskKey: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}`;
 };
@@ -8332,6 +8497,285 @@ export function useTaskListEvents<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getPinsListUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/pins`;
+};
+
+export const pinsList = async (
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PinsList200> => {
+  return apiFetch<PinsList200>(getPinsListUrl(channelId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getPinsListQueryKey = (channelId: string) => {
+  return [`/api/channels/${channelId}/pins`] as const;
+};
+
+export const getPinsListQueryOptions = <
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getPinsListQueryKey(channelId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof pinsList>>> = ({ signal }) =>
+    pinsList(channelId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type PinsListQueryResult = NonNullable<Awaited<ReturnType<typeof pinsList>>>;
+export type PinsListQueryError = ErrorType<PinsList400 | PinsList404>;
+
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
+>(
+  channelId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof pinsList>>,
+          TError,
+          Awaited<ReturnType<typeof pinsList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof pinsList>>,
+          TError,
+          Awaited<ReturnType<typeof pinsList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function usePinsList<
+  TData = Awaited<ReturnType<typeof pinsList>>,
+  TError = ErrorType<PinsList400 | PinsList404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof pinsList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getPinsListQueryOptions(channelId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getPinsPinUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/pins/${encodeURIComponent(String(messageId))}`;
+};
+
+export const pinsPin = async (
+  channelId: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PinsPin200> => {
+  return apiFetch<PinsPin200>(getPinsPinUrl(channelId, messageId), {
+    ...options,
+    method: 'PUT',
+  });
+};
+
+export const getPinsPinMutationKey = () => ['pinsPin'] as const;
+
+export const getPinsPinMutationOptions = <
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pinsPin>>,
+    TError,
+    PinsPinMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pinsPin>>,
+  TError,
+  PinsPinMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPinsPinMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pinsPin>>,
+    PinsPinMutationVariables
+  > = (props) => {
+    const { channelId, messageId } = props ?? {};
+
+    return pinsPin(channelId, messageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PinsPinMutationResult = NonNullable<Awaited<ReturnType<typeof pinsPin>>>;
+
+export type PinsPinMutationError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>;
+export type PinsPinMutationVariables = { channelId: string; messageId: string };
+
+export const usePinsPin = <
+  TError = ErrorType<PinsPin400 | PinsPin403 | PinsPin404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pinsPin>>,
+      TError,
+      PinsPinMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pinsPin>>,
+  TError,
+  PinsPinMutationVariables,
+  TContext
+> => {
+  return useMutation(getPinsPinMutationOptions(options), queryClient);
+};
+
+export const getPinsUnpinUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/pins/${encodeURIComponent(String(messageId))}`;
+};
+
+export const pinsUnpin = async (
+  channelId: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getPinsUnpinUrl(channelId, messageId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getPinsUnpinMutationKey = () => ['pinsUnpin'] as const;
+
+export const getPinsUnpinMutationOptions = <
+  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pinsUnpin>>,
+    TError,
+    PinsUnpinMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pinsUnpin>>,
+  TError,
+  PinsUnpinMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPinsUnpinMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pinsUnpin>>,
+    PinsUnpinMutationVariables
+  > = (props) => {
+    const { channelId, messageId } = props ?? {};
+
+    return pinsUnpin(channelId, messageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PinsUnpinMutationResult = NonNullable<Awaited<ReturnType<typeof pinsUnpin>>>;
+
+export type PinsUnpinMutationError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>;
+export type PinsUnpinMutationVariables = { channelId: string; messageId: string };
+
+export const usePinsUnpin = <
+  TError = ErrorType<PinsUnpin400 | PinsUnpin403 | PinsUnpin404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pinsUnpin>>,
+      TError,
+      PinsUnpinMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pinsUnpin>>,
+  TError,
+  PinsUnpinMutationVariables,
+  TContext
+> => {
+  return useMutation(getPinsUnpinMutationOptions(options), queryClient);
+};
 
 export const getSavedMessageSaveUrl = (channelId: string, messageId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/saved`;

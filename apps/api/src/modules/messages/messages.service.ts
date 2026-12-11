@@ -24,7 +24,8 @@ import {
   MessagesRepository,
 } from './messages.repository.js';
 
-export function toMessageResponse(row: MessageRow): MessageResponse {
+/** A stored message as the API returns it, without task plaques (also used for pins, UL-248). */
+export function toResponse(row: MessageRow): MessageResponse {
   return {
     id: row.id,
     seq: row.seq.toString(),
@@ -148,7 +149,7 @@ export class MessagesService {
       // A concurrent copy of the same send won the insert.
       return this.retried(result.row, channelId);
     }
-    const message = toMessageResponse(result.row);
+    const message = toResponse(result.row);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
     await this.announceMentions(message, result.mentionedUserIds ?? []);
     // Only here: a retry or a refusal returns or throws above without observing, so they do not
@@ -257,7 +258,7 @@ export class MessagesService {
     if (row.channelId !== channelId.toLowerCase()) {
       throw apiError(409, 'message.client_msg_id_reused');
     }
-    return { message: toMessageResponse(row), created: false };
+    return { message: toResponse(row), created: false };
   }
 
   /**
@@ -332,7 +333,7 @@ export class MessagesService {
    * the worst case and typically one.
    */
   private async withTasks(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = rows.map(toMessageResponse);
+    const messages = rows.map(toResponse);
     const tasks = await this.tasks.findBySourceMessages(rows.map((row) => row.id));
     if (tasks.length === 0) return messages;
     const readableProjects = new Map<string, boolean>();
@@ -396,7 +397,7 @@ export class MessagesService {
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
-    const message = toMessageResponse(result);
+    const message = toResponse(result);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_UPDATED_EVENT, { message });
     return message;
   }
@@ -423,7 +424,7 @@ export class MessagesService {
     });
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');
-    const message = toMessageResponse(result);
+    const message = toResponse(result);
     await this.realtime.publishToChannel(message.channelId, MESSAGE_DELETED_EVENT, { message });
     return message;
   }

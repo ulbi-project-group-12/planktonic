@@ -37,6 +37,8 @@ model Message {
   sourceTasks Task[]         @relation("TaskSourceMessage")
   /// The people this message mentions (UL-234).
   mentions    Mention[]
+  /// Where this message is pinned (UL-248); the soft delete removes these rows.
+  pins        Pin[]
   /// Users who saved this message for themselves (UL-250).
   savedBy     SavedMessage[]
 

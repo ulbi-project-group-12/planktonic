@@ -9,14 +9,14 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { toMessageResponse } from '../messages/messages.service.js';
+import { toResponse } from '../messages/messages.service.js';
 import { type SavedMessageRow, SavedMessagesRepository } from './saved-messages.repository.js';
 
 function toItem(row: SavedMessageRow): SavedMessageItem {
   const { channel, ...message } = row.message;
   return {
     savedAt: row.createdAt.toISOString(),
-    message: toMessageResponse(message),
+    message: toResponse(message),
     channel: {
       id: channel.id,
       type: channel.type,
