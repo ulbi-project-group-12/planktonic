@@ -23,11 +23,7 @@
 
 package app.mobile.api.models
 
-<<<<<<<< HEAD:apps/android/api/src/main/kotlin/app/mobile/api/models/AuthAppleSignIn400Response.kt
-import app.mobile.api.models.AuthAppleSignIn400ResponseIssuesInner
-========
 import app.mobile.api.models.AdminAudit400ResponseIssuesInner
->>>>>>>> origin/main:apps/android/api/src/main/kotlin/app/mobile/api/models/AdminAudit400Response.kt
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -45,15 +41,6 @@ import kotlinx.serialization.encoding.Encoder
  */
 @Serializable
 
-<<<<<<<< HEAD:apps/android/api/src/main/kotlin/app/mobile/api/models/AuthAppleSignIn400Response.kt
-data class AuthAppleSignIn400Response (
-
-    @SerialName(value = "code")
-    val code: AuthAppleSignIn400Response.Code,
-
-    @SerialName(value = "issues")
-    val issues: kotlin.collections.List<AuthAppleSignIn400ResponseIssuesInner>,
-========
 data class AdminAudit400Response (
 
     @SerialName(value = "code")
@@ -61,7 +48,6 @@ data class AdminAudit400Response (
 
     @SerialName(value = "issues")
     val issues: kotlin.collections.List<AdminAudit400ResponseIssuesInner>,
->>>>>>>> origin/main:apps/android/api/src/main/kotlin/app/mobile/api/models/AdminAudit400Response.kt
 
     @SerialName(value = "message")
     val message: kotlin.String,

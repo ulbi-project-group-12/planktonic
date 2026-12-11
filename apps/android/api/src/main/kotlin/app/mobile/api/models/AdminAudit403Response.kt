@@ -42,11 +42,7 @@ import kotlinx.serialization.encoding.Encoder
  */
 @Serializable
 
-<<<<<<<< HEAD:apps/android/api/src/main/kotlin/app/mobile/api/models/AuthAppleSignIn401ResponseAnyOf2.kt
-data class AuthAppleSignIn401ResponseAnyOf2 (
-========
 data class AdminAudit403Response (
->>>>>>>> origin/main:apps/android/api/src/main/kotlin/app/mobile/api/models/AdminAudit403Response.kt
 
     @Contextual @SerialName(value = "code")
     val code: ErrorCode,

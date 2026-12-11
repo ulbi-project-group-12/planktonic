@@ -349,7 +349,11 @@ export class GithubOAuthService {
   ): Promise<{ authorizeUrl: string; state: string; redirectUri: string } | null> {
     const redirectUri = this.client.nativeRedirectUri();
     if (!this.client.isNativeConfigured() || !redirectUri) return null;
-    await this.consumeLimit(ip, 'github:start:ip', GITHUB_OAUTH_LIMITS.startPerIp);
+    await this.consumeLimit(
+      ip,
+      'github:start:ip',
+      this.settings.get('rate_limits.github_oauth').startPerIp,
+    );
     const state = generateState();
     await this.connection.run((store) =>
       store.saveNativeState(state, { challenge: codeChallenge, locale }, STATE_TTL_MS),
@@ -376,7 +380,11 @@ export class GithubOAuthService {
     ip: string,
     sessionClient: SessionClient,
   ): Promise<IssuedSession> {
-    await this.consumeLimit(ip, 'github:complete:ip', GITHUB_OAUTH_LIMITS.completePerIp);
+    await this.consumeLimit(
+      ip,
+      'github:complete:ip',
+      this.settings.get('rate_limits.github_oauth').completePerIp,
+    );
     if (!this.client.isNativeConfigured()) {
       throw apiError(503, 'auth.github_unavailable');
     }

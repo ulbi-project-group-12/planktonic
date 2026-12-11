@@ -23,8 +23,8 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.AuthAppleSignIn400Response
-import app.mobile.api.models.AuthAppleSignIn400ResponseIssuesInner
+import app.mobile.api.models.AdminAudit400Response
+import app.mobile.api.models.AdminAudit400ResponseIssuesInner
 import app.mobile.api.models.AuthCompleteGithubNative400ResponseAnyOf
 
 import kotlinx.serialization.Serializable
@@ -60,7 +60,7 @@ data class AuthCompleteGithubNative400Response (
     val statusCode: kotlin.Int,
 
     @SerialName(value = "issues")
-    val issues: kotlin.collections.List<AuthAppleSignIn400ResponseIssuesInner>,
+    val issues: kotlin.collections.List<AdminAudit400ResponseIssuesInner>,
 
     /* Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`. */
     @Contextual @SerialName(value = "params")
