@@ -21,11 +21,12 @@ import {
   TaskUpdatedEvent,
   WorkspaceSlug,
 } from '@app/contracts';
+import { AccessRepository } from '../../src/core/access/access.repository.js';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
+import { PlatformRole, ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { recordEvents, type EventRecorder } from './support/events.js';
 import { authorization, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
@@ -275,5 +276,90 @@ describe('live task plaque (UL-285)', () => {
     await listener.updated.waitForCount(1);
     expect(listener.updated.events[0]?.task.title).toBe('Renamed');
     expect(listener.created.events).toEqual([]);
+  });
+
+  describe('an impersonation session (ADR-0007 §7.5)', () => {
+    const HOUR = 60 * 60 * 1000;
+
+    /**
+     * A platform admin signed in as the seeded author, who reads the project's tasks, its public
+     * channel and the DM. Returns the impersonation session and the admin's own session.
+     */
+    async function impersonateAuthor() {
+      const admin = await stand.prisma.user.create({
+        data: {
+          emailVerifiedAt: new Date(),
+          name: 'support',
+          email: `support-${randomUUID().slice(0, 8)}@users.invalid`,
+          passwordHash: '!',
+          platformRole: PlatformRole.PLATFORM_ADMIN,
+        },
+        select: { id: true },
+      });
+      const parent = await stand.prisma.session.create({
+        data: {
+          userId: admin.id,
+          refreshTokenHash: `hash-${admin.id}`,
+          expiresAt: new Date(Date.now() + HOUR),
+          adminModeUntil: new Date(Date.now() + HOUR),
+        },
+        select: { id: true },
+      });
+      const session = await stand.prisma.session.create({
+        data: {
+          userId: DEFAULT_AUTHOR_ID,
+          impersonatorId: admin.id,
+          parentSessionId: parent.id,
+          expiresAt: new Date(Date.now() + HOUR),
+        },
+        select: { id: true },
+      });
+      await stand.prisma.impersonation.create({
+        data: {
+          adminUserId: admin.id,
+          targetUserId: DEFAULT_AUTHOR_ID,
+          parentSessionId: parent.id,
+          sessionId: session.id,
+          reason: 'support ticket',
+          ticketRef: 'SUP-1',
+          expiresAt: new Date(Date.now() + HOUR),
+        },
+      });
+      return { sessionId: session.id, parentId: parent.id };
+    }
+
+    const recipients = async (projectId: string, channelId?: string) =>
+      (
+        await apps[0]!.get(AccessRepository).listProjectTaskReaderSessionIds(projectId, channelId)
+      ).map(({ id }) => id);
+
+    it('gets task:created only for a PUBLIC source channel and never task:updated', async () => {
+      const { project, channelId, dmId } = await team();
+      const { sessionId } = await impersonateAuthor();
+
+      expect(await recipients(project.id, channelId)).toContain(sessionId);
+      // A DM's message and title stay hidden from the admin, and an event with no channel to
+      // allow it by does not reach the session at all.
+      expect(await recipients(project.id, dmId)).not.toContain(sessionId);
+      expect(await recipients(project.id)).not.toContain(sessionId);
+    });
+
+    it('gets nothing once the admin session is revoked or leaves Admin Mode', async () => {
+      const { project, channelId } = await team();
+      const revoked = await impersonateAuthor();
+      const modeEnded = await impersonateAuthor();
+      await stand.prisma.session.update({
+        where: { id: revoked.parentId },
+        data: { revokedAt: new Date() },
+      });
+      await stand.prisma.session.update({
+        where: { id: modeEnded.parentId },
+        data: { adminModeUntil: null },
+      });
+
+      const sessions = await recipients(project.id, channelId);
+      expect(sessions).not.toContain(revoked.sessionId);
+      expect(sessions).not.toContain(modeEnded.sessionId);
+    });
   });
 });
