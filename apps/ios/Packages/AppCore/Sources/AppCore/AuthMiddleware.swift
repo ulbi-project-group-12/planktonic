@@ -72,6 +72,10 @@ struct AuthMiddleware: ClientMiddleware {
         Operations.AuthRefresh.id,
         Operations.AuthLogout.id,
         Operations.AuthTwoFactorLogin.id,
+        Operations.AuthRequestEmailLink.id,
+        Operations.AuthVerifyEmailLink.id,
+        Operations.AuthStartGithubNative.id,
+        Operations.AuthCompleteGithubNative.id,
         Operations.ConfigMobile.id,
     ]
     /// The request body is kept to send it twice; app requests are small JSON documents.

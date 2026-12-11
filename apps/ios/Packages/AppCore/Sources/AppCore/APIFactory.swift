@@ -5,6 +5,10 @@ import OpenAPIURLSession
 
 /// Builds the generated client for one configuration.
 public enum APIFactory {
+    /// The api writes dates with `Date.toISOString()` (`2026-11-01T10:00:00.000Z`), which the
+    /// runtime's default `.iso8601` rejects for its milliseconds (UL-504).
+    static let serverConfiguration = Configuration(dateTranscoder: ServerDateTranscoder())
+
     public static func client(
         configuration: AppConfiguration,
         transport: any ClientTransport = URLSessionTransport(),
@@ -12,6 +16,7 @@ public enum APIFactory {
     ) -> Client {
         Client(
             serverURL: configuration.apiBaseURL,
+            configuration: serverConfiguration,
             transport: transport,
             middlewares: [
                 AppHeadersMiddleware(
@@ -36,6 +41,7 @@ public enum APIFactory {
             appVersion: configuration.appVersion, onUpdateRequired: onUpdateRequired)
         let refreshClient = Client(
             serverURL: configuration.apiBaseURL,
+            configuration: serverConfiguration,
             transport: transport,
             middlewares: [headers, APIErrorMiddleware()]
         )
@@ -55,6 +61,7 @@ public enum APIFactory {
         )
         return Client(
             serverURL: configuration.apiBaseURL,
+            configuration: serverConfiguration,
             transport: transport,
             middlewares: [headers, APIErrorMiddleware(), AuthMiddleware(tokens: tokens, refresher: refresher)]
         )
@@ -64,5 +71,22 @@ public enum APIFactory {
     public static func iosRule(from client: Client) async throws -> MobilePlatformRule {
         let config = try await client.configMobile().ok.body.json
         return MobilePlatformRule(minVersion: config.ios.minVersion, storeURL: config.ios.storeUrl)
+    }
+}
+
+/// ISO 8601 with or without fractional seconds; written with milliseconds, as the api does.
+struct ServerDateTranscoder: DateTranscoder {
+    private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let whole = Date.ISO8601FormatStyle()
+
+    func encode(_ date: Date) throws -> String {
+        date.formatted(Self.fractional)
+    }
+
+    func decode(_ string: String) throws -> Date {
+        if let date = try? Self.fractional.parse(string) { return date }
+        if let date = try? Self.whole.parse(string) { return date }
+        throw DecodingError.dataCorrupted(
+            .init(codingPath: [], debugDescription: "Expected an ISO 8601 date, got \(string)"))
     }
 }

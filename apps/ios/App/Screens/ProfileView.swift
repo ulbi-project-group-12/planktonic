@@ -1,9 +1,9 @@
 import AppCore
 import SwiftUI
 
-/// Home for now (UL-499): who is signed in, the email confirmation, sign-out and the settings.
-/// Workspaces arrive with UL-503.
-struct HomeView: View {
+/// The Profile section (UL-535): who is signed in, the email confirmation, sign-out and the
+/// settings.
+struct ProfileView: View {
     let configuration: AppConfiguration
     let session: SessionStore
     let user: CurrentUser?
@@ -14,7 +14,6 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    BrandHeader(markSize: 64)
                     if let user {
                         VStack(spacing: 4) {
                             Text(verbatim: user.name).font(.title2.bold())
@@ -24,8 +23,6 @@ struct HomeView: View {
                             ConfirmEmailCard(session: session, email: user.email)
                         }
                     }
-                    Text("Workspaces are coming soon.")
-                        .foregroundStyle(.secondary)
                     Button(role: .destructive) {
                         Task {
                             signingOut = true
@@ -45,8 +42,8 @@ struct HomeView: View {
                 .frame(maxWidth: 420)
                 .frame(maxWidth: .infinity)
             }
+            .navigationTitle("Profile")
             .refreshable { await session.refreshProfile() }
-            .task { await session.refreshProfile() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -141,11 +138,8 @@ extension AppEnvironment {
 
 #Preview {
     let tokens = InMemoryTokenStore(SessionTokens(accessToken: "a", refreshToken: "r"))
-    let configuration = AppConfiguration(
-        environment: .dev,
-        apiBaseURL: URL(string: "http://localhost:3001")!,
-        appVersion: AppVersion(major: 0, minor: 1, patch: 0))
-    HomeView(
+    let configuration = AppConfiguration.preview
+    ProfileView(
         configuration: configuration,
         session: SessionStore(
             client: APIFactory.authenticatedClient(

@@ -10,13 +10,21 @@ struct RootView: View {
         switch model {
         case .misconfigured(let failure):
             ConfigurationErrorView(failure: failure)
-        case .ready(let configuration, let gate, let session):
+        case .ready(let configuration, let gate, let session, let workspaces, let directory):
             if case .updateRequired(let requirement) = gate.state {
                 UpdateRequiredView(requirement: requirement)
             } else if case .signedIn(let user) = session.state {
-                HomeView(configuration: configuration, session: session, user: user)
+                MainShell(
+                    configuration: configuration, session: session, workspaces: workspaces,
+                    directory: directory, user: user)
             } else {
                 AuthFlowView(configuration: configuration, session: session)
+                    // Signed out (UL-503): the next user starts from their own list, not this
+                    // one's current workspace. A pending invitation stays for after the sign-in.
+                    .onAppear {
+                        workspaces.reset()
+                        directory.reset()
+                    }
             }
         }
     }
