@@ -23,6 +23,18 @@ export interface MessageRow {
   deletedAt: Date | null;
   deletedById: string | null;
   version: number;
+  forwardedFromId: string | null;
+  forwardedChannelId: string | null;
+  forwardedBody: string | null;
+  forwardedCreatedAt: Date | null;
+}
+
+/** The snapshot a forwarded copy stores (UL-200). */
+export interface ForwardSnapshot {
+  fromId: string;
+  channelId: string;
+  body: string;
+  createdAt: Date;
 }
 
 /**
@@ -178,6 +190,7 @@ export class MessagesRepository {
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
     mentions?: MessageMentions,
+    forward?: ForwardSnapshot,
   ): Promise<CreateMessageRepositoryResult> {
     const earlier = await this.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
@@ -206,7 +219,20 @@ export class MessagesRepository {
           throw new Error(`Channel ${channelId} vanished under its row lock`);
         }
         const row = await tx.message.create({
-          data: { channelId, authorId, clientMsgId, body, bodyText, seq },
+          data: {
+            channelId,
+            authorId,
+            clientMsgId,
+            body,
+            bodyText,
+            seq,
+            ...(forward && {
+              forwardedFromId: forward.fromId,
+              forwardedChannelId: forward.channelId,
+              forwardedBody: forward.body,
+              forwardedCreatedAt: forward.createdAt,
+            }),
+          },
         });
         // A person's own message is never unread to them (UL-229).
         await markOwnMessageRead(tx, authorId, channelId, seq);
@@ -453,6 +479,8 @@ export class MessagesRepository {
           deletedById: caller,
           body: '',
           bodyText: '',
+          // A forwarded copy's snapshot is text too: the tombstone keeps none of it (UL-200).
+          forwardedBody: null,
           // A tombstone is a newer state than the live row: clients keep the higher version, so a
           // stale read of the live row cannot replace it (`isStaleCopy` in @app/contracts).
           version: { increment: 1 },
@@ -495,6 +523,21 @@ export class MessagesRepository {
   findByKey(authorId: string, clientMsgId: string): Promise<MessageRow | null> {
     return this.prisma.message.findUnique({
       where: { authorId_clientMsgId: { authorId, clientMsgId } },
+    });
+  }
+
+  /** One message of the channel, tombstones included (UL-200: the forward source). */
+  findInChannel(channelId: string, messageId: string): Promise<MessageRow | null> {
+    return this.prisma.message.findFirst({ where: { id: messageId, channelId } });
+  }
+
+  /** The type of a channel, or null when it no longer exists. */
+  findChannelScope(
+    channelId: string,
+  ): Promise<{ type: ChannelType; projectId: string | null } | null> {
+    return this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { type: true, projectId: true },
     });
   }
 }

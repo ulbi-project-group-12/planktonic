@@ -183,6 +183,7 @@ export function ChannelView({ workspaceSlug, channelId, jumpToSeq = null }: Chan
         channelId={channelId}
         channelProjectKey={channel.data.projectKey}
         jumpToSeq={jumpToSeq}
+        channelType={channel.data.type}
         sendCount={sendCount}
         isArchived={isArchived}
         canManageChannel={channel.data.canManageChannel}
