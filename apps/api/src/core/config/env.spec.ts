@@ -645,6 +645,64 @@ describe('native app settings (UL-493)', () => {
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
   });
+
+  describe('push keys (UL-497)', () => {
+    const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+      type: 'pkcs8',
+      format: 'pem',
+    });
+    const apns = {
+      APNS_KEY_ID: 'KEY1234567',
+      APNS_TEAM_ID: 'TEAM123456',
+      APNS_BUNDLE_ID: 'app.example.ios',
+      APNS_PRIVATE_KEY: pem,
+    };
+
+    it('accepts a full APNs set, with the key on one line and literal \\n', () => {
+      const env = validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        ...apns,
+        APNS_PRIVATE_KEY: pem.trim().replaceAll('\n', '\\n'),
+      });
+      expect(env.APNS_PRIVATE_KEY).toBe(pem.trim());
+      expect(env.APNS_ENVIRONMENT).toBeUndefined();
+    });
+
+    it('names the missing variables of a partial set', () => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, APNS_KEY_ID: 'KEY1234567' });
+      expect(message).toContain('APNS_TEAM_ID: is required together with APNS_KEY_ID');
+      expect(message).toContain('APNS_PRIVATE_KEY');
+      expect(errorOf({ DATABASE_URL, REDIS_URL, FCM_PROJECT_ID: 'demo' })).toContain(
+        'FCM_PRIVATE_KEY',
+      );
+    });
+
+    it('refuses a key of the wrong kind for its service', () => {
+      const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+      });
+      expect(errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: rsa })).toContain(
+        'APNS_PRIVATE_KEY: must be a P-256 (ES256) key',
+      );
+      expect(
+        errorOf({
+          DATABASE_URL,
+          REDIS_URL,
+          FCM_PROJECT_ID: 'demo',
+          FCM_CLIENT_EMAIL: 'push@demo.iam.gserviceaccount.com',
+          FCM_PRIVATE_KEY: pem,
+        }),
+      ).toContain('FCM_PRIVATE_KEY: must be an RSA private key');
+    });
+
+    it('refuses a private key that does not parse, without echoing it', () => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: 'not-a-key' });
+      expect(message).toContain('APNS_PRIVATE_KEY: must be a PEM private key');
+      expect(message).not.toContain('not-a-key');
+    });
+  });
 });
 
 describe('Sign in with Apple settings (UL-522)', () => {

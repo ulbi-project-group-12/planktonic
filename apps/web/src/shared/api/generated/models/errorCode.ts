@@ -113,6 +113,7 @@ export const ErrorCode = {
   impersonationhandoff_invalid: 'impersonation.handoff_invalid',
   impersonationnot_found: 'impersonation.not_found',
   platformtwo_factor_locked: 'platform.two_factor_locked',
+  push_devicenot_found: 'push_device.not_found',
   workspacenot_found: 'workspace.not_found',
   workspaceslug_invalid: 'workspace.slug_invalid',
   workspaceslug_reserved: 'workspace.slug_reserved',
