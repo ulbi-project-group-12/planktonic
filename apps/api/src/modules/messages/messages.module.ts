@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
+import { PushProducerModule } from '../push/push.module.js';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { ReactionsModule } from '../reactions/reactions.module.js';
 import { RealtimeModule } from '../realtime/realtime.module.js';
@@ -13,6 +14,7 @@ import { MessagesService } from './messages.service.js';
   imports: [
     AccessModule,
     MetricsModule,
+    PushProducerModule,
     RateLimitModule,
     ReactionsModule,
     RealtimeModule,

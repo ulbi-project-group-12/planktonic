@@ -446,6 +446,13 @@ import type {
   ProjectUpdateBody,
   PushConfig401,
   PushConfigResponse,
+  PushDevice,
+  PushDevicesRegister400,
+  PushDevicesRegister401,
+  PushDevicesRegister403,
+  PushDevicesRemove400,
+  PushDevicesRemove401,
+  PushDevicesRemove404,
   PushSubscribe400,
   PushSubscribe401,
   PushSubscribe503,
@@ -457,14 +464,7 @@ import type {
   PushUnsubscribe401,
   PushUnsubscribeRequest,
   RateLimitedResponse,
-  ReactionsAdd200,
-  ReactionsAdd400,
-  ReactionsAdd403,
-  ReactionsAdd404,
-  ReactionsRemove200,
-  ReactionsRemove400,
-  ReactionsRemove403,
-  ReactionsRemove404,
+  RegisterPushDeviceRequest,
   SearchMessages200,
   SearchMessages400,
   SearchMessages401,
@@ -8980,180 +8980,6 @@ export const useMessagesDelete = <
   return useMutation(getMessagesDeleteMutationOptions(options), queryClient);
 };
 
-export const getReactionsAddUrl = (channelId: string, messageId: string, emoji: string) => {
-  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/reactions/${encodeURIComponent(String(emoji))}`;
-};
-
-export const reactionsAdd = async (
-  channelId: string,
-  messageId: string,
-  emoji: string,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<ReactionsAdd200> => {
-  return apiFetch<ReactionsAdd200>(getReactionsAddUrl(channelId, messageId, emoji), {
-    ...options,
-    method: 'PUT',
-  });
-};
-
-export const getReactionsAddMutationKey = () => ['reactionsAdd'] as const;
-
-export const getReactionsAddMutationOptions = <
-  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof reactionsAdd>>,
-    TError,
-    ReactionsAddMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof reactionsAdd>>,
-  TError,
-  ReactionsAddMutationVariables,
-  TContext
-> => {
-  const mutationKey = getReactionsAddMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof reactionsAdd>>,
-    ReactionsAddMutationVariables
-  > = (props) => {
-    const { channelId, messageId, emoji } = props ?? {};
-
-    return reactionsAdd(channelId, messageId, emoji, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type ReactionsAddMutationResult = NonNullable<Awaited<ReturnType<typeof reactionsAdd>>>;
-
-export type ReactionsAddMutationError = ErrorType<
-  ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404
->;
-export type ReactionsAddMutationVariables = { channelId: string; messageId: string; emoji: string };
-
-export const useReactionsAdd = <
-  TError = ErrorType<ReactionsAdd400 | ReactionsAdd403 | ReactionsAdd404>,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof reactionsAdd>>,
-      TError,
-      ReactionsAddMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof reactionsAdd>>,
-  TError,
-  ReactionsAddMutationVariables,
-  TContext
-> => {
-  return useMutation(getReactionsAddMutationOptions(options), queryClient);
-};
-
-export const getReactionsRemoveUrl = (channelId: string, messageId: string, emoji: string) => {
-  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/reactions/${encodeURIComponent(String(emoji))}`;
-};
-
-export const reactionsRemove = async (
-  channelId: string,
-  messageId: string,
-  emoji: string,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<ReactionsRemove200> => {
-  return apiFetch<ReactionsRemove200>(getReactionsRemoveUrl(channelId, messageId, emoji), {
-    ...options,
-    method: 'DELETE',
-  });
-};
-
-export const getReactionsRemoveMutationKey = () => ['reactionsRemove'] as const;
-
-export const getReactionsRemoveMutationOptions = <
-  TError = ErrorType<ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof reactionsRemove>>,
-    TError,
-    ReactionsRemoveMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof reactionsRemove>>,
-  TError,
-  ReactionsRemoveMutationVariables,
-  TContext
-> => {
-  const mutationKey = getReactionsRemoveMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof reactionsRemove>>,
-    ReactionsRemoveMutationVariables
-  > = (props) => {
-    const { channelId, messageId, emoji } = props ?? {};
-
-    return reactionsRemove(channelId, messageId, emoji, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type ReactionsRemoveMutationResult = NonNullable<
-  Awaited<ReturnType<typeof reactionsRemove>>
->;
-
-export type ReactionsRemoveMutationError = ErrorType<
-  ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404
->;
-export type ReactionsRemoveMutationVariables = {
-  channelId: string;
-  messageId: string;
-  emoji: string;
-};
-
-export const useReactionsRemove = <
-  TError = ErrorType<ReactionsRemove400 | ReactionsRemove403 | ReactionsRemove404>,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof reactionsRemove>>,
-      TError,
-      ReactionsRemoveMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof reactionsRemove>>,
-  TError,
-  ReactionsRemoveMutationVariables,
-  TContext
-> => {
-  return useMutation(getReactionsRemoveMutationOptions(options), queryClient);
-};
-
 export const getTaskCreateUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks`;
 };
@@ -11045,6 +10871,211 @@ export const usePinsUnpin = <
   TContext
 > => {
   return useMutation(getPinsUnpinMutationOptions(options), queryClient);
+};
+
+export const getPushDevicesRegisterUrl = () => {
+  return `/api/me/push-devices`;
+};
+
+/**
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * @summary Register this device for push notifications
+ */
+export const pushDevicesRegister = async (
+  registerPushDeviceRequest: RegisterPushDeviceRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<PushDevice> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<PushDevice>(getPushDevicesRegisterUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(registerPushDeviceRequest),
+  });
+};
+
+export const getPushDevicesRegisterMutationKey = () => ['pushDevicesRegister'] as const;
+
+export const getPushDevicesRegisterMutationOptions = <
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushDevicesRegister>>,
+    TError,
+    PushDevicesRegisterMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushDevicesRegister>>,
+  TError,
+  PushDevicesRegisterMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushDevicesRegisterMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushDevicesRegister>>,
+    PushDevicesRegisterMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return pushDevicesRegister(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushDevicesRegisterMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pushDevicesRegister>>
+>;
+export type PushDevicesRegisterMutationBody = RegisterPushDeviceRequest;
+export type PushDevicesRegisterMutationError = ErrorType<
+  PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403
+>;
+export type PushDevicesRegisterMutationVariables = { data: RegisterPushDeviceRequest };
+
+/**
+ * Send after every sign-in, on launch and whenever APNs or FCM issues a new token. Repeating it is safe: it only refreshes `lastSeenAt`. Only a native session of the same platform may register. The device belongs to the current session and is removed when the session ends (sign-out or revoke).
+ * @summary Register this device for push notifications
+ */
+export const usePushDevicesRegister = <
+  TError = ErrorType<PushDevicesRegister400 | PushDevicesRegister401 | PushDevicesRegister403>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushDevicesRegister>>,
+      TError,
+      PushDevicesRegisterMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushDevicesRegister>>,
+  TError,
+  PushDevicesRegisterMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushDevicesRegisterMutationOptions(options), queryClient);
+};
+
+export const getPushDevicesRemoveUrl = (id: string) => {
+  return `/api/me/push-devices/${encodeURIComponent(String(id))}`;
+};
+
+/**
+ * For when the user turns notifications off in the app without signing out.
+ * @summary Stop push notifications to a device
+ */
+export const pushDevicesRemove = async (
+  id: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getPushDevicesRemoveUrl(id), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getPushDevicesRemoveMutationKey = () => ['pushDevicesRemove'] as const;
+
+export const getPushDevicesRemoveMutationOptions = <
+  TError = ErrorType<PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pushDevicesRemove>>,
+    TError,
+    PushDevicesRemoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pushDevicesRemove>>,
+  TError,
+  PushDevicesRemoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPushDevicesRemoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pushDevicesRemove>>,
+    PushDevicesRemoveMutationVariables
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return pushDevicesRemove(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PushDevicesRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pushDevicesRemove>>
+>;
+
+export type PushDevicesRemoveMutationError = ErrorType<
+  PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404
+>;
+export type PushDevicesRemoveMutationVariables = { id: string };
+
+/**
+ * For when the user turns notifications off in the app without signing out.
+ * @summary Stop push notifications to a device
+ */
+export const usePushDevicesRemove = <
+  TError = ErrorType<PushDevicesRemove400 | PushDevicesRemove401 | PushDevicesRemove404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pushDevicesRemove>>,
+      TError,
+      PushDevicesRemoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof pushDevicesRemove>>,
+  TError,
+  PushDevicesRemoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getPushDevicesRemoveMutationOptions(options), queryClient);
 };
 
 export const getPushConfigUrl = () => {

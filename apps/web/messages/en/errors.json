@@ -114,6 +114,9 @@
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
       "two_factor_setup_not_started": "Start two-factor setup first."
     },
+    "push_device": {
+      "not_found": "This device is no longer registered for notifications."
+    },
     "dnd": {
       "until_in_past": "The end must be in the future.",
       "until_too_far": "Choose a time at most 7 days ahead.",
