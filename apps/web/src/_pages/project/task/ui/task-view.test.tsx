@@ -39,6 +39,8 @@ const taskBody = {
   author: { id: AUTHOR_ID, name: 'Анна' },
   version: 1,
   createdAt: '2026-11-30T14:05:00.000Z',
+  priority: 'MEDIUM',
+  dueAt: null,
 };
 
 function useTaskApi(body: object = taskBody) {

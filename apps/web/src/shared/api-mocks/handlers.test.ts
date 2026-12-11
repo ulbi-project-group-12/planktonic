@@ -1449,6 +1449,43 @@ it('stores tasks and patches them with optimistic versions', async () => {
   });
 });
 
+it('patches priority and the deadline like the api, normalizing the offset (UL-279)', async () => {
+  await postWorkspace({ name: 'Task Planning', slug: 'task-planning' });
+  await postProject('task-planning', { name: 'Web', key: 'WEB' });
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/task-planning/projects/WEB/tasks',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Plan me' }),
+    },
+  );
+  expect(TaskResponseSchema.parse(await created.json())).toMatchObject({
+    priority: 'MEDIUM',
+    dueAt: null,
+  });
+  const patch = (version: number, body: object) =>
+    fetch('http://api.example.invalid/api/workspaces/task-planning/projects/WEB/tasks/WEB-1', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ version, ...body }),
+    });
+
+  const set = await patch(1, { priority: 'HIGH', dueAt: '2026-12-20T18:00:00+03:00' });
+  expect(TaskResponseSchema.parse(await set.json())).toMatchObject({
+    priority: 'HIGH',
+    dueAt: '2026-12-20T15:00:00.000Z',
+    version: 2,
+  });
+  const sameInstant = await patch(2, { dueAt: '2026-12-20T15:00:00Z' });
+  expect(TaskResponseSchema.parse(await sameInstant.json()).version).toBe(2);
+  const cleared = await patch(2, { dueAt: null });
+  expect(TaskResponseSchema.parse(await cleared.json())).toMatchObject({
+    dueAt: null,
+    version: 3,
+  });
+});
+
 it('creates a task with the current profile name as its author', async () => {
   await postWorkspace({ name: 'Author Team', slug: 'author-team' });
   await postProject('author-team', { name: 'Web', key: 'WEB' });

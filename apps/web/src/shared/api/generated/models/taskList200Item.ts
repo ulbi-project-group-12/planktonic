@@ -6,6 +6,7 @@
  */
 import type { TaskList200ItemAuthor } from './taskList200ItemAuthor';
 import type { TaskList200ItemColumn } from './taskList200ItemColumn';
+import type { TaskList200ItemPriority } from './taskList200ItemPriority';
 import type { TaskList200ItemSourceMessage } from './taskList200ItemSourceMessage';
 import type { TaskList200ItemStatus } from './taskList200ItemStatus';
 
@@ -31,6 +32,12 @@ export type TaskList200Item = {
   version: number;
   /** @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$ */
   createdAt: string;
+  priority: TaskList200ItemPriority;
+  /**
+   * @nullable
+   * @pattern ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+   */
+  dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskList200ItemSourceMessage;
 };

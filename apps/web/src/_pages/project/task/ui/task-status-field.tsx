@@ -24,7 +24,7 @@ interface TaskStatusFieldProps {
 /**
  * The status of the task card (UL-280): a choice among the board columns of the task's own
  * project, saved through the shared field mutation of UL-277 (optimistic card, field-level merge
- * of a 409, rollback and «Повторить»). A select has no «editing started» moment, so the base of
+ * of a 409, rollback and Retry). A select has no «editing started» moment, so the base of
  * the change is the task as the card shows it when the reader picks a column.
  */
 export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusFieldProps) {

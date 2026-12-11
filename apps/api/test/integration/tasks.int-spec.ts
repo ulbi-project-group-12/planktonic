@@ -1199,3 +1199,128 @@ describe('task status (UL-280)', () => {
     expect(kinds).toEqual(['STATUS', 'TITLE']);
   });
 });
+
+describe('task priority and deadline (UL-279)', () => {
+  it('starts a new task at MEDIUM without a deadline, in the card and the list', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Fresh task');
+
+    const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
+    expect(card).toMatchObject({ priority: 'MEDIUM', dueAt: null });
+    const list = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
+    expect(list[0]).toMatchObject({ priority: 'MEDIUM', dueAt: null });
+  });
+
+  it('sets priority and a deadline, normalizing the offset to UTC, and writes changelog events', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Urgent task');
+
+    const response = await patchTask(workspace.slug, 'WEB-1', {
+      version: 1,
+      priority: 'URGENT',
+      dueAt: '2026-12-20T18:00:00+03:00',
+    });
+    expect(response.status).toBe(200);
+    expect(TaskResponseSchema.parse(await response.json())).toMatchObject({
+      priority: 'URGENT',
+      dueAt: '2026-12-20T15:00:00.000Z',
+      version: 2,
+    });
+
+    const list = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
+    expect(list[0]).toMatchObject({ priority: 'URGENT', dueAt: '2026-12-20T15:00:00.000Z' });
+
+    const events = await stand.prisma.taskEvent.findMany({ orderBy: { id: 'asc' } });
+    expect(events).toHaveLength(2);
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'PRIORITY',
+          actorType: 'USER',
+          actorId: DEFAULT_AUTHOR_ID,
+          before: { from: 'MEDIUM', fromString: 'Medium' },
+          after: { to: 'URGENT', toString: 'Urgent' },
+        }),
+        expect.objectContaining({
+          kind: 'DUE_AT',
+          actorType: 'USER',
+          actorId: DEFAULT_AUTHOR_ID,
+          before: { from: null, fromString: null },
+          after: { to: '2026-12-20T15:00:00.000Z', toString: '2026-12-20 15:00 UTC' },
+        }),
+      ]),
+    );
+  });
+
+  it('moves and then clears the deadline, recording the previous value each time', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Moving deadline');
+    await patchTask(workspace.slug, 'WEB-1', { version: 1, dueAt: '2026-12-20T15:00:00Z' });
+
+    const moved = await patchTask(workspace.slug, 'WEB-1', {
+      version: 2,
+      dueAt: '2026-12-22T09:30:00Z',
+    });
+    expect(moved.status).toBe(200);
+    const cleared = await patchTask(workspace.slug, 'WEB-1', { version: 3, dueAt: null });
+    expect(cleared.status).toBe(200);
+    expect(TaskResponseSchema.parse(await cleared.json())).toMatchObject({
+      dueAt: null,
+      version: 4,
+    });
+
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { kind: 'DUE_AT' },
+      orderBy: { id: 'asc' },
+    });
+    expect(events.map(({ before, after }) => ({ before, after }))).toEqual([
+      {
+        before: { from: null, fromString: null },
+        after: { to: '2026-12-20T15:00:00.000Z', toString: '2026-12-20 15:00 UTC' },
+      },
+      {
+        before: { from: '2026-12-20T15:00:00.000Z', fromString: '2026-12-20 15:00 UTC' },
+        after: { to: '2026-12-22T09:30:00.000Z', toString: '2026-12-22 09:30 UTC' },
+      },
+      {
+        before: { from: '2026-12-22T09:30:00.000Z', fromString: '2026-12-22 09:30 UTC' },
+        after: { to: null, toString: null },
+      },
+    ]);
+  });
+
+  it('treats the same instant in another offset, or clearing no deadline, as a no-op', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Same instant');
+    await patchTask(workspace.slug, 'WEB-1', { version: 1, dueAt: '2026-12-20T15:00:00Z' });
+
+    const sameInstant = await patchTask(workspace.slug, 'WEB-1', {
+      version: 2,
+      dueAt: '2026-12-20T18:00:00.000+03:00',
+      priority: 'MEDIUM',
+    });
+    expect(sameInstant.status).toBe(200);
+    expect(TaskResponseSchema.parse(await sameInstant.json()).version).toBe(2);
+    expect(await stand.prisma.taskEvent.count()).toBe(1);
+
+    await createTask(workspace.slug, 'No deadline');
+    const clearNothing = await patchTask(workspace.slug, 'WEB-2', { version: 1, dueAt: null });
+    expect(TaskResponseSchema.parse(await clearNothing.json()).version).toBe(1);
+    expect(await stand.prisma.taskEvent.count()).toBe(1);
+  });
+
+  it('rejects an unknown priority and a deadline without a time or offset', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Validated deadline');
+
+    for (const body of [
+      { version: 1, priority: 'CRITICAL' },
+      { version: 1, dueAt: '2026-12-20' },
+      { version: 1, dueAt: '2026-12-20T15:00:00' },
+    ]) {
+      const response = await patchTask(workspace.slug, 'WEB-1', body);
+      expect(response.status).toBe(400);
+    }
+    expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+});

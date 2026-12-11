@@ -4235,6 +4235,8 @@ export const getTaskCreateResponseMock = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.string.uuid(),
@@ -4272,6 +4274,8 @@ export const getTaskCreateResponseMock201 = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.string.uuid(),
@@ -4386,6 +4390,8 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+    dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
     sourceMessage: faker.helpers.arrayElement([
       {
         messageId: faker.string.uuid(),
@@ -4421,6 +4427,8 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+    dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
     sourceMessage: faker.helpers.arrayElement([
       {
         messageId: faker.string.uuid(),
@@ -4535,6 +4543,8 @@ export const getTaskUpdateResponseMock = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.string.uuid(),
@@ -4572,6 +4582,8 @@ export const getTaskUpdateResponseMock200 = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.string.uuid(),
@@ -4720,6 +4732,8 @@ export const getTaskUpdateResponseMock409 = (
     author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     version: faker.number.int({ min: 1, max: 9007199254740991 }),
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+    dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
     sourceMessage: faker.helpers.arrayElement([
       {
         messageId: faker.string.uuid(),
@@ -4758,6 +4772,8 @@ export const getTaskGetByKeyResponseMock = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.string.uuid(),
@@ -4795,6 +4811,8 @@ export const getTaskGetByKeyResponseMock200 = (
   author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
   version: faker.number.int({ min: 1, max: 9007199254740991 }),
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
   sourceMessage: faker.helpers.arrayElement([
     {
       messageId: faker.string.uuid(),

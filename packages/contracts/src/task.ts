@@ -28,6 +28,27 @@ export const TaskDescriptionSchema = z
     params: { code: 'validation.null_character' },
   });
 
+/** Task urgency (UL-279), from least to most urgent. New tasks start at `MEDIUM`. */
+export const TaskPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']);
+
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
+/**
+ * A task deadline (UL-279): an instant, date and time, not a calendar day. The client sends it
+ * with any UTC offset; the server stores and answers it in UTC with millisecond precision. A
+ * task is overdue when `dueAt` is in the past — an instant comparison that needs no time zone;
+ * the client only formats the instant in the reader's zone.
+ */
+export const TaskDueAtSchema = z.iso.datetime({ offset: true }).refine(
+  (value) => {
+    // Bounded in UTC: an edge offset can push year 9999 into 10000, which ISO strings and the
+    // card cannot render, and Postgres rejects year 0.
+    const year = new Date(value).getUTCFullYear();
+    return year >= 1970 && year <= 9999;
+  },
+  { error: 'Due date is out of range', params: { code: 'validation.invalid_value' } },
+);
+
 /**
  * Body of `POST /workspaces/:slug/projects/:key/tasks`. `sourceMessageId` links the task to the
  * message it was created from (UL-283): the creator must be able to read that message's channel,
@@ -42,7 +63,13 @@ export const CreateTaskRequestSchema = z.object({
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
 
 /** The fields `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` may change. */
-export const UPDATE_TASK_FIELDS = ['title', 'description', 'columnId'] as const;
+export const UPDATE_TASK_FIELDS = [
+  'title',
+  'description',
+  'columnId',
+  'priority',
+  'dueAt',
+] as const;
 
 /**
  * Body of `PATCH /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-461). `version` is the
@@ -61,6 +88,9 @@ export const UpdateTaskRequestSchema = z
      * `task.column_not_in_project`, never a silent move across projects.
      */
     columnId: z.uuid().optional(),
+    priority: TaskPrioritySchema.optional(),
+    /** `null` removes the deadline. */
+    dueAt: TaskDueAtSchema.nullable().optional(),
   })
   .refine((body) => UPDATE_TASK_FIELDS.some((field) => body[field] !== undefined), {
     error: 'At least one field must be provided',
@@ -136,6 +166,9 @@ export const TaskResponseSchema = z.object({
   author: z.object({ id: z.uuid(), name: z.string() }),
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),
+  priority: TaskPrioritySchema,
+  /** The deadline in UTC, or `null` when the task has none (UL-279). */
+  dueAt: z.iso.datetime().nullable(),
   /**
    * Resolved per requesting user, so only the single-task route fills it (`Task_getByKey`);
    * the list leaves it out rather than pay one channel access check per row.

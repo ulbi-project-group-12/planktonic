@@ -23,6 +23,16 @@ model BoardColumn {
   @@map("board_columns")
 }
 
+/// UL-279: how urgent a task is. Ordered from least to most urgent; new tasks start at MEDIUM.
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+
+  @@map("task_priority")
+}
+
 model Task {
   id          String @id @default(dbgenerated("uuidv7()")) @db.Uuid
   projectId   String @map("project_id") @db.Uuid
@@ -38,6 +48,12 @@ model Task {
   /// UL-283: the message the task was created from. Messages are soft-deleted, so the link
   /// survives deletion; the card then shows a tombstone instead of the text.
   sourceMessageId String?  @map("source_message_id") @db.Uuid
+  /// UL-279: the urgency the card and the list show.
+  priority        TaskPriority @default(MEDIUM)
+  /// UL-279: the deadline as an instant (date and time), not a calendar date. "Overdue" is
+  /// `due_at < now()` and needs no time zone; the deadline scheduler (UL-309) selects
+  /// `due_at` within the next 24 hours.
+  dueAt           DateTime?    @map("due_at") @db.Timestamptz(3)
 
   project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   author        User        @relation(fields: [authorId], references: [id], onDelete: Restrict)

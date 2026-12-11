@@ -18,6 +18,8 @@ export {
 export {
   taskDescriptionField,
   taskStatusField,
+  taskDueAtField,
+  taskPriorityField,
   taskTitleField,
   type TaskFieldConfig,
   type TaskPatchKey,
@@ -26,4 +28,7 @@ export {
 export { TaskFieldSaveStatus } from './ui/task-field-save-status';
 export type { TaskSummary } from './model/types';
 export { taskFormSchema, type TaskFormValues, type TaskValidationKey } from './model/form-schema';
+export { dueAtTimeZone, isTaskOverdue } from './model/due';
 export { TaskStatusChip } from './ui/task-status-chip';
+export { priorityTranslationKey, TaskPriorityChip } from './ui/task-priority-chip';
+export { TaskDueDate } from './ui/task-due-date';

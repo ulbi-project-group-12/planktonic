@@ -3,8 +3,11 @@ import type { BoardColumn, TaskResponse, UpdateTaskRequest } from '@app/contract
 /** A field of the task `PATCH` body: everything but the optimistic `version`. */
 export type TaskPatchKey = Exclude<keyof UpdateTaskRequest, 'version'>;
 
-/** The value one field of the `PATCH` body takes. */
-export type TaskPatchValue<K extends TaskPatchKey> = NonNullable<UpdateTaskRequest[K]>;
+/**
+ * The value one field of the `PATCH` body takes. `null` stays: it is a real value for clearable
+ * fields (`dueAt: null` removes the deadline, UL-279).
+ */
+export type TaskPatchValue<K extends TaskPatchKey> = Exclude<UpdateTaskRequest[K], undefined>;
 
 /**
  * How one editable card field maps between the task the card shows and the `PATCH` body. The
@@ -52,3 +55,20 @@ export function taskStatusField(columns: readonly BoardColumn[]): TaskFieldConfi
     },
   };
 }
+/** UL-279: task urgency. */
+export const taskPriorityField: TaskFieldConfig<'priority'> = {
+  key: 'priority',
+  read: (task) => task.priority,
+  apply: (task, priority) => ({ ...task, priority }),
+};
+
+/**
+ * UL-279: the deadline, an ISO instant or `null`. The server answers in canonical UTC, so two
+ * spellings of one instant are the same edit, not a conflict.
+ */
+export const taskDueAtField: TaskFieldConfig<'dueAt'> = {
+  key: 'dueAt',
+  read: (task) => task.dueAt,
+  apply: (task, dueAt) => ({ ...task, dueAt }),
+  equals: (a, b) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b)),
+};
