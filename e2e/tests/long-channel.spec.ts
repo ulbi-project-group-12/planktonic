@@ -194,14 +194,19 @@ test('a channel of 10 000 messages scrolls through its history without freezing'
     await release();
     if (anchor !== null && anchor.seq > 1) {
       // The row just above the anchor comes from the released page; then let the feed restore.
-      // A refetch that starts while the page is held can cancel its fetch; then ask again.
+      // A refetch that starts while the page is held can cancel its fetch; then ask again, but
+      // only once the released page had its time to render and nothing was prepended (the feed
+      // still at its top). Home after the prepend would scroll past the anchor to the new top.
       const above = feed.locator(`[data-message-seq="${String(anchor.seq - 1)}"]`);
+      let firstTry = true;
       await expect(async () => {
-        if ((await above.count()) === 0) {
+        const atTop = await feed.evaluate((list: Feed) => list.scrollTop <= 1);
+        if (!firstTry && atTop && (await above.count()) === 0) {
           await feed.press('Home');
           await release();
         }
-        await expect(above).toBeAttached({ timeout: 2_000 });
+        firstTry = false;
+        await expect(above).toBeAttached({ timeout: 5_000 });
       }).toPass({ timeout: 20_000 });
       await tab.evaluate(settleFrames);
       const now = await offsetOf(feed, anchor.seq);

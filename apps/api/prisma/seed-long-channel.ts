@@ -4,6 +4,7 @@ import { argon2id, hash } from 'argon2';
 import { ChannelRole, ChannelType, ProjectRole, WsRole } from '../src/generated/prisma/client.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { mayReadEnvFile, ROOT_ENV_FILE } from '../src/core/config/env-file.js';
+import { messagePlainText } from '../src/modules/messages/message-plain-text.js';
 import {
   LONG_CHANNEL_ID,
   MEMBER_USER_ID,
@@ -352,7 +353,7 @@ async function main(): Promise<void> {
               authorId,
               clientMsgId: clientMsgId(channel.id, i + 1),
               body,
-              bodyText: body,
+              bodyText: messagePlainText(body),
               createdAt: new Date(base + i * MINUTE_MS + Math.floor(rng() * 50) * 1000),
             });
           }

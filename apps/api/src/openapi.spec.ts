@@ -90,6 +90,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
+      'get /api/workspaces/{slug}/search/messages Search_messages',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_update',
       'patch /api/users/me Users_updateMe',
@@ -106,6 +107,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/github/complete Auth_githubComplete',
       'post /api/auth/github/link Auth_startGithubLink',
       'post /api/auth/github/link/complete Auth_completeGithubLink',
+      'post /api/auth/github/native/complete Auth_completeGithubNative',
+      'post /api/auth/github/native/start Auth_startGithubNative',
       'post /api/auth/impersonation/exchange Auth_exchangeImpersonation',
       'post /api/auth/impersonation/stop Auth_stopImpersonation',
       'post /api/auth/login Auth_login',
@@ -354,6 +357,16 @@ describe('pnpm openapi:export', () => {
 
     expect(responsesOf('/api/auth/github/complete')).toEqual(['200', '400', '401', '429', '503']);
     expect(responsesOf('/api/auth/github/link')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/github/native/start')).toEqual(['200', '400', '429', '503']);
+    expect(responsesOf('/api/auth/github/native/complete')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '502',
+      '503',
+    ]);
     expect(responsesOf('/api/auth/github/link/complete')).toEqual([
       '200',
       '400',

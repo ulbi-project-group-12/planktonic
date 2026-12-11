@@ -15,3 +15,5 @@ apps/android/.kotlin/
 apps/android/**/build/
 apps/ios/**/.build/
 apps/ios/**/.swiftpm/
+# Asset catalogs are written by Xcode in its own JSON style; prettier would fight every edit.
+apps/ios/**/*.xcassets/

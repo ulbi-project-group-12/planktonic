@@ -21,6 +21,7 @@ src/main/kotlin/app/mobile/api/apis/PinsApi.kt
 src/main/kotlin/app/mobile/api/apis/ReadStateApi.kt
 src/main/kotlin/app/mobile/api/apis/RefreshApi.kt
 src/main/kotlin/app/mobile/api/apis/RegisterApi.kt
+src/main/kotlin/app/mobile/api/apis/SearchApi.kt
 src/main/kotlin/app/mobile/api/apis/SessionsApi.kt
 src/main/kotlin/app/mobile/api/apis/TaskEventsApi.kt
 src/main/kotlin/app/mobile/api/apis/TasksApi.kt
@@ -66,6 +67,12 @@ src/main/kotlin/app/mobile/api/models/AppUpdateRequiredResponse.kt
 src/main/kotlin/app/mobile/api/models/AuthCompleteGithubLink200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthCompleteGithubLink409Response.kt
 src/main/kotlin/app/mobile/api/models/AuthCompleteGithubLinkRequest.kt
+src/main/kotlin/app/mobile/api/models/AuthCompleteGithubNative200Response.kt
+src/main/kotlin/app/mobile/api/models/AuthCompleteGithubNative400Response.kt
+src/main/kotlin/app/mobile/api/models/AuthCompleteGithubNative400ResponseAnyOf.kt
+src/main/kotlin/app/mobile/api/models/AuthCompleteGithubNative403Response.kt
+src/main/kotlin/app/mobile/api/models/AuthCompleteGithubNative502Response.kt
+src/main/kotlin/app/mobile/api/models/AuthCompleteGithubNativeRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthConfirmEmailVerification200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthExchangeImpersonation200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthExchangeImpersonationRequest.kt
@@ -102,6 +109,8 @@ src/main/kotlin/app/mobile/api/models/AuthRevokeSession400Response.kt
 src/main/kotlin/app/mobile/api/models/AuthRevokeSession400ResponseAnyOf.kt
 src/main/kotlin/app/mobile/api/models/AuthRevokeSession404Response.kt
 src/main/kotlin/app/mobile/api/models/AuthStartGithubLink200Response.kt
+src/main/kotlin/app/mobile/api/models/AuthStartGithubNative200Response.kt
+src/main/kotlin/app/mobile/api/models/AuthStartGithubNativeRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthTwoFactorDisableRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthTwoFactorLoginRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthTwoFactorSetupConfirm200Response.kt
@@ -180,6 +189,11 @@ src/main/kotlin/app/mobile/api/models/ProjectGetByKey200Response.kt
 src/main/kotlin/app/mobile/api/models/ProjectList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/RateLimitedResponse.kt
+src/main/kotlin/app/mobile/api/models/SearchMessages200Response.kt
+src/main/kotlin/app/mobile/api/models/SearchMessages200ResponseItemsInner.kt
+src/main/kotlin/app/mobile/api/models/SearchMessages200ResponseItemsInnerChannel.kt
+src/main/kotlin/app/mobile/api/models/SearchMessages200ResponseItemsInnerFragmentsInner.kt
+src/main/kotlin/app/mobile/api/models/SearchMessagesChannelIdsParameter.kt
 src/main/kotlin/app/mobile/api/models/TaskCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerAssignee.kt
