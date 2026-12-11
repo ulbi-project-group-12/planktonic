@@ -5013,15 +5013,6 @@ export const getMessagesCreateResponseMock = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5031,6 +5022,15 @@ export const getMessagesCreateResponseMock = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5059,15 +5059,6 @@ export const getMessagesCreateResponseMock201 = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5077,6 +5068,15 @@ export const getMessagesCreateResponseMock201 = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5214,15 +5214,6 @@ export const getMessagesListResponseMock = (
         })),
         undefined,
       ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
-        undefined,
-      ]),
       seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       thread: faker.helpers.arrayElement([
         {
@@ -5232,6 +5223,15 @@ export const getMessagesListResponseMock = (
             { length: faker.number.int({ min: 1, max: 3 }) },
             (_, i) => i + 1,
           ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
         },
         undefined,
       ]),
@@ -5272,15 +5272,6 @@ export const getMessagesListResponseMock200 = (
         })),
         undefined,
       ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
-        undefined,
-      ]),
       seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       thread: faker.helpers.arrayElement([
         {
@@ -5290,6 +5281,15 @@ export const getMessagesListResponseMock200 = (
             { length: faker.number.int({ min: 1, max: 3 }) },
             (_, i) => i + 1,
           ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
         },
         undefined,
       ]),
@@ -5370,15 +5370,6 @@ export const getMessagesForwardResponseMock = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5388,6 +5379,15 @@ export const getMessagesForwardResponseMock = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5416,15 +5416,6 @@ export const getMessagesForwardResponseMock201 = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5434,6 +5425,15 @@ export const getMessagesForwardResponseMock201 = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5552,15 +5552,6 @@ export const getMessagesUpdateResponseMock = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5570,6 +5561,15 @@ export const getMessagesUpdateResponseMock = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5598,15 +5598,6 @@ export const getMessagesUpdateResponseMock200 = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5616,6 +5607,15 @@ export const getMessagesUpdateResponseMock200 = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5734,15 +5734,6 @@ export const getMessagesDeleteResponseMock = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5752,6 +5743,15 @@ export const getMessagesDeleteResponseMock = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5780,15 +5780,6 @@ export const getMessagesDeleteResponseMock200 = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
   thread: faker.helpers.arrayElement([
     {
@@ -5798,6 +5789,15 @@ export const getMessagesDeleteResponseMock200 = (
         { length: faker.number.int({ min: 1, max: 3 }) },
         (_, i) => i + 1,
       ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
     undefined,
   ]),
@@ -5913,6 +5913,15 @@ export const getTaskCreateResponseMock = (
     },
     null,
   ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -5954,6 +5963,15 @@ export const getTaskCreateResponseMock201 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
   ...overrideResponse,
@@ -6076,6 +6094,15 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
       },
       null,
     ]),
+    thread: faker.helpers.arrayElement([
+      {
+        readable: faker.helpers.arrayElement([true] as const),
+        rootId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+      },
+      { readable: faker.helpers.arrayElement([false] as const) },
+      null,
+    ]),
   }));
 
 export const getTaskListResponseMock200 = (): TaskList200Item[] =>
@@ -6115,6 +6142,15 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
       },
+      null,
+    ]),
+    thread: faker.helpers.arrayElement([
+      {
+        readable: faker.helpers.arrayElement([true] as const),
+        rootId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+      },
+      { readable: faker.helpers.arrayElement([false] as const) },
       null,
     ]),
   }));
@@ -6287,6 +6323,15 @@ export const getTaskUpdateResponseMock = (
     },
     null,
   ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -6328,6 +6373,15 @@ export const getTaskUpdateResponseMock200 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
   ...overrideResponse,
@@ -6484,6 +6538,15 @@ export const getTaskUpdateResponseMock409 = (
       },
       null,
     ]),
+    thread: faker.helpers.arrayElement([
+      {
+        readable: faker.helpers.arrayElement([true] as const),
+        rootId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+      },
+      { readable: faker.helpers.arrayElement([false] as const) },
+      null,
+    ]),
   },
   ...overrideResponse,
 });
@@ -6528,6 +6591,15 @@ export const getTaskGetByKeyResponseMock = (
     },
     null,
   ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -6569,6 +6641,15 @@ export const getTaskGetByKeyResponseMock200 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
   ...overrideResponse,
@@ -7008,15 +7089,6 @@ export const getPinsListResponseMock = (
         })),
         undefined,
       ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
-        undefined,
-      ]),
       seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       thread: faker.helpers.arrayElement([
         {
@@ -7026,6 +7098,15 @@ export const getPinsListResponseMock = (
             { length: faker.number.int({ min: 1, max: 3 }) },
             (_, i) => i + 1,
           ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
         },
         undefined,
       ]),
@@ -7068,15 +7149,6 @@ export const getPinsListResponseMock200 = (
         })),
         undefined,
       ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
-        undefined,
-      ]),
       seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
       thread: faker.helpers.arrayElement([
         {
@@ -7086,6 +7158,15 @@ export const getPinsListResponseMock200 = (
             { length: faker.number.int({ min: 1, max: 3 }) },
             (_, i) => i + 1,
           ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
         },
         undefined,
       ]),
@@ -7175,15 +7256,6 @@ export const getPinsPinResponseMock = (
       })),
       undefined,
     ]),
-    forwarded: faker.helpers.arrayElement([
-      {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
-        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      },
-      undefined,
-    ]),
     seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     thread: faker.helpers.arrayElement([
       {
@@ -7193,6 +7265,15 @@ export const getPinsPinResponseMock = (
           { length: faker.number.int({ min: 1, max: 3 }) },
           (_, i) => i + 1,
         ).map(() => faker.string.uuid()),
+      },
+      undefined,
+    ]),
+    forwarded: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       },
       undefined,
     ]),
@@ -7233,15 +7314,6 @@ export const getPinsPinResponseMock200 = (
       })),
       undefined,
     ]),
-    forwarded: faker.helpers.arrayElement([
-      {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
-        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      },
-      undefined,
-    ]),
     seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     thread: faker.helpers.arrayElement([
       {
@@ -7251,6 +7323,15 @@ export const getPinsPinResponseMock200 = (
           { length: faker.number.int({ min: 1, max: 3 }) },
           (_, i) => i + 1,
         ).map(() => faker.string.uuid()),
+      },
+      undefined,
+    ]),
+    forwarded: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       },
       undefined,
     ]),
@@ -7767,15 +7848,6 @@ export const getThreadsCreateResponseMock = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   parentId: faker.string.uuid(),
   threadSeq: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
@@ -7801,15 +7873,6 @@ export const getThreadsCreateResponseMock201 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
     undefined,
   ]),
   parentId: faker.string.uuid(),
@@ -7936,15 +7999,6 @@ export const getThreadsListResponseMock = (
       })),
       undefined,
     ]),
-    forwarded: faker.helpers.arrayElement([
-      {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
-        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      },
-      undefined,
-    ]),
     seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     thread: faker.helpers.arrayElement([
       {
@@ -7954,6 +8008,15 @@ export const getThreadsListResponseMock = (
           { length: faker.number.int({ min: 1, max: 3 }) },
           (_, i) => i + 1,
         ).map(() => faker.string.uuid()),
+      },
+      undefined,
+    ]),
+    forwarded: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       },
       undefined,
     ]),
@@ -7983,15 +8046,6 @@ export const getThreadsListResponseMock = (
           title: faker.string.alpha({ length: { min: 10, max: 20 } }),
           status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
         })),
-        undefined,
-      ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
         undefined,
       ]),
       parentId: faker.string.uuid(),
@@ -8031,15 +8085,6 @@ export const getThreadsListResponseMock200 = (
       })),
       undefined,
     ]),
-    forwarded: faker.helpers.arrayElement([
-      {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
-        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      },
-      undefined,
-    ]),
     seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
     thread: faker.helpers.arrayElement([
       {
@@ -8049,6 +8094,15 @@ export const getThreadsListResponseMock200 = (
           { length: faker.number.int({ min: 1, max: 3 }) },
           (_, i) => i + 1,
         ).map(() => faker.string.uuid()),
+      },
+      undefined,
+    ]),
+    forwarded: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       },
       undefined,
     ]),
@@ -8078,15 +8132,6 @@ export const getThreadsListResponseMock200 = (
           title: faker.string.alpha({ length: { min: 10, max: 20 } }),
           status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
         })),
-        undefined,
-      ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
         undefined,
       ]),
       parentId: faker.string.uuid(),
@@ -8167,15 +8212,6 @@ export const getThreadsUpdateResponseMock = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   parentId: faker.string.uuid(),
   threadSeq: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
@@ -8201,15 +8237,6 @@ export const getThreadsUpdateResponseMock200 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
     undefined,
   ]),
   parentId: faker.string.uuid(),
@@ -8329,15 +8356,6 @@ export const getThreadsDeleteResponseMock = (
     })),
     undefined,
   ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
   parentId: faker.string.uuid(),
   threadSeq: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
@@ -8363,15 +8381,6 @@ export const getThreadsDeleteResponseMock200 = (
       title: faker.string.alpha({ length: { min: 10, max: 20 } }),
       status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
     })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
     undefined,
   ]),
   parentId: faker.string.uuid(),

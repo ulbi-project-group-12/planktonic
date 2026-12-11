@@ -8,6 +8,7 @@ import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { TaskMentionLink } from '@/entities/task/@x/message';
 import { MessageTasks } from './message-tasks';
+import { MessageThreadLine } from './message-thread-line';
 import {
   Avatar,
   Button,
@@ -26,6 +27,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   deletedByModerator?: MessageResponse['deletedByModerator'];
   /** Plaques of the tasks created from this message (UL-284); only the history carries them. */
   tasks?: MessageResponse['tasks'];
+  /** The thread under this message (UL-242), when it has replies. */
+  thread?: MessageResponse['thread'];
   /** The original's snapshot of a forwarded copy (UL-200); the row's body is then the note. */
   forwarded?: MessageResponse['forwarded'];
 };
@@ -64,6 +67,13 @@ interface MessageRowProps {
   children?: ReactNode;
   className?: string;
   tabIndex?: number;
+  /**
+   * Opens the thread under this message (UL-244). With it, a message that has replies shows its
+   * thread line. Pass a stable function: the row is memoized.
+   */
+  onOpenThread?: (messageId: string) => void;
+  /** Names for the thread line's avatars; a stable map, for the same reason. */
+  authorNames?: ReadonlyMap<string, string>;
 }
 
 function actionIsVisible(action: MessageRowAction, context: MessageActionContext): boolean {
@@ -90,6 +100,8 @@ const MessageRow = memo(function MessageRow({
   children,
   className,
   tabIndex,
+  onOpenThread,
+  authorNames,
 }: MessageRowProps) {
   const t = useTranslations('chat.feed');
   const format = useFormatter();
@@ -198,6 +210,15 @@ const MessageRow = memo(function MessageRow({
         )}
         {message.tasks !== undefined && workspaceSlug !== undefined ? (
           <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
+        ) : null}
+        {message.thread !== undefined && onOpenThread !== undefined ? (
+          <MessageThreadLine
+            thread={message.thread}
+            authorNames={authorNames}
+            onOpen={() => {
+              onOpenThread(message.id);
+            }}
+          />
         ) : null}
         {children ? <div className="mt-1 flex flex-col gap-1">{children}</div> : null}
       </div>

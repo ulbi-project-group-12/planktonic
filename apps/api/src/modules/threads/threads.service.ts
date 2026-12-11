@@ -1,8 +1,16 @@
-import { Injectable } from '@nestjs/common';
-import type { GetThreadQuery, GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  type GetThreadQuery,
+  type GetThreadResponse,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  type ThreadReplyResponse,
+} from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { MessageRow } from '../messages/messages.repository.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
 import { MessagesService, toReplyResponse } from '../messages/messages.service.js';
@@ -17,16 +25,20 @@ export interface CreateReplyResult {
 /**
  * Thread replies (UL-242). A reply lives in the root's channel, so every access decision is the
  * channel's, through `AccessService`: reading a thread is `channel.read`, replying is
- * `channel.message.send`; editing and deleting a reply follow the channel message rules. No socket
- * events yet: the live thread is UL-245.
+ * `channel.message.send`; editing and deleting a reply follow the channel message rules. Every
+ * committed change is published to the channel's readers after the commit (UL-245):
+ * `thread:reply:new` with the root's summary, `thread:reply:updated`, `thread:reply:deleted`.
  */
 @Injectable()
 export class ThreadsService {
+  private readonly logger = new Logger(ThreadsService.name);
+
   constructor(
     private readonly repository: ThreadsRepository,
     private readonly messages: MessagesRepository,
     private readonly messagesService: MessagesService,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
     private readonly limits: UserRateLimits,
   ) {}
 
@@ -70,7 +82,36 @@ export class ThreadsService {
     if (result === 'root_not_found') throw apiError(404, 'message.not_found');
     if (result === 'nested') throw apiError(409, 'thread.nested_reply');
     if (!result.created) return this.retried(result.row, channelId, rootId);
-    return { reply: toReplyResponse(result.row), created: true };
+    const reply = toReplyResponse(result.row);
+    await this.publishReply(reply);
+    return { reply, created: true };
+  }
+
+  /**
+   * `thread:reply:new` for a committed reply, with the root's summary read after the commit. A
+   * later reply may have committed in between: its count is then in this summary already, and the
+   * client keeps the summary with the greater `replyCount`, so the order of delivery does not
+   * matter. A root gone by now (it cannot be hard-deleted, but be safe) publishes nothing.
+   */
+  private async publishReply(reply: ThreadReplyResponse): Promise<void> {
+    // The reply is committed: a failed read here must not turn its POST into a 500, since the
+    // retry would be answered from the stored row and publish nothing. Delivery is at most once
+    // anyway; clients catch up on reconnect and on a threadSeq gap.
+    try {
+      const root = await this.repository.findRoot(reply.channelId, reply.parentId);
+      if (root === null) return;
+      const thread = (await this.messagesService.threadSummaries([root])).get(root.id);
+      if (thread === undefined) return;
+      await this.realtime.publishToChannel(reply.channelId, THREAD_REPLY_NEW_EVENT, {
+        reply,
+        thread,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to announce reply ${reply.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   /**
@@ -84,12 +125,6 @@ export class ThreadsService {
     return { reply: toReplyResponse(row), created: false };
   }
 
-  /**
-   * The root with its thread summary and one page of replies, oldest first, from
-   * `afterThreadSeq`. One row past the page is read to set `hasMore`. An unreadable channel is
-   * `404 channel.not_found`; a root that is not a channel message of this channel (missing, in
-   * another channel, or a reply) is `404 message.not_found`.
-   */
   /**
    * Edits one of the caller's own replies under `rootId`, atomically on `version`, with the same
    * access rules and answers as a channel message edit (`MessagesService.update`): `404` for an
@@ -127,7 +162,9 @@ export class ThreadsService {
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');
     if (result === 'conflict') throw apiError(409, 'message.version_conflict');
-    return toReplyResponse(result);
+    const reply = toReplyResponse(result);
+    await this.realtime.publishToChannel(reply.channelId, THREAD_REPLY_UPDATED_EVENT, { reply });
+    return reply;
   }
 
   /**
@@ -157,9 +194,17 @@ export class ThreadsService {
     );
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.delete_forbidden');
-    return toReplyResponse(result);
+    const reply = toReplyResponse(result);
+    await this.realtime.publishToChannel(reply.channelId, THREAD_REPLY_DELETED_EVENT, { reply });
+    return reply;
   }
 
+  /**
+   * The root with its thread summary and one page of replies, oldest first, from
+   * `afterThreadSeq`. One row past the page is read to set `hasMore`. An unreadable channel is
+   * `404 channel.not_found`; a root that is not a channel message of this channel (missing, in
+   * another channel, or a reply) is `404 message.not_found`.
+   */
   async list(channelId: string, rootId: string, userId: string, query: GetThreadQuery) {
     const user = { id: userId };
     await this.access.assertCanRead(user, channelId);

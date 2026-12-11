@@ -6,8 +6,14 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+} from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
 import { MessagesService } from '../messages/messages.service.js';
 import { ThreadsRepository } from './threads.repository.js';
@@ -72,6 +78,7 @@ const findReplies = vi.fn();
 const findRecentRepliers = vi.fn();
 const update = vi.fn();
 const remove = vi.fn();
+const publishToChannel = vi.fn();
 const enforce = vi.fn();
 
 async function setup(): Promise<ThreadsService> {
@@ -79,12 +86,13 @@ async function setup(): Promise<ThreadsService> {
     providers: [
       ThreadsService,
       MessagesService,
+      { provide: RealtimePublisher, useValue: { publishToChannel } },
+      { provide: UserRateLimits, useValue: { enforce } },
       { provide: ThreadsRepository, useValue: { createReply, findRoot, findReplies } },
       {
         provide: MessagesRepository,
         useValue: { findByKey, findRecentRepliers, update, delete: remove },
       },
-      { provide: UserRateLimits, useValue: { enforce } },
       {
         provide: AccessService,
         useValue: {
@@ -115,6 +123,7 @@ beforeEach(() => {
   findRecentRepliers.mockReset().mockResolvedValue([{ parent_id: ROOT, author_id: AUTHOR }]);
   update.mockReset();
   remove.mockReset();
+  publishToChannel.mockReset().mockResolvedValue(undefined);
 });
 
 describe('ThreadsService.reply', () => {
@@ -309,5 +318,82 @@ describe('ThreadsService.update and delete', () => {
       ForbiddenException,
     );
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('ThreadsService events (UL-245)', () => {
+  it('publishes thread:reply:new with the reply and the root summary read after the commit', async () => {
+    createReply.mockResolvedValue({ row: reply, created: true });
+    findRoot.mockResolvedValue({ ...root, replyCount: 2 });
+    const service = await setup();
+
+    const result = await service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'reply');
+
+    expect(findRoot).toHaveBeenCalledWith(CHANNEL, ROOT);
+    expect(publishToChannel).toHaveBeenCalledTimes(1);
+    expect(publishToChannel).toHaveBeenCalledWith(CHANNEL, THREAD_REPLY_NEW_EVENT, {
+      reply: result.reply,
+      thread: {
+        replyCount: 2,
+        lastReplyAt: '2026-12-10T10:01:00.000Z',
+        recentReplierIds: [AUTHOR],
+      },
+    });
+  });
+
+  it('answers a committed reply even when reading the summary fails', async () => {
+    createReply.mockResolvedValue({ row: reply, created: true });
+    findRoot.mockRejectedValue(new Error('connection reset'));
+    const service = await setup();
+
+    await expect(service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'reply')).resolves.toMatchObject({
+      created: true,
+    });
+    expect(publishToChannel).not.toHaveBeenCalled();
+  });
+
+  it('publishes nothing for a retry, a lost race or a refusal', async () => {
+    findByKey.mockResolvedValueOnce(reply);
+    const service = await setup();
+    await service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'reply');
+
+    createReply.mockResolvedValueOnce({ row: reply, created: false });
+    await service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'reply');
+
+    createReply.mockResolvedValueOnce('nested');
+    await service.reply(CHANNEL, ROOT, AUTHOR, KEY, 'reply').catch(() => undefined);
+
+    expect(publishToChannel).not.toHaveBeenCalled();
+  });
+
+  it('publishes thread:reply:updated with the edited reply', async () => {
+    update.mockResolvedValue({ ...reply, body: 'edited', version: 2 });
+    const service = await setup();
+
+    const result = await service.update(CHANNEL, ROOT, reply.id, AUTHOR, 'edited', 1);
+
+    expect(publishToChannel).toHaveBeenCalledWith(CHANNEL, THREAD_REPLY_UPDATED_EVENT, {
+      reply: result,
+    });
+  });
+
+  it('publishes thread:reply:deleted with the tombstone', async () => {
+    remove.mockResolvedValue({ ...reply, body: '', deletedAt: new Date(), deletedById: AUTHOR });
+    const service = await setup();
+
+    const result = await service.delete(CHANNEL, ROOT, reply.id, AUTHOR);
+
+    expect(publishToChannel).toHaveBeenCalledWith(CHANNEL, THREAD_REPLY_DELETED_EVENT, {
+      reply: result,
+    });
+  });
+
+  it('publishes nothing when an edit is refused', async () => {
+    update.mockResolvedValue('conflict');
+    const service = await setup();
+
+    await service.update(CHANNEL, ROOT, reply.id, AUTHOR, 'edited', 1).catch(() => undefined);
+
+    expect(publishToChannel).not.toHaveBeenCalled();
   });
 });

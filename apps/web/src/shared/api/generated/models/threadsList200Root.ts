@@ -37,8 +37,8 @@ export type ThreadsList200Root = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: ThreadsList200RootTasksItem[];
-  forwarded?: ThreadsList200RootForwarded;
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: ThreadsList200RootThread;
+  forwarded?: ThreadsList200RootForwarded;
 };

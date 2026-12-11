@@ -148,12 +148,6 @@ const messageFields = {
    * its key and title are as hidden as the project itself.
    */
   tasks: z.array(MessageTaskSchema).optional(),
-  /**
-   * For a forwarded copy, the original's snapshot (UL-200): then `body` is the forwarder's note and
-   * may be empty. Absent for an ordinary message and for a deleted copy (its tombstone keeps no
-   * text).
-   */
-  forwarded: ForwardedMessage.optional(),
 };
 
 /** Shared fields of a message as a schema, for `ThreadReplyResponse` to extend. */
@@ -172,6 +166,12 @@ export const MessageResponse = z.object({
    * history `GET` and the thread `GET` fill it.
    */
   thread: ThreadSummarySchema.optional(),
+  /**
+   * For a forwarded copy, the original's snapshot (UL-200): then `body` is the forwarder's note and
+   * may be empty. Absent for an ordinary message and for a deleted copy (its tombstone keeps no
+   * text).
+   */
+  forwarded: ForwardedMessage.optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

@@ -37,14 +37,14 @@ const pinRow: PinRow = {
     deletedAt: null,
     deletedById: null,
     version: 1,
-    parentId: null,
-    threadSeq: null,
-    replyCount: 0,
-    lastReplyAt: null,
     forwardedFromId: null,
     forwardedChannelId: null,
     forwardedBody: null,
     forwardedCreatedAt: null,
+    parentId: null,
+    threadSeq: null,
+    replyCount: 0,
+    lastReplyAt: null,
   },
 };
 

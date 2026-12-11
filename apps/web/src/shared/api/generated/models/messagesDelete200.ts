@@ -37,8 +37,8 @@ export type MessagesDelete200 = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: MessagesDelete200TasksItem[];
-  forwarded?: MessagesDelete200Forwarded;
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: MessagesDelete200Thread;
+  forwarded?: MessagesDelete200Forwarded;
 };

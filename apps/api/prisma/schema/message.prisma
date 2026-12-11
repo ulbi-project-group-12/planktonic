@@ -62,14 +62,15 @@ model Message {
   forwardedCreatedAt DateTime? @map("forwarded_created_at") @db.Timestamptz(3)
 
   /// Tasks created from this message (UL-283).
-  sourceTasks Task[]    @relation("TaskSourceMessage")
+  sourceTasks   Task[]      @relation("TaskSourceMessage")
+  threadTasks   Task[]      @relation("TaskThreadRoot")
   /// The people this message mentions (UL-234).
-  mentions    Mention[]
+  mentions      Mention[]
   /// Where this message is pinned (UL-248); the soft delete removes these rows.
-  pins        Pin[]
+  pins          Pin[]
 
   // The channel's `seq` uniqueness is the partial index messages_channel_id_seq_key
-  // `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` (raw SQL, ADR-0003 decision R-3): replies have no `seq`.
+  // `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` (raw SQL, ADR-0003 R-3): replies have no `seq`.
   // It is also the index for reading a channel in `seq` order. The CHECK messages_thread_shape
   // keeps `seq` and `parent_id`/`thread_seq` mutually exclusive (UL-242).
   // A thread in `threadSeq` order; unique, so a reply number is never issued twice.

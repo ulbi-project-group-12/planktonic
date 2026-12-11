@@ -573,9 +573,12 @@ export class MessagesRepository {
     });
   }
 
-  /** One message of the channel, tombstones included (UL-200: the forward source). */
+  /**
+   * One channel message, tombstones included (UL-200: the forward source). A thread reply is not
+   * one: the channel routes see roots only (UL-242), and its link would have no `seq` to open at.
+   */
   findInChannel(channelId: string, messageId: string): Promise<MessageRow | null> {
-    return this.prisma.message.findFirst({ where: { id: messageId, channelId } });
+    return this.prisma.message.findFirst({ where: { id: messageId, channelId, parentId: null } });
   }
 
   /** The type of a channel, or null when it no longer exists. */

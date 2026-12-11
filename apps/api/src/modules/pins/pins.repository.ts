@@ -24,8 +24,8 @@ export class PinsRepository {
   /**
    * Pins an active message of the channel, idempotently: a message that is already pinned keeps
    * its first pin (who and when), and the call returns it. `null` when the message does not exist,
-   * belongs to another channel, is deleted or is a thread reply (UL-242: pins are channel messages,
-   * which the channel's pin list shows with their `seq`). `created` says whether this call inserted the row,
+   * belongs to another channel, is deleted or is a thread reply (the channel routes see roots
+   * only, UL-242). `created` says whether this call inserted the row,
    * so only a real change is announced (UL-249).
    *
    * The message row is read `FOR SHARE`: a concurrent soft delete (an `UPDATE` of that row) either

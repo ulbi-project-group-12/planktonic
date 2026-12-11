@@ -37,8 +37,8 @@ export type PinsPin200Message = {
   deletedAt: string | null;
   deletedByModerator: boolean;
   tasks?: PinsPin200MessageTasksItem[];
-  forwarded?: PinsPin200MessageForwarded;
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: PinsPin200MessageThread;
+  forwarded?: PinsPin200MessageForwarded;
 };

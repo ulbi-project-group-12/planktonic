@@ -12,6 +12,7 @@ import {
   type MessageTask,
   THREAD_RECENT_REPLIERS_LIMIT,
   type ThreadReplyResponse,
+  type ThreadSummary,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -62,6 +63,7 @@ function toFields(row: MessageRow) {
 /**
  * A channel message on the wire. The channel routes read roots only (`seq` set, `parent_id` null),
  * and the `messages_thread_shape` CHECK keeps the two together, so a null here is a broken invariant.
+ * Without task plaques; pins (UL-248) use it too.
  */
 export function toResponse(row: MessageRow): MessageResponse {
   if (row.seq === null) {
@@ -322,8 +324,23 @@ export class MessagesService {
    */
   async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
     const messages = await this.withTasks(rows, user, toResponse);
-    const roots = rows.filter((row) => row.replyCount > 0);
-    if (roots.length === 0) return messages;
+    const summaries = await this.threadSummaries(rows);
+    if (summaries.size === 0) return messages;
+    return messages.map((message) => {
+      const thread = summaries.get(message.id);
+      return thread === undefined ? message : { ...message, thread };
+    });
+  }
+
+  /**
+   * The thread summary of every root in `rows` that has replies, by root id (UL-242): its counters
+   * and its newest distinct live repliers, read for all roots in one query. Also the summary a
+   * `thread:reply:new` event carries (UL-245).
+   */
+  async threadSummaries(rows: readonly MessageRow[]): Promise<Map<string, ThreadSummary>> {
+    const summaries = new Map<string, ThreadSummary>();
+    const roots = rows.filter((row) => row.replyCount > 0 && row.lastReplyAt !== null);
+    if (roots.length === 0) return summaries;
     const repliers = await this.repository.findRecentRepliers(
       roots.map((row) => row.id),
       THREAD_RECENT_REPLIERS_LIMIT,
@@ -334,18 +351,15 @@ export class MessagesService {
       ids.push(author_id);
       repliersByRoot.set(parent_id, ids);
     }
-    return messages.map((message, index) => {
-      const row = rows[index];
-      if (row === undefined || row.replyCount === 0 || row.lastReplyAt === null) return message;
-      return {
-        ...message,
-        thread: {
-          replyCount: row.replyCount,
-          lastReplyAt: row.lastReplyAt.toISOString(),
-          recentReplierIds: repliersByRoot.get(row.id) ?? [],
-        },
-      };
-    });
+    for (const row of roots) {
+      if (row.lastReplyAt === null) continue;
+      summaries.set(row.id, {
+        replyCount: row.replyCount,
+        lastReplyAt: row.lastReplyAt.toISOString(),
+        recentReplierIds: repliersByRoot.get(row.id) ?? [],
+      });
+    }
+    return summaries;
   }
 
   /**
