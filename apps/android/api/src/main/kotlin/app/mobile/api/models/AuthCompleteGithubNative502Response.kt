@@ -37,49 +37,36 @@ import kotlinx.serialization.encoding.Encoder
  * @param error
  * @param message
  * @param statusCode
- * @param twoFactorTicket
+ * @param params Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`.
  */
 @Serializable
 
-data class AuthVerifyEmailLink401Response (
+data class AuthCompleteGithubNative502Response (
 
     @SerialName(value = "code")
-    val code: AuthVerifyEmailLink401Response.Code,
+    val code: AuthCompleteGithubNative502Response.Code,
 
     @SerialName(value = "error")
-    val error: AuthVerifyEmailLink401Response.Error,
+    val error: kotlin.String,
 
     @SerialName(value = "message")
-    val message: AuthVerifyEmailLink401Response.Message,
+    val message: kotlin.String,
 
     @SerialName(value = "statusCode")
     val statusCode: kotlin.Int,
 
-    @SerialName(value = "twoFactorTicket")
-    val twoFactorTicket: kotlin.String
+    /* Values for the placeholders of the translated text, e.g. `{ \"minimum\": 8 }`. */
+    @Contextual @SerialName(value = "params")
+    val params: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonPrimitive>? = null
 
 ) {
 
     /**
-     * Values: AUTH_PERIOD_TWO_FACTOR_REQUIRED
+     * Values: AUTH_PERIOD_GITHUB_UPSTREAM
      */
     @Serializable
     enum class Code(val value: kotlin.String) {
-        @SerialName(value = "auth.two_factor_required") AUTH_PERIOD_TWO_FACTOR_REQUIRED("auth.two_factor_required");
-    }
-    /**
-     * Values: UNAUTHORIZED
-     */
-    @Serializable
-    enum class Error(val value: kotlin.String) {
-        @SerialName(value = "Unauthorized") UNAUTHORIZED("Unauthorized");
-    }
-    /**
-     * Values: TWO_FACTOR_AUTHENTICATION_REQUIRED
-     */
-    @Serializable
-    enum class Message(val value: kotlin.String) {
-        @SerialName(value = "Two-factor authentication required") TWO_FACTOR_AUTHENTICATION_REQUIRED("Two-factor authentication required");
+        @SerialName(value = "auth.github_upstream") AUTH_PERIOD_GITHUB_UPSTREAM("auth.github_upstream");
     }
 
 }
