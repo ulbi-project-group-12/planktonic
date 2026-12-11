@@ -1678,6 +1678,50 @@ it('provides a 5xx override for task update failure paths', async () => {
   });
 });
 
+it('pins a message once, lists it, unpins it, and drops the pin of a deleted message (UL-248)', async () => {
+  await postWorkspace({ name: 'Pins Team', slug: 'pins-team' });
+  await postProject('pins-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/pins-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'pins' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const send = async (body: string) => {
+    const created = await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientMsgId: uuidv7(), body }),
+    });
+    return (await created.json()) as { id: string };
+  };
+  const pinsUrl = `http://api.example.invalid/api/channels/${channel.id}/pins`;
+  const pinnedIds = async () => {
+    const response = await fetch(pinsUrl);
+    const { pins } = (await response.json()) as { pins: { messageId: string }[] };
+    return pins.map((pin) => pin.messageId);
+  };
+  const first = await send('first');
+  const second = await send('second');
+
+  expect((await fetch(`${pinsUrl}/${first.id}`, { method: 'PUT' })).status).toBe(200);
+  expect((await fetch(`${pinsUrl}/${second.id}`, { method: 'PUT' })).status).toBe(200);
+  expect((await fetch(`${pinsUrl}/${second.id}`, { method: 'PUT' })).status).toBe(200);
+  expect(await pinnedIds()).toEqual([second.id, first.id]);
+
+  expect((await fetch(`${pinsUrl}/${first.id}`, { method: 'DELETE' })).status).toBe(204);
+  expect(await pinnedIds()).toEqual([second.id]);
+
+  await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages/${second.id}`, {
+    method: 'DELETE',
+  });
+  expect(await pinnedIds()).toEqual([]);
+  expect((await fetch(`${pinsUrl}/${second.id}`, { method: 'PUT' })).status).toBe(404);
+});
+
 // Status mocks (UL-280): the project columns and a status change by column id, guarded like the
 // api against a column of another project.
 it('lists the project columns and moves a task between them', async () => {

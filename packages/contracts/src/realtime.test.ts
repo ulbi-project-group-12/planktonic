@@ -213,6 +213,8 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         DIRECT_MESSAGES_CHANGED_EVENT,
         CHANNEL_CHANGED_EVENT,
         CHANNEL_UPDATED_EVENT,
+        'pin:added',
+        'pin:removed',
         READ_UPDATED_EVENT,
         'mention:new',
         'task:created',
