@@ -93,9 +93,8 @@ describe('/api/users/me/work-hours', () => {
     const response = await call('PUT', { workHours });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({
-      issues: expect.arrayContaining([expect.objectContaining({ path, code })]),
-    });
+    const body = (await response.json()) as { issues: { path: string; code: string }[] };
+    expect(body.issues.map((issue) => `${issue.path} ${issue.code}`)).toContain(`${path} ${code}`);
     expect(set).not.toHaveBeenCalled();
   });
 

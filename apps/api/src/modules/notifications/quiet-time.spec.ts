@@ -27,6 +27,7 @@ describe('planDelivery', () => {
     expect(planDelivery({ dndUntil: until }, before)).toEqual({
       inApp: true,
       external: 'deferred',
+      sendAt: until,
     });
   });
 
