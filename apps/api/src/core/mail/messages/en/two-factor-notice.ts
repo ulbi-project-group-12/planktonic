@@ -22,7 +22,8 @@ export const twoFactorNoticeEn = (product: string): TwoFactorNoticeCopy => ({
   device: (device) => `Device: ${device}`,
   notYou:
     'If it was not you, someone else may have access to your account. ' +
-    'Open the security settings, end the sessions you do not recognise and change your password.',
+    'Check two-factor authentication in the security settings, and end the sessions you do not ' +
+    'recognise under Settings → Devices.',
   button: 'Open security settings',
   manual: 'If the button does not work, copy this address into your browser:',
 });

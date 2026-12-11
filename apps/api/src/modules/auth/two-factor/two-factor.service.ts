@@ -263,7 +263,9 @@ export class TwoFactorService {
     sessionId: string,
     acceptLanguage: string | undefined,
   ): void {
-    void this.sendNotice(event, userId, sessionId, acceptLanguage).catch(() => {
+    // The time of the change, taken before the reads below so the letter does not show their delay.
+    const when = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    void this.sendNotice(event, userId, sessionId, acceptLanguage, when).catch(() => {
       this.logger.warn(`Two-factor notice (${event}) of user=${userId} could not be sent`);
     });
   }
@@ -273,6 +275,7 @@ export class TwoFactorService {
     userId: string,
     sessionId: string,
     acceptLanguage: string | undefined,
+    when: string,
   ): Promise<void> {
     // Without a real transport there is nowhere to notify through; the change stands regardless.
     if (!this.mail.enabled) return;
@@ -285,7 +288,6 @@ export class TwoFactorService {
     const origin = appPublicUrl({
       APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
     });
-    const when = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
     // users_locale_check constrains the column, so the string the verifier read is a Locale.
     const rendered = twoFactorNoticeLetter(
       letterLocale(row.locale as Locale | null, acceptLanguage),
