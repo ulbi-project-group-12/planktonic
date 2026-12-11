@@ -10,6 +10,7 @@ src/main/kotlin/app/mobile/api/apis/LogoutApi.kt
 src/main/kotlin/app/mobile/api/apis/MeApi.kt
 src/main/kotlin/app/mobile/api/apis/MessagesApi.kt
 src/main/kotlin/app/mobile/api/apis/MobileConfigApi.kt
+src/main/kotlin/app/mobile/api/apis/ReactionsApi.kt
 src/main/kotlin/app/mobile/api/apis/RefreshApi.kt
 src/main/kotlin/app/mobile/api/apis/RegisterApi.kt
 src/main/kotlin/app/mobile/api/apis/SessionsApi.kt
@@ -126,6 +127,7 @@ src/main/kotlin/app/mobile/api/models/InviteList200ResponseInnerCreatedBy.kt
 src/main/kotlin/app/mobile/api/models/MessagesCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200Response.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInner.kt
+src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInnerReactionsInner.kt
 src/main/kotlin/app/mobile/api/models/MessagesList200ResponseMessagesInnerTasksInner.kt
 src/main/kotlin/app/mobile/api/models/MessagesUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/MobileConfigResponse.kt
@@ -137,6 +139,7 @@ src/main/kotlin/app/mobile/api/models/ProjectCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ProjectGetByKey200Response.kt
 src/main/kotlin/app/mobile/api/models/ProjectList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/ReactionsAdd200Response.kt
 src/main/kotlin/app/mobile/api/models/TaskCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerSourceMessage.kt

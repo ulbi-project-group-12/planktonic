@@ -43,6 +43,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
+      'delete /api/channels/{channelId}/messages/{messageId}/reactions/{emoji} Reactions_remove',
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
@@ -107,6 +108,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
+      'put /api/channels/{channelId}/messages/{messageId}/reactions/{emoji} Reactions_add',
     ]);
   });
 
