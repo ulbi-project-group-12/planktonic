@@ -125,9 +125,15 @@ function write(operation: (store: IDBObjectStore) => void): Promise<void> {
         }
         try {
           const tx = db.transaction(STORE, 'readwrite');
-          tx.oncomplete = () => { resolve(); };
-          tx.onerror = () => { resolve(); };
-          tx.onabort = () => { resolve(); };
+          tx.oncomplete = () => {
+            resolve();
+          };
+          tx.onerror = () => {
+            resolve();
+          };
+          tx.onabort = () => {
+            resolve();
+          };
           operation(tx.objectStore(STORE));
         } catch {
           resolve();
@@ -181,7 +187,9 @@ export function readStoredSends(): Promise<StoredSend[]> {
           request.onsuccess = () => {
             resolve((request.result as unknown[]).filter(isStoredSend));
           };
-          request.onerror = () => { resolve([]); };
+          request.onerror = () => {
+            resolve([]);
+          };
         } catch {
           resolve([]);
         }

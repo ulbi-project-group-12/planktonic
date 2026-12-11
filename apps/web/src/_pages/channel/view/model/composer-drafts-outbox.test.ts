@@ -1,4 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
+import { PRODUCT_SLUG } from '@app/config/product';
 import type { MessageResponse } from '@app/contracts';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OutgoingMessage } from './outgoing-messages';
@@ -60,7 +61,10 @@ function stubLiveTabs(tabIds: readonly string[]): void {
       request: () => new Promise(() => undefined),
       query: () =>
         Promise.resolve({
-          held: tabIds.map((id) => ({ name: `planktonic_outbox_tab_${id}`, mode: 'exclusive' })),
+          held: tabIds.map((id) => ({
+            name: `${PRODUCT_SLUG}_outbox_tab_${id}`,
+            mode: 'exclusive',
+          })),
           pending: [],
         }),
     },
