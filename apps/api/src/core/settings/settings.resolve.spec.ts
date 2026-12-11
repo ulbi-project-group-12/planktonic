@@ -38,9 +38,9 @@ describe('resolveSetting (ADR-0007 §5: env → database → default)', () => {
       REDIS_URL: 'redis://localhost:6379',
       TWO_FACTOR_ENCRYPTION_KEY: key,
     });
-    expect(
-      resolveSetting('security.two_factor_encryption_key', legacy, {}, undefined).value,
-    ).toBe(key);
+    expect(resolveSetting('security.two_factor_encryption_key', legacy, {}, undefined).value).toBe(
+      key,
+    );
     expect(resolveSetting('security.two_factor_encryption_key', env, {}, undefined).value).toBe(
       null,
     );
