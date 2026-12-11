@@ -1,0 +1,135 @@
+// UL-417: per-user limits live in Redis, so the two api replicas count against the same buckets.
+// A counter in each process's memory would let a user send 5 per window through each replica,
+// twice the limit: "3 through instance 1, 3 through instance 2" catches exactly that.
+// Run with `pnpm test:integration`.
+import { randomUUIDv7 } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { describe, expect, it } from 'vitest';
+import { MessageResponse, RateLimitedAck, RateLimitedResponse } from '@app/contracts';
+import { bucketKey } from '../../src/core/rate-limit/rate-limit.store.js';
+import { RATE_LIMIT_POLICIES } from '../../src/core/rate-limit/rate-limit.policies.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { withTimeout } from './support/events.js';
+import { createChannel, postMessage } from './support/http.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const { apps } = stand;
+
+const [BURST] = RATE_LIMIT_POLICIES['message.send'];
+
+describe('message send limit across two instances', () => {
+  it('refuses the sixth message in 5 s: 3 through instance 1, 3 through instance 2', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const started = Date.now();
+    const statuses: number[] = [];
+    for (const app of [apps[0]!, apps[0]!, apps[0]!, apps[1]!, apps[1]!]) {
+      statuses.push((await postMessage(app, channelId, `burst ${String(statuses.length)}`)).status);
+    }
+    expect(statuses).toEqual([201, 201, 201, 201, 201]);
+
+    const sixth = await postMessage(apps[1]!, channelId, 'one too many');
+    // A fixed window opens at the first hit: past 5 s a 201 here would be a slow CI, not a bug.
+    expect(Date.now() - started, 'the six sends took longer than the window').toBeLessThan(
+      BURST.windowMs,
+    );
+
+    expect(sixth.status).toBe(429);
+    const body = RateLimitedResponse.parse(await sixth.json());
+    expect(body.code).toBe('request.rate_limited');
+    expect(body.retryAfterMs).toBeLessThanOrEqual(BURST.windowMs);
+    expect(sixth.headers.get('retry-after')).toBe(String(Math.ceil(body.retryAfterMs / 1000)));
+    expect(await stand.prisma.message.count({ where: { channelId } })).toBe(5);
+  });
+
+  it('counts per user: another user still sends while the first is limited', async () => {
+    const channelId = await createChannel(stand.prisma);
+    for (let i = 0; i < BURST.limit; i += 1) {
+      expect((await postMessage(apps[i % 2]!, channelId, `a ${String(i)}`)).status).toBe(201);
+    }
+    expect((await postMessage(apps[0]!, channelId, 'a refused')).status).toBe(429);
+
+    const other = randomUUIDv7();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.user.create({
+      data: {
+        id: other,
+        name: 'it-rate-other',
+        email: 'it-rate-other@users.invalid',
+        passwordHash: '!',
+        emailVerifiedAt: new Date(),
+      },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { userId: other, workspaceId: channel.workspaceId, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { userId: other, projectId: channel.projectId!, role: 'MEMBER' },
+    });
+    const response = await postMessage(apps[1]!, channelId, 'b', randomUUIDv7(), other);
+    expect(response.status).toBe(201);
+  });
+
+  it('a retry with the same clientMsgId after RATE_LIMITED creates the message once', async () => {
+    const channelId = await createChannel(stand.prisma);
+    for (let i = 0; i < BURST.limit; i += 1) {
+      expect((await postMessage(apps[0]!, channelId, `fill ${String(i)}`)).status).toBe(201);
+    }
+    const key = randomUUIDv7();
+    const refused = await postMessage(apps[1]!, channelId, 'later', key);
+    expect(refused.status).toBe(429);
+    expect(await stand.prisma.message.count({ where: { clientMsgId: key } })).toBe(0);
+
+    await sleep(RateLimitedResponse.parse(await refused.json()).retryAfterMs + 50);
+    const first = await postMessage(apps[0]!, channelId, 'later', key);
+    const again = await postMessage(apps[1]!, channelId, 'later', key);
+
+    expect([first.status, again.status]).toEqual([201, 201]);
+    const stored = MessageResponse.parse(await first.json());
+    expect(MessageResponse.parse(await again.json())).toEqual(stored);
+    expect(await stand.prisma.message.count({ where: { clientMsgId: key } })).toBe(1);
+  }, 20_000);
+});
+
+describe('retries under the limit', () => {
+  it('answers a retry of a stored message while the user is over the limit', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const first = await postMessage(apps[0]!, channelId, 'stored', key);
+    expect(first.status).toBe(201);
+    for (let i = 1; i < BURST.limit; i += 1) {
+      expect((await postMessage(apps[i % 2]!, channelId, `more ${String(i)}`)).status).toBe(201);
+    }
+    expect((await postMessage(apps[0]!, channelId, 'new and refused')).status).toBe(429);
+
+    // The answer to the first send was "lost": its retry still gets the stored message.
+    const retry = await postMessage(apps[1]!, channelId, 'stored', key);
+
+    expect(retry.status).toBe(201);
+    expect(MessageResponse.parse(await retry.json())).toEqual(
+      MessageResponse.parse(await first.json()),
+    );
+  });
+});
+
+describe('socket event limit across two instances', () => {
+  // `typing` has no handler yet (UL-240), so an allowed event gets no answer. A refused one is
+  // dropped before any handler; the ack that the test attaches only makes the refusal visible.
+  it('refuses a second typing in 2 s on the other instance with the REST body in the ack', async () => {
+    const one = await stand.connect(apps[0]!, 'A');
+    const two = await stand.connect(apps[1]!, 'B');
+
+    one.emit('typing', { channelId: randomUUIDv7() });
+    const key = bucketKey({ scope: 'user:typing:2000', subject: DEFAULT_AUTHOR_ID });
+    await expect.poll(() => stand.redis.get(key)).toBe('1');
+
+    const ack: unknown = await withTimeout(
+      two.emitWithAck('typing', { channelId: randomUUIDv7() }),
+      'the ack of the refused typing',
+    );
+
+    const { error } = RateLimitedAck.parse(ack);
+    expect(error.statusCode).toBe(429);
+    expect(error.retryAfterMs).toBeLessThanOrEqual(2_000);
+  });
+});
