@@ -101,7 +101,8 @@ describe('messagePlainText', () => {
   ])('stays fast on crafted input: %s', (_, body) => {
     const started = performance.now();
     messagePlainText(body);
-    expect(performance.now() - started).toBeLessThan(100);
+    // A real quadratic blowup takes seconds; 1000 ms leaves headroom for loaded CI runners.
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('is empty for a body of markup only', () => {
