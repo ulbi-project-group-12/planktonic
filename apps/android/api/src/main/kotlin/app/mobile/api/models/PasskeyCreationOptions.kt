@@ -76,7 +76,7 @@ data class PasskeyCreationOptions (
     val excludeCredentials: kotlin.collections.List<PasskeyCreationOptionsExcludeCredentialsInner>? = null,
 
     @Contextual @SerialName(value = "extensions")
-    val extensions: kotlin.collections.Map<kotlin.String, kotlin.Any>? = null,
+    val extensions: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonElement>? = null,
 
     @SerialName(value = "hints")
     val hints: kotlin.collections.List<kotlin.String>? = null,

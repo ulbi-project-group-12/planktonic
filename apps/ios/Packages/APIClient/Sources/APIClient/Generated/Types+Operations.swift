@@ -20588,12 +20588,12 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/auth/login/passkey/POST/requestBody/json/credential/clientExtensionResults`.
                         public struct ClientExtensionResultsPayload: Codable, Hashable, Sendable {
                             /// A container of undocumented properties.
-                            public var additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer]
+                            public var additionalProperties: [String: Components.Schemas.JsonValue]
                             /// Creates a new `ClientExtensionResultsPayload`.
                             ///
                             /// - Parameters:
                             ///   - additionalProperties: A container of undocumented properties.
-                            public init(additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer] = .init()) {
+                            public init(additionalProperties: [String: Components.Schemas.JsonValue] = .init()) {
                                 self.additionalProperties = additionalProperties
                             }
                             public init(from decoder: any Swift.Decoder) throws {
@@ -23573,12 +23573,12 @@ public enum Operations {
                         /// - Remark: Generated from `#/paths/api/auth/passkeys/POST/requestBody/json/credential/clientExtensionResults`.
                         public struct ClientExtensionResultsPayload: Codable, Hashable, Sendable {
                             /// A container of undocumented properties.
-                            public var additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer]
+                            public var additionalProperties: [String: Components.Schemas.JsonValue]
                             /// Creates a new `ClientExtensionResultsPayload`.
                             ///
                             /// - Parameters:
                             ///   - additionalProperties: A container of undocumented properties.
-                            public init(additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer] = .init()) {
+                            public init(additionalProperties: [String: Components.Schemas.JsonValue] = .init()) {
                                 self.additionalProperties = additionalProperties
                             }
                             public init(from decoder: any Swift.Decoder) throws {

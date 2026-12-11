@@ -63,7 +63,7 @@ data class AuthPasskeyRegisterRequestCredential (
     val authenticatorAttachment: AuthPasskeyRegisterRequestCredential.AuthenticatorAttachment? = null,
 
     @Contextual @SerialName(value = "clientExtensionResults")
-    val clientExtensionResults: kotlin.collections.Map<kotlin.String, kotlin.Any>? = null
+    val clientExtensionResults: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonElement>? = null
 
 ) {
 

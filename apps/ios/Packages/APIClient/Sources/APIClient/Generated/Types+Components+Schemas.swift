@@ -386,6 +386,10 @@ extension Components {
         @frozen public enum FileDownloadDisposition: String, Codable, Hashable, Sendable, CaseIterable {
             case attachment = "attachment"
         }
+        /// Any JSON value.
+        ///
+        /// - Remark: Generated from `#/components/schemas/JsonValue`.
+        public typealias JsonValue = OpenAPIRuntime.OpenAPIValueContainer
         /// - Remark: Generated from `#/components/schemas/MobileConfigResponse`.
         public struct MobileConfigResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/MobileConfigResponse/android`.
@@ -696,12 +700,12 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/PasskeyCreationOptions/extensions`.
             public struct ExtensionsPayload: Codable, Hashable, Sendable {
                 /// A container of undocumented properties.
-                public var additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer]
+                public var additionalProperties: [String: Components.Schemas.JsonValue]
                 /// Creates a new `ExtensionsPayload`.
                 ///
                 /// - Parameters:
                 ///   - additionalProperties: A container of undocumented properties.
-                public init(additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer] = .init()) {
+                public init(additionalProperties: [String: Components.Schemas.JsonValue] = .init()) {
                     self.additionalProperties = additionalProperties
                 }
                 public init(from decoder: any Swift.Decoder) throws {
@@ -1026,12 +1030,12 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/PasskeyRequestOptions/extensions`.
             public struct ExtensionsPayload: Codable, Hashable, Sendable {
                 /// A container of undocumented properties.
-                public var additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer]
+                public var additionalProperties: [String: Components.Schemas.JsonValue]
                 /// Creates a new `ExtensionsPayload`.
                 ///
                 /// - Parameters:
                 ///   - additionalProperties: A container of undocumented properties.
-                public init(additionalProperties: [String: OpenAPIRuntime.OpenAPIValueContainer] = .init()) {
+                public init(additionalProperties: [String: Components.Schemas.JsonValue] = .init()) {
                     self.additionalProperties = additionalProperties
                 }
                 public init(from decoder: any Swift.Decoder) throws {
