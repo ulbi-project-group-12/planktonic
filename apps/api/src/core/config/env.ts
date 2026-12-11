@@ -1,7 +1,7 @@
 // Environment schema for the api (D-13): validated by zod through @nestjs/config's `validate`
 // hook, never nestjs-zod. Errors name the variable and the rule, never the received value,
 // so a misplaced secret cannot reach the logs.
-import { APP_VERSION_PATTERN } from '@app/contracts';
+import { APP_VERSION_PATTERN, FILE_DOWNLOAD_URL_TTL_SECONDS } from '@app/contracts';
 import { z } from 'zod';
 import { isUsableDsn } from '../errors/error-reporting.js';
 import { parseTrustedProxies } from '../http/trusted-proxies.js';
@@ -59,6 +59,23 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   const key = Buffer.from(trimmed, 'base64');
   return key.length === 32 ? key : null;
 }
+
+/**
+ * An S3 endpoint (UL-260): an http(s) origin, optionally with a path prefix, never a query or a
+ * fragment, which the SDK would carry into every request and every signed link.
+ */
+const s3Endpoint = () =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => !value.includes('?') && !value.includes('#'), {
+        message: 'must be an http(s) URL without a query or fragment',
+      }),
+  );
+
+/** S3 bucket naming rules: 3–63 lowercase letters, digits, dots and hyphens, alphanumeric ends. */
+const S3_BUCKET_PATTERN = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 
 export const envSchema = z.object({
   NODE_ENV: z.preprocess(
@@ -277,6 +294,28 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Object storage (UL-260, apps/api/README.md "Files"). Required, all of them: files, previews and
+  // downloads cannot work without the store, so a missing variable stops the api at startup
+  // instead of failing the first upload. Two addresses: S3_ENDPOINT is what the api and the
+  // worker call (inside the Docker network on a server), S3_PUBLIC_ENDPOINT is what the browser
+  // calls, and every presigned link is signed for it, because the signature covers the host.
+  S3_ENDPOINT: s3Endpoint(),
+  S3_PUBLIC_ENDPOINT: s3Endpoint(),
+  S3_REGION: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_BUCKET: z.preprocess(
+    emptyAsUnset,
+    z.string().trim().regex(S3_BUCKET_PATTERN, { message: 'must be a valid S3 bucket name' }),
+  ),
+  S3_ACCESS_KEY_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  S3_SECRET_ACCESS_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1)),
+  // Path-style addressing (bucket in the path). SeaweedFS needs true; AWS itself prefers false.
+  S3_FORCE_PATH_STYLE: z.preprocess(
+    emptyAsUnset,
+    z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+  ),
   // Platform admin, env only by decision (ADR-0007 §5): what a hijacked admin account must not be
   // able to loosen from the admin. Read-only in GET /admin/settings.
   // Whether the admin may start a support session as a user (UL-550); off unless set to true.
@@ -286,6 +325,13 @@ export const envSchema = z.object({
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
+  ),
+  // Lifetime of a file download link in seconds (UL-264, UL-273). A presigned GET cannot be
+  // revoked, so it lives only as long as a click needs. The e2e stand shortens it to check that an
+  // expired link serves nothing without waiting two minutes.
+  FILE_DOWNLOAD_URL_TTL_SECONDS: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(300).default(FILE_DOWNLOAD_URL_TTL_SECONDS),
   ),
   // Comma-separated IPs or CIDRs that may reach /admin; empty means no restriction.
   ADMIN_IP_ALLOWLIST: z.preprocess(emptyAsUnset, z.string().trim().max(2000).optional()),

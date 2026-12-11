@@ -199,14 +199,14 @@ for stack in edge staging prod; do git clone https://github.com/<owner>/<repo>.g
 
 **Edge** (`/opt/app/edge/.env`, mode 600):
 
-| Variable          | Value                                            |
-| ----------------- | ------------------------------------------------ |
-| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                |
-| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge     |
-| `STAGING_HOSTS`   | `staging.<domain>,<domain>` (comma-separated)    |
-| `PROD_HOSTS`      | `app.<domain>`                                   |
-| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80` |
-| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty |
+| Variable          | Value                                                                |
+| ----------------- | -------------------------------------------------------------------- |
+| `CLOUDFLARE_IPS`  | the line from `.env.prod.example`                                    |
+| `EDGE_STACKS`     | `staging,prod` — every stack behind the edge                         |
+| `STAGING_HOSTS`   | `staging.<domain>,<domain>,files-staging.<domain>` (comma-separated) |
+| `PROD_HOSTS`      | `app.<domain>,files.<domain>`                                        |
+| `<NAME>_UPSTREAM` | optional; default `http://app-<name>-traefik:80`                     |
+| `ACME_CA_SERVER`  | Let's Encrypt staging first (step 8), then empty                     |
 
 GlitchTip (`errors`) and Grafana (`grafana`) are added to the edge later, only after their
 admin accounts exist: see "Error tracking (GlitchTip)" and "Dashboards (Grafana)".
@@ -238,6 +238,9 @@ stack gets its own. The rest:
 | `APPLE_TEAM_ID`         | the Apple Team ID (UL-494, app links)                        | the same                        |
 | `ANDROID_CERT_SHA256`   | upload + Play App Signing + debug keys, comma-separated      | upload + Play App Signing keys  |
 | `MOBILE_LINKS_DEV_APPS` | `true` (also lists the `.staging` and `.dev` builds)         | empty                           |
+| `S3_HOST`               | `files-staging.<domain>` (UL-274)                            | `files.<domain>`                |
+| `S3_PUBLIC_ENDPOINT`    | `https://files-staging.<domain>`                             | `https://files.<domain>`        |
+| `S3_ALLOWED_ORIGINS`    | `https://staging.<domain>`                                   | `https://app.<domain>`          |
 | `CLOUDFLARE_IPS`        | the same line as in the edge `.env` (UL-476)                 | the same                        |
 
 The `.well-known` app-link files (UL-494) are served on `LANDING_HOST` by whichever stack owns it:
@@ -339,7 +342,9 @@ git fetch --tags origin && git checkout --detach <commit> && scripts/deploy.sh <
 1. writes the tag into `.env` (`APP_VERSION`) and pulls the web and api images. The workflow's
    own `GITHUB_TOKEN` comes in on stdin for that one pull; no registry credential stays on the
    server;
-2. makes sure Postgres, Redis, S3 and the stack's Traefik run;
+2. makes sure Postgres, Redis, S3 and the stack's Traefik run, and runs `s3-init`: the bucket,
+   and the 1-day TTL on its `uploads/` prefix, where presigned uploads land before `complete`
+   copies them (`docs/prod-compose.md`, "Upload objects expire");
 3. runs `migrate` (`prisma migrate deploy`) from the new api image, **once, before any replica
    changes**. Two replicas migrating at start-up would race; a failed migration stops the
    deploy here and the old replicas keep serving;

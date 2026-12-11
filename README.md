@@ -336,24 +336,25 @@ To try GitHub sign-in locally, create a personal OAuth app whose callback is
 
 ### Database, Redis and S3
 
-| Variable               | Purpose                                                      | Local example value                                     | Read by                                    |
-| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------ |
-| `POSTGRES_DB`          | Database created on the first start                          | `app`                                                   | compose `postgres`                         |
-| `POSTGRES_USER`        | Database owner role created on the first start               | `app`                                                   | compose `postgres`                         |
-| `POSTGRES_PASSWORD`    | Dev-only password for `POSTGRES_USER`                        | `app_dev_password`                                      | compose `postgres`                         |
-| `POSTGRES_PORT`        | Host port for Postgres                                       | `55432`                                                 | compose `postgres`                         |
-| `DATABASE_URL`         | Connection string; must match the four values above          | `postgresql://app:app_dev_password@127.0.0.1:55432/app` | `@app/api`, Prisma CLI, the seed scripts   |
-| `REDIS_PORT`           | Host port for Redis                                          | `56379`                                                 | compose `redis`                            |
-| `REDIS_URL`            | Redis connection; must match `REDIS_PORT`                    | `redis://127.0.0.1:56379`                               | `@app/api` (realtime, queues), the worker  |
-| `REALTIME_DEBUG`       | Diagnostic room and `POST /api/debug/realtime/ping`          | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
-| `QUEUE_DEBUG`          | `POST /api/debug/queue/ping` enqueues a job the worker logs  | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true` |
-| `S3_PORT`              | Host port for the S3 gateway                                 | `58333`                                                 | compose `seaweedfs`                        |
-| `S3_ENDPOINT`          | S3 endpoint; must match `S3_PORT`                            | `http://127.0.0.1:58333`                                | no reader yet (files)                      |
-| `S3_REGION`            | S3 region (SeaweedFS accepts any)                            | `us-east-1`                                             | no reader yet (files)                      |
-| `S3_BUCKET`            | Dev bucket                                                   | `app-dev`                                               | compose `s3-init`                          |
-| `S3_ACCESS_KEY_ID`     | Dev-only S3 access key (the gateway's admin identity)        | `dev-access-key`                                        | compose `seaweedfs`                        |
-| `S3_SECRET_ACCESS_KEY` | Dev-only S3 secret key paired with `S3_ACCESS_KEY_ID`        | `dev-secret-key`                                        | compose `seaweedfs`                        |
-| `S3_FORCE_PATH_STYLE`  | Path-style S3 URLs (bucket in the path), needed by SeaweedFS | `true`                                                  | no reader yet (files)                      |
+| Variable               | Purpose                                                                     | Local example value                                     | Read by                                     |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
+| `POSTGRES_DB`          | Database created on the first start                                         | `app`                                                   | compose `postgres`                          |
+| `POSTGRES_USER`        | Database owner role created on the first start                              | `app`                                                   | compose `postgres`                          |
+| `POSTGRES_PASSWORD`    | Dev-only password for `POSTGRES_USER`                                       | `app_dev_password`                                      | compose `postgres`                          |
+| `POSTGRES_PORT`        | Host port for Postgres                                                      | `55432`                                                 | compose `postgres`                          |
+| `DATABASE_URL`         | Connection string; must match the four values above                         | `postgresql://app:app_dev_password@127.0.0.1:55432/app` | `@app/api`, Prisma CLI, the seed scripts    |
+| `REDIS_PORT`           | Host port for Redis                                                         | `56379`                                                 | compose `redis`                             |
+| `REDIS_URL`            | Redis connection; must match `REDIS_PORT`                                   | `redis://127.0.0.1:56379`                               | `@app/api` (realtime, queues), the worker   |
+| `REALTIME_DEBUG`       | Diagnostic room and `POST /api/debug/realtime/ping`                         | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true`  |
+| `QUEUE_DEBUG`          | `POST /api/debug/queue/ping` enqueues a job the worker logs                 | empty (`false`)                                         | `@app/api`; compose `realtime` sets `true`  |
+| `S3_PORT`              | Host port for the S3 gateway                                                | `58333`                                                 | compose `seaweedfs`                         |
+| `S3_ENDPOINT`          | S3 endpoint the api and the worker call; must match `S3_PORT` (required)    | `http://127.0.0.1:58333`                                | `@app/api`, the worker                      |
+| `S3_PUBLIC_ENDPOINT`   | S3 endpoint the browser calls; presigned links are signed for it (required) | `http://127.0.0.1:58333`                                | `@app/api`                                  |
+| `S3_REGION`            | S3 region (SeaweedFS accepts any; required)                                 | `us-east-1`                                             | `@app/api`, the worker                      |
+| `S3_BUCKET`            | Dev bucket                                                                  | `app-dev`                                               | compose `s3-init`, `@app/api`, the worker   |
+| `S3_ACCESS_KEY_ID`     | Dev-only S3 access key (the gateway's admin identity)                       | `dev-access-key`                                        | compose `seaweedfs`, `@app/api`, the worker |
+| `S3_SECRET_ACCESS_KEY` | Dev-only S3 secret key paired with `S3_ACCESS_KEY_ID`                       | `dev-secret-key`                                        | compose `seaweedfs`, `@app/api`, the worker |
+| `S3_FORCE_PATH_STYLE`  | Path-style S3 URLs (bucket in the path), needed by SeaweedFS                | `true`                                                  | `@app/api`, the worker                      |
 
 ### Mail
 

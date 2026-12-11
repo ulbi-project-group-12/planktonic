@@ -895,7 +895,16 @@ export function ChannelMessages({
               onClick={() => {
                 // Flips the row to pending synchronously: a double click starts one request.
                 if (!retryPendingChannelSend(channelId, row.clientMsgId)) return;
-                send.mutate({ channelId, data: { clientMsgId: row.clientMsgId, body: row.body } });
+                send.mutate({
+                  channelId,
+                  data: {
+                    clientMsgId: row.clientMsgId,
+                    body: row.body,
+                    ...(row.attachmentIds === undefined
+                      ? {}
+                      : { attachmentIds: [...row.attachmentIds] }),
+                  },
+                });
                 focusComposer();
               }}
             >

@@ -16,6 +16,7 @@ model Workspace {
   invites  Invite[]
   projects Project[]
   channels Channel[]
+  files    File[]
 
   @@map("workspaces")
 }

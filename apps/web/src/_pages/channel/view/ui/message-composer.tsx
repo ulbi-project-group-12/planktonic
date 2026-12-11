@@ -4,18 +4,20 @@ import { useTranslations } from 'next-intl';
 import {
   type RefObject,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type SubmitEvent,
 } from 'react';
-import { LoaderCircle, Lock, Send } from 'lucide-react';
+import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { useChannelMembers } from '@/entities/channel';
 import { useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
-import { Button } from '@/shared/ui';
+import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
+import { Button, Tooltip } from '@/shared/ui';
 import {
   addPendingChannelSend,
   setChannelDraft,
@@ -62,6 +64,8 @@ interface MessageComposerProps {
   onSend?: () => void;
   /** Receives the message textarea, so the feed can return focus to it. */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Receives the composer's file queue, so files dropped on the channel area join it (UL-271). */
+  addFilesRef?: RefObject<((files: Iterable<File>) => void) | null>;
   /**
    * Where the draft and the unconfirmed sends live; the channel id by default. The thread panel
    * (UL-243) passes the thread's own key, so a reply draft and the channel draft never mix.
@@ -85,6 +89,7 @@ export function MessageComposer({
   isArchived,
   onSend,
   inputRef,
+  addFilesRef,
   draftKey = channelId,
   onSubmitMessage,
   placeholder,
@@ -100,6 +105,22 @@ export function MessageComposer({
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const {
+    uploads,
+    add: addFiles,
+    remove: removeUpload,
+    retry: retryUpload,
+    clear: clearUploads,
+  } = useFileUploads(channelId);
+  // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
+  const readyFileIds = uploads.flatMap((upload) =>
+    upload.status === 'ready' ? [upload.file.id] : [],
+  );
+  const uploading = uploads.some((upload) => upload.status === 'uploading');
+  useImperativeHandle(addFilesRef, () => addFiles, [addFiles]);
+  // A thread reply carries no files (UL-242), so a composer with its own send shows no file UI.
+  const filesAllowed = onSubmitMessage === undefined;
   const mentionPicks = useComposerMentions(draftKey);
   // The caret as of the last change or selection, per draft: the composer is not remounted
   // when the channel changes.
@@ -145,7 +166,8 @@ export function MessageComposer({
   const overLimit = length > MESSAGE_BODY_MAX_LENGTH;
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
-  const sendDisabled = isArchived || trimmed === '' || overLimit;
+  const sendDisabled =
+    isArchived || (trimmed === '' && readyFileIds.length === 0) || overLimit || uploading;
   const inputDisabled = isArchived;
 
   const lengthErrorId = `${textareaId}-length`;
@@ -204,16 +226,31 @@ export function MessageComposer({
     if (sendDisabled) return;
     // One key per logical message; Retry on the failed row reuses it.
     const clientMsgId = uuidv7();
+    // A message of files alone has no text; text with only spaces is still sent as typed, with
+    // its mentions encoded (UL-253).
+    const sentBody = trimmed === '' ? '' : body;
+    const attachmentIds = readyFileIds;
     // Not redundant with the mutation's `onMutate`: that one runs a microtask later, and the
     // optimistic row must appear in the same commit that clears the draft.
     addPendingChannelSend(draftKey, {
       clientMsgId,
-      body,
+      body: sentBody,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       createdAt: Date.now(),
       status: 'pending',
     });
-    if (onSubmitMessage) onSubmitMessage(clientMsgId, body);
-    else send.mutate({ channelId, data: { clientMsgId, body } });
+    if (onSubmitMessage) onSubmitMessage(clientMsgId, sentBody);
+    else {
+      send.mutate({
+        channelId,
+        data: {
+          clientMsgId,
+          body: sentBody,
+          ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+        },
+      });
+      clearUploads();
+    }
     setChannelDraft(draftKey, '');
     setChannelMentions(draftKey, []);
     onSend?.();
@@ -360,7 +397,41 @@ export function MessageComposer({
             </div>
           ) : null}
         </div>
+        {filesAllowed ? (
+          <ComposerAttachments uploads={uploads} onRemove={removeUpload} onRetry={retryUpload} />
+        ) : null}
         <div className="flex items-center justify-between gap-2 px-3 py-2">
+          {filesAllowed ? (
+            <>
+              <Tooltip content={t('attachTooltip')}>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  disabled={inputDisabled}
+                  aria-label={t('attach')}
+                  onClick={() => {
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <Paperclip />
+                </Button>
+              </Tooltip>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                data-testid="composer-file-input"
+                onChange={(event) => {
+                  const { files } = event.target;
+                  if (files) addFiles(Array.from(files));
+                  // The same file can be picked again after a failure.
+                  event.target.value = '';
+                }}
+              />
+            </>
+          ) : null}
           <span className="hidden text-caption text-fg-muted desktop-s:inline">
             {t('keyboardHint')}
           </span>

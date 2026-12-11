@@ -369,6 +369,7 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
     next[index] = {
       clientMsgId: row.clientMsgId,
       body: row.body,
+      ...(row.attachmentIds === undefined ? {} : { attachmentIds: row.attachmentIds }),
       createdAt: row.createdAt,
       status: 'pending',
       ...(row.uncertain || row.failure.outcomeUnknown ? { uncertain: true } : {}),

@@ -10,9 +10,10 @@
 #   published, and the edge itself keeps X-Forwarded-For only from Cloudflare;
 # - the api names the visitor from that chain (UL-476): it trusts three hops, this Traefik, the
 #   edge (both on Docker networks) and a Cloudflare node (CLOUDFLARE_IPS, the edge's list);
-# - two hosts: LANDING_HOST (web) and APP_HOST (web, /api and /socket.io). LANDING_HOST
-#   defaults to APP_HOST. The edge decides which stack gets which host (STAGING_HOSTS,
-#   PROD_HOSTS), so list a host in exactly one stack's .env and in the edge .env.
+# - three hosts: LANDING_HOST (web), APP_HOST (web, /api and /socket.io) and S3_HOST (the S3
+#   gateway, UL-274). LANDING_HOST defaults to APP_HOST. The edge decides which stack gets which
+#   host (STAGING_HOSTS, PROD_HOSTS), so list a host in exactly one stack's .env and in the edge
+#   .env.
 #
 # TLS and Let's Encrypt live in the edge; nothing here knows about certificates.
 
@@ -30,6 +31,7 @@ services:
       - --entrypoints.web.address=:80
       - --entrypoints.web.transport.respondingtimeouts.idletimeout=180s
       - --entrypoints.web.transport.lifecycle.gracetimeout=30s
+      - --entrypoints.web.transport.respondingtimeouts.readtimeout=300s
       - --entrypoints.internal.address=:8082
       - --ping=true
       - --ping.entrypoint=internal
