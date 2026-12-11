@@ -492,6 +492,32 @@ describe('AccessService', () => {
     ).resolves.toBe(false);
   });
 
+  it('channel.message.pin is channel.read plus an unarchived channel, also in a DM whose peer left (UL-248)', async () => {
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    repository.findProjectRole.mockResolvedValue('MEMBER');
+    const row = { ...channel, type: 'PUBLIC' as const, archivedAt: null };
+
+    await expect(service.can(user, 'channel.message.pin', { channel: row })).resolves.toBe(true);
+    await expect(
+      service.can(user, 'channel.message.pin', {
+        channel: { ...row, archivedAt: new Date('2026-12-01T00:00:00.000Z') },
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      service.can(user, 'channel.message.pin', { channel: { ...channel, type: 'PUBLIC' } }),
+    ).resolves.toBe(false);
+
+    // Unlike sending, pinning does not look for an active DM peer (the mock has no such lookup:
+    // calling it would throw).
+    repository.findChannelRole.mockResolvedValue('MEMBER');
+    const dm = { ...channel, type: 'DM' as const, projectId: null, archivedAt: null };
+    await expect(service.can(user, 'channel.message.pin', { channel: dm })).resolves.toBe(true);
+
+    // Without read access there is nothing to pin.
+    repository.findProjectRole.mockResolvedValue(null);
+    await expect(service.can(user, 'channel.message.pin', { channel: row })).resolves.toBe(false);
+  });
+
   it('decides message sending from locked facts alone', () => {
     const facts = {
       channel: { ...channel, type: 'PUBLIC' as const, archivedAt: null },

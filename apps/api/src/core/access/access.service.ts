@@ -69,6 +69,7 @@ export type Permission =
   | 'project.task.write'
   | 'channel.read'
   | 'channel.message.send'
+  | 'channel.message.pin'
   | 'channel.create'
   | 'channel.manage';
 
@@ -234,6 +235,19 @@ export class AccessService {
             channel.id,
             channel.workspaceId,
           )))
+      );
+    }
+
+    if (permission === 'channel.message.pin') {
+      // Pinning and unpinning (ADR-0002 §7, UL-248): anyone who can read an active channel. Unlike
+      // sending, a `DM` whose peer left still allows it.
+      const channel =
+        scope.channel ??
+        (scope.channelId === undefined ? null : await this.repository.findChannel(scope.channelId));
+      return (
+        channel !== null &&
+        channel.archivedAt === null &&
+        (await this.canReadChannel(user, channel))
       );
     }
 
