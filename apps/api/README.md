@@ -133,29 +133,30 @@ A database health ping goes controller → service → an indicator in `src/core
 `src/core/config/env.ts` validates the environment with zod at startup. A failure names the
 variable and the rule, never the value, and the process exits 1.
 
-| Variable                     | Rule                                                           | Default                                                  |
-| ---------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| `NODE_ENV`                   | `development`, `test` or `production`                          | `development`                                            |
-| `API_PORT`                   | integer 1–65535                                                | `3001`                                                   |
-| `API_HOST`                   | interface to bind; image: `0.0.0.0`                            | `127.0.0.1`                                              |
-| `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
-| `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
-| `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
-| `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
-| `API_BEHIND_TRAEFIK`         | `true` or `false`: trust one proxy's `X-Forwarded-For`         | `false`                                                  |
-| `SENTRY_DSN`                 | http(s) DSN of the GlitchTip `api` project ([Errors](#errors)) | off                                                      |
-| `SENTRY_ENVIRONMENT`         | environment the events are filed under                         | `NODE_ENV`                                               |
-| `DATABASE_URL`               | `postgres://` or `postgresql://` URL                           | required                                                 |
-| `REDIS_URL`                  | Redis connection URL (`redis://` or `rediss://`)               | required                                                 |
-| `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                    | required                                                 |
-| `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
-| `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
-| `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
-| `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
-| `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
-| `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
-| `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
-| `MOBILE_STORE_URL_ANDROID`   | `https://` Google Play page sent with the 426                  | none                                                     |
+| Variable                        | Rule                                                             | Default                                                  |
+| ------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `NODE_ENV`                      | `development`, `test` or `production`                            | `development`                                            |
+| `API_PORT`                      | integer 1–65535                                                  | `3001`                                                   |
+| `API_HOST`                      | interface to bind; image: `0.0.0.0`                              | `127.0.0.1`                                              |
+| `API_METRICS_ENABLED`           | `true` or `false`: metrics listener; image: `true`               | `false`                                                  |
+| `API_METRICS_PORT`              | integer 1–65535; not `API_PORT` while metrics are on             | `9464`                                                   |
+| `API_METRICS_HOST`              | metrics interface to bind; image: `0.0.0.0`                      | `127.0.0.1`                                              |
+| `API_LOG_LEVEL`                 | pino level name or `silent` (the default in tests)               | `info`                                                   |
+| `API_BEHIND_TRAEFIK`            | `true` or `false`: trust one proxy's `X-Forwarded-For`           | `false`                                                  |
+| `SENTRY_DSN`                    | http(s) DSN of the GlitchTip `api` project ([Errors](#errors))   | off                                                      |
+| `SENTRY_ENVIRONMENT`            | environment the events are filed under                           | `NODE_ENV`                                               |
+| `DATABASE_URL`                  | `postgres://` or `postgresql://` URL                             | required                                                 |
+| `REDIS_URL`                     | Redis connection URL (`redis://` or `rediss://`)                 | required                                                 |
+| `JWT_ACCESS_SECRET`             | at least 32 characters, signs access tokens                      | required                                                 |
+| `JWT_REFRESH_SECRET`            | at least 32 characters, not the access secret                    | required                                                 |
+| `TWO_FACTOR_ENCRYPTION_KEY`     | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key      | required in production; unset elsewhere: 2FA answers 503 |
+| `FILE_DOWNLOAD_URL_TTL_SECONDS` | Lifetime of a file download link, 1–300 s (the e2e stand uses 5) | `120`                                                    |
+| `REALTIME_DEBUG`                | `true` or `false`: diagnostic room and ping endpoint             | `false`                                                  |
+| `QUEUE_DEBUG`                   | `true` or `false`: `POST /api/debug/queue/ping` (worker check)   | `false`                                                  |
+| `MOBILE_MIN_VERSION_IOS`        | `major.minor.patch`: lowest iOS app version served, else 426     | `0.0.0` (no minimum)                                     |
+| `MOBILE_MIN_VERSION_ANDROID`    | `major.minor.patch`: lowest Android app version served           | `0.0.0` (no minimum)                                     |
+| `MOBILE_STORE_URL_IOS`          | `https://` App Store page sent with the 426                      | none                                                     |
+| `MOBILE_STORE_URL_ANDROID`      | `https://` Google Play page sent with the 426                    | none                                                     |
 
 An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
 the module's location rather than the current directory, so it works however the api is started.
@@ -322,6 +323,16 @@ The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their 
 workers never relay the same row. One row gives one job; the job itself can still run twice
 (UL-255), so its processor deduplicates on `job.id`.
 
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
+
 **Diagnostic queue.** With `QUEUE_DEBUG=true` (always under `NODE_ENV=test`; the compose profile
 `realtime` sets it), `POST /api/debug/queue/ping` enqueues a `debug.ping` job and answers 202
 `{ jobId, requestedBy }`; the worker logs `Processed debug.ping job <id> from <api> on <worker>`.
@@ -342,14 +353,31 @@ worker all use `StorageService`. It is global and registered in both `AppModule`
 `WorkerModule`. Nothing connects at startup, but the api and the worker refuse to start without
 the whole `S3_*` set (`core/config/env.ts`).
 
-| Method                                            | What it does                                                         |
-| ------------------------------------------------- | -------------------------------------------------------------------- |
-| `presignPut({ key, contentType, contentLength })` | Link the browser PUTs the file to; another length or type gets `403` |
-| `presignGet({ key, downloadName? })`              | Link the browser GETs the object from, as an attachment if named     |
-| `head(key)`                                       | `{ size, contentType }`, or `null` when there is no object           |
-| `read(key)` / `write(key, body, contentType)`     | The whole object in memory, for the worker (previews)                |
+| Method                                                           | What it does                                                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `presignPut({ key, contentType, contentLength })`                | Link the browser PUTs the file to; another length or type gets `403`                 |
+| `presignGet({ key, downloadName?, disposition?, contentType? })` | Link the browser GETs the object from; `inline` or `attachment` (default) when named |
+| `head(key)`                                                      | `{ size, contentType }`, or `null` when there is no object                           |
+| `read(key)` / `write(key, body, contentType)`                    | The whole object in memory, for the worker (previews)                                |
 
 Links live 900 s unless `expiresIn` (seconds, under a week) says otherwise.
+
+**Download (UL-264).** `GET /files/:fileId/download` checks, on every call, that the caller may
+read the channel of the file's message (403 `file.download_forbidden` otherwise) and answers
+`{ url, expiresAt }`: a presigned GET for `FILE_DOWNLOAD_URL_TTL_SECONDS` (120 s unless the environment sets it). It is JSON,
+not a redirect, because the web client sends its token in `Authorization`, which a plain link
+would not carry. A link cannot be revoked, hence the short life. Raster images (`INLINE_FILE_TYPES`)
+come back `inline`; everything else, SVG included, as `attachment`, with the type the api checked.
+`?as=attachment` forces `attachment` for an image too: the lightbox's "Download original" (UL-269),
+since browsers ignore `<a download>` on another origin.
+A file not attached to a live message is 404, even to its uploader.
+
+**Batch links (UL-265).** `POST /files/sign { ids }` (at most `FILE_SIGN_MAX_IDS` = 100) answers one
+entry per distinct id, in order: `signed` with `url`, and for a raster image `thumbUrl` and
+`previewUrl` (the worker's webp previews once it recorded the size, the original until then), or
+`unavailable`, which is the same for a missing, foreign, unattached or not READY file. The links
+live `FILE_SIGN_URL_TTL_SECONDS` (600 s). The same rule as a download, without N+1: one query for
+the files with their messages and one for the channels the caller may read.
 
 **Two addresses.** `S3_ENDPOINT` is what the api and the worker call: on a server
 `http://seaweedfs:8333` inside the `data` network. `S3_PUBLIC_ENDPOINT` is what the browser calls,
@@ -381,6 +409,13 @@ renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
 - Every step is safe to repeat: the preview keys depend only on the file, and READY/REJECTED are
   set only from a completed PENDING row, so a second run finds the file settled and does nothing.
   A repeated `complete` returns the PENDING file and writes no second event.
+- A completed image may be sent with a message while still PENDING (UL-268): the feed shows a
+  placeholder. Once READY (or REJECTED) is stored, the job sends `file:ready` (`publishToChannel`,
+  through `rt:relay`) to the readers of that message's channel, and the client updates the
+  attachment in its cached feed. A repeated job that finds the image settled sends it again. An
+  image settled before its message is sent gets no event; a client that missed the event reads
+  the status with the message. Known gap: after three failed attempts (S3 or Postgres down) the
+  image stays PENDING, so its placeholder stays until someone retries the job.
 
 ## Prisma 7
 

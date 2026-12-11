@@ -9,6 +9,7 @@ import { OutboxRelayService } from './core/outbox/outbox-relay.service.js';
 import { OutboxModule } from './core/outbox/outbox.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
+import { WorkerRealtimeModule } from './core/realtime/worker-realtime.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
@@ -33,6 +34,7 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     LoggingModule,
     PrismaModule,
     OutboxModule,
+    WorkerRealtimeModule,
     QueueModule.forRoot('worker'),
     StorageModule,
     // Every queue the outbox relay writes to (UL-256), plus the ones processed here.

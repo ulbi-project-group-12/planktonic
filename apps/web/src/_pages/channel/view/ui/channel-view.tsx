@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
+import { FileDropZone } from '@/features/upload-files';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
@@ -39,6 +40,8 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
   const [sendCount, setSendCount] = useState(0);
   // The feed returns focus here after Retry or Hide/Delete of a failed row.
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
+  const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
 
   if (channel.isPending) {
     return (
@@ -166,36 +169,45 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
           </Typography>
         ) : null}
       </header>
-      <ChannelMessages
-        workspaceSlug={workspaceSlug}
-        channelId={channelId}
-        channelProjectKey={channel.data.projectKey}
-        sendCount={sendCount}
-        isArchived={isArchived}
-        canManageChannel={channel.data.canManageChannel}
-        isConversation={isDirectMessage || isGroup}
-        onFocusComposer={() => {
-          const input = composerInputRef.current;
-          if (!input || input.disabled) return false;
-          input.focus();
-          return document.activeElement === input;
+      <FileDropZone
+        className="flex min-h-0 flex-1 flex-col gap-3"
+        disabled={isArchived || (isDirectMessage && peer?.active !== true)}
+        onFiles={(files) => {
+          addFilesRef.current?.(files);
         }}
-      />
-      {isDirectMessage && peer?.active !== true ? (
-        <Typography color="text-secondary" role="status">
-          {t('directMessageUnavailable')}
-        </Typography>
-      ) : (
-        <MessageComposer
+      >
+        <ChannelMessages
+          workspaceSlug={workspaceSlug}
           channelId={channelId}
-          channelName={channelDisplayName}
+          channelProjectKey={channel.data.projectKey}
+          sendCount={sendCount}
           isArchived={isArchived}
-          inputRef={composerInputRef}
-          onSend={() => {
-            setSendCount((count) => count + 1);
+          canManageChannel={channel.data.canManageChannel}
+          isConversation={isDirectMessage || isGroup}
+          onFocusComposer={() => {
+            const input = composerInputRef.current;
+            if (!input || input.disabled) return false;
+            input.focus();
+            return document.activeElement === input;
           }}
         />
-      )}
+        {isDirectMessage && peer?.active !== true ? (
+          <Typography color="text-secondary" role="status">
+            {t('directMessageUnavailable')}
+          </Typography>
+        ) : (
+          <MessageComposer
+            channelId={channelId}
+            channelName={channelDisplayName}
+            isArchived={isArchived}
+            inputRef={composerInputRef}
+            addFilesRef={addFilesRef}
+            onSend={() => {
+              setSendCount((count) => count + 1);
+            }}
+          />
+        )}
+      </FileDropZone>
     </main>
   );
 }

@@ -36,6 +36,10 @@ export interface PresignGetInput {
   expiresIn?: number;
   /** Sent back as `Content-Disposition: attachment; filename*=…` when set. */
   downloadName?: string;
+  /** `inline` for a file the browser may show; `attachment` (the default) saves it. */
+  disposition?: 'attachment' | 'inline';
+  /** Sent back as `Content-Type`, so the response says what the api checked, not what was PUT. */
+  contentType?: string;
 }
 
 export interface ObjectHead {
@@ -94,12 +98,17 @@ function ttl(expiresIn: number | undefined): number {
 
 /** RFC 6266 / RFC 5987: an ASCII fallback plus the UTF-8 name, so any file name survives. */
 export function attachmentDisposition(name: string): string {
+  return contentDisposition('attachment', name);
+}
+
+/** `attachment` saves the file, `inline` lets the browser show it; the name as in RFC 6266. */
+export function contentDisposition(kind: 'attachment' | 'inline', name: string): string {
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
   const encoded = encodeURIComponent(name).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
 function isNotFound(error: unknown): boolean {
@@ -146,7 +155,13 @@ export class StorageService implements OnModuleDestroy {
       Key: input.key,
       ...(input.downloadName === undefined
         ? {}
-        : { ResponseContentDisposition: attachmentDisposition(input.downloadName) }),
+        : {
+            ResponseContentDisposition: contentDisposition(
+              input.disposition ?? 'attachment',
+              input.downloadName,
+            ),
+          }),
+      ...(input.contentType === undefined ? {} : { ResponseContentType: input.contentType }),
     });
     return getSignedUrl(this.signer, command, { expiresIn: ttl(input.expiresIn) });
   }

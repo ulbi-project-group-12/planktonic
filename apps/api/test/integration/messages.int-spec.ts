@@ -258,7 +258,7 @@ describe('idempotent send (UL-126)', () => {
       ),
     );
 
-    const inserted = results.flatMap((r) => (r !== null && r !== 'forbidden' ? [r] : []));
+    const inserted = results.flatMap((r) => (r !== null && typeof r === 'object' ? [r] : []));
     expect(inserted).toHaveLength(PARALLEL_RETRIES);
     expect(inserted.filter((r) => r.created)).toHaveLength(1);
     expect(new Set(inserted.map((r) => r.row.id)).size).toBe(1);
@@ -292,7 +292,12 @@ describe('idempotent send (UL-126)', () => {
 
     const mine = await repository().create(channelId, DEFAULT_AUTHOR_ID, key, 'mine', () => true);
     const theirs = await repository().create(channelId, OTHER_AUTHOR_ID, key, 'theirs', () => true);
-    if (mine === null || mine === 'forbidden' || theirs === null || theirs === 'forbidden') {
+    if (
+      mine === null ||
+      typeof mine !== 'object' ||
+      theirs === null ||
+      typeof theirs !== 'object'
+    ) {
       throw new Error('both direct sends should succeed');
     }
 

@@ -128,6 +128,23 @@ describe('StorageService.presignGet', () => {
       attachmentDisposition('отчёт "Q4".pdf'),
     );
   });
+
+  it('can ask for an inline file with the checked content type (UL-264)', async () => {
+    const url = new URL(
+      await storage().presignGet({
+        key: 'k',
+        downloadName: 'cat.png',
+        disposition: 'inline',
+        contentType: 'image/png',
+        expiresIn: 120,
+      }),
+    );
+    expect(url.searchParams.get('response-content-disposition')).toBe(
+      `inline; filename="cat.png"; filename*=UTF-8''cat.png`,
+    );
+    expect(url.searchParams.get('response-content-type')).toBe('image/png');
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('120');
+  });
 });
 
 describe('attachmentDisposition', () => {

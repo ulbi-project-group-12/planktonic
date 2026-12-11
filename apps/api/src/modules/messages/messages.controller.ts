@@ -26,7 +26,11 @@ export class MessagesController {
   @Post()
   @HttpCode(201)
   @ApiZodResponse(201, 'The stored message, new or retried', MessageResponse)
-  @ApiZodResponse(400, 'The channel id or the body failed its contract', ValidationErrorResponse)
+  @ApiZodResponse(
+    400,
+    'The channel id or the body failed its contract, or a file cannot be attached',
+    ValidationErrorResponse,
+  )
   @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
   @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
@@ -40,6 +44,7 @@ export class MessagesController {
       user.id,
       body.clientMsgId,
       body.body,
+      body.attachmentIds,
     );
     return message;
   }

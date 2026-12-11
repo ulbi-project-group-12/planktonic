@@ -140,6 +140,8 @@ export const ERROR_MESSAGES = {
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
+  'message.attachment_invalid':
+    'A file cannot be attached: it is not yours, not uploaded, from another channel or already sent',
 
   'file.not_found': 'File not found',
   'file.too_large': 'Files may be at most {maximum} bytes',
@@ -147,6 +149,7 @@ export const ERROR_MESSAGES = {
   'file.not_uploaded': 'The file has not been uploaded yet',
   'file.size_mismatch': 'The uploaded file does not match its declared size',
   'file.rejected': 'The file was rejected',
+  'file.download_forbidden': 'You may not download this file',
   'file.type_not_allowed': 'Files of this type cannot be uploaded',
   'file.type_mismatch': 'The file content does not match its type',
 

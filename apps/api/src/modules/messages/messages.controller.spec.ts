@@ -28,11 +28,11 @@ describe('MessagesController', () => {
     };
     const response = await moduleRef
       .get(MessagesController)
-      .create({ channelId: CHANNEL }, { clientMsgId: KEY, body: 'hello' }, user);
+      .create({ channelId: CHANNEL }, { clientMsgId: KEY, body: 'hello', attachmentIds: [] }, user);
 
     expect(response).toEqual({ id: 'x' });
     expect(SESSION_USER).not.toBe(DEFAULT_AUTHOR_ID);
-    expect(create).toHaveBeenCalledWith(CHANNEL, SESSION_USER, KEY, 'hello');
+    expect(create).toHaveBeenCalledWith(CHANNEL, SESSION_USER, KEY, 'hello', []);
   });
 
   it('patches with the session user, message id, body and version and returns the updated message', async () => {

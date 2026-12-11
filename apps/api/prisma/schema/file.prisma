@@ -29,19 +29,41 @@ model File {
   mime        String
   status      FileStatus @default(PENDING)
   /// Images only (UL-266): pixel size as displayed, after the EXIF orientation, set by the worker
-  /// with the previews. Null for other files and until the image is READY.
+  /// with the previews. Null for other files and until the image is READY. Sent with the
+  /// attachment so the feed can reserve the space (UL-267).
   width       Int?
   height      Int?
   createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   completedAt DateTime?  @map("completed_at") @db.Timestamptz(3)
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  channel   Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  uploader  User      @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+  workspace  Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel    Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  uploader   User        @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+  /// The owner of the file once it is sent: at most one (ADR-0003). Downloads check access
+  /// through it (UL-264).
+  attachment Attachment?
 
   @@index([channelId])
   @@index([uploaderId])
   // A later cleanup of abandoned uploads reads PENDING rows by age.
   @@index([status, createdAt])
   @@map("files")
+}
+
+/// A file's owner (UL-263, ADR-0003): exactly one of `messageId` and `taskId` is set, by the
+/// `attachments_one_owner` CHECK in the migration (raw SQL, Prisma cannot express it). `fileId` is
+/// the primary key, so one file can never belong to two messages.
+model Attachment {
+  fileId    String   @id @map("file_id") @db.Uuid
+  messageId String?  @map("message_id") @db.Uuid
+  taskId    String?  @map("task_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  file    File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  message Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  task    Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([taskId])
+  @@map("attachments")
 }

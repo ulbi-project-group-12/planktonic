@@ -52,7 +52,15 @@
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
-    }
+    },
+    "attachments": "Files",
+    "download": "Download {name}",
+    "openImage": "Open image {name}",
+    "imageProcessing": "Preparing preview…",
+    "imageUnavailable": "Image {name} is unavailable",
+    "downloadOriginal": "Download original",
+    "closeImage": "Close",
+    "imageLoadFailed": "The image could not be loaded. You can still download the original."
   },
   "composer": {
     "form": "Send a message",
@@ -77,9 +85,20 @@
     "attach": "Attach a file",
     "attachTooltip": "Attach a file · up to 25 MB",
     "attachments": "Attached files",
-    "uploading": "Uploading…",
+    "uploadingPercent": "Uploading {percent}%",
+    "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
-    "removeFile": "Remove {name}"
+    "removeFile": "Remove {name}",
+    "dropFiles": "Drop files to attach them",
+    "retry": "Retry",
+    "retryUpload": "Retry uploading {name}",
+    "uploadErrors": {
+      "network": "No connection. Check the network and retry.",
+      "expired": "The upload link has expired. Retry to get a new one.",
+      "rateLimited": "Too many uploads. Retry in {seconds} s.",
+      "rateLimitedOver": "Too many uploads. You can retry now.",
+      "failed": "The upload failed. Retry."
+    }
   },
   "editor": {
     "label": "Edit message",
