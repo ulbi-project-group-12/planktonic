@@ -23,7 +23,10 @@ export type LinkOutcome =
   { outcome: 'created' | 'exists'; row: ExternalAccountRow } | { outcome: 'taken' };
 
 /** The provider account was linked to somebody else concurrently with a new-user sign-in. */
-export class GithubAccountTakenError extends Error {}
+export class ExternalAccountTakenError extends Error {}
+
+/** The name the GitHub flow has always used for ExternalAccountTakenError. */
+export const GithubAccountTakenError = ExternalAccountTakenError;
 
 export type AutoLinkOutcome =
   | { outcome: 'created' | 'exists'; row: ExternalAccountRow }
@@ -39,14 +42,17 @@ export type AutoLinkOutcome =
  * commits first and the unlink removes it, or the unlink commits first and its tombstone stops
  * the auto-link. Collisions in the int32 hash only cost extra serialization, never correctness.
  */
-@Injectable()
-export class GithubOAuthRepository {
-  constructor(private readonly prisma: PrismaService) {}
+export class ExternalAccountRepository {
+  constructor(
+    protected readonly prisma: PrismaService,
+    /** The `provider` column every query of this repository is scoped to (`github`, `google`). */
+    readonly provider: string,
+  ) {}
 
   /** The link for this provider account, if any — regardless of whom it belongs to. */
   findLink(providerAccountId: string): Promise<ExternalAccountRow | null> {
     return this.prisma.externalAccount.findFirst({
-      where: { provider: GITHUB_PROVIDER, providerAccountId },
+      where: { provider: this.provider, providerAccountId },
       select: { id: true, userId: true, providerLogin: true, email: true, createdAt: true },
     });
   }
@@ -54,7 +60,7 @@ export class GithubOAuthRepository {
   /** The link plus the owner's activity flag: a deactivated account must not sign in. */
   findLinkWithUser(providerAccountId: string): Promise<LinkWithUser | null> {
     return this.prisma.externalAccount.findFirst({
-      where: { provider: GITHUB_PROVIDER, providerAccountId },
+      where: { provider: this.provider, providerAccountId },
       select: {
         id: true,
         userId: true,
@@ -92,6 +98,18 @@ export class GithubOAuthRepository {
   }
 
   /**
+   * Whether an active account has two-factor authentication on (UL-526): an external sign-in
+   * then ends in the same second-factor challenge as a password. Null for an inactive account.
+   */
+  async findSignInState(userId: string): Promise<{ totpEnabled: boolean } | null> {
+    const row = await this.prisma.user.findFirst({
+      where: { id: userId, deactivatedAt: null },
+      select: { totpEnabledAt: true },
+    });
+    return row ? { totpEnabled: row.totpEnabledAt !== null } : null;
+  }
+
+  /**
    * A new account from a GitHub sign-in, with its link, in one transaction: the address is as
    * verified as GitHub proved it (`emailVerifiedAt` set, UL-160), and the password is the
    * unusable `!` of a passwordless account — the person can still add one in the settings.
@@ -116,7 +134,7 @@ export class GithubOAuthRepository {
         const link = await tx.externalAccount.create({
           data: {
             userId: user.id,
-            provider: GITHUB_PROVIDER,
+            provider: this.provider,
             providerAccountId: input.providerAccountId,
             providerLogin: input.providerLogin,
             email: input.email,
@@ -129,7 +147,7 @@ export class GithubOAuthRepository {
       // The user insert already tolerates an email conflict, so the unique race that can escape
       // is someone else's link of this provider account. The transaction has rolled back above;
       // translate the database detail into the service layer's domain outcome.
-      if (isUniqueViolation(error)) throw new GithubAccountTakenError();
+      if (isUniqueViolation(error)) throw new ExternalAccountTakenError();
       throw error;
     }
   }
@@ -147,9 +165,9 @@ export class GithubOAuthRepository {
     email: string | null,
   ): Promise<AutoLinkOutcome> {
     return this.prisma.$transaction(async (tx) => {
-      await lockExternalAccountUserProvider(tx, userId, GITHUB_PROVIDER);
+      await lockExternalAccountUserProvider(tx, userId, this.provider);
       const current = await tx.externalAccount.findFirst({
-        where: { userId, provider: GITHUB_PROVIDER },
+        where: { userId, provider: this.provider },
         select: {
           id: true,
           userId: true,
@@ -163,7 +181,7 @@ export class GithubOAuthRepository {
       // GitHub account: replacing A with B must not make A usable for sign-in again merely
       // because B exists. The tombstone is checked under the same advisory lock either way.
       const tombstone = await tx.externalAccountTombstone.findFirst({
-        where: { userId, provider: GITHUB_PROVIDER, providerAccountId },
+        where: { userId, provider: this.provider, providerAccountId },
         select: { userId: true },
       });
       if (tombstone) return { outcome: 'tombstoned' };
@@ -174,11 +192,18 @@ export class GithubOAuthRepository {
           : { outcome: 'already-linked' };
       }
 
-      const inserted = await insertLink(tx, userId, providerAccountId, providerLogin, email);
+      const inserted = await insertLink(
+        tx,
+        this.provider,
+        userId,
+        providerAccountId,
+        providerLogin,
+        email,
+      );
       if (inserted) return { outcome: 'created', row: inserted };
 
       const existing = await tx.externalAccount.findFirst({
-        where: { provider: GITHUB_PROVIDER, providerAccountId },
+        where: { provider: this.provider, providerAccountId },
         select: { id: true, userId: true, providerLogin: true, email: true, createdAt: true },
       });
       if (existing) {
@@ -209,15 +234,22 @@ export class GithubOAuthRepository {
   ): Promise<LinkOutcome> {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        await lockExternalAccountUserProvider(tx, userId, GITHUB_PROVIDER);
-        const inserted = await insertLink(tx, userId, providerAccountId, providerLogin, email);
+        await lockExternalAccountUserProvider(tx, userId, this.provider);
+        const inserted = await insertLink(
+          tx,
+          this.provider,
+          userId,
+          providerAccountId,
+          providerLogin,
+          email,
+        );
         if (inserted) {
-          await liftTombstone(tx, userId, providerAccountId);
+          await liftTombstone(tx, this.provider, userId, providerAccountId);
           return { outcome: 'created', row: inserted };
         }
 
         const existing = await tx.externalAccount.findFirst({
-          where: { provider: GITHUB_PROVIDER, providerAccountId },
+          where: { provider: this.provider, providerAccountId },
           select: { id: true, userId: true, providerLogin: true, email: true, createdAt: true },
         });
         if (existing) {
@@ -229,17 +261,24 @@ export class GithubOAuthRepository {
         // Nothing holds this provider account, so the conflict was (user_id, provider): the user
         // deliberately switches from another GitHub account. Tombstone exactly the row this
         // transaction deleted — not a row that happened to be visible before the delete.
-        const removed = await deleteUserLinksReturning(tx, userId);
+        const removed = await deleteUserLinksReturning(tx, this.provider, userId);
         for (const row of removed) {
-          await upsertTombstone(tx, userId, row.providerAccountId);
+          await upsertTombstone(tx, this.provider, userId, row.providerAccountId);
         }
-        const replaced = await insertLink(tx, userId, providerAccountId, providerLogin, email);
+        const replaced = await insertLink(
+          tx,
+          this.provider,
+          userId,
+          providerAccountId,
+          providerLogin,
+          email,
+        );
         if (!replaced) {
           // A race with another user for this provider account: throwing rolls the delete back —
           // the answer "taken" must not cost the user their old link.
           throw new ReplacementConflictError();
         }
-        await liftTombstone(tx, userId, providerAccountId);
+        await liftTombstone(tx, this.provider, userId, providerAccountId);
         return { outcome: 'created', row: replaced };
       });
     } catch (error) {
@@ -251,7 +290,7 @@ export class GithubOAuthRepository {
   /** The revocation marker of an unlinked account: must this GitHub identity not auto-sign-in. */
   async findTombstone(userId: string, providerAccountId: string): Promise<boolean> {
     const row = await this.prisma.externalAccountTombstone.findFirst({
-      where: { userId, provider: GITHUB_PROVIDER, providerAccountId },
+      where: { userId, provider: this.provider, providerAccountId },
       select: { userId: true },
     });
     return row !== null;
@@ -282,9 +321,9 @@ export class GithubOAuthRepository {
     options: { mailSignInAvailable: boolean },
   ): Promise<'deleted' | 'not-linked' | 'locked-out'> {
     return this.prisma.$transaction(async (tx) => {
-      await lockExternalAccountUserProvider(tx, userId, GITHUB_PROVIDER);
+      await lockExternalAccountUserProvider(tx, userId, this.provider);
       const current = await tx.externalAccount.findFirst({
-        where: { userId, provider: GITHUB_PROVIDER },
+        where: { userId, provider: this.provider },
         select: { id: true },
       });
       if (!current) return 'not-linked';
@@ -293,13 +332,21 @@ export class GithubOAuthRepository {
           SELECT password_hash AS "passwordHash" FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
         if (!user || !hasUsablePassword(user.passwordHash)) return 'locked-out';
       }
-      const removed = await deleteUserLinksReturning(tx, userId);
+      const removed = await deleteUserLinksReturning(tx, this.provider, userId);
       if (removed.length === 0) return 'not-linked';
       for (const row of removed) {
-        await upsertTombstone(tx, userId, row.providerAccountId);
+        await upsertTombstone(tx, this.provider, userId, row.providerAccountId);
       }
       return 'deleted';
     });
+  }
+}
+
+/** GitHub's links (UL-160). */
+@Injectable()
+export class GithubOAuthRepository extends ExternalAccountRepository {
+  constructor(prisma: PrismaService) {
+    super(prisma, GITHUB_PROVIDER);
   }
 }
 
@@ -318,34 +365,46 @@ class ReplacementConflictError extends Error {}
 type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 
 /** The revocation is idempotent: unlinking twice, or a replacement over a tombstone, changes nothing. */
-async function upsertTombstone(tx: Tx, userId: string, providerAccountId: string): Promise<void> {
+async function upsertTombstone(
+  tx: Tx,
+  provider: string,
+  userId: string,
+  providerAccountId: string,
+): Promise<void> {
   await tx.$executeRaw`
     INSERT INTO external_account_tombstones (user_id, provider, provider_account_id)
-    VALUES (${userId}::uuid, ${GITHUB_PROVIDER}, ${providerAccountId})
+    VALUES (${userId}::uuid, ${provider}, ${providerAccountId})
     ON CONFLICT DO NOTHING`;
 }
 
 /** A deliberate re-link is the only operation that lifts the revocation of this account. */
-async function liftTombstone(tx: Tx, userId: string, providerAccountId: string): Promise<void> {
+async function liftTombstone(
+  tx: Tx,
+  provider: string,
+  userId: string,
+  providerAccountId: string,
+): Promise<void> {
   await tx.externalAccountTombstone.deleteMany({
-    where: { userId, provider: GITHUB_PROVIDER, providerAccountId },
+    where: { userId, provider: provider, providerAccountId },
   });
 }
 
 /** DELETE with the identity of the row it really removed; deleteMany cannot provide that. */
 async function deleteUserLinksReturning(
   tx: Tx,
+  provider: string,
   userId: string,
 ): Promise<{ providerAccountId: string }[]> {
   return tx.$queryRaw<{ providerAccountId: string }[]>`
     DELETE FROM external_accounts
-    WHERE user_id = ${userId}::uuid AND provider = ${GITHUB_PROVIDER}
+    WHERE user_id = ${userId}::uuid AND provider = ${provider}
     RETURNING provider_account_id AS "providerAccountId"`;
 }
 
 /** INSERT that swallows either unique conflict; the caller inspects what happened. */
 async function insertLink(
   tx: Tx,
+  provider: string,
   userId: string,
   providerAccountId: string,
   providerLogin: string,
@@ -353,7 +412,7 @@ async function insertLink(
 ): Promise<ExternalAccountRow | null> {
   const [row] = await tx.$queryRaw<ExternalAccountRow[]>`
     INSERT INTO external_accounts (user_id, provider, provider_account_id, provider_login, email)
-    VALUES (${userId}::uuid, ${GITHUB_PROVIDER}, ${providerAccountId}, ${providerLogin}, ${email})
+    VALUES (${userId}::uuid, ${provider}, ${providerAccountId}, ${providerLogin}, ${email})
     ON CONFLICT DO NOTHING
     RETURNING id, user_id AS "userId", provider_login AS "providerLogin", email, created_at AS "createdAt"`;
   return row ?? null;

@@ -67,6 +67,7 @@ All 191 spec items in `.planning/REQUIREMENTS.md` (IDs `TZ-<SECTION>-<nn>`, VOIC
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
 | pnpm 12.15.0 (not 12.18.0) and Node 26.13.0 as a runtime exception to the 14-day rule | 12.18.0 was 3 days old; Node 26.13.0 is the only 26 LTS | ✓ Good |
+| livekit-server v1.14.0 as an exception to the 14-day rule | lead's explicit request 2026-12-11; needed for token revocation (removed users could rejoin with a still-valid token) | — Pending |
 | Product name in one source (`packages/config/product.ts`) + CI name guard | The working name had to be replaceable in one place; rename via `/gsd-quick` (README checklist) | ✓ Good — renamed to planktonic on 2026-11-10 (quick task 261110-idz) |
 | Phase 1 rescoped to "Repo foundation and CI/CD (lead)"; app skeletons moved to Phase 1.1 (team) | Skeletons are learning tickets for the team; the lead delivers the pipeline they plug into | ✓ Good — Phase 1 shipped the pipeline in 9 plans |
 | `apps/web` / `apps/api` start as placeholders with trivial scripts | The pipeline must run end to end before any framework code exists | — Pending |

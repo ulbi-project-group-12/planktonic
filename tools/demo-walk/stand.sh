@@ -57,7 +57,8 @@ case "${1:-}" in
     pnpm --filter @app/contracts build
     DATABASE_URL="$DB_URL/${POSTGRES_DB}_test" pnpm db:migrate
     # Verbose, so the card lists the three tests; the checkout path is cut out of the log.
-    DATABASE_URL="$DB_URL/${POSTGRES_DB}_test" REDIS_URL="redis://127.0.0.1:${REDIS_PORT}/1" NO_COLOR=1 \
+    DATABASE_URL="$DB_URL/${POSTGRES_DB}_test" REDIS_URL="redis://127.0.0.1:${REDIS_PORT}/1" \
+      S3_ENDPOINT="http://127.0.0.1:${S3_PORT:-58333}" NO_COLOR=1 \
       pnpm --filter @app/api exec vitest run --config vitest.integration.config.ts --reporter=verbose phase2-exit 2>&1 |
       sed "s|$ROOT|.|g" | tee "$DEMO_OUT/test-run.log"
     ;;

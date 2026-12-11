@@ -62,6 +62,9 @@
       "update_required": "Update the app to version {minVersion} or later to continue.",
       "version_invalid": "The app sent an invalid version. Update the app."
     },
+    "push": {
+      "not_configured": "Push notifications are not set up on this server."
+    },
     "auth": {
       "account_not_linked": "This account is not linked.",
       "email_link_invalid": "This link or code is wrong, used or expired. Request a new email.",
@@ -83,6 +86,13 @@
       "github_unlink_locked_out": "You can’t unlink GitHub yet: it’s your only way to sign in, because the account has no password and email sign-in isn’t available on this server. Set a password first.",
       "github_unlinked": "This GitHub account was unlinked. Sign in another way and link it again in the settings.",
       "github_upstream": "GitHub did not answer as expected. Try again in a moment.",
+      "external_unavailable": "This sign-in method isn’t available on this server.",
+      "external_token_invalid": "The sign-in attempt is invalid or expired. Start again.",
+      "external_no_verified_email": "This account has no verified email address.",
+      "external_email_unverified": "This email is not confirmed here yet. Confirm it with an email link first, then try again.",
+      "external_email_ambiguous": "This email address matches more than one account here. Sign in another way.",
+      "external_unlinked": "This account was unlinked. Sign in another way and link it again in the settings.",
+      "external_account_taken": "This account is already linked to another user.",
       "invalid_credentials": "Wrong email or password",
       "password_compromised": "This password is too common or has appeared in a data breach. Choose another one.",
       "password_too_short": "Password must be at least {minimum, plural, one {# character} other {# characters}}.",
@@ -92,6 +102,7 @@
       "too_many_email_link_requests": "Too many emails requested. Try again later.",
       "too_many_email_verification_requests": "Too many confirmation emails requested. Try again later.",
       "too_many_github_requests": "Too many GitHub sign-in attempts. Try again later.",
+      "too_many_external_requests": "Too many sign-in attempts. Try again later.",
       "too_many_login_attempts": "Too many sign-in attempts. Try again a little later.",
       "too_many_two_factor_attempts": "Too many authentication code attempts. Try again later.",
       "unauthorized": "Sign in to continue.",
@@ -102,6 +113,15 @@
       "two_factor_password_required": "Set a password before enabling two-factor authentication.",
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
       "two_factor_setup_not_started": "Start two-factor setup first."
+    },
+    "dnd": {
+      "until_in_past": "The end must be in the future.",
+      "until_too_far": "Choose a time at most 7 days ahead.",
+      "until_not_allowed": "A time is only allowed with “until a time”."
+    },
+    "work_hours": {
+      "days_repeated": "Each day can be chosen once.",
+      "end_before_start": "The end must be after the start."
     },
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."
@@ -147,7 +167,20 @@
       "edit_forbidden": "You cannot edit this message.",
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again.",
+      "attachment_invalid": "One of the files cannot be attached: it was not uploaded by you, is not ready yet or is already attached. Remove it and attach it again.",
       "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel."
+    },
+    "file": {
+      "not_found": "File not found.",
+      "too_large": "The file is larger than 25 MB.",
+      "upload_forbidden": "You cannot upload files to this channel.",
+      "not_uploaded": "The file has not finished uploading. Try again.",
+      "size_mismatch": "The uploaded file does not match the one you picked. Try again.",
+      "rejected": "The file was rejected.",
+      "download_forbidden": "You may not download this file.",
+      "type_not_allowed": "Files of this type cannot be uploaded.",
+      "type_mismatch": "The file content does not match its type.",
+      "completing": "The file is still being checked. Try again in a moment."
     },
     "thread": {
       "nested_reply": "Replies go to the thread of the original message, not to a reply."
@@ -181,6 +214,16 @@
       "checklist_full": "The checklist is full. Delete an item to add a new one.",
       "column_not_in_project": "There is no such column in this project. Reload the page.",
       "assignee_not_member": "Only a project member can be assigned."
+    },
+    "voice": {
+      "unavailable": "Voice rooms are not available on this server.",
+      "channel_archived": "This channel is archived, so its voice room is closed."
+    },
+    "decision": {
+      "not_found": "Decision not found.",
+      "read_forbidden": "You cannot see the decisions of this project.",
+      "write_forbidden": "You cannot save decisions in this project.",
+      "source_message_forbidden": "This message cannot be saved as a decision of the project."
     },
     "settings": {
       "unknown_key": "There is no such setting.",

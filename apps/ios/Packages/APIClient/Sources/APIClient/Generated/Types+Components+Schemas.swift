@@ -171,6 +171,7 @@ extension Components {
             case app_updateRequired = "app.update_required"
             case app_clientInvalid = "app.client_invalid"
             case app_versionInvalid = "app.version_invalid"
+            case push_notConfigured = "push.not_configured"
             case auth_unauthorized = "auth.unauthorized"
             case auth_invalidCredentials = "auth.invalid_credentials"
             case auth_tooManyLoginAttempts = "auth.too_many_login_attempts"
@@ -202,6 +203,14 @@ extension Components {
             case auth_githubUnlinkLockedOut = "auth.github_unlink_locked_out"
             case auth_accountNotLinked = "auth.account_not_linked"
             case auth_tooManyGithubRequests = "auth.too_many_github_requests"
+            case auth_externalUnavailable = "auth.external_unavailable"
+            case auth_externalTokenInvalid = "auth.external_token_invalid"
+            case auth_externalNoVerifiedEmail = "auth.external_no_verified_email"
+            case auth_externalEmailUnverified = "auth.external_email_unverified"
+            case auth_externalEmailAmbiguous = "auth.external_email_ambiguous"
+            case auth_externalUnlinked = "auth.external_unlinked"
+            case auth_externalAccountTaken = "auth.external_account_taken"
+            case auth_tooManyExternalRequests = "auth.too_many_external_requests"
             case auth_twoFactorRequired = "auth.two_factor_required"
             case auth_twoFactorInvalid = "auth.two_factor_invalid"
             case auth_twoFactorChallengeInvalid = "auth.two_factor_challenge_invalid"
@@ -211,6 +220,11 @@ extension Components {
             case auth_twoFactorSetupNotStarted = "auth.two_factor_setup_not_started"
             case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
             case user_timeZoneInvalid = "user.time_zone_invalid"
+            case dnd_untilInPast = "dnd.until_in_past"
+            case dnd_untilTooFar = "dnd.until_too_far"
+            case dnd_untilNotAllowed = "dnd.until_not_allowed"
+            case workHours_daysRepeated = "work_hours.days_repeated"
+            case workHours_endBeforeStart = "work_hours.end_before_start"
             case platform_twoFactorRequired = "platform.two_factor_required"
             case platform_adminHasNoWorkspaceRoles = "platform.admin_has_no_workspace_roles"
             case platform_adminModeRequired = "platform.admin_mode_required"
@@ -249,6 +263,10 @@ extension Components {
             case task_checklistFull = "task.checklist_full"
             case task_columnNotInProject = "task.column_not_in_project"
             case task_assigneeNotMember = "task.assignee_not_member"
+            case decision_notFound = "decision.not_found"
+            case decision_readForbidden = "decision.read_forbidden"
+            case decision_writeForbidden = "decision.write_forbidden"
+            case decision_sourceMessageForbidden = "decision.source_message_forbidden"
             case ticket_keyInvalid = "ticket.key_invalid"
             case channel_notFound = "channel.not_found"
             case channel_dmSelf = "channel.dm_self"
@@ -268,8 +286,19 @@ extension Components {
             case message_editForbidden = "message.edit_forbidden"
             case message_deleteForbidden = "message.delete_forbidden"
             case message_versionConflict = "message.version_conflict"
+            case message_attachmentInvalid = "message.attachment_invalid"
             case message_forwardForbidden = "message.forward_forbidden"
             case pin_forbidden = "pin.forbidden"
+            case file_notFound = "file.not_found"
+            case file_tooLarge = "file.too_large"
+            case file_uploadForbidden = "file.upload_forbidden"
+            case file_notUploaded = "file.not_uploaded"
+            case file_sizeMismatch = "file.size_mismatch"
+            case file_rejected = "file.rejected"
+            case file_downloadForbidden = "file.download_forbidden"
+            case file_typeNotAllowed = "file.type_not_allowed"
+            case file_typeMismatch = "file.type_mismatch"
+            case file_completing = "file.completing"
             case thread_nestedReply = "thread.nested_reply"
             case invite_notFound = "invite.not_found"
             case invite_expired = "invite.expired"
@@ -279,6 +308,8 @@ extension Components {
             case invite_listForbidden = "invite.list_forbidden"
             case invite_revokeForbidden = "invite.revoke_forbidden"
             case invite_acceptForbidden = "invite.accept_forbidden"
+            case voice_unavailable = "voice.unavailable"
+            case voice_channelArchived = "voice.channel_archived"
         }
         /// Values for the placeholders of the translated text, e.g. `{ "minimum": 8 }`.
         ///
@@ -346,6 +377,10 @@ extension Components {
             public func encode(to encoder: any Swift.Encoder) throws {
                 try encoder.encodeAdditionalProperties(additionalProperties)
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/FileDownloadDisposition`.
+        @frozen public enum FileDownloadDisposition: String, Codable, Hashable, Sendable, CaseIterable {
+            case attachment = "attachment"
         }
         /// - Remark: Generated from `#/components/schemas/MobileConfigResponse`.
         public struct MobileConfigResponse: Codable, Hashable, Sendable {
@@ -430,6 +465,134 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PushConfigResponse`.
+        public struct PushConfigResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PushConfigResponse/publicKey`.
+            public var publicKey: Swift.String?
+            /// Creates a new `PushConfigResponse`.
+            ///
+            /// - Parameters:
+            ///   - publicKey:
+            public init(publicKey: Swift.String? = nil) {
+                self.publicKey = publicKey
+            }
+            public enum CodingKeys: String, CodingKey {
+                case publicKey
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.publicKey = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .publicKey
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "publicKey"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PushSubscriptionRequest`.
+        public struct PushSubscriptionRequest: Codable, Hashable, Sendable {
+            /// The push service URL from `PushSubscription.endpoint`.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PushSubscriptionRequest/endpoint`.
+            public var endpoint: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PushSubscriptionRequest/keys`.
+            public struct KeysPayload: Codable, Hashable, Sendable {
+                /// - Remark: Generated from `#/components/schemas/PushSubscriptionRequest/keys/auth`.
+                public var auth: Swift.String
+                /// - Remark: Generated from `#/components/schemas/PushSubscriptionRequest/keys/p256dh`.
+                public var p256dh: Swift.String
+                /// Creates a new `KeysPayload`.
+                ///
+                /// - Parameters:
+                ///   - auth:
+                ///   - p256dh:
+                public init(
+                    auth: Swift.String,
+                    p256dh: Swift.String
+                ) {
+                    self.auth = auth
+                    self.p256dh = p256dh
+                }
+                public enum CodingKeys: String, CodingKey {
+                    case auth
+                    case p256dh
+                }
+            }
+            /// - Remark: Generated from `#/components/schemas/PushSubscriptionRequest/keys`.
+            public var keys: Components.Schemas.PushSubscriptionRequest.KeysPayload
+            /// Creates a new `PushSubscriptionRequest`.
+            ///
+            /// - Parameters:
+            ///   - endpoint: The push service URL from `PushSubscription.endpoint`.
+            ///   - keys:
+            public init(
+                endpoint: Swift.String,
+                keys: Components.Schemas.PushSubscriptionRequest.KeysPayload
+            ) {
+                self.endpoint = endpoint
+                self.keys = keys
+            }
+            public enum CodingKeys: String, CodingKey {
+                case endpoint
+                case keys
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PushTestResponse`.
+        public struct PushTestResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PushTestResponse/removed`.
+            public var removed: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PushTestResponse/sent`.
+            public var sent: Swift.Int
+            /// Creates a new `PushTestResponse`.
+            ///
+            /// - Parameters:
+            ///   - removed:
+            ///   - sent:
+            public init(
+                removed: Swift.Int,
+                sent: Swift.Int
+            ) {
+                self.removed = removed
+                self.sent = sent
+            }
+            public enum CodingKeys: String, CodingKey {
+                case removed
+                case sent
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.removed = try container.decode(
+                    Swift.Int.self,
+                    forKey: .removed
+                )
+                self.sent = try container.decode(
+                    Swift.Int.self,
+                    forKey: .sent
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "removed",
+                    "sent"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PushUnsubscribeRequest`.
+        public struct PushUnsubscribeRequest: Codable, Hashable, Sendable {
+            /// The push service URL from `PushSubscription.endpoint`.
+            ///
+            /// - Remark: Generated from `#/components/schemas/PushUnsubscribeRequest/endpoint`.
+            public var endpoint: Swift.String
+            /// Creates a new `PushUnsubscribeRequest`.
+            ///
+            /// - Parameters:
+            ///   - endpoint: The push service URL from `PushSubscription.endpoint`.
+            public init(endpoint: Swift.String) {
+                self.endpoint = endpoint
+            }
+            public enum CodingKeys: String, CodingKey {
+                case endpoint
+            }
+        }
         /// A per-user rate limit refused the request; retry after `retryAfterMs`.
         ///
         /// - Remark: Generated from `#/components/schemas/RateLimitedResponse`.
@@ -504,6 +667,66 @@ extension Components {
                     "message",
                     "retryAfterMs",
                     "statusCode"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/VoiceTokenResponse`.
+        public struct VoiceTokenResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/VoiceTokenResponse/expiresAt`.
+            public var expiresAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/VoiceTokenResponse/room`.
+            public var room: Swift.String
+            /// - Remark: Generated from `#/components/schemas/VoiceTokenResponse/token`.
+            public var token: Swift.String
+            /// - Remark: Generated from `#/components/schemas/VoiceTokenResponse/url`.
+            public var url: Swift.String
+            /// Creates a new `VoiceTokenResponse`.
+            ///
+            /// - Parameters:
+            ///   - expiresAt:
+            ///   - room:
+            ///   - token:
+            ///   - url:
+            public init(
+                expiresAt: Foundation.Date,
+                room: Swift.String,
+                token: Swift.String,
+                url: Swift.String
+            ) {
+                self.expiresAt = expiresAt
+                self.room = room
+                self.token = token
+                self.url = url
+            }
+            public enum CodingKeys: String, CodingKey {
+                case expiresAt
+                case room
+                case token
+                case url
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.expiresAt = try container.decode(
+                    Foundation.Date.self,
+                    forKey: .expiresAt
+                )
+                self.room = try container.decode(
+                    Swift.String.self,
+                    forKey: .room
+                )
+                self.token = try container.decode(
+                    Swift.String.self,
+                    forKey: .token
+                )
+                self.url = try container.decode(
+                    Swift.String.self,
+                    forKey: .url
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "expiresAt",
+                    "room",
+                    "token",
+                    "url"
                 ])
             }
         }

@@ -34,6 +34,24 @@ room:
   empty_timeout: 300
   departure_timeout: 20
 
+# Token revocation (v1.14.0+, off by default). When the api removes a user who lost access to a
+# channel (UL-442), it calls RemoveParticipant with revoke_token_ts; the server then refuses
+# every token of that identity whose `nbf` is before the cutoff, so a join token issued before
+# the removal no longer opens the room. The api's tokens carry `nbf` (livekit-server-sdk sets it
+# to the signing time).
+#
+# The list lives in the server's Redis (REDIS_HOST above, the livekit-redis service), the same
+# store it uses for rooms; without Redis it would be a local in-memory store. livekit-redis runs
+# without persistence, so a restart of it (or of the whole stack) forgets the revocations. That
+# is acceptable: an entry only matters for as long as a revoked token is still valid, and the
+# window is about 11 minutes.
+token_revocation:
+  enabled: true
+  # How long a revocation is kept. Must outlast the join tokens the api signs, 10 minutes
+  # (VOICE_TOKEN_TTL_SECONDS in apps/api), or a removed user could rejoin once it lapses. 11m10s
+  # is LiveKit's default; raise it with the token TTL.
+  ttl: 11m10s
+
 logging:
   level: info
   # JSON lines for Alloy and Loki, like the rest of the stack.

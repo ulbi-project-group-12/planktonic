@@ -29,12 +29,16 @@ export function reportUnexpectedError(exception: unknown, host: ArgumentsHost): 
 }
 
 /**
- * Sends an unexpected error of the Socket.IO handshake to GlitchTip. Socket.IO middleware and the
- * `connection` handler run outside Nest's exception filters, so ApiExceptionFilter never sees
+ * Sends an unexpected error of the Socket.IO handshake, or of a client event handler (`typing`),
+ * to GlitchTip. Socket.IO middleware, the `connection` handler and plain `socket.on` handlers run
+ * outside Nest's exception filters, so ApiExceptionFilter never sees
  * these. The caller still answers the client itself; expected refusals (auth.*) are verdicts, not
  * errors, and never reach this function. A no-op while the SDK is not initialised.
  */
-export function reportSocketError(error: unknown, stage: 'handshake' | 'recheck'): void {
+export function reportSocketError(
+  error: unknown,
+  stage: 'handshake' | 'recheck' | 'presence' | 'typing',
+): void {
   Sentry.withScope((scope) => {
     scope.setTag('context', 'ws');
     scope.setTag('stage', stage);

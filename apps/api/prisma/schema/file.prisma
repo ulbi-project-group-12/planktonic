@@ -1,0 +1,74 @@
+// Files uploaded into channels (UL-261, architecture §9 "Files", §5 "Data model")
+
+enum FileStatus {
+  /// `upload-url` created the row and signed the PUT; nothing is known about the object yet.
+  PENDING
+  /// `complete` found the object with the declared size, within the limit. An image becomes READY
+  /// only once the worker has written its previews (UL-266).
+  READY
+  /// `complete` found an object of another size, or over the limit: never shown or attached.
+  REJECTED
+
+  @@map("file_status")
+}
+
+model File {
+  id              String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  workspaceId     String     @map("workspace_id") @db.Uuid
+  channelId       String     @map("channel_id") @db.Uuid
+  uploaderId      String     @map("uploader_id") @db.Uuid
+  /// Object key in the bucket, made by the server: `ws/{ws}/ch/{ch}/{fileId}/{random}`. The
+  /// user's file name never goes into it. Until `complete` it names the upload (`uploads/` +
+  /// this key); the settle replaces it with the key of the copy that `complete` checked (UL-261).
+  storageKey      String     @unique @map("storage_key")
+  /// The name the user picked, for display and `Content-Disposition` only.
+  name            String
+  /// Bytes: the declared size while PENDING, the stored size once READY or REJECTED. At most
+  /// 25 MiB for READY (FILE_MAX_SIZE_BYTES in contracts), so an Int is enough.
+  size            Int
+  /// The browser's claim until UL-262 checks the bytes.
+  mime            String
+  status          FileStatus @default(PENDING)
+  /// Images only (UL-266): pixel size as displayed, after the EXIF orientation, set by the worker
+  /// with the previews. Null for other files and until the image is READY. Sent with the
+  /// attachment so the feed can reserve the space (UL-267).
+  width           Int?
+  height          Int?
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt     DateTime?  @map("completed_at") @db.Timestamptz(3)
+  /// The lease of the `complete` checking this file (UL-261): set when a call claims the file,
+  /// until when it may settle it, and cleared by its settle or failure. One call copies and checks
+  /// at a time, and a call whose lease ran out settles nothing. Holds no connection meanwhile.
+  completingUntil DateTime?  @map("completing_until") @db.Timestamptz(3)
+
+  workspace  Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel    Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  uploader   User        @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
+  /// The owner of the file once it is sent: at most one (ADR-0003). Downloads check access
+  /// through it (UL-264).
+  attachment Attachment?
+
+  @@index([channelId])
+  @@index([uploaderId])
+  // A later cleanup of abandoned uploads reads PENDING rows by age.
+  @@index([status, createdAt])
+  @@map("files")
+}
+
+/// A file's owner (UL-263, ADR-0003): exactly one of `messageId` and `taskId` is set, by the
+/// `attachments_one_owner` CHECK in the migration (raw SQL, Prisma cannot express it). `fileId` is
+/// the primary key, so one file can never belong to two messages.
+model Attachment {
+  fileId    String   @id @map("file_id") @db.Uuid
+  messageId String?  @map("message_id") @db.Uuid
+  taskId    String?  @map("task_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  file    File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  message Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  task    Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([taskId])
+  @@map("attachments")
+}
