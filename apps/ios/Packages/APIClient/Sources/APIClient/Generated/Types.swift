@@ -238,6 +238,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/saved`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/delete(SavedMessage_remove)`.
     func savedMessageRemove(_ input: Operations.SavedMessageRemove.Input) async throws -> Operations.SavedMessageRemove.Output
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
     /// Which messages of the channel you saved
     ///
     /// - Remark: HTTP `GET /api/channels/{channelId}/saved-messages`.
@@ -945,6 +950,21 @@ extension APIProtocol {
         try await savedMessageRemove(Operations.SavedMessageRemove.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    public func channelMarkRead(
+        path: Operations.ChannelMarkRead.Input.Path,
+        headers: Operations.ChannelMarkRead.Input.Headers = .init(),
+        body: Operations.ChannelMarkRead.Input.Body
+    ) async throws -> Operations.ChannelMarkRead.Output {
+        try await channelMarkRead(Operations.ChannelMarkRead.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// Which messages of the channel you saved

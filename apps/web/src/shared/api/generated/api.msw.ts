@@ -222,6 +222,10 @@ import type {
   ChannelListMembers400,
   ChannelListMembers401,
   ChannelListMembers404,
+  ChannelMarkRead200,
+  ChannelMarkRead400,
+  ChannelMarkRead404,
+  ChannelMarkReadBody,
   ChannelOpenDirectMessage200,
   ChannelOpenDirectMessage400,
   ChannelOpenDirectMessage401,
@@ -3130,6 +3134,10 @@ export const getChannelListDirectMessagesResponseMock = (): ChannelListDirectMes
       name: faker.string.alpha({ length: { min: 10, max: 20 } }),
       active: faker.datatype.boolean(),
     },
+    lastReadSeq: (() =>
+      faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListDirectMessagesResponseMock200 = (): ChannelListDirectMessages200Item[] =>
@@ -3140,6 +3148,10 @@ export const getChannelListDirectMessagesResponseMock200 = (): ChannelListDirect
       name: faker.string.alpha({ length: { min: 10, max: 20 } }),
       active: faker.datatype.boolean(),
     },
+    lastReadSeq: (() =>
+      faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListDirectMessagesResponseMock400 = (
@@ -3321,6 +3333,10 @@ export const getChannelListGroupConversationsResponseMock =
         name: faker.string.alpha({ length: { min: 10, max: 20 } }),
         active: faker.datatype.boolean(),
       })),
+      lastReadSeq: (() =>
+        faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
     }));
 
 export const getChannelListGroupConversationsResponseMock200 =
@@ -3335,6 +3351,10 @@ export const getChannelListGroupConversationsResponseMock200 =
         name: faker.string.alpha({ length: { min: 10, max: 20 } }),
         active: faker.datatype.boolean(),
       })),
+      lastReadSeq: (() =>
+        faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
     }));
 
 export const getChannelListGroupConversationsResponseMock400 = (
@@ -3656,6 +3676,10 @@ export const getChannelListResponseMock = (): ChannelList200Item[] =>
       faker.date.past().toISOString().slice(0, 19) + 'Z',
       null,
     ]),
+    lastReadSeq: (() =>
+      faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListResponseMock200 = (): ChannelList200Item[] =>
@@ -3668,6 +3692,10 @@ export const getChannelListResponseMock200 = (): ChannelList200Item[] =>
       faker.date.past().toISOString().slice(0, 19) + 'Z',
       null,
     ]),
+    lastReadSeq: (() =>
+      faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+    unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+    mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
   }));
 
 export const getChannelListResponseMock400 = (
@@ -5111,6 +5139,7 @@ export const getMessagesListResponseMock = (
     }),
   ),
   hasMore: faker.datatype.boolean(),
+  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -5148,6 +5177,7 @@ export const getMessagesListResponseMock200 = (
     }),
   ),
   hasMore: faker.datatype.boolean(),
+  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
   ...overrideResponse,
 });
 
@@ -6790,6 +6820,76 @@ export const getSavedMessageListResponseMock400 = (
 export const getSavedMessageListResponseMock404 = (
   overrideResponse: Partial<Extract<SavedMessageList404, object>> = {},
 ): SavedMessageList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelMarkReadResponseMock = (
+  overrideResponse: Partial<Extract<ChannelMarkRead200, object>> = {},
+): ChannelMarkRead200 => ({
+  lastReadSeq: (() =>
+    faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  channelId: faker.string.uuid(),
+  ...overrideResponse,
+});
+
+export const getChannelMarkReadResponseMock200 = (
+  overrideResponse: Partial<Extract<ChannelMarkRead200, object>> = {},
+): ChannelMarkRead200 => ({
+  lastReadSeq: (() =>
+    faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mentionCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  channelId: faker.string.uuid(),
+  ...overrideResponse,
+});
+
+export const getChannelMarkReadResponseMock400 = (
+  overrideResponse: Partial<Extract<ChannelMarkRead400, object>> = {},
+): ChannelMarkRead400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getChannelMarkReadResponseMock404 = (
+  overrideResponse: Partial<Extract<ChannelMarkRead404, object>> = {},
+): ChannelMarkRead404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -17139,6 +17239,110 @@ export const getSavedMessageListMockHandler404 = (
   );
 };
 
+export const getChannelMarkReadMockHandler = (
+  overrideResponse?:
+    | ChannelMarkRead200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+      ) => Promise<ChannelMarkRead200> | ChannelMarkRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ChannelMarkReadBody>(
+    '*/api/channels/:channelId/read',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelMarkReadResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelMarkReadMockHandler200 = (
+  overrideResponse?:
+    | ChannelMarkRead200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+      ) => Promise<ChannelMarkRead200> | ChannelMarkRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ChannelMarkReadBody>(
+    '*/api/channels/:channelId/read',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelMarkReadResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelMarkReadMockHandler400 = (
+  overrideResponse?:
+    | ChannelMarkRead400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+      ) => Promise<ChannelMarkRead400> | ChannelMarkRead400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ChannelMarkReadBody>(
+    '*/api/channels/:channelId/read',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelMarkReadResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelMarkReadMockHandler404 = (
+  overrideResponse?:
+    | ChannelMarkRead404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+      ) => Promise<ChannelMarkRead404> | ChannelMarkRead404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ChannelMarkReadBody>(
+    '*/api/channels/:channelId/read',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ChannelMarkReadBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelMarkReadResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUsersUpdateMeMockHandler = (
   overrideResponse?:
     | UsersUpdateMe200
@@ -19382,6 +19586,7 @@ export const getApiMock = () => [
   getSavedMessageRemoveMockHandler(),
   getSavedMessageListInChannelMockHandler(),
   getSavedMessageListMockHandler(),
+  getChannelMarkReadMockHandler(),
   getUsersUpdateMeMockHandler(),
   getWorkspaceListMockHandler(),
   getWorkspaceCreateMockHandler(),
