@@ -4,8 +4,10 @@ import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { PresenceConnection } from '../../core/realtime/presence/presence.connection.js';
 import { PresenceRepository } from '../../core/realtime/presence/presence.repository.js';
 import { PresenceService } from '../../core/realtime/presence/presence.service.js';
+import { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { RealtimeRelaySubscriber } from '../../core/realtime/realtime-relay.subscriber.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import { RedisConnectionLifecycle } from '../../core/realtime/redis-connection.lifecycle.js';
 import { AuthModule } from '../auth/auth.module.js';
@@ -26,6 +28,8 @@ import { RealtimeService } from './realtime.service.js';
     RealtimeService,
     { provide: RealtimePublisher, useExisting: RealtimeService },
     { provide: SessionSockets, useExisting: RealtimeService },
+    { provide: LocalRealtimeEmitter, useExisting: RealtimeService },
+    RealtimeRelaySubscriber,
     RedisConnectionLifecycle,
     PresenceConnection,
     PresenceRepository,
@@ -36,6 +40,7 @@ import { RealtimeService } from './realtime.service.js';
     RealtimePublisher,
     SessionSockets,
     RedisConnectionLifecycle,
+    RealtimeRelaySubscriber,
     PresenceService,
   ],
 })

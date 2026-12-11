@@ -125,6 +125,32 @@ describe('createLogRedaction', () => {
     });
   });
 
+  it('redacts the GitHub App private key and webhook secret of an options object (UL-312)', () => {
+    const secrets = {
+      privateKey: 'unit-github-app-private-key-5e18',
+      webhookSecret: 'unit-github-webhook-secret-5e18',
+      nestedWebhookSecret: 'unit-github-nested-webhook-secret-5e18',
+    };
+    const { logger, output, line } = captureLogger();
+
+    logger.warn({
+      app: {
+        appId: '123',
+        privateKey: secrets.privateKey,
+        webhooks: { secret: secrets.nestedWebhookSecret },
+      },
+      webhooks: { secret: secrets.webhookSecret },
+    });
+
+    for (const secret of Object.values(secrets)) {
+      expect(output()).not.toContain(secret);
+    }
+    expect(line()).toMatchObject({
+      app: { appId: '123', privateKey: REDACTED, webhooks: { secret: REDACTED } },
+      webhooks: { secret: REDACTED },
+    });
+  });
+
   it('redacts the camel-case session tokens, a password hash and a socket handshake', () => {
     const secrets = {
       accessToken: 'unit-access-token-3d8e',

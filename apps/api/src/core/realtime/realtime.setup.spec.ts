@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import { configureRealtime } from './realtime.setup.js';
+import { RealtimeRelaySubscriber } from './realtime-relay.subscriber.js';
 import { RedisStreamsAdapter } from './redis-streams.adapter.js';
 import { RedisConnectionLifecycle } from './redis-connection.lifecycle.js';
 
@@ -38,21 +39,31 @@ function testApp() {
   const track = vi.spyOn(lifecycle, 'track');
   const useWebSocketAdapter = vi.fn();
   const config = new ConfigService({ REDIS_URL: 'redis://127.0.0.1:6379' });
+  const subscriber = { start: vi.fn(() => Promise.resolve()) };
   const app = {
     get: (provider: unknown) =>
-      provider === ConfigService ? config : provider === INSTANCE_ID ? 'test-api-1' : lifecycle,
+      provider === ConfigService
+        ? config
+        : provider === INSTANCE_ID
+          ? 'test-api-1'
+          : provider === RealtimeRelaySubscriber
+            ? subscriber
+            : lifecycle,
     useWebSocketAdapter,
   } as unknown as INestApplication;
-  return { app, register, track, useWebSocketAdapter };
+  return { app, register, track, useWebSocketAdapter, subscriber };
 }
 
 describe('configureRealtime', () => {
   it('installs the adapter and registers cleanup after connecting', async () => {
     vi.useFakeTimers();
     client.connect.mockResolvedValueOnce(undefined);
-    const { app, register, useWebSocketAdapter } = testApp();
+    const { app, register, useWebSocketAdapter, subscriber } = testApp();
 
     await configureRealtime(app);
+
+    // The worker's relay (UL-259) is subscribed on a connection of its own.
+    expect(subscriber.start).toHaveBeenCalledOnce();
 
     expect(createClient).toHaveBeenCalledExactlyOnceWith({
       url: 'redis://127.0.0.1:6379',
@@ -102,13 +113,30 @@ describe('configureRealtime', () => {
     const copy = { isOpen: true, destroy: vi.fn() };
     originalDuplicate.mockReturnValueOnce(copy);
     client.connect.mockResolvedValueOnce(undefined);
-    const { app, track } = testApp();
+    const { app, track, subscriber } = testApp();
 
     await configureRealtime(app);
 
-    expect((client.duplicate as () => unknown)()).toBe(copy);
-    // The copies (the adapter's XREAD and sub connections) keep the offline queue.
+    // The first copy is the relay subscriber's (UL-259); the adapter's come when it starts.
+    expect(subscriber.start).toHaveBeenCalledExactlyOnceWith(copy);
+    // The copies (the adapter's XREAD and sub connections, the relay) keep the offline queue.
     expect(originalDuplicate).toHaveBeenCalledExactlyOnceWith({ disableOfflineQueue: false });
     expect(track).toHaveBeenCalledExactlyOnceWith(copy);
+  });
+
+  it('bounds the relay subscription by the same startup deadline', async () => {
+    vi.useFakeTimers();
+    client.connect.mockResolvedValueOnce(undefined);
+    const { app, subscriber } = testApp();
+    subscriber.start.mockImplementationOnce(() => new Promise(() => {}));
+    const failure = expect(configureRealtime(app)).rejects.toThrow(
+      'Redis startup connection timed out',
+    );
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failure;
+
+    expect(client.destroy).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

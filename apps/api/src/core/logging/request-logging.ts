@@ -118,6 +118,8 @@ const SENSITIVE_LOG_KEYS = [
   'password',
   'passwordHash',
   'secret',
+  // The GitHub App's PEM key (UL-312), should an options object ever reach a log call.
+  'privateKey',
   'apiKey',
   'auth',
   'authorization',
@@ -148,6 +150,8 @@ export function createLogRedaction() {
     paths: [
       ...SENSITIVE_HEADERS.map((header) => `*.headers["${header}"]`),
       ...SENSITIVE_LOG_KEYS.flatMap((key) => [key, `*.${key}`]),
+      // An @octokit/app options object one level down (`{ app: { webhooks: { secret } } }`).
+      '*.webhooks.secret',
     ],
     censor: REDACTED,
   };

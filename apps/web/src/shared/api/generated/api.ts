@@ -301,6 +301,12 @@ import type {
   MessagesDelete400,
   MessagesDelete403,
   MessagesDelete404,
+  MessagesForward201,
+  MessagesForward400,
+  MessagesForward403,
+  MessagesForward404,
+  MessagesForward409,
+  MessagesForwardBody,
   MessagesList200,
   MessagesList400,
   MessagesList404,
@@ -361,6 +367,10 @@ import type {
   TaskListEvents403,
   TaskListEvents404,
   TaskListEventsParams,
+  TaskMentions200Item,
+  TaskMentions400,
+  TaskMentions401,
+  TaskMentionsParams,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -7043,6 +7053,121 @@ export function useMessagesList<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getMessagesForwardUrl = (channelId: string, messageId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/forward`;
+};
+
+export const messagesForward = async (
+  channelId: string,
+  messageId: string,
+  messagesForwardBody: MessagesForwardBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<MessagesForward201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<MessagesForward201>(getMessagesForwardUrl(channelId, messageId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(messagesForwardBody),
+  });
+};
+
+export const getMessagesForwardMutationKey = () => ['messagesForward'] as const;
+
+export const getMessagesForwardMutationOptions = <
+  TError = ErrorType<
+    MessagesForward400 | MessagesForward403 | MessagesForward404 | MessagesForward409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof messagesForward>>,
+    TError,
+    MessagesForwardMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof messagesForward>>,
+  TError,
+  MessagesForwardMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMessagesForwardMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof messagesForward>>,
+    MessagesForwardMutationVariables
+  > = (props) => {
+    const { channelId, messageId, data } = props ?? {};
+
+    return messagesForward(channelId, messageId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MessagesForwardMutationResult = NonNullable<
+  Awaited<ReturnType<typeof messagesForward>>
+>;
+export type MessagesForwardMutationBody = MessagesForwardBody;
+export type MessagesForwardMutationError = ErrorType<
+  MessagesForward400 | MessagesForward403 | MessagesForward404 | MessagesForward409
+>;
+export type MessagesForwardMutationVariables = {
+  channelId: string;
+  messageId: string;
+  data: MessagesForwardBody;
+};
+
+export const useMessagesForward = <
+  TError = ErrorType<
+    MessagesForward400 | MessagesForward403 | MessagesForward404 | MessagesForward409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof messagesForward>>,
+      TError,
+      MessagesForwardMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof messagesForward>>,
+  TError,
+  MessagesForwardMutationVariables,
+  TContext
+> => {
+  return useMutation(getMessagesForwardMutationOptions(options), queryClient);
+};
+
 export const getMessagesUpdateUrl = (channelId: string, messageId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}`;
 };
@@ -7466,6 +7591,157 @@ export function useTaskList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getTaskListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskMentionsUrl = (slug: string, key: string, params: TaskMentionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/mentions`;
+};
+
+/**
+ * @summary Key, title and status of the tasks among the given keys (task mentions)
+ */
+export const taskMentions = async (
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskMentions200Item[]> => {
+  return apiFetch<TaskMentions200Item[]>(getTaskMentionsUrl(slug, key, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskMentionsQueryKey = (slug: string, key: string, params?: TaskMentionsParams) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/tasks/mentions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getTaskMentionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskMentionsQueryKey(slug, key, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskMentions>>> = ({ signal }) =>
+    taskMentions(slug, key, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskMentionsQueryResult = NonNullable<Awaited<ReturnType<typeof taskMentions>>>;
+export type TaskMentionsQueryError = ErrorType<TaskMentions400 | TaskMentions401>;
+
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskMentions>>,
+          TError,
+          Awaited<ReturnType<typeof taskMentions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Key, title and status of the tasks among the given keys (task mentions) */
+export function useTaskMentions<
+  TData = Awaited<ReturnType<typeof taskMentions>>,
+  TError = ErrorType<TaskMentions400 | TaskMentions401>,
+>(
+  slug: string,
+  key: string,
+  params: TaskMentionsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskMentions>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskMentionsQueryOptions(slug, key, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

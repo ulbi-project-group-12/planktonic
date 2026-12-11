@@ -40,6 +40,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}/columns',
   'GET /api/workspaces/{slug}/projects/{key}/assignees',
   'GET /api/workspaces/{slug}/projects/{key}/tasks',
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/mentions',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events',
 ]);
