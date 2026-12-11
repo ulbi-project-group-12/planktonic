@@ -33,6 +33,7 @@ export {
 export {
   clearSignedOutFlag,
   completeTwoFactorSignIn,
+  ensurePushBinding,
   ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,
@@ -41,6 +42,8 @@ export {
   signIn,
   signInWithEmailLink,
   signInWithGithub,
+  signInWithApple,
+  signInWithGoogle,
   type EmailLinkSignIn,
   type PasswordSignInResult,
   signOut,

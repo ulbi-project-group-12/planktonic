@@ -86,6 +86,8 @@ describe('impersonation policy (UL-550, ADR-0007 §7.3)', () => {
     ['GET', '/api/auth/sessions', 'forbidden'],
     ['GET', '/api/admin/settings', 'forbidden'],
     ['GET', '/api/invites/:token', 'forbidden'],
+    ['GET', '/api/workspaces/:slug/projects/:key/decisions', 'forbidden'],
+    ['GET', '/api/workspaces/:slug/projects/:key/decisions/:decisionId', 'forbidden'],
     ['GET', '/api/a/route/nobody/marked', 'forbidden'],
     ['POST', '/api/channels/:channelId/messages', 'read_only'],
     ['PATCH', '/api/users/me', 'read_only'],

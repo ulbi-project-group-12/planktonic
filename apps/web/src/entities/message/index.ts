@@ -5,3 +5,4 @@ export {
   type MessageRowMessage,
   type MessageRowProps,
 } from './ui/message-row';
+export { markFileSettled, type SettledFile } from './api/file-links';

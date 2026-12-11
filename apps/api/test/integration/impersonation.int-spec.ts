@@ -291,6 +291,57 @@ describe('the impersonation session (criteria 5, 6, 10, 11, 12)', () => {
   });
 });
 
+/** A READY file attached to the message of `channelId` (UL-263), as a send with it leaves it. */
+async function attachedFile(channelId: string, uploaderId: string): Promise<string> {
+  const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+  const message = await stand.prisma.message.findFirstOrThrow({ where: { channelId } });
+  const id = randomUUID();
+  await stand.prisma.file.create({
+    data: {
+      id,
+      workspaceId: channel.workspaceId,
+      channelId,
+      uploaderId,
+      storageKey: `ws/${channel.workspaceId}/ch/${channelId}/${id}/${randomUUID()}`,
+      name: 'notes.txt',
+      size: 5,
+      mime: 'text/plain',
+      status: 'READY',
+    },
+  });
+  await stand.prisma.attachment.create({ data: { fileId: id, messageId: message.id } });
+  return id;
+}
+
+describe('files in an impersonation session (UL-264, UL-550)', () => {
+  it('downloads a file of a PUBLIC channel only, never of a PRIVATE channel or a DM', async () => {
+    const support = await admin();
+    const w = await world();
+    const files = {
+      open: await attachedFile(w.open, w.user.id),
+      closed: await attachedFile(w.closed, w.user.id),
+      dm: await attachedFile(w.dm, w.user.id),
+    };
+    const { header } = await signInAs(support, w.user.id);
+
+    const open = await call('GET', `/files/${files.open}/download`, header);
+    expect(open.status).toBe(200);
+    expect(typeof open.body.url).toBe('string');
+    for (const id of [files.closed, files.dm]) {
+      const closed = await call('GET', `/files/${id}/download`, header);
+      expect(closed.status).toBe(403);
+      expect(closed.body.code).toBe('file.download_forbidden');
+      expect(closed.body).not.toHaveProperty('url');
+    }
+
+    // The user themself reads all three: the refusals above come from the session, not the data.
+    const own = await authorization(app(), w.user.id);
+    for (const id of Object.values(files)) {
+      expect((await call('GET', `/files/${id}/download`, own)).status).toBe(200);
+    }
+  });
+});
+
 describe('ending it (criteria 1, 4, 9)', () => {
   it('stop ends it on the next request', async () => {
     const support = await admin();

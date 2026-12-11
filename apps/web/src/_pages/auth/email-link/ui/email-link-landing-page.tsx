@@ -11,7 +11,7 @@ import { routes } from '@/shared/config';
 import { Alert, Button, Spinner } from '@/shared/ui';
 import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useEmailLinkSignIn } from '../api/email-link';
-import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
+import { destinationAfterSignIn } from '@/shared/lib';
 import { classifyFailure, type EmailLinkFailure, retryText } from '../model/errors';
 import { takeLinkToken } from '../model/link-token';
 import { EmailLinkCard } from './email-link-card';

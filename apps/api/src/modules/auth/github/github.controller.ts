@@ -24,9 +24,22 @@ import {
   GithubRateLimitResponseSchema,
   GithubTicketBadRequestResponseSchema,
   GithubAccountTakenResponseSchema,
+  type GithubNativeCompleteRequest,
+  GithubNativeCompleteRequestSchema,
+  type GithubNativeCompleteResponse,
+  GithubNativeCompleteResponseSchema,
+  GithubNativeBadRequestResponseSchema,
+  GithubNativeRefusedResponseSchema,
+  type GithubNativeStartRequest,
+  GithubNativeStartRequestSchema,
+  type GithubNativeStartResponse,
+  GithubNativeStartResponseSchema,
+  GithubUpstreamResponseSchema,
   HttpErrorResponse,
   LinkedAccountSchema,
+  LoginTwoFactorRequiredResponseSchema,
 } from '@app/contracts';
+import { z } from 'zod';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
@@ -38,6 +51,8 @@ import { CurrentUser } from '../decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth.request.js';
 import { refreshCookieValue } from '../session/session.cookie.js';
 import { safeNextPath } from '../email-link/next-path.js';
+import type { RequestHeaders } from '../../../core/client/client-platform.js';
+import { requestSessionClient, SessionClient } from '../session/session-client.js';
 import { clearOauthNonceCookie, parseOauthNonceCookie } from './github.secrets.js';
 import { GithubOAuthService } from './github.service.js';
 
@@ -243,7 +258,7 @@ export class GithubController {
   @ApiOperation({
     summary: 'Spend the sign-in ticket',
     description:
-      'The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.',
+      'The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.',
     operationId: 'Auth_githubComplete',
   })
   @ApiZodResponse(
@@ -256,7 +271,11 @@ export class GithubController {
     'Invalid, used or expired ticket, or a body that fails the contract',
     GithubTicketBadRequestResponseSchema,
   )
-  @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
+  @ApiZodResponse(
+    401,
+    'The account is no longer active, or the second factor is due',
+    z.union([LoginTwoFactorRequiredResponseSchema, HttpErrorResponse]),
+  )
   @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
   @ApiZodResponse(503, 'Sign-in is unavailable', HttpErrorResponse)
   complete(
@@ -279,6 +298,85 @@ export class GithubController {
         clearOauthNonceCookie(cookieState, secure),
       ]);
       return next ? { accessToken, next } : { accessToken };
+    });
+  }
+
+  @Post('native/start')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Start sign-in with GitHub from a native app',
+    description:
+      "Stores the app's PKCE S256 challenge under a new state and returns the GitHub authorization address for the native redirect (UL-495). The app opens it in ASWebAuthenticationSession or a Custom Tab.",
+    operationId: 'Auth_startGithubNative',
+  })
+  @ApiZodResponse(200, 'The authorization address and its state', GithubNativeStartResponseSchema)
+  @ApiZodResponse(400, 'A body that fails the contract', HttpErrorResponse)
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
+  startNative(
+    @Body({ schema: GithubNativeStartRequestSchema }) body: GithubNativeStartRequest,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<GithubNativeStartResponse> {
+    return withRetryAfter(response, async () => {
+      const flow = await this.service.startNativeLogin(
+        body.codeChallenge,
+        requestLocale(request.headers['accept-language']),
+        ip,
+      );
+      if (!flow) throw apiError(503, 'auth.github_unavailable');
+      return flow;
+    });
+  }
+
+  @Post('native/complete')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Finish sign-in with GitHub in a native app',
+    description:
+      "Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.",
+    operationId: 'Auth_completeGithubNative',
+  })
+  @ApiZodResponse(200, 'A native session', GithubNativeCompleteResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Unknown, spent or expired state, a verifier that does not match, a request without a native X-Client, or a body that fails the contract',
+    GithubNativeBadRequestResponseSchema,
+  )
+  @ApiZodResponse(
+    401,
+    'The account is no longer active, or the second factor is due',
+    z.union([LoginTwoFactorRequiredResponseSchema, HttpErrorResponse]),
+  )
+  @ApiZodResponse(403, 'This GitHub account cannot sign in here', GithubNativeRefusedResponseSchema)
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(502, 'GitHub refused the code or did not answer', GithubUpstreamResponseSchema)
+  @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
+  completeNative(
+    @Body({ schema: GithubNativeCompleteRequestSchema }) body: GithubNativeCompleteRequest,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest & { headers: RequestHeaders },
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<GithubNativeCompleteResponse> {
+    // The web has the redirect flow with its browser binding; a session from here would carry no
+    // cookie the web app could refresh with. Only a native client may spend a native flow.
+    const client = requestSessionClient(request.headers);
+    if (client === SessionClient.WEB) {
+      throw apiError(400, 'request.invalid', {
+        message: 'The native GitHub sign-in needs X-Client: ios or android',
+      });
+    }
+    return withRetryAfter(response, async () => {
+      const { accessToken, refreshToken } = await this.service.completeNativeLogin(
+        body,
+        request.headers['user-agent'],
+        ip,
+        client,
+      );
+      return { accessToken, refreshToken };
     });
   }
 

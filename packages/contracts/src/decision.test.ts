@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CreateDecisionRequestSchema,
+  DECISION_BODY_MAX_LENGTH,
+  DECISION_TITLE_MAX_LENGTH,
+  DecisionIdParamsSchema,
+  DecisionResponseSchema,
+  DecisionStatusSchema,
+} from './decision.js';
+import { toValidationIssue } from './validation-issue.js';
+
+const messageId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
+
+const decision = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+  projectKey: 'WEB',
+  title: 'Use PostgreSQL',
+  body: 'We need transactions and JSON; the team knows it.',
+  status: 'ACCEPTED',
+  author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Ann' },
+  createdAt: '2026-12-10T09:00:00.000Z',
+  sourceMessage: {
+    messageId,
+    channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec4',
+    deleted: false,
+    channelReadable: true,
+  },
+} as const;
+
+describe('decision contracts', () => {
+  it('trims a create request', () => {
+    expect(
+      CreateDecisionRequestSchema.parse({
+        title: ' Use PostgreSQL ',
+        body: ' Because. ',
+        sourceMessageId: messageId,
+      }),
+    ).toEqual({ title: 'Use PostgreSQL', body: 'Because.', sourceMessageId: messageId });
+  });
+
+  it('requires a title, a description and a source message', () => {
+    expect(
+      CreateDecisionRequestSchema.safeParse({ title: ' ', body: 'x', sourceMessageId: messageId })
+        .success,
+    ).toBe(false);
+    expect(
+      CreateDecisionRequestSchema.safeParse({ title: 'x', body: '  ', sourceMessageId: messageId })
+        .success,
+    ).toBe(false);
+    expect(CreateDecisionRequestSchema.safeParse({ title: 'x', body: 'y' }).success).toBe(false);
+  });
+
+  it('limits the title and the description', () => {
+    const base = { title: 'x', body: 'y', sourceMessageId: messageId };
+    expect(
+      CreateDecisionRequestSchema.safeParse({
+        ...base,
+        title: 'x'.repeat(DECISION_TITLE_MAX_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      CreateDecisionRequestSchema.safeParse({
+        ...base,
+        body: 'y'.repeat(DECISION_BODY_MAX_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      CreateDecisionRequestSchema.safeParse({
+        ...base,
+        title: 'x'.repeat(DECISION_TITLE_MAX_LENGTH),
+        body: 'y'.repeat(DECISION_BODY_MAX_LENGTH),
+      }).success,
+    ).toBe(true);
+  });
+
+  it('gives a null character its own validation code', () => {
+    const result = CreateDecisionRequestSchema.safeParse({
+      title: 'a\u0000b',
+      body: 'y',
+      sourceMessageId: messageId,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map(toValidationIssue)).toEqual([
+      expect.objectContaining({ path: 'title', code: 'validation.null_character' }),
+    ]);
+  });
+
+  it('carries the ADR lifecycle statuses', () => {
+    expect(DecisionStatusSchema.options).toEqual([
+      'PROPOSED',
+      'ACCEPTED',
+      'SUPERSEDED',
+      'DEPRECATED',
+    ]);
+  });
+
+  it('accepts a decision with and without a source message', () => {
+    expect(DecisionResponseSchema.parse(decision)).toEqual(decision);
+    expect(DecisionResponseSchema.parse({ ...decision, sourceMessage: null }).sourceMessage).toBe(
+      null,
+    );
+  });
+
+  it('validates the decision id in the path', () => {
+    expect(
+      DecisionIdParamsSchema.safeParse({ slug: 'team', key: 'WEB', decisionId: decision.id })
+        .success,
+    ).toBe(true);
+    expect(
+      DecisionIdParamsSchema.safeParse({ slug: 'team', key: 'WEB', decisionId: 'nope' }).success,
+    ).toBe(false);
+  });
+});

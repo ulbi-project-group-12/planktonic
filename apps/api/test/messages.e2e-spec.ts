@@ -96,7 +96,7 @@ describe('POST /api/channels/:channelId/messages validation', () => {
     });
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ id: 'created' });
-    expect(create).toHaveBeenCalledWith(CHANNEL, USER.id, KEY, 'hello');
+    expect(create).toHaveBeenCalledWith(CHANNEL, USER.id, KEY, 'hello', undefined, []);
   });
 
   it.each([
@@ -143,7 +143,7 @@ describe('POST /api/channels/:channelId/messages validation', () => {
       body: 'hi',
     });
     expect(response.status).toBe(201);
-    expect(create).toHaveBeenCalledWith(upper, USER.id, KEY, 'hi');
+    expect(create).toHaveBeenCalledWith(upper, USER.id, KEY, 'hi', undefined, []);
   });
 });
 

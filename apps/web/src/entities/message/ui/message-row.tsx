@@ -6,6 +6,7 @@ import Link from 'next/link';
 import type { MessageResponse } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
+import { MessageAttachments } from './message-attachments';
 import { TaskMentionLink } from '@/entities/task/@x/message';
 import { MessageTasks } from './message-tasks';
 import { MessageThreadLine } from './message-thread-line';
@@ -27,6 +28,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   deletedByModerator?: MessageResponse['deletedByModerator'];
   /** Plaques of the tasks created from this message (UL-284); only the history carries them. */
   tasks?: MessageResponse['tasks'];
+  /** Files sent with the message (UL-263). */
+  attachments?: MessageResponse['attachments'];
   /** The thread under this message (UL-242), when it has replies. */
   thread?: MessageResponse['thread'];
   /** The original's snapshot of a forwarded copy (UL-200); the row's body is then the note. */
@@ -208,6 +211,9 @@ const MessageRow = memo(function MessageRow({
             ) : null}
           </>
         )}
+        {!isDeleted && message.attachments !== undefined && message.attachments.length > 0 ? (
+          <MessageAttachments attachments={message.attachments} />
+        ) : null}
         {message.tasks !== undefined && workspaceSlug !== undefined ? (
           <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
         ) : null}
