@@ -30,9 +30,9 @@ groups:
             datasourceUid: prometheus
             model:
               refId: A
-              expr: >-
+              expr: |-
                 sum(rate(x_total{job="api"}[5m]))
-                # not part of the query
+                # a PromQL comment line
                 / 2
           - refId: C
             datasourceUid: __expr__
@@ -82,9 +82,12 @@ describe('parseRules', () => {
 });
 
 describe('extractExpr', () => {
-  it('joins a block scalar and drops comment lines', () => {
+  it('joins a block scalar and keeps its `#` lines, which Grafana gets as part of the query', () => {
     const [rule] = parseRules(GOOD, 'f.yml');
-    assert.equal(extractExpr(rule.body), 'sum(rate(x_total{job="api"}[5m]))\n/ 2');
+    assert.equal(
+      extractExpr(rule.body),
+      'sum(rate(x_total{job="api"}[5m]))\n# a PromQL comment line\n/ 2',
+    );
   });
 
   it('reads a one-line value', () => {
@@ -133,6 +136,7 @@ describe('checkRule', () => {
     ['a `$` in an annotation', '.Values.A.Value', '$values.A.Value', /no `\$` in annotations/],
     ['HTML in the summary', 'Demo is high', 'Demo > high', /no <, > or & in summary/],
     ['an odd uid', 'uid: demo-rule', 'uid: Demo_Rule', /uid must be/],
+    ['a `#` line in a folded query', 'expr: |-', 'expr: >-', /folded query/],
   ];
   for (const [name, from, to, expected] of cases) {
     it(`rejects ${name}`, () => {

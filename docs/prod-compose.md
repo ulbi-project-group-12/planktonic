@@ -751,14 +751,20 @@ running the stack with the overlay): stop the database and keep asking the readi
 which answers 503 without it. Liveness stays 200, so Traefik keeps the replicas.
 
 ```bash
+# On the server (COMPOSE_FILE in /opt/app/prod/.env picks the files):
+DC="docker compose"; BASE_URL="https://<APP_HOST>"
+# On a laptop, the stack of "Metrics" (plain HTTP on HTTP_PORT, 58180 by default); a plain
+# `docker compose` there would pick compose.yaml and the dev postgres:
+DC="docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observability.yml"
+BASE_URL="http://localhost:58180"
 # Laptop only: give Grafana a route out for the test.
 docker network connect app-prod_edge app-prod-grafana-1
 
-docker compose stop postgres
+$DC stop postgres
 # About 30 requests a minute, all 503, for 10 minutes (more than the 50-request minimum):
-for i in $(seq 300); do curl -s -o /dev/null "https://<APP_HOST>/api/health/ready"; sleep 2; done
+for i in $(seq 300); do curl -s -o /dev/null "$BASE_URL/api/health/ready"; sleep 2; done
 # FIRING arrives after about 7 minutes. Then:
-docker compose start postgres
+$DC start postgres
 # RESOLVED arrives within a few minutes, once the 5-minute window is mostly clean.
 
 docker network disconnect app-prod_edge app-prod-grafana-1   # laptop only
@@ -766,7 +772,7 @@ docker network disconnect app-prod_edge app-prod-grafana-1   # laptop only
 
 `queue-stuck` the same way, once the worker runs in the stack (UL-257): stop the worker. Its
 metrics stop with it, so the rule fires as No Data ("No queue metrics from the worker") after
-about 11 minutes; `docker compose start worker` resolves it within a few minutes.
+about 11 minutes; `$DC start worker` resolves it within a few minutes.
 `api-ws-zero-instance` has no such switch: nothing outside the process stops Socket.IO while
 HTTP keeps answering. Its query is covered by the promtool tests.
 

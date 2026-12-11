@@ -3,7 +3,9 @@
 #
 # Grafana's default Telegram message lists every label and every query value; this one keeps a
 # line per alert: what, how bad, where to look. Telegram parses it as HTML: no `<`, `>` or `&`
-# in the text or in an annotation.
+# in the text or in an annotation. The labels `instance` and `queue`, when a rule has them, are
+# printed in RESOLVED messages too: with one alert per instance or per queue, they say which one
+# recovered (the description, which names them, is for firing alerts only).
 apiVersion: 1
 
 templates:
@@ -14,6 +16,8 @@ templates:
       {{ if eq .Status "firing" }}🔴 FIRING{{ else }}✅ RESOLVED{{ end }}: {{ .CommonLabels.alertname }}
       {{ range .Alerts }}
       {{ .Annotations.summary }}
+      {{- if .Labels.instance }} (instance {{ .Labels.instance }}){{ end }}
+      {{- if .Labels.queue }} (queue {{ .Labels.queue }}){{ end }}
       {{- if eq .Status "firing" }}
       {{ .Annotations.description }}
       {{- end }}

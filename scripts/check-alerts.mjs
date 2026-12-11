@@ -89,24 +89,46 @@ export function parseRules(text, file) {
   return rules;
 }
 
+/** The `expr:` line of the rule and its value on that line (`>-`, `|`, a query, ...). */
+function exprLine(/** @type {string[]} */ body) {
+  const index = body.findIndex((line) => /^\s*expr:/.test(line));
+  if (index === -1) return undefined;
+  return { index, value: /^\s*expr:\s*(.*?)\s*$/.exec(body[index])?.[1] ?? '' };
+}
+
 /**
  * The PromQL of refId A: an `expr:` block scalar (`>-`, `>`, `|-`, `|`), joined with newlines
  * (whitespace means nothing to PromQL), or a one-line plain value.
+ *
+ * Inside a block scalar a line starting with `#` is text, not a YAML comment: Grafana receives it
+ * as part of the query, where PromQL reads it as a comment up to the end of the line. It is kept
+ * here, so promtool tests the query Grafana gets. In a literal block (`|`) that line stays a line
+ * of its own; a folded block (`>`) joins it with the lines after it, so the comment would swallow
+ * the rest of the query: checkRule rejects that (foldedComment), and joining with newlines here is
+ * then the same query.
  * @param {string[]} body
  */
 export function extractExpr(body) {
-  const index = body.findIndex((line) => /^\s*expr:/.test(line));
-  if (index === -1) return undefined;
-  const value = /^\s*expr:\s*(.*?)\s*$/.exec(body[index])?.[1] ?? '';
-  if (/^[>|]-?$/.test(value)) {
-    const text = childLines(body, index)
-      .filter((line) => !line.trim().startsWith('#'))
+  const found = exprLine(body);
+  if (!found) return undefined;
+  if (/^[>|][-+]?$/.test(found.value)) {
+    const text = childLines(body, found.index)
       .map((line) => line.trim())
       .join('\n')
       .trim();
     return text || undefined;
   }
-  return value.replace(/^(['"])(.*)\1$/, '$2') || undefined;
+  return found.value.replace(/^(['"])(.*)\1$/, '$2') || undefined;
+}
+
+/**
+ * True when the query is a folded block scalar (`>`, `>-`) with a line starting with `#`: YAML
+ * folds that line into the next ones, and PromQL then reads all of them as a comment.
+ */
+export function foldedComment(/** @type {string[]} */ body) {
+  const found = exprLine(body);
+  if (!found || !/^>[-+]?$/.test(found.value)) return false;
+  return childLines(body, found.index).some((line) => line.trim().startsWith('#'));
 }
 
 /** Seconds of a Grafana duration such as `5m`, `90s` or `1h30m`; undefined if unreadable. */
@@ -146,6 +168,11 @@ export function checkRule(rule, fileExists = existsSync) {
     errors.push(`${where}: uid must be lowercase letters, digits and '-', at most 40 characters`);
   }
   if (!extractExpr(body)) errors.push(`${where}: no PromQL query (expr) found`);
+  if (foldedComment(body)) {
+    errors.push(
+      `${where}: a \`#\` line inside a folded query (expr: >-) is part of the query, and folding turns the rest into a PromQL comment; drop it, or use a literal block (expr: |-)`,
+    );
+  }
   if (!body.some((line) => /^\s*- refId: A\s*$/.test(line)))
     errors.push(`${where}: the query must be refId A`);
   if (scalar(body, 'condition') !== 'C')
