@@ -5,6 +5,7 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
 const configSelect = {
+  id: true,
   channelId: true,
   questions: true,
   localTime: true,
@@ -153,6 +154,7 @@ export class StandupsRepository {
         days: [...input.days].sort((a, b) => a - b),
         tz: input.tz,
         enabled: input.enabled,
+        updatedById: userId,
       };
       const config = await tx.standupConfig.upsert({
         where: { projectId },

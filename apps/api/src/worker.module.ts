@@ -3,9 +3,15 @@ import { SentryModule } from '@sentry/nestjs/setup';
 import { appConfigModule } from './core/config/config.module.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
+import { PrismaModule } from './core/prisma/prisma.module.js';
 import { QUEUES } from './core/queue/queue-names.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
+import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
+import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
+import { StandupScheduleRepository } from './modules/standups/standup-schedule.repository.js';
+import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
+import { StandupSchedulerService } from './modules/standups/standup-scheduler.service.js';
 
 /**
  * The worker process (worker.ts, UL-254): the same Nest codebase as the api, started as an
@@ -23,9 +29,17 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
     appConfigModule(),
     InstanceModule,
     LoggingModule,
+    PrismaModule,
     QueueModule.forRoot('worker'),
-    QueueModule.forFeature(QUEUES.debugPing),
+    QueueModule.forFeature(QUEUES.debugPing, QUEUES.standupRemind),
   ],
-  providers: [QueueDebugProcessor],
+  providers: [
+    QueueDebugProcessor,
+    StandupRemindProcessor,
+    StandupRunRepository,
+    StandupScheduleRepository,
+    StandupSchedulerService,
+    StandupSchedulerReconciler,
+  ],
 })
 export class WorkerModule {}

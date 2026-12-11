@@ -1,0 +1,119 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
+import type { MessageSendFacts } from '../../core/access/access.service.js';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
+
+/**
+ * Outcome of an idempotent reply insert (UL-242): `created` only for the call that inserted it.
+ * `'missing'`: no such channel; `'forbidden'`: the locked facts deny the send; `'root_not_found'`:
+ * no message with that id in the channel; `'nested'`: the target is itself a reply.
+ */
+export type CreateReplyRepositoryResult =
+  { row: MessageRow; created: boolean } | 'missing' | 'forbidden' | 'root_not_found' | 'nested';
+
+type CreateReplyTxResult =
+  | { status: 'missing' | 'forbidden' | 'root_not_found' | 'nested' }
+  | { status: 'created'; row: MessageRow };
+
+/** Prisma's error code for a unique-constraint violation. */
+const UNIQUE_VIOLATION = 'P2002';
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === UNIQUE_VIOLATION;
+}
+
+/** The only place that talks to the database for thread replies (STACK §3.1). */
+@Injectable()
+export class ThreadsRepository {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly messages: MessagesRepository,
+  ) {}
+
+  /** The channel message `rootId` of this channel (a root: no parent), tombstone included, or null. */
+  findRoot(channelId: string, rootId: string): Promise<MessageRow | null> {
+    return this.prisma.message.findFirst({ where: { id: rootId, channelId, parentId: null } });
+  }
+
+  /**
+   * The first `take` replies of the thread with `threadSeq > afterThreadSeq`, oldest first. Served
+   * by the `(parent_id, thread_seq)` unique index.
+   */
+  findReplies(rootId: string, afterThreadSeq: number, take: number): Promise<MessageRow[]> {
+    return this.prisma.message.findMany({
+      where: { parentId: rootId, threadSeq: { gt: afterThreadSeq } },
+      orderBy: { threadSeq: 'asc' },
+      take,
+    });
+  }
+
+  /**
+   * Inserts a reply and issues its `threadSeq` in one transaction, the way a channel send issues
+   * `seq` (ADR-0003 "Как работает `seq`"):
+   *
+   * 1. The send facts are read under row locks (`MessagesRepository.readSendFacts`): the channel row
+   *    first, as in every send and edit, so replies and channel sends share one lock order.
+   * 2. `UPDATE messages SET reply_count = reply_count + 1 … RETURNING` on the root locks the root
+   *    row: concurrent replies queue on it, and each gets the next number, gapless. The same
+   *    statement sets `last_reply_at`, so the counters and the number cannot drift apart. It is
+   *    `clock_timestamp()`, read under the lock, not `now()` (the transaction's start): a reply
+   *    that waited for the lock must not get an older time than the one before it.
+   * 3. The reply takes `thread_seq = reply_count` and `created_at = last_reply_at`.
+   *
+   * A failed insert rolls the counter back. A retry with a used `(authorId, clientMsgId)` hits the
+   * unique index, the whole transaction rolls back (no number spent), and the stored row is read
+   * outside the aborted transaction, as in `MessagesRepository.create` (UL-126).
+   */
+  async createReply(
+    channelId: string,
+    rootId: string,
+    authorId: string,
+    clientMsgId: string,
+    body: string,
+    canSend: (facts: MessageSendFacts) => boolean,
+  ): Promise<CreateReplyRepositoryResult> {
+    try {
+      const outcome = await this.prisma.$transaction(async (tx): Promise<CreateReplyTxResult> => {
+        const facts = await this.messages.readSendFacts(tx, channelId, authorId);
+        if (facts === null) return { status: 'missing' };
+        if (!canSend(facts)) return { status: 'forbidden' };
+        const roots = await tx.$queryRaw<{ reply_count: number; last_reply_at: Date }[]>`
+            UPDATE messages
+            SET reply_count = reply_count + 1, last_reply_at = clock_timestamp()
+            WHERE id = ${rootId}::uuid AND channel_id = ${channelId}::uuid AND parent_id IS NULL
+            RETURNING reply_count, last_reply_at`;
+        const root = roots[0];
+        if (root === undefined) {
+          // Not a root of this channel: either a reply (threads are one level deep) or nothing.
+          const target = await tx.message.findFirst({
+            where: { id: rootId, channelId },
+            select: { parentId: true },
+          });
+          return { status: target === null ? 'root_not_found' : 'nested' };
+        }
+        const row = await tx.message.create({
+          data: {
+            channelId,
+            authorId,
+            clientMsgId,
+            body,
+            bodyText: body,
+            parentId: rootId,
+            threadSeq: root.reply_count,
+            createdAt: root.last_reply_at,
+          },
+        });
+        return { status: 'created', row };
+      });
+      if (outcome.status === 'created') return { row: outcome.row, created: true };
+      return outcome.status;
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const existing = await this.messages.findByKey(authorId, clientMsgId);
+      // No row under this key means the violation came from another constraint: not a retry.
+      if (existing === null) throw error;
+      return { row: existing, created: false };
+    }
+  }
+}
