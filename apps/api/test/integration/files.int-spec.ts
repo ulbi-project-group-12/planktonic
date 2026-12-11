@@ -6,13 +6,20 @@
 // over 25 MiB or another size is REJECTED; outsiders get 404 and a reader without the right to
 // write gets 403; nobody but the uploader can complete. An image stays PENDING after complete with
 // one `file.uploaded` outbox event (UL-266); its worker side is in file-preview.int-spec.ts.
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { FILE_MAX_SIZE_BYTES, FileResponse, UploadUrlResponse } from '@app/contracts';
+import {
+  FILE_MAX_SIZE_BYTES,
+  FileDownloadResponse,
+  FileResponse,
+  MessageResponse,
+  UploadUrlResponse,
+} from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../../src/core/config/env.js';
 import { s3SettingsFrom, StorageService } from '../../src/core/storage/storage.service.js';
+import { uploadKeyOf } from '../../src/modules/files/files.service.js';
 import { authorization, createChannel } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { ensureBucket } from './support/storage.js';
@@ -74,6 +81,11 @@ async function storageKeyOf(fileId: string): Promise<string> {
   return row.storageKey;
 }
 
+/** Where the presigned PUT of the file writes (uploadKeyOf), not the key it is served from. */
+async function uploadObjectOf(fileId: string): Promise<string> {
+  return uploadKeyOf(await storageKeyOf(fileId));
+}
+
 describe('POST /files/upload-url → PUT → POST /files/:id/complete', () => {
   it('uploads straight to S3 and settles the file READY', async () => {
     await ready();
@@ -108,6 +120,43 @@ describe('POST /files/upload-url → PUT → POST /files/:id/complete', () => {
     });
     // Completing again returns the same READY file.
     expect((await complete(issued.file.id)).status).toBe(200);
+  });
+
+  it('serves the bytes complete checked, not ones PUT again with the same link afterwards', async () => {
+    const api = await ready();
+    const channelId = await createChannel(stand.prisma);
+    const original = 'hello, original!';
+    const swapped = '<script>evil</s>';
+    expect(Buffer.byteLength(swapped)).toBe(Buffer.byteLength(original));
+
+    const issued = UploadUrlResponse.parse(
+      await (await uploadUrl(channelId, Buffer.byteLength(original))).json(),
+    );
+    const put = (body: string) =>
+      fetch(issued.uploadUrl, { method: 'PUT', headers: issued.uploadHeaders, body });
+    expect((await put(original)).status).toBe(200);
+    expect((await complete(issued.file.id)).status).toBe(200);
+
+    // The link is still valid (FILE_UPLOAD_URL_TTL_SECONDS): it only ever reaches the upload key.
+    expect((await put(swapped)).status).toBe(200);
+    const storage = api.get(StorageService);
+    const servedKey = await storageKeyOf(issued.file.id);
+    expect((await storage.read(servedKey)).toString()).toBe(original);
+
+    const sent = await post(`/channels/${channelId}/messages`, {
+      clientMsgId: randomUUIDv7(),
+      body: '',
+      attachmentIds: [issued.file.id],
+    });
+    expect(sent.status).toBe(201);
+    MessageResponse.parse(await sent.json());
+    const response = await fetch(`${await api.getUrl()}/api/files/${issued.file.id}/download`, {
+      headers: { authorization: await authorization(api) },
+    });
+    expect(response.status).toBe(200);
+    const link = FileDownloadResponse.parse(await response.json());
+    expect(new URL(link.url).pathname).not.toContain('uploads');
+    expect(await (await fetch(link.url)).text()).toBe(original);
   });
 
   it('refuses a declared size over 25 MiB before anything is stored', async () => {
@@ -146,7 +195,7 @@ describe('POST /files/upload-url → PUT → POST /files/:id/complete', () => {
     // Written past the presigned link, as a store that ignored the signed length would allow.
     await api
       .get(StorageService)
-      .write(await storageKeyOf(issued.file.id), new Uint8Array(7), 'text/plain');
+      .write(await uploadObjectOf(issued.file.id), new Uint8Array(7), 'text/plain');
 
     const done = await complete(issued.file.id);
     expect(done.status).toBe(409);
@@ -163,7 +212,7 @@ describe('POST /files/upload-url → PUT → POST /files/:id/complete', () => {
     await api
       .get(StorageService)
       .write(
-        await storageKeyOf(issued.file.id),
+        await uploadObjectOf(issued.file.id),
         new Uint8Array(FILE_MAX_SIZE_BYTES + 1),
         'text/plain',
       );

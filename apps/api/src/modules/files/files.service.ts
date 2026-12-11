@@ -45,6 +45,17 @@ export function storageKeyOf(workspaceId: string, channelId: string, fileId: str
   return `ws/${workspaceId}/ch/${channelId}/${fileId}/${randomBytes(16).toString('base64url')}`;
 }
 
+/**
+ * Where the browser PUTs the bytes of a file (UL-261): never its `storageKey`. A presigned PUT
+ * stays valid for its whole lifetime and signs only the length and type, so a link to the served
+ * key would let the uploader replace checked bytes with others of the same length after
+ * `complete`. `complete` copies this object to `storageKey` and checks the copy, which no link
+ * can write. Under `uploads/`, so a lifecycle rule can sweep what a failed cleanup leaves.
+ */
+export function uploadKeyOf(storageKey: string): string {
+  return `uploads/${storageKey}`;
+}
+
 // Where the preview worker stores a preview (UL-266); the feed signs the same keys (UL-265).
 export { previewKeyOf };
 
@@ -69,7 +80,9 @@ function tooLarge() {
  *   refuses another length), and checked again on `complete` with HeadObject;
  * - the type: only allowed types get a link, and `complete` reads the magic bytes (UL-262): the
  *   row then holds the type the server found, not the one the browser sent;
- * - the key: made here, so a client cannot write over another object;
+ * - the key: made here, so a client cannot write over another object; and the PUT goes to an
+ *   upload key that `complete` copies to the served key before checking it, so bytes swapped in
+ *   after the checks are never served (uploadKeyOf);
  * - someone else's file id: `complete` answers 404 to anyone but the uploader.
  */
 @Injectable()
@@ -110,7 +123,7 @@ export class FilesService {
     });
     const expiresAt = new Date(Date.now() + FILE_UPLOAD_URL_TTL_SECONDS * 1000);
     const uploadUrl = await this.storage.presignPut({
-      key: row.storageKey,
+      key: uploadKeyOf(row.storageKey),
       contentType: row.mime,
       contentLength: row.size,
       expiresIn: FILE_UPLOAD_URL_TTL_SECONDS,
@@ -126,8 +139,10 @@ export class FilesService {
   /**
    * Checks the stored object and settles the file: READY when it has the declared size within the
    * limit and content of the declared type, REJECTED otherwise (413 over the limit, 409 another
-   * size, 415 other content). A rejected object stays in the bucket until the cleanup job. Only the uploader may
-   * complete; anyone else gets 404. Idempotent: a READY file is returned again.
+   * size, 415 other content). The upload is first copied to the file's own key and the checks
+   * read that copy (uploadKeyOf); the upload object is then deleted, best effort. A rejected
+   * object stays in the bucket until the cleanup job. Only the uploader may complete; anyone else
+   * gets 404. Idempotent: a READY file is returned again.
    *
    * An image that passes stays PENDING with an outbox event for the worker (UL-266), which sets
    * READY once its previews exist; completing it again returns it as it is.
@@ -146,6 +161,14 @@ export class FilesService {
       throw apiError(403, 'file.upload_forbidden');
     }
 
+    // The checks below run on a copy no link can write (uploadKeyOf): a PUT that lands after
+    // this line changes the upload object only, never what is served.
+    // No upload object: nothing was PUT yet, or an earlier `complete` copied and deleted it and
+    // then failed; the served copy, if any, is checked as it is.
+    const upload = uploadKeyOf(file.storageKey);
+    if (await this.storage.copy(upload, file.storageKey)) {
+      await this.storage.remove(upload).catch(() => undefined);
+    }
     const head = await this.storage.head(file.storageKey);
     if (head === null) throw apiError(409, 'file.not_uploaded');
 

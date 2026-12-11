@@ -1,7 +1,13 @@
 // Presigned links are computed locally, so these run without a store: they check what the link
 // says (host, signed headers, lifetime). storage.int-spec.ts checks that SeaweedFS honours it.
+import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
+  NoSuchKey,
+  type S3Client,
+} from '@aws-sdk/client-s3';
 import type { ConfigService } from '@nestjs/config';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../config/env.js';
 import {
   attachmentDisposition,
@@ -158,5 +164,48 @@ describe('attachmentDisposition', () => {
     expect(attachmentDisposition("it's (a)*.txt")).toBe(
       `attachment; filename="it's (a)*.txt"; filename*=UTF-8''it%27s%20%28a%29%2A.txt`,
     );
+  });
+});
+
+describe('StorageService.copy and remove', () => {
+  function sent(service: StorageService) {
+    const internal = (service as unknown as { internal: S3Client }).internal;
+    return vi.spyOn(internal, 'send');
+  }
+
+  it('copies inside the store, naming the source as bucket/key with each segment encoded', async () => {
+    const service = storage();
+    const send = sent(service).mockResolvedValue({} as never);
+
+    await expect(service.copy('uploads/ws/a b/c', 'ws/a b/c')).resolves.toBe(true);
+
+    const command = send.mock.calls[0]?.[0];
+    expect(command).toBeInstanceOf(CopyObjectCommand);
+    expect(command?.input).toEqual({
+      Bucket: 'app-files',
+      Key: 'ws/a b/c',
+      CopySource: 'app-files/uploads/ws/a%20b/c',
+    });
+  });
+
+  it('answers false when there is nothing to copy, and rethrows anything else', async () => {
+    const service = storage();
+    const send = sent(service);
+    send.mockRejectedValueOnce(
+      new NoSuchKey({ message: 'missing', $metadata: { httpStatusCode: 404 } }),
+    );
+    await expect(service.copy('uploads/x', 'x')).resolves.toBe(false);
+
+    send.mockRejectedValueOnce(new Error('S3 down'));
+    await expect(service.copy('uploads/x', 'x')).rejects.toThrow('S3 down');
+  });
+
+  it('deletes by key', async () => {
+    const service = storage();
+    const send = sent(service).mockResolvedValue({} as never);
+    await service.remove('uploads/x');
+    const command = send.mock.calls[0]?.[0];
+    expect(command).toBeInstanceOf(DeleteObjectCommand);
+    expect(command?.input).toEqual({ Bucket: 'app-files', Key: 'uploads/x' });
   });
 });

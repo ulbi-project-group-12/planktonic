@@ -19,7 +19,7 @@ import type { AccessService } from '../../core/access/access.service.js';
 import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
 import type { DownloadTargetRow, FileRow, FilesRepository } from './files.repository.js';
-import { FilesService, previewKeyOf, storageKeyOf } from './files.service.js';
+import { FilesService, previewKeyOf, storageKeyOf, uploadKeyOf } from './files.service.js';
 
 const WS = '00000000-0000-7000-8000-000000000005';
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -78,6 +78,8 @@ const storage = {
   head: vi.fn<StorageService['head']>(),
   presignGet: vi.fn<StorageService['presignGet']>(),
   readStart: vi.fn<StorageService['readStart']>(),
+  copy: vi.fn<StorageService['copy']>(),
+  remove: vi.fn<StorageService['remove']>(),
 };
 
 /** The first bytes of a real PDF: what `readStart` returns for the default file. */
@@ -118,6 +120,8 @@ beforeEach(() => {
   storage.presignPut.mockResolvedValue('https://files.example.test/signed');
   storage.presignGet.mockResolvedValue('https://files.example.test/get');
   storage.readStart.mockResolvedValue(PDF_HEAD);
+  storage.copy.mockResolvedValue(true);
+  storage.remove.mockResolvedValue(undefined);
 });
 
 describe('storageKeyOf', () => {
@@ -144,8 +148,9 @@ describe('FilesService.createUploadUrl', () => {
     });
     expect(created?.storageKey.startsWith(`ws/${WS}/ch/${CHANNEL}/${FILE}/`)).toBe(true);
     expect(created?.storageKey).not.toContain('passwd');
+    // The PUT goes to the upload key, never to the key the file is served from.
     expect(storage.presignPut).toHaveBeenCalledWith({
-      key: created?.storageKey,
+      key: `uploads/${created?.storageKey ?? ''}`,
       contentType: 'application/pdf',
       contentLength: 1000,
       expiresIn: FILE_UPLOAD_URL_TTL_SECONDS,
@@ -204,6 +209,12 @@ describe('FilesService.createUploadUrl', () => {
   });
 });
 
+describe('uploadKeyOf', () => {
+  it('puts the upload under uploads/, apart from the served key', () => {
+    expect(uploadKeyOf('ws/a/ch/b/c/d')).toBe('uploads/ws/a/ch/b/c/d');
+  });
+});
+
 describe('FilesService.complete', () => {
   it('settles READY when the stored object has the declared size', async () => {
     repository.findById.mockResolvedValue(fileRow());
@@ -212,6 +223,41 @@ describe('FilesService.complete', () => {
 
     await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
     expect(repository.settle).toHaveBeenCalledWith(FILE, 'READY', 1000, 'application/pdf');
+  });
+
+  it('copies the upload to the served key first and checks only that copy', async () => {
+    const row = fileRow();
+    repository.findById.mockResolvedValue(row);
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+
+    await service.complete(USER, FILE);
+
+    expect(storage.copy).toHaveBeenCalledWith(`uploads/${row.storageKey}`, row.storageKey);
+    expect(storage.remove).toHaveBeenCalledWith(`uploads/${row.storageKey}`);
+    expect(storage.head).toHaveBeenCalledWith(row.storageKey);
+    expect(storage.readStart).toHaveBeenCalledWith(row.storageKey, expect.any(Number));
+    const copied = storage.copy.mock.invocationCallOrder[0] ?? Infinity;
+    expect(copied).toBeLessThan(storage.head.mock.invocationCallOrder[0] ?? 0);
+    expect(copied).toBeLessThan(storage.readStart.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('settles even when deleting the upload object fails', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    storage.remove.mockRejectedValue(new Error('S3 hiccup'));
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+  });
+
+  it('checks the served copy left by an earlier attempt when the upload object is gone', async () => {
+    repository.findById.mockResolvedValue(fileRow());
+    storage.copy.mockResolvedValue(false);
+    storage.head.mockResolvedValue({ size: 1000, contentType: 'application/pdf' });
+    repository.settle.mockResolvedValue(fileRow({ status: 'READY' }));
+
+    await expect(service.complete(USER, FILE)).resolves.toMatchObject({ status: 'READY' });
+    expect(storage.remove).not.toHaveBeenCalled();
   });
 
   it('rejects content of another type than declared, with 415 file.type_mismatch', async () => {

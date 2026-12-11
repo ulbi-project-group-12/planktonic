@@ -555,6 +555,7 @@ the whole `S3_*` set (`core/config/env.ts`).
 | `presignGet({ key, downloadName?, disposition?, contentType? })` | Link the browser GETs the object from; `inline` or `attachment` (default) when named |
 | `head(key)`                                                      | `{ size, contentType }`, or `null` when there is no object                           |
 | `read(key)` / `write(key, body, contentType)`                    | The whole object in memory, for the worker (previews)                                |
+| `copy(from, to)` / `remove(key)`                                 | Server-side CopyObject (`false` when `from` is missing) / DeleteObject               |
 
 Links live 900 s unless `expiresIn` (seconds, under a week) says otherwise.
 
@@ -587,6 +588,14 @@ and `Content-Length` headers. The browser must send exactly the signed type, and
 length is fixed, so a client cannot store a bigger or differently typed object than the api
 allowed. The SDK's default CRC32 checksum on uploads is switched off
 (`requestChecksumCalculation: 'WHEN_REQUIRED'`): a browser PUT cannot compute it.
+
+**Upload key and served key.** The PUT link stays valid for `FILE_UPLOAD_URL_TTL_SECONDS` (300 s)
+after `complete`, and a same-length, same-type body passes its signature, so it never points at the
+key a file is served from. It writes `uploads/<storage key>` (`uploadKeyOf`); `complete` copies
+that object to the file's `storage_key` inside the store (CopyObject), runs the size and
+magic-byte checks on the copy, and deletes the upload object, best effort. Bytes PUT again later
+land in the upload key only and are never signed for a GET. Uploads a failed cleanup leaves are
+all under `uploads/`, for a lifecycle rule.
 
 **Image previews (UL-266).** `complete` settles most files READY at once. An image (PNG, JPEG,
 GIF, WebP) that passes the size and magic-byte checks stays `PENDING` with `completed_at` set, and

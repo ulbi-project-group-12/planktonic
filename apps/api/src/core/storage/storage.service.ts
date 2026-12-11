@@ -6,6 +6,8 @@
 // only signs links for S3_PUBLIC_ENDPOINT. A SigV4 signature covers the Host header, so a link
 // signed for the internal address and rewritten to the public one afterwards would be refused.
 import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   NotFound,
@@ -218,6 +220,31 @@ export class StorageService implements OnModuleDestroy {
         ContentLength: body.byteLength,
       }),
     );
+  }
+
+  /**
+   * Copies the object under `from` to `to` inside the store (no bytes through the api). False
+   * when there is nothing under `from`.
+   */
+  async copy(from: string, to: string): Promise<boolean> {
+    try {
+      await this.internal.send(
+        new CopyObjectCommand({
+          Bucket: this.bucket,
+          Key: to,
+          CopySource: `${this.bucket}/${from.split('/').map(encodeURIComponent).join('/')}`,
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
+  }
+
+  /** Deletes the object under `key`; nothing there is not an error. */
+  async remove(key: string): Promise<void> {
+    await this.internal.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 
   onModuleDestroy(): void {
