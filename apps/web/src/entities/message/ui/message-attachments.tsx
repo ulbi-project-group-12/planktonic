@@ -8,13 +8,14 @@ import {
   FileText,
   FileVideo,
 } from 'lucide-react';
-import type { MessageAttachment } from '@app/contracts';
+import { isInlineFileType, type MessageAttachment } from '@app/contracts';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { fileSizeParts } from '@/shared/i18n';
 import { toast } from '@/shared/ui/toast';
 import { type DownloadEnvironment, downloadAttachment } from '../api/download-attachment';
+import { MessageImage } from './message-image';
 
-/** The icon of a file by its type (UL-263): an image keeps this block until previews (UL-267). */
+/** The icon of a file by its type (UL-263). */
 export function AttachmentIcon({ mime }: { mime: string }) {
   const className = 'size-5 shrink-0 text-fg-muted';
   if (mime.startsWith('image/')) return <FileImage className={className} aria-hidden />;
@@ -54,30 +55,43 @@ export function MessageAttachments({ attachments, downloadEnvironment }: Message
 
   return (
     <ul aria-label={t('attachments')} className="mt-1 flex flex-col gap-1">
-      {attachments.map((attachment) => (
-        <li key={attachment.fileId} className="max-w-sm">
-          <button
-            type="button"
-            aria-label={t('download', { name: attachment.name })}
-            onClick={() => {
-              download(attachment);
-            }}
-            className="group flex w-full items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-left hover:bg-sunken focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
-          >
-            <AttachmentIcon mime={attachment.mime} />
-            <span className="min-w-0 flex-1 truncate text-body-s text-fg-primary">
-              {attachment.name}
-            </span>
-            <span className="shrink-0 text-caption text-fg-muted">
-              {format.number(...fileSizeParts(attachment.size))}
-            </span>
-            <Download
-              className="size-4 shrink-0 text-fg-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-              aria-hidden
+      {attachments.map((attachment) =>
+        // A raster image shows as its preview in a reserved box (UL-267); any other file, SVG
+        // included, as a block with its name and size.
+        isInlineFileType(attachment.mime) ? (
+          <li key={attachment.fileId}>
+            <MessageImage
+              attachment={attachment}
+              onOpen={() => {
+                download(attachment);
+              }}
             />
-          </button>
-        </li>
-      ))}
+          </li>
+        ) : (
+          <li key={attachment.fileId} className="max-w-sm">
+            <button
+              type="button"
+              aria-label={t('download', { name: attachment.name })}
+              onClick={() => {
+                download(attachment);
+              }}
+              className="group flex w-full items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-left hover:bg-sunken focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+            >
+              <AttachmentIcon mime={attachment.mime} />
+              <span className="min-w-0 flex-1 truncate text-body-s text-fg-primary">
+                {attachment.name}
+              </span>
+              <span className="shrink-0 text-caption text-fg-muted">
+                {format.number(...fileSizeParts(attachment.size))}
+              </span>
+              <Download
+                className="size-4 shrink-0 text-fg-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                aria-hidden
+              />
+            </button>
+          </li>
+        ),
+      )}
     </ul>
   );
 }

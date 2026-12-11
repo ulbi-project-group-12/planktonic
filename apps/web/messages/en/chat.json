@@ -54,7 +54,10 @@
       "invalidResponse": "the server sent an unexpected response"
     },
     "attachments": "Files",
-    "download": "Download {name}"
+    "download": "Download {name}",
+    "openImage": "Open image {name}",
+    "imageProcessing": "Preparing preview…",
+    "imageUnavailable": "Image {name} is unavailable"
   },
   "composer": {
     "form": "Send a message",

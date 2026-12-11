@@ -1,7 +1,9 @@
 import { Global, Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
+import { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { RealtimeRelaySubscriber } from '../../core/realtime/realtime-relay.subscriber.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import { RedisConnectionLifecycle } from '../../core/realtime/redis-connection.lifecycle.js';
 import { AuthModule } from '../auth/auth.module.js';
@@ -22,8 +24,16 @@ import { RealtimeService } from './realtime.service.js';
     RealtimeService,
     { provide: RealtimePublisher, useExisting: RealtimeService },
     { provide: SessionSockets, useExisting: RealtimeService },
+    { provide: LocalRealtimeEmitter, useExisting: RealtimeService },
+    RealtimeRelaySubscriber,
     RedisConnectionLifecycle,
   ],
-  exports: [RealtimeService, RealtimePublisher, SessionSockets, RedisConnectionLifecycle],
+  exports: [
+    RealtimeService,
+    RealtimePublisher,
+    SessionSockets,
+    RedisConnectionLifecycle,
+    RealtimeRelaySubscriber,
+  ],
 })
 export class RealtimeModule {}

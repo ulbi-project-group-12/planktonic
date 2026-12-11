@@ -1,7 +1,8 @@
 // Files sent with a message (UL-263) against a real Postgres. Run with `pnpm test:integration`.
 //
 // The key properties: the link is made in the send transaction; only the author's own READY file
-// of this channel, not yet attached, may go; one file never belongs to two messages; a retry with
+// of this channel (or a completed image still waiting for its previews, UL-268), not yet attached,
+// may go; one file never belongs to two messages; a retry with
 // the same clientMsgId returns the stored message without a second link; history carries the
 // attachments; the database refuses an attachment with no owner or with two.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
@@ -36,7 +37,12 @@ async function send(
 /** A file row as `complete` leaves it, without touching S3: attaching never reads the object. */
 async function storedFile(
   channelId: string,
-  overrides: { uploaderId?: string; status?: 'PENDING' | 'READY' | 'REJECTED' } = {},
+  overrides: {
+    uploaderId?: string;
+    status?: 'PENDING' | 'READY' | 'REJECTED';
+    mime?: string;
+    completedAt?: Date;
+  } = {},
 ) {
   const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
   const id = randomUUIDv7();
@@ -49,8 +55,9 @@ async function storedFile(
       storageKey: `ws/${channel.workspaceId}/ch/${channelId}/${id}/${randomUUID()}`,
       name: 'report.pdf',
       size: 1234,
-      mime: 'application/pdf',
+      mime: overrides.mime ?? 'application/pdf',
       status: overrides.status ?? 'READY',
+      completedAt: overrides.completedAt ?? null,
     },
   });
 }
@@ -157,6 +164,22 @@ describe('POST /channels/:id/messages with attachmentIds', () => {
     expect(await response.json()).toMatchObject({ code: 'message.attachment_invalid' });
     expect(await lastSeq(channelId)).toBe(0n);
     expect(await stand.prisma.message.count({ where: { channelId } })).toBe(0);
+  });
+
+  it('sends an image whose previews are still being made, as PENDING (UL-268)', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const image = await storedFile(channelId, {
+      status: 'PENDING',
+      mime: 'image/png',
+      completedAt: new Date(),
+    });
+
+    const response = await send(channelId, { body: '', attachmentIds: [image.id] });
+    expect(response.status).toBe(201);
+    const message = MessageResponse.parse(await response.json());
+    expect(message.attachments).toEqual([
+      expect.objectContaining({ fileId: image.id, status: 'PENDING', width: null, height: null }),
+    ]);
   });
 
   it('refuses a message with neither text nor files', async () => {
