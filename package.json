@@ -36,6 +36,7 @@
     "db:seed:load": "pnpm --filter @app/api db:seed:load",
     "load:run": "pnpm --filter @app/api load:run",
     "e2e": "node scripts/e2e.mjs",
+    "e2e:multi": "node scripts/e2e-multi.mjs",
     "ios:build": "make -C apps/ios build",
     "android:build": "make -C apps/android build",
     "demo:walk": "node tools/demo-walk/walk.mjs",

@@ -325,7 +325,10 @@ async function main(): Promise<void> {
           where: { sourceMessage: { channelId: channel.id } },
           data: { sourceMessageId: null },
         });
+        // Mentions go with their messages (Cascade) and forwards elsewhere keep their copy
+        // (SetNull). Read pointers would point into the old feed, so every member starts unread.
         await tx.message.deleteMany({ where: { channelId: channel.id } });
+        await tx.channelReadState.deleteMany({ where: { channelId: channel.id } });
 
         // Authors take turns: owner, member, load-01, load-02, … — every member has messages.
         const authors = [owner.id, member.id, ...loadUsers.map((user) => user.id)];

@@ -3,6 +3,7 @@ import { focusManager, type InfiniteData, onlineManager } from '@tanstack/react-
 import userEvent from '@testing-library/user-event';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
+import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { createApiHandlers } from '@/shared/api-mocks';
@@ -14,8 +15,11 @@ import {
 import { subscribeToChannelAccess } from '@/entities/channel';
 import {
   type AppSocket,
+  closeOutboxStorage,
   createQueryClient,
   ensureSessionHandlers,
+  readStoredSends,
+  saveStoredSend,
   sessionStore,
 } from '@/shared/api';
 import {
@@ -158,7 +162,7 @@ describe('ChannelView', () => {
     expect(screen.queryByRole('button', { name: /members|settings/i })).not.toBeInTheDocument();
     // A DM is fixed at creation (ADR-0002 §6): no leave, unlike a group.
     expect(screen.queryByRole('button', { name: /leave/i })).not.toBeInTheDocument();
-    const composer = screen.queryByRole('textbox');
+    const composer = screen.queryByRole('combobox', { name: 'Message' });
     const notice = screen.queryByText(/no longer active in this workspace/);
     if (active) {
       expect(composer).toBeInTheDocument();
@@ -195,7 +199,7 @@ describe('ChannelView', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Мария, Борис' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Message' })).toBeInTheDocument();
   });
 
   it('leaves a group conversation after confirmation and drops it from the group list', async () => {
@@ -266,7 +270,7 @@ describe('ChannelView', () => {
     };
     const notice = () => screen.queryByText(/no longer active in this workspace/);
 
-    expect(await screen.findByRole('textbox')).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Message' })).toBeInTheDocument();
     expect(notice()).not.toBeInTheDocument();
     expect(detailReads).toBe(1);
 
@@ -276,12 +280,12 @@ describe('ChannelView', () => {
     await waitFor(() => {
       expect(notice()).toHaveAttribute('role', 'status');
     });
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Message' })).not.toBeInTheDocument();
 
     // They joined back.
     active = true;
     changed();
-    expect(await screen.findByRole('textbox')).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Message' })).toBeInTheDocument();
     expect(notice()).not.toBeInTheDocument();
     expect(detailReads).toBe(3);
     unsubscribe();
@@ -1039,6 +1043,62 @@ describe('ChannelView', () => {
     // The composer clears at once for the optimistic row.
     expect(input).toHaveValue('');
   });
+
+  it(
+    'shows a send an earlier page left unsent with Retry, and forgets it once sent (UL-194)',
+    { timeout: 60_000 },
+    async () => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      try {
+        const channel = await postChannel({ name: 'reloaded' });
+        await postMessage(channel.id, 'Already there');
+        // A closed page left this send in flight; the feed restores it for the signed-in user.
+        const clientMsgId = uuidv7();
+        await saveStoredSend({
+          clientMsgId,
+          channelId: channel.id,
+          userId: CURRENT_USER_ID,
+          row: { clientMsgId, body: 'Left behind', createdAt: Date.now(), status: 'pending' },
+        });
+        renderWithApi(view(channel.id));
+
+        // The feed remounts once its first page loads: query it fresh every time.
+        const feed = () => screen.getByRole('log', { name: 'Channel messages' });
+        await waitFor(
+          () => {
+            expect(within(feed()).getByText('Left behind').closest('article')).toHaveTextContent(
+              /Not sent: the page was closed before the server answered/,
+            );
+          },
+          { timeout: 10_000 },
+        );
+        // It may have reached the server, so it can only be hidden, not dismissed as unsent. The
+        // list stays hidden until it has measured its rows: wait until the buttons are accessible.
+        expect(
+          await within(feed()).findByRole('button', { name: 'Hide' }, { timeout: 10_000 }),
+        ).toBeInTheDocument();
+        fireEvent.click(await within(feed()).findByRole('button', { name: 'Retry' }));
+
+        await waitFor(
+          () => {
+            const sent = within(feed()).getByText('Left behind').closest('article');
+            expect(sent).not.toHaveTextContent(/Not sent/);
+            expect(sent).toHaveAttribute('data-message-seq');
+          },
+          { timeout: 10_000 },
+        );
+        await waitFor(
+          async () => {
+            expect(await readStoredSends()).toEqual([]);
+          },
+          { timeout: 10_000 },
+        );
+      } finally {
+        await closeOutboxStorage();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('retries a failed row with the same clientMsgId, then starts a new key for a new message', async () => {
     const channel = await postChannel({ name: 'retry' });
@@ -4389,7 +4449,11 @@ describe('ChannelView', () => {
 
       const item = (await screen.findByText('frozen')).closest('article')!;
       expect(await screen.findByText('Archived')).toBeInTheDocument();
-      expect(queryFeedButton('Message actions', item)).not.toBeInTheDocument();
+      // Reading is still allowed, so the menu stays for Forward (UL-200): only the changes go.
+      await userEvent.click(feedButton('Message actions', item));
+      expect(screen.getByRole('menuitem', { name: 'Forward' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
     });
 
     it('closes the open editor when its message was deleted elsewhere and shows the tombstone', async () => {
