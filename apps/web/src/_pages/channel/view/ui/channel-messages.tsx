@@ -12,6 +12,7 @@ import {
 import {
   ArrowDown,
   CornerUpRight,
+  Landmark,
   ListTodo,
   MessageSquareReply,
   Pencil,
@@ -24,6 +25,7 @@ import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { SaveDecisionDialog } from '@/features/save-decision';
 import { ForwardMessageDialog } from '@/features/forward-message';
 import {
   forgetPinnedMessage,
@@ -194,6 +196,7 @@ export function ChannelMessages({
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
   const tTask = useTranslations('task');
+  const tDecision = useTranslations('project.decisions');
   const tPins = useTranslations('chat.pins');
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
@@ -255,6 +258,8 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the save-decision window is open for (UL-377); null while it is closed.
+  const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The message the forward dialog is open for (UL-200); null while it is closed.
   const [forwardSource, setForwardSource] = useState<MessageResponse | null>(null);
   // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
@@ -265,6 +270,7 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setDecisionSource(null);
     setForwardSource(null);
   }
   const listRef = useRef<VirtuosoHandle>(null);
@@ -369,6 +375,18 @@ export function ChannelMessages({
         },
       },
       {
+        id: 'save-decision',
+        label: tDecision('save.action'),
+        icon: <Landmark className="size-3.5 text-fg-muted" />,
+        // A decision belongs to the project of the discussion: a DM or a group has none.
+        visible: ({ message }) =>
+          channelProjectKey != null && message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          const full = confirmedRef.current.find((item) => item.id === message.id);
+          if (full) setDecisionSource(full);
+        },
+      },
+      {
         id: 'pin',
         label: tPins('pinAction'),
         icon: <Pin className="size-3.5 text-fg-muted" />,
@@ -427,9 +445,11 @@ export function ChannelMessages({
       t,
       tTask,
       tPins,
+      tDecision,
       editingId,
       isArchived,
       canModerate,
+      channelProjectKey,
       pinnedIds,
       channelId,
       pinMessage,
@@ -959,6 +979,19 @@ export function ChannelMessages({
           }}
           onCreated={(task) => {
             void appendTaskToMessage(queryClient, channelId, taskSource.id, task);
+          }}
+        />
+      ) : null}
+      {decisionSource && channelProjectKey ? (
+        <SaveDecisionDialog
+          // Keyed per message: a new source message reinitializes the prefilled form.
+          key={decisionSource.id}
+          workspaceSlug={workspaceSlug}
+          projectKey={channelProjectKey}
+          sourceMessage={{ id: decisionSource.id, body: decisionSource.body }}
+          isShown
+          onClose={() => {
+            setDecisionSource(null);
           }}
         />
       ) : null}
