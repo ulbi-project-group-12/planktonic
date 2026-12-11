@@ -143,7 +143,9 @@ test('a channel of 10 000 messages scrolls through its history without freezing'
 }) => {
   test.setTimeout(FULL ? 20 * 60_000 : 5 * 60_000);
   // A new older page (a `beforeSeq` not served before) is held until the test releases it, so
-  // every step measures the prepend it caused and never presses Home while a page is in flight.
+  // every step measures the prepend it caused. While a page is in flight the test presses Home
+  // again only to bring the feed to rest at its top; that asks for nothing (`loadOlder` skips
+  // while fetching), so the step still measures its own prepend.
   // Everything else is answered at once: the newest page, the catch-up, and a refetch of pages
   // already in the cache, which re-reads their old cursors.
   const held: Route[] = [];
@@ -193,10 +195,10 @@ test('a channel of 10 000 messages scrolls through its history without freezing'
     // offset with `scrollBy`, and Chromium can then settle the scroll short of the top (0, then
     // 124 px, no script write in between). A reader would press Home again, so the test does
     // too: the page in flight is not asked for twice (`loadOlder` skips while fetching).
-    let settled = true;
+    let firstTry = true;
     await expect(async () => {
-      if (!settled) await feed.press('Home');
-      settled = false;
+      if (!firstTry) await feed.press('Home');
+      firstTry = false;
       await expect
         .poll(() => feed.evaluate((list: Feed) => list.scrollTop), { timeout: 2_000 })
         .toBeLessThanOrEqual(1);
