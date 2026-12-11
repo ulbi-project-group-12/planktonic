@@ -1,13 +1,7 @@
 import { useTranslations } from 'next-intl';
 import type { TaskStatus } from '@app/contracts';
 import { Chip, type ChipFill, type ChipPalette } from '@/shared/ui';
-
-const statusTranslationKey: Record<TaskStatus, 'todo' | 'inProgress' | 'review' | 'done'> = {
-  TODO: 'todo',
-  IN_PROGRESS: 'inProgress',
-  REVIEW: 'review',
-  DONE: 'done',
-};
+import { statusTranslationKey } from '../model/column-label';
 
 const statusPresentation: Record<
   TaskStatus,
