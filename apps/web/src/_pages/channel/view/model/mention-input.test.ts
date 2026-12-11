@@ -181,6 +181,15 @@ describe('decodeMentions (UL-201)', () => {
     expect(encodeMentions(text, picks)).toBe(body);
   });
 
+  it('keeps a token glued to a letter or digit, which would not encode back', () => {
+    const body = `<@${ANN_1}>s x<@${ANN_2}> 1<!here> <@${ANN_1}>_ <@${ANN_1}>, ok`;
+    const { text, picks } = decodeMentions(body, nameOf);
+
+    // Only ANN_1 is decoded, so her label needs no number.
+    expect(text).toBe(`<@${ANN_1}>s x<@${ANN_2}> 1<!here> <@${ANN_1}>_ @Ann, ok`);
+    expect(encodeMentions(text, picks)).toBe(body);
+  });
+
   it('keeps tokens in code and of people it does not know', () => {
     const body = `\`<@${ANN_1}>\` <@${GONE}> <@${ANN_1}>`;
     const { text, picks } = decodeMentions(body, nameOf);

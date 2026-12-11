@@ -170,12 +170,16 @@ export function encodeMentions(text: string, picks: readonly MentionPick[]): str
   );
 }
 
+/** A character that makes `@Label` next to it part of a word (`mentionPattern`'s lookarounds). */
+const WORD_CHAR = /^[\p{L}\p{N}_]$/u;
+
 /**
  * The reverse of `encodeMentions`, for editing a stored body (UL-201): every `<@userId>` of a person
  * `nameOf` knows becomes `@Label` and `<!here>` becomes `@here`, with the picks that encode them
  * back on save. Labels are unique (`withMentionLabels`), so two people with one name stay apart.
- * Tokens in code stay as written, and so does the token of someone `nameOf` does not know: there
- * is no name to show, and keeping it loses no mention.
+ * Tokens in code stay as written, and so do a token glued to a letter or digit (`<@id>s`, `x<@id>`,
+ * where `@Label` would not encode back) and the token of someone `nameOf` does not know: either
+ * way decoding would lose the mention on save.
  */
 export function decodeMentions(
   body: string,
@@ -183,10 +187,15 @@ export function decodeMentions(
 ): { text: string; picks: MentionPick[] } {
   const code = codeRanges(body);
   const pattern = new RegExp(`${USER_MENTION_PATTERN.source}|${escapeRegExp(HERE_MENTION)}`, 'g');
+  const decodable = (token: string, offset: number) =>
+    !inRanges(offset, code) &&
+    !WORD_CHAR.test(body.slice(Math.max(0, offset - 1), offset)) &&
+    !WORD_CHAR.test(body.slice(offset + token.length, offset + token.length + 1));
+
   const ids: string[] = [];
   for (const match of body.matchAll(pattern)) {
     const id = match[1]?.toLowerCase();
-    if (id !== undefined && !ids.includes(id) && !inRanges(match.index, code)) ids.push(id);
+    if (id !== undefined && !ids.includes(id) && decodable(match[0], match.index)) ids.push(id);
   }
   const candidates = withMentionLabels(
     ids.flatMap((userId) => {
@@ -197,7 +206,7 @@ export function decodeMentions(
   const labelOf = new Map(candidates.map(({ userId, label }) => [userId, label ?? userId]));
   const picks = new Map<string, MentionPick>();
   const text = body.replace(pattern, (token, id: string | undefined, offset: number) => {
-    if (inRanges(offset, code)) return token;
+    if (!decodable(token, offset)) return token;
     if (id === undefined) {
       picks.set(HERE_PICK_ID, { label: HERE_PICK_ID, userId: HERE_PICK_ID });
       return '@here';
