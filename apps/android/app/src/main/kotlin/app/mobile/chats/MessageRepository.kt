@@ -176,7 +176,7 @@ class MessageRepository @Inject constructor(
         if (before.body == body) return ChangeResult.Done
         dao.upsert(listOf(before.copy(body = body, editedAt = clock.now())))
         return change(before) {
-            messagesApi.messagesUpdate(UUID.fromString(before.channelId), UUID.fromString(id), MessagesUpdateRequest(body, before.version))
+            messagesApi.messagesUpdate(UUID.fromString(before.channelId), UUID.fromString(id), MessagesUpdateRequest(body = body, version = before.version))
         }
     }
 
@@ -239,7 +239,7 @@ class MessageRepository @Inject constructor(
             try {
                 val saved = messagesApi.messagesCreate(
                     UUID.fromString(channelId),
-                    MessagesCreateRequest(message.body, UUID.fromString(message.clientMsgId)),
+                    MessagesCreateRequest(clientMsgId = UUID.fromString(message.clientMsgId), body = message.body),
                 )
                 store(listOf(saved.toEntity()))
             } catch (cancelled: CancellationException) {

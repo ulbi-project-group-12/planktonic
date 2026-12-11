@@ -16,7 +16,7 @@ import java.io.IOException
 class AuthRepositoryTest {
     private val store = MemoryTokenStore()
     private val users = FakeCurrentUserDao()
-    private val login = FakeLoginApi { AuthLogin200Response("a1", refreshToken = "r1") }
+    private val login = FakeLoginApi { AuthLogin200Response(accessToken = "a1", refreshToken = "r1") }
     private val register = FakeRegisterApi()
     private val meApi = FakeMeApi { me() }
     private val verification = FakeEmailVerificationApi()

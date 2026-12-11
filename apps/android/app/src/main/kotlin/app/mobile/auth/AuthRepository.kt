@@ -164,7 +164,7 @@ class AuthRepository @Inject constructor(
         }.distinctUntilChanged()
 
     suspend fun signIn(email: String, password: String): AuthResult = call {
-        val answer = loginApi.authLogin(AuthLoginRequest(email.trim(), password))
+        val answer = loginApi.authLogin(AuthLoginRequest(email = email.trim(), password = password))
         startSession(answer.accessToken, answer.refreshToken)
     }
 
@@ -200,7 +200,7 @@ class AuthRepository @Inject constructor(
 
     /** The same with the address and the letter's 6-digit code, typed by hand. */
     suspend fun signInWithEmailCode(email: String, code: String, onNext: (AppDestination) -> Unit = {}): AuthResult = call {
-        emailLinkSession(emailLinkSignInApi.verifyCode(AuthVerifyEmailLinkRequestAnyOf1(code.trim(), email.trim())), onNext)
+        emailLinkSession(emailLinkSignInApi.verifyCode(AuthVerifyEmailLinkRequestAnyOf1(code = code.trim(), email = email.trim())), onNext)
     }
 
     private suspend fun emailLinkSession(answer: AuthVerifyEmailLink200Response, onNext: (AppDestination) -> Unit): AuthResult {
@@ -229,7 +229,7 @@ class AuthRepository @Inject constructor(
     /** Registers, then signs in with the same credentials: the server sends the confirmation letter. */
     suspend fun register(name: String, email: String, password: String, confirmPassword: String): AuthResult {
         val registered = call {
-            registerApi.authRegister(acceptLanguage(), AuthRegisterRequest(confirmPassword, email.trim(), name.trim(), password))
+            registerApi.authRegister(acceptLanguage(), AuthRegisterRequest(confirmPassword = confirmPassword, email = email.trim(), name = name.trim(), password = password))
             AuthResult.Success
         }
         return if (registered == AuthResult.Success) signIn(email, password) else registered

@@ -1,6 +1,11 @@
 package app.mobile
 
+import android.app.Application
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,10 +35,13 @@ import org.robolectric.annotation.GraphicsMode
  * The layout assertions run in every `make test`. The screenshots go to app/screenshots:
  * `make screenshots` records them (Roborazzi), `./gradlew :app:verifyRoborazziDebug` compares a
  * change against the committed ones.
+ *
+ * The screens are plain composables, so the test runs on a bare [Application]: the real Hilt
+ * application would start realtime and push, which need the Android keystore Robolectric lacks.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36])
+@Config(sdk = [36], application = Application::class)
 class AdaptiveNavigationTest {
     @get:Rule
     val compose = createComposeRule()
@@ -74,7 +82,11 @@ class AdaptiveNavigationTest {
     @Config(qualifiers = "w700dp-h1000dp")
     fun mediumUsesTheRail() {
         shell()
-        compose.onNodeWithText("New message").assertIsDisplayed()
+        // The rail is narrower than the label: the button shows its icon, named for screen readers.
+        // (The scaffold also composes a hidden copy of the button outside the rail.)
+        val inTheRail = hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+        compose.onNode(hasContentDescription("New message") and inTheRail).assertIsDisplayed()
+        compose.onNodeWithText("New message").assertDoesNotExist()
         compose.onRoot().captureRoboImage("screenshots/medium-list.png")
     }
 

@@ -181,7 +181,7 @@ class GitHubSignIn @Inject constructor(
     suspend fun start(): GitHubStart {
         val verifier = Pkce.verifier()
         val answer = try {
-            api.authStartGithubNative(AuthStartGithubNativeRequest(Pkce.challenge(verifier), AuthStartGithubNativeRequest.CodeChallengeMethod.S256))
+            api.authStartGithubNative(AuthStartGithubNativeRequest(codeChallenge = Pkce.challenge(verifier), codeChallengeMethod = AuthStartGithubNativeRequest.CodeChallengeMethod.S256))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: HttpException) {

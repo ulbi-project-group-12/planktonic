@@ -19,8 +19,8 @@ class MobileConfigRepositoryTest {
     private val dao = FakeMobileConfigDao()
     private val api = FakeMobileConfigApi {
         MobileConfigResponse(
-            android = MobilePlatformConfig("1.4.0", URI("https://play.google.com/store/apps/details?id=x")),
-            ios = MobilePlatformConfig("9.9.9", null),
+            android = MobilePlatformConfig(minVersion = "1.4.0", storeUrl = URI("https://play.google.com/store/apps/details?id=x")),
+            ios = MobilePlatformConfig(minVersion = "9.9.9", storeUrl = null),
         )
     }
     private val repository = OfflineFirstMobileConfigRepository(dao, api, Clock { 42L })

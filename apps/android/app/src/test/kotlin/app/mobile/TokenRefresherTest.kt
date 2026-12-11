@@ -16,7 +16,7 @@ class TokenRefresherTest {
     @Test
     fun rotatesThePairAndReturnsTheNewAccessToken() = runTest {
         val store = MemoryTokenStore(Tokens("a1", "r1"))
-        val api = FakeRefreshApi { AuthRefresh200Response("a2", "r2") }
+        val api = FakeRefreshApi { AuthRefresh200Response(accessToken = "a2", refreshToken = "r2") }
 
         assertEquals("a2", TokenRefresher(store, api).refresh("a1"))
         assertEquals(listOf<String?>("r1"), api.sent)
@@ -29,7 +29,7 @@ class TokenRefresherTest {
         val gate = CompletableDeferred<Unit>()
         val api = FakeRefreshApi {
             gate.await()
-            AuthRefresh200Response("a2", "r2")
+            AuthRefresh200Response(accessToken = "a2", refreshToken = "r2")
         }
         val refresher = TokenRefresher(store, api)
 

@@ -11,7 +11,7 @@ import app.mobile.auth.Tokens
 import app.mobile.ui.auth.Notice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -56,7 +56,7 @@ class AuthViewModelTest {
         advanceUntilIdle()
 
         assertFalse(viewModel.twoFactorPending.value)
-        viewModel.session.launchIn(backgroundScope)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.session.collect {} }
         advanceUntilIdle()
         assertTrue(viewModel.session.value is Session.SignedIn)
     }
@@ -96,7 +96,7 @@ class AuthViewModelTest {
         viewModel.cancelTwoFactor()
 
         assertFalse(viewModel.twoFactorPending.value)
-        login.answer = { AuthLogin200Response("a1", refreshToken = "r1") }
+        login.answer = { AuthLogin200Response(accessToken = "a1", refreshToken = "r1") }
         viewModel.completeTwoFactor("123456")
         advanceUntilIdle()
         assertEquals(0, twoFactor.sent.size)
@@ -113,7 +113,7 @@ class AuthViewModelTest {
         assertEquals(listOf(LINK_TOKEN), emailLinkSignIn.tokens)
         assertNull(appLinks.emailLinkToken.value)
         assertEquals(Tokens("alink", "rlink"), store.tokens.value)
-        viewModel.session.launchIn(backgroundScope)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.session.collect {} }
         advanceUntilIdle()
         assertTrue(viewModel.session.value is Session.SignedIn)
 
@@ -164,7 +164,7 @@ class AuthViewModelTest {
 
     @Test
     fun theCodeFromTheLetterSignsInAndKeepsWhereToContinue() = runTest {
-        emailLinkSignIn.answer = { AuthVerifyEmailLink200Response("alink", next = "/invite/abc", refreshToken = "rlink") }
+        emailLinkSignIn.answer = { AuthVerifyEmailLink200Response(accessToken = "alink", next = "/invite/abc", refreshToken = "rlink") }
         val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         viewModel.requestEmailLink(" ada@example.com ")
         advanceUntilIdle()
@@ -192,7 +192,7 @@ class AuthViewModelTest {
     @Test
     fun aLinkThroughTheSecondFactorStillKeepsWhereToContinue() = runTest {
         emailLinkSignIn.answer = { throw twoFactorRequired() }
-        twoFactor.answer = { AuthLogin200Response("a2fa", next = "/invite/abc", refreshToken = "r2fa") }
+        twoFactor.answer = { AuthLogin200Response(accessToken = "a2fa", next = "/invite/abc", refreshToken = "r2fa") }
         val viewModel = authViewModel(repository, store, appLinks, SavedStateHandle())
         appLinks.offer(link)
         advanceUntilIdle()

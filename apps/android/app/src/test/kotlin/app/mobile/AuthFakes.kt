@@ -89,7 +89,7 @@ class FakeLoginApi(var answer: (AuthLoginRequest) -> AuthLogin200Response) : Log
 }
 
 class FakeRegisterApi(var answer: (AuthRegisterRequest) -> AuthRegister201Response = {
-    AuthRegister201Response(it.email, UUID.randomUUID(), it.name)
+    AuthRegister201Response(email = it.email, id = UUID.randomUUID(), name = it.name)
 }) : RegisterApi {
     var language: String? = null
 
@@ -147,7 +147,7 @@ fun me(verified: Boolean = false) = AuthMe200Response(
 
 class FakeTwoFactorApi(
     var answer: (app.mobile.api.models.AuthTwoFactorLoginRequest) -> AuthLogin200Response = {
-        AuthLogin200Response("a2fa", refreshToken = "r2fa")
+        AuthLogin200Response(accessToken = "a2fa", refreshToken = "r2fa")
     },
 ) : app.mobile.api.apis.TwoFactorApi {
     val sent = mutableListOf<app.mobile.api.models.AuthTwoFactorLoginRequest>()

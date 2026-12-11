@@ -133,7 +133,7 @@ class WorkspaceRepository @Inject constructor(
     }
 
     suspend fun create(name: String, slug: String): WorkspaceResult = call {
-        val created = workspaceApi.workspaceCreate(WorkspaceCreateRequest(name.trim(), slug.trim()))
+        val created = workspaceApi.workspaceCreate(WorkspaceCreateRequest(name = name.trim(), slug = slug.trim()))
         dao.upsert(listOf(WorkspaceEntity(created.slug, created.id.toString(), created.name, dao.nextPosition())))
         currentStore.set(created.slug)
         WorkspaceResult.Success(created.slug)

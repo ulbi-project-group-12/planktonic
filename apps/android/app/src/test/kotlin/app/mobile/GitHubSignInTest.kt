@@ -53,7 +53,7 @@ class FakeGitHubNativeApi : GithubApi {
     val completes = mutableListOf<AuthCompleteGithubNativeRequest>()
     var startAnswer: () -> AuthStartGithubNative200Response =
         { startResponse("https://github.com/login/oauth/authorize?state=$STATE", STATE, REDIRECT) }
-    var completeAnswer: () -> AuthCompleteGithubNative200Response = { AuthCompleteGithubNative200Response("a-gh", "r-gh") }
+    var completeAnswer: () -> AuthCompleteGithubNative200Response = { AuthCompleteGithubNative200Response(accessToken = "a-gh", refreshToken = "r-gh") }
 
     override suspend fun authStartGithubNative(authStartGithubNativeRequest: AuthStartGithubNativeRequest): AuthStartGithubNative200Response {
         starts += authStartGithubNativeRequest

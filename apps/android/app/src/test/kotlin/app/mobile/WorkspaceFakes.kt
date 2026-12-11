@@ -56,12 +56,12 @@ class MemoryCurrentWorkspaceStore(initial: String? = null) : CurrentWorkspaceSto
 }
 
 fun workspace(slug: String, name: String = slug.replaceFirstChar(Char::uppercase)) =
-    WorkspaceList200ResponseInner(UUID.nameUUIDFromBytes(slug.toByteArray()), name, slug)
+    WorkspaceList200ResponseInner(id = UUID.nameUUIDFromBytes(slug.toByteArray()), name = name, slug = slug)
 
 class FakeWorkspaceApi : WorkspaceApi {
     var list: () -> List<WorkspaceList200ResponseInner> = { emptyList() }
     var get: (String) -> WorkspaceGetBySlug200Response = { slug ->
-        WorkspaceGetBySlug200Response(false, UUID.randomUUID(), slug, WorkspaceGetBySlug200Response.Role.MEMBER, slug)
+        WorkspaceGetBySlug200Response(canCreateProject = false, id = UUID.randomUUID(), name = slug, role = WorkspaceGetBySlug200Response.Role.MEMBER, slug = slug)
     }
     var create: (WorkspaceCreateRequest) -> WorkspaceList200ResponseInner = { workspace(it.slug, it.name) }
     var projects: (String) -> List<ProjectList200ResponseInner> = { emptyList() }
@@ -101,10 +101,10 @@ class FakeWorkspaceApi : WorkspaceApi {
 
 class FakeInviteApi : InviteApi {
     var get: (String) -> InvitePreview200Response = {
-        InvitePreview200Response(InvitePreview200Response.Role.MEMBER, "Mobile team", "mobile")
+        InvitePreview200Response(role = InvitePreview200Response.Role.MEMBER, workspaceName = "Mobile team", workspaceSlug = "mobile")
     }
     var accept: (String) -> InviteAccept200Response = {
-        InviteAccept200Response(InviteAccept200Response.Outcome.JOINED, "mobile")
+        InviteAccept200Response(outcome = InviteAccept200Response.Outcome.JOINED, workspaceSlug = "mobile")
     }
     val accepted = mutableListOf<String>()
 

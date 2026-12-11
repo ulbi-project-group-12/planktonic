@@ -93,6 +93,9 @@ fun MainScaffold(
         },
         navigationSuiteType = suiteType,
         primaryActionContent = {
+            // A collapsed rail is narrower than the label: the button shows its icon, which then names it.
+            val narrow = suiteType == NavigationSuiteType.NavigationRail ||
+                suiteType == NavigationSuiteType.WideNavigationRailCollapsed
             ExtendedFloatingActionButton(
                 onClick = {
                     // The list behind the people picker, so the new conversation opens from it.
@@ -100,8 +103,14 @@ fun MainScaffold(
                     chatsBackStack.closeChannel()
                     onNewMessage()
                 },
-                icon = { Icon(painterResource(R.drawable.ic_new_message), contentDescription = null) },
+                icon = {
+                    Icon(
+                        painterResource(R.drawable.ic_new_message),
+                        contentDescription = if (narrow) stringResource(R.string.new_message) else null,
+                    )
+                },
                 text = { Text(stringResource(R.string.new_message)) },
+                expanded = !narrow,
             )
         },
     ) {

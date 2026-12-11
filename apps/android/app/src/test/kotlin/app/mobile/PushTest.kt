@@ -55,7 +55,7 @@ class FakePushDevicesApi : PushDevicesApi {
 }
 
 private const val WORKSPACE = "019a8f00-0000-7000-8000-00000000000a"
-private const val CHANNEL = "019a8f00-0000-7000-8000-00000000000b"
+private const val PUSH_CHANNEL = "019a8f00-0000-7000-8000-00000000000b"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PushTest {
@@ -139,9 +139,9 @@ class PushTest {
 
     @Test
     fun aMessagePushNamesItsConversation() {
-        val data = mapOf("type" to "message", "workspaceId" to WORKSPACE.uppercase(), "channelId" to CHANNEL, "messageId" to "m")
+        val data = mapOf("type" to "message", "workspaceId" to WORKSPACE.uppercase(), "channelId" to PUSH_CHANNEL, "messageId" to "m")
 
-        assertEquals(PushTarget(WORKSPACE, CHANNEL), PushExtras.target(data::get))
+        assertEquals(PushTarget(WORKSPACE, PUSH_CHANNEL), PushExtras.target(data::get))
         assertNull(PushExtras.target((data + ("type" to "other"))::get))
         assertNull(PushExtras.target((data + ("channelId" to "../x"))::get))
         assertNull(PushExtras.target((data - "workspaceId")::get))
@@ -150,9 +150,9 @@ class PushTest {
     @Test
     fun aTappedNotificationIsTakenOnce() {
         val pending = PendingPushOpen()
-        pending.set(PushTarget(WORKSPACE, CHANNEL))
+        pending.set(PushTarget(WORKSPACE, PUSH_CHANNEL))
 
-        assertEquals(PushTarget(WORKSPACE, CHANNEL), pending.take())
+        assertEquals(PushTarget(WORKSPACE, PUSH_CHANNEL), pending.take())
         assertNull(pending.take())
     }
 
@@ -184,7 +184,7 @@ class PushTest {
     @Test
     fun signingOutDropsAWaitingTap() = runTest {
         val pending = PendingPushOpen()
-        pending.set(PushTarget(WORKSPACE, CHANNEL))
+        pending.set(PushTarget(WORKSPACE, PUSH_CHANNEL))
 
         pending.onSignOut()
 

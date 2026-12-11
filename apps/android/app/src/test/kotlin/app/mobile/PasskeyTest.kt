@@ -47,7 +47,7 @@ class FakePasskeyApi : PasskeyApi {
     val optionRequests = mutableListOf<JsonObject>()
     val registrations = mutableListOf<JsonObject>()
     var signInOptionsAnswer: () -> JsonObject = { Json.parseToJsonElement("""{"options":$REQUEST_OPTIONS}""").jsonObject }
-    var signInAnswer: () -> AuthLogin200Response = { AuthLogin200Response("a-pk", refreshToken = "r-pk") }
+    var signInAnswer: () -> AuthLogin200Response = { AuthLogin200Response(accessToken = "a-pk", refreshToken = "r-pk") }
     var registrationOptionsAnswer: () -> JsonObject = { Json.parseToJsonElement("""{"options":$CREATION_OPTIONS}""").jsonObject }
     var registerAnswer: () -> JsonObject = { JsonObject(emptyMap()) }
 

@@ -38,7 +38,7 @@ private val NONCE = "n".repeat(43)
 
 class FakeGoogleApi : GoogleApi {
     var nonceAnswer: () -> GoogleNonceResponse = { GoogleNonceResponse(NONCE, null) }
-    var signInAnswer: () -> AuthLogin200Response = { AuthLogin200Response("a-g", refreshToken = "r-g") }
+    var signInAnswer: () -> AuthLogin200Response = { AuthLogin200Response(accessToken = "a-g", refreshToken = "r-g") }
     val signIns = mutableListOf<GoogleSignInRequest>()
 
     override suspend fun nonce(): GoogleNonceResponse = nonceAnswer()

@@ -69,7 +69,7 @@ class FakeMessagesApi(private val pageSize: Int = 3) : MessagesApi {
             afterSeq != null -> all.filter { it.seq.toLong() > afterSeq.toLong() }.let { it.take(pageSize) to (it.size > pageSize) }
             else -> all.takeLast(pageSize) to (all.size > pageSize)
         }
-        return MessagesList200Response(hasMore, page)
+        return MessagesList200Response(hasMore = hasMore, messages = page)
     }
 
     override suspend fun messagesCreate(channelId: UUID, messagesCreateRequest: MessagesCreateRequest): MessagesList200ResponseMessagesInner {
@@ -79,7 +79,7 @@ class FakeMessagesApi(private val pageSize: Int = 3) : MessagesApi {
             ?: serverMessage(
                 seq = (server.maxOfOrNull { it.seq.toLong() } ?: 0) + 1,
                 author = ME,
-                body = messagesCreateRequest.body,
+                body = messagesCreateRequest.body.orEmpty(),
                 clientMsgId = messagesCreateRequest.clientMsgId,
             ).also { server += it }
         if (lostResponse) {

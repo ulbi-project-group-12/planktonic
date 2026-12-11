@@ -90,8 +90,12 @@ class EmailLinkTest {
             .parse(File("src/main/AndroidManifest.xml"))
         val android = "http://schemas.android.com/apk/res/android"
         val filters = document.getElementsByTagName("intent-filter")
+        // Web links only: the OAuth redirect's custom-scheme filter (UL-514) is not an App Link.
         val linkFilters = (0 until filters.length).map { filters.item(it) as org.w3c.dom.Element }
-            .filter { it.getElementsByTagName("data").length > 0 }
+            .filter { filter ->
+                val data = filter.getElementsByTagName("data")
+                (0 until data.length).any { (data.item(it) as org.w3c.dom.Element).getAttributeNS(android, "scheme") in setOf("http", "https") }
+            }
         assertEquals(1, linkFilters.size)
         val filter = linkFilters.single()
         assertEquals("true", filter.getAttributeNS(android, "autoVerify"))

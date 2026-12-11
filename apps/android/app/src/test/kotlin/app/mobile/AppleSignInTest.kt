@@ -43,7 +43,7 @@ class FakeAppleAndroidApi : AppleAndroidApi {
     val completes = mutableListOf<AppleAndroidCompleteRequest>()
     var startAnswer: () -> AppleAndroidStartResponse =
         { AppleAndroidStartResponse("https://appleid.apple.com/auth/authorize?state=$APPLE_STATE", APPLE_STATE) }
-    var completeAnswer: () -> AuthLogin200Response = { AuthLogin200Response("a-ap", refreshToken = "r-ap") }
+    var completeAnswer: () -> AuthLogin200Response = { AuthLogin200Response(accessToken = "a-ap", refreshToken = "r-ap") }
 
     override suspend fun start(body: AppleAndroidStartRequest): AppleAndroidStartResponse {
         starts += body
