@@ -17,7 +17,8 @@ import {
 export interface PresenceSocket {
   readonly id: string;
   readonly connected: boolean;
-  readonly data: { userId?: string };
+  /** `impersonating`: an admin reading as the user (ADR-0007 §7.5), never counted for presence. */
+  readonly data: { userId?: string; impersonating?: true };
 }
 
 /**
@@ -112,7 +113,7 @@ export class PresenceService implements OnApplicationShutdown {
   /** An admitted socket opened: the user is online, announced if it is their first socket. */
   async connected(socket: PresenceSocket): Promise<void> {
     const userId = socket.data.userId;
-    if (!userId) return;
+    if (!userId || socket.data.impersonating) return;
     try {
       if (await this.connection.run((store) => store.touch(userId, socket.id))) {
         await this.announce(userId, 'online');
@@ -125,7 +126,7 @@ export class PresenceService implements OnApplicationShutdown {
   /** A socket closed: when it was the user's last, the offline waits for the grace period. */
   async disconnected(socket: PresenceSocket): Promise<void> {
     const userId = socket.data.userId;
-    if (!userId) return;
+    if (!userId || socket.data.impersonating) return;
     try {
       const deadline = await this.connection.run((store) => store.release(userId, socket.id));
       if (deadline !== null) this.scheduleSettle(userId);
@@ -170,7 +171,9 @@ export class PresenceService implements OnApplicationShutdown {
   }
 
   private async beat(sockets: Iterable<PresenceSocket>): Promise<void> {
-    const live = [...sockets].filter((socket) => socket.connected && socket.data.userId);
+    const live = [...sockets].filter(
+      (socket) => socket.connected && socket.data.userId && !socket.data.impersonating,
+    );
     // Each refresh is queued on the connection in the same tick as the `connected` check, so a
     // close that comes later is applied after it and cannot be undone by it.
     await Promise.all(live.map((socket) => this.connected(socket)));

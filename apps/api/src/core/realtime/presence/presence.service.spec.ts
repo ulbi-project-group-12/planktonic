@@ -92,6 +92,27 @@ describe('PresenceService', () => {
     expect(connection.run).not.toHaveBeenCalled();
   });
 
+  it('ignores an impersonation socket: it is an admin, not the user (ADR-0007 §7.5)', async () => {
+    const { service, store, publishToUsers } = setup();
+    store.touch.mockResolvedValue(true);
+    store.release.mockResolvedValue(1);
+    const admin: PresenceSocket = {
+      id: 's1',
+      connected: true,
+      data: { userId: ADA, impersonating: true },
+    };
+    service.startHeartbeat(() => [admin].values());
+
+    await service.connected(admin);
+    await vi.advanceTimersByTimeAsync(PRESENCE_HEARTBEAT_MS);
+    await service.disconnected(admin);
+    await vi.advanceTimersByTimeAsync(SETTLE_AFTER_MS);
+
+    expect(store.touch).not.toHaveBeenCalled();
+    expect(store.release).not.toHaveBeenCalled();
+    expect(publishToUsers).not.toHaveBeenCalled();
+  });
+
   it('settles only after the grace period when the last socket closes', async () => {
     const { service, store, publishToUsers } = setup();
     store.release.mockResolvedValue(Date.now() + PRESENCE_OFFLINE_GRACE_MS);

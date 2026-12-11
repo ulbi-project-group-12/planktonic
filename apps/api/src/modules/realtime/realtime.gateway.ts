@@ -23,6 +23,11 @@ import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
 export interface SocketData {
   userId: string;
   sessionId: string;
+  /**
+   * An admin reading as `userId` (ADR-0007 §7.5). Such a socket is not the user: it never counts
+   * for their presence (UL-237).
+   */
+  impersonating?: true;
 }
 
 /** A socket as the handshake sees it: the contracts' event maps and typed `socket.data`. */
@@ -120,6 +125,8 @@ export class RealtimeGateway implements OnGatewayInit {
    * Both go through one Redis connection in this order, so the release is applied after the open.
    */
   private trackPresence(socket: AppSocket): void {
+    // An admin reading as the user is not the user coming online (ADR-0007 §7.5).
+    if (socket.data.impersonating) return;
     socket.once('disconnect', () => {
       void this.presence.disconnected(socket);
     });
@@ -159,6 +166,7 @@ export class RealtimeGateway implements OnGatewayInit {
     socket.data.userId = access.user.id;
     socket.data.sessionId = access.sessionId;
     if (access.impersonation) {
+      socket.data.impersonating = true;
       // ADR-0007 §7.5: an impersonation socket is not in `user:{id}` (events about the user's
       // account are not for the admin) and sends nothing; channel events reach it through its
       // session room, for PUBLIC channels only (listReaderSessionIds).
