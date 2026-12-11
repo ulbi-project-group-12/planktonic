@@ -1,5 +1,5 @@
 import { useTranslations } from 'next-intl';
-import { PushSettingsSection } from '@/features/push-subscription';
+import { PushSettingsSection } from './push-settings-section';
 import { Typography } from '@/shared/ui/typography';
 
 /** Notification settings: web push for now (UL-361); levels, DND and working hours follow. */
