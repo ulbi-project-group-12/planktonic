@@ -78,6 +78,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/channels Channel_list',
       'get /api/workspaces/{slug}/projects/{key}/columns BoardColumn_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
       'get /api/workspaces/{slug}/search/messages Search_messages',

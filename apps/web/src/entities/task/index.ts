@@ -33,5 +33,7 @@ export { taskFormSchema, type TaskFormValues, type TaskValidationKey } from './m
 export { TaskAssignee } from './ui/task-assignee';
 export { dueAtTimeZone, isTaskOverdue } from './model/due';
 export { TaskStatusChip } from './ui/task-status-chip';
+export { loadTaskMention, taskMentionKeys, useTaskMention } from './api/task-mentions';
+export { TaskMentionLink } from './ui/task-mention-link';
 export { priorityTranslationKey, TaskPriorityChip } from './ui/task-priority-chip';
 export { TaskDueDate } from './ui/task-due-date';

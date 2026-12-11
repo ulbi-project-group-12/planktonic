@@ -3,6 +3,8 @@ import {
   ListBoardColumnsResponseSchema,
   ListTaskAssigneesResponseSchema,
   ListTasksResponseSchema,
+  TASK_MENTIONS_MAX_KEYS,
+  TaskMentionsResponseSchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
   ValidationErrorResponse,
@@ -70,6 +72,14 @@ async function getTask(slug: string, taskKey: string, userId = DEFAULT_AUTHOR_ID
   return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/tasks/${taskKey}`, {
     headers: { authorization: await authorization(app, userId) },
   });
+}
+
+async function getMentions(slug: string, keys: string, userId = DEFAULT_AUTHOR_ID) {
+  const app = stand.apps[0]!;
+  return fetch(
+    `${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/tasks/mentions?keys=${keys}`,
+    { headers: { authorization: await authorization(app, userId) } },
+  );
 }
 
 async function patchTask(
@@ -1069,6 +1079,99 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
       expect(await response.json()).toMatchObject({ code: 'task.not_found' });
     }
     expect(await stand.prisma.taskEvent.count()).toBe(0);
+  });
+});
+
+describe('GET …/tasks/mentions (UL-291)', () => {
+  it('answers key, title and status of the found tasks in one request, in number order', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'First');
+    await createTask(workspace.slug, 'Second');
+
+    const response = await getMentions(workspace.slug, 'WEB-2,WEB-1,WEB-1,WEB-9');
+    expect(response.status).toBe(200);
+    // WEB-9 does not exist: it is simply absent; the duplicate WEB-1 is answered once.
+    expect(TaskMentionsResponseSchema.parse(await response.json())).toEqual([
+      { key: 'WEB-1', title: 'First', status: 'TODO' },
+      { key: 'WEB-2', title: 'Second', status: 'TODO' },
+    ]);
+  });
+
+  it('reports the status of the task column', async () => {
+    const { workspace, project } = await fixture();
+    await createTask(workspace.slug, 'Moving');
+    const done = await stand.prisma.boardColumn.findFirstOrThrow({
+      where: { projectId: project.id, category: 'DONE' },
+    });
+    await stand.prisma.task.updateMany({
+      where: { projectId: project.id, number: 1 },
+      data: { columnId: done.id },
+    });
+
+    const mentions = TaskMentionsResponseSchema.parse(
+      await (await getMentions(workspace.slug, 'WEB-1')).json(),
+    );
+    expect(mentions).toEqual([{ key: 'WEB-1', title: 'Moving', status: 'DONE' }]);
+  });
+
+  it('leaves out keys of another project and numbers beyond int4', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Own');
+
+    const response = await getMentions(workspace.slug, 'PL-1,WEB-2147483648,WEB-1');
+    expect(TaskMentionsResponseSchema.parse(await response.json())).toEqual([
+      { key: 'WEB-1', title: 'Own', status: 'TODO' },
+    ]);
+  });
+
+  it('gives a reader without task access the same empty answer as for missing tasks', async () => {
+    const { workspace } = await fixture();
+    await createTask(workspace.slug, 'Secret title');
+    const member = await createUser('Member', `mention-m-${randomUUID()}@users.invalid`);
+    const admin = await createUser('Admin', `mention-a-${randomUUID()}@users.invalid`);
+    const stranger = await createUser('Stranger', `mention-s-${randomUUID()}@users.invalid`);
+    await stand.prisma.workspaceMember.createMany({
+      data: [
+        { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+        { workspaceId: workspace.id, userId: admin.id, role: 'ADMIN' },
+      ],
+    });
+
+    // Outside the project, outside the workspace, or no such workspace at all: neither the
+    // title nor the status of WEB-1 leaks, and the answer equals the one for WEB-999.
+    for (const userId of [member.id, admin.id, stranger.id]) {
+      for (const keys of ['WEB-1', 'WEB-999']) {
+        const response = await getMentions(workspace.slug, keys, userId);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual([]);
+      }
+    }
+    const unknown = await getMentions('it-no-such-workspace', 'WEB-1');
+    expect(unknown.status).toBe(200);
+    expect(await unknown.json()).toEqual([]);
+  });
+
+  it('validates the key list and its size limit', async () => {
+    const { workspace } = await fixture();
+    for (const keys of ['', 'web-1', 'WEB-1,', 'WEB-0']) {
+      const response = await getMentions(workspace.slug, keys);
+      expect(response.status, keys).toBe(400);
+      ValidationErrorResponse.parse(await response.json());
+    }
+    const tooMany = Array.from(
+      { length: TASK_MENTIONS_MAX_KEYS + 1 },
+      (_, i) => `WEB-${String(i + 1)}`,
+    );
+    expect((await getMentions(workspace.slug, tooMany.join(','))).status).toBe(400);
+    const atLimit = tooMany.slice(0, TASK_MENTIONS_MAX_KEYS);
+    expect((await getMentions(workspace.slug, atLimit.join(','))).status).toBe(200);
+  });
+
+  it('is not shadowed by the single-task route', async () => {
+    const { workspace } = await fixture();
+    // `mentions` is not a task key: without the route order it would be a 400 from `:taskKey`.
+    const response = await getMentions(workspace.slug, 'WEB-1');
+    expect(response.status).toBe(200);
   });
 });
 
