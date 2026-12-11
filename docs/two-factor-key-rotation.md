@@ -41,9 +41,17 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
    reported instead of overwritten. A nonzero exit means some rows failed or changed concurrently;
    inspect the value-free error lines and rerun the command after fixing the cause.
 
-5. Run the command once more. Only when that repeat reports zero failures, zero conflicts and zero
-   rows re-encrypted may the old key be removed, leaving for example
-   `TWO_FACTOR_ENCRYPTION_KEYS=v2:<new>`. Restart again.
+5. Run the command once more and wait until that repeat reports zero failures, zero conflicts and
+   zero rows re-encrypted. Its output also counts the unused recovery codes per key version (legacy
+   unprefixed hashes count as `v1`); re-encryption cannot move them to the new key. A
+   non-compromised old key stays in the ring while its version still has unused recovery codes:
+   removing it would lock those users out of their recovery codes. Once its count is zero, remove
+   it, leaving for example `TWO_FACTOR_ENCRYPTION_KEYS=v2:<new>`, and restart again. Removing a
+   version that still has unused codes is a compromise-only path: first tell the affected users to
+   regenerate their recovery codes (or re-enroll 2FA), as described below.
+
+Rolling back to an image from before UL-482 breaks every recovery code generated after the upgrade:
+those hashes are `v1:`-prefixed and the old code reads only unprefixed hashes.
 
 ## Recovery codes
 

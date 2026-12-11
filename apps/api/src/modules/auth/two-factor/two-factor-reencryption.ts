@@ -14,6 +14,8 @@ export interface TwoFactorReencryptionStore {
     previousCiphertext: string,
     nextCiphertext: string,
   ): Promise<boolean>;
+  /** `code_hash` of every recovery code not used yet; only their version prefixes are read. */
+  listUnusedBackupCodeHashes(): Promise<string[]>;
 }
 
 export interface TwoFactorReencryptionSummary {
@@ -23,10 +25,26 @@ export interface TwoFactorReencryptionSummary {
   conflicts: number;
   failed: number;
   errors: string[];
+  /** Unused recovery codes per key version: a version still listed here must stay in the ring. */
+  unusedRecoveryCodesByVersion: Record<string, number>;
 }
 
 function versionForLog(version: string | null): string {
   return version ? JSON.stringify(version.slice(0, 16)) : 'none';
+}
+
+/**
+ * Counts unused recovery-code hashes per key version. Hashes written before UL-482 carry no prefix
+ * and are v1 digests. Recovery codes cannot be re-keyed, so these counts say which old keys still
+ * have to stay in the ring.
+ */
+export function countRecoveryCodesByVersion(codeHashes: readonly string[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const codeHash of codeHashes) {
+    const version = ciphertextVersion(codeHash) ?? 'v1';
+    counts[version] = (counts[version] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /**
@@ -47,6 +65,7 @@ export async function reencryptTwoFactorSecrets(
     conflicts: 0,
     failed: 0,
     errors: [],
+    unusedRecoveryCodesByVersion: {},
   };
 
   for (const row of rows) {
@@ -76,5 +95,8 @@ export async function reencryptTwoFactorSecrets(
     }
   }
 
+  summary.unusedRecoveryCodesByVersion = countRecoveryCodesByVersion(
+    await store.listUnusedBackupCodeHashes(),
+  );
   return summary;
 }

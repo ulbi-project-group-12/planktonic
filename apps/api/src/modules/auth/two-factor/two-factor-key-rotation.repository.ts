@@ -27,6 +27,14 @@ export class TwoFactorKeyRotationRepository implements TwoFactorReencryptionStor
     });
     return updated.count === 1;
   }
+
+  async listUnusedBackupCodeHashes(): Promise<string[]> {
+    const rows = await this.prisma.twoFactorBackupCode.findMany({
+      where: { usedAt: null },
+      select: { codeHash: true },
+    });
+    return rows.map((row) => row.codeHash);
+  }
 }
 
 /**

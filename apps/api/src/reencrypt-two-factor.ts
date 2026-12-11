@@ -18,6 +18,11 @@ async function main(): Promise<void> {
         `${String(summary.alreadyCurrent)} already current, ${String(summary.conflicts)} changed concurrently, ` +
         `${String(summary.failed)} failed (${String(summary.total)} rows)`,
     );
+    const recoveryCodes = Object.entries(summary.unusedRecoveryCodesByVersion)
+      .map(([version, count]) => `${JSON.stringify(version.slice(0, 16))}: ${String(count)}`)
+      .join(', ');
+    // Counts only: recovery codes are one-way HMACs that stay under the key that wrote them.
+    console.log(`2FA unused recovery codes by key version: ${recoveryCodes || 'none'}`);
     for (const error of summary.errors) console.error(`2FA TOTP re-encryption error: ${error}`);
     if (summary.failed > 0 || summary.conflicts > 0) process.exitCode = 1;
   } finally {
