@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesForward201AttachmentsItem } from './messagesForward201AttachmentsItem';
 import type { MessagesForward201Forwarded } from './messagesForward201Forwarded';
 import type { MessagesForward201ReactionsItem } from './messagesForward201ReactionsItem';
 import type { MessagesForward201TasksItem } from './messagesForward201TasksItem';
@@ -41,6 +42,7 @@ export type MessagesForward201 = {
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: MessagesForward201Thread;
+  attachments?: MessagesForward201AttachmentsItem[];
   forwarded?: MessagesForward201Forwarded;
   reactions?: MessagesForward201ReactionsItem[];
 };

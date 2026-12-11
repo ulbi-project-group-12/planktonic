@@ -27,13 +27,19 @@ allowBuilds:
   # msgpackr falls back to plain JS without it, so its node-gyp fallback build never runs.
   msgpackr-extract: false
   prisma: true
+  # Image previews (UL-266): sharp ships prebuilt libvips in @img/sharp-* (musl ones for the
+  # alpine image), so its from-source fallback build never runs.
+  sharp: false
 
 # Top-level keys are allowlisted by scripts/check-pins.mjs (`pnpm check:pins`); a new key,
 # minimumReleaseAgeExclude included, needs a reviewed change to that guard first.
 
 catalog:
+  '@aws-sdk/client-s3': 3.1164.0
+  '@aws-sdk/s3-request-presigner': 3.1164.0
   '@eslint-react/eslint-plugin': 5.28.8
   '@eslint/js': 10.0.1
+  '@date-fns/tz': 1.5.0
   '@faker-js/faker': 10.6.0
   '@feature-sliced/steiger-plugin': 0.8.1
   '@hookform/resolvers': 7.0.3
@@ -66,6 +72,7 @@ catalog:
   '@testing-library/jest-dom': 7.0.1
   '@testing-library/react': 16.3.3
   '@testing-library/user-event': 14.6.8
+  '@types/mdast': 4.0.4
   '@types/node': 26.6.5
   '@types/react': 19.3.0
   '@types/react-dom': 19.3.0
@@ -76,11 +83,15 @@ catalog:
   eslint-config-prettier: 10.1.8
   eslint-plugin-jsx-a11y-x: 0.2.0
   fake-indexeddb: 6.2.8
+  file-type: 22.3.0
   globals: 17.13.0
   husky: 9.1.7
   jsdom: 30.1.3
   lint-staged: 17.6.0
   lucide-react: 1.64.0
+  mdast-util-from-markdown: 2.1.0
+  mdast-util-gfm: 3.1.0
+  micromark-extension-gfm: 3.0.0
   msw: 3.0.4
   nestjs-pino: 5.3.1
   next: 16.4.5
@@ -104,6 +115,7 @@ catalog:
   rehype-sanitize: 6.0.0
   remark-gfm: 4.0.1
   rxjs: 7.8.2
+  sharp: 0.35.5
   socket.io: 4.8.4
   socket.io-client: 4.8.4
   steiger: 0.8.1
@@ -123,5 +135,10 @@ catalog:
   argon2: 0.45.2
   bullmq: 6.7.2
   ioredis: 6.0.0
+  livekit-server-sdk: 2.20.1
+  livekit-client: 2.25.0
   qrcode: 1.5.4
   '@types/qrcode': 1.5.6
+  # Web push (UL-361): VAPID signing and payload encryption.
+  web-push: 3.6.7
+  '@types/web-push': 3.6.4

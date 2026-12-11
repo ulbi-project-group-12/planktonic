@@ -8,15 +8,17 @@ import {
   CONNECTION_STATES,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
+  FILE_READY_EVENT,
+  FileReadyEvent,
   MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
   MESSAGE_UPDATED_EVENT,
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  SERVER_TO_CLIENT_EVENT_SCHEMAS,
   READ_UPDATED_EVENT,
   ReadUpdatedEvent,
-  SERVER_TO_CLIENT_EVENT_SCHEMAS,
   SOCKET_CONNECT_ERROR_CODES,
   SOCKET_PATH,
   SocketConnectErrorData,
@@ -246,6 +248,43 @@ describe('ChannelUpdatedEvent', () => {
   });
 });
 
+describe('FileReadyEvent', () => {
+  const event = {
+    channelId: '00000000-0000-7000-8000-000000000001',
+    messageId: '00000000-0000-7000-8000-000000000003',
+    fileId: '00000000-0000-7000-8000-00000000000f',
+    status: 'READY',
+    width: 900,
+    height: 1600,
+  };
+
+  it('is file:ready with the attachment and its upright size', () => {
+    expect(FILE_READY_EVENT).toBe('file:ready');
+    expect(FileReadyEvent.parse(event)).toEqual(event);
+  });
+
+  it('carries a rejection without a size', () => {
+    const rejected = {
+      channelId: event.channelId,
+      messageId: event.messageId,
+      fileId: event.fileId,
+      status: 'REJECTED',
+    };
+    expect(FileReadyEvent.parse(rejected)).toEqual(rejected);
+    expect(FileReadyEvent.safeParse({ ...rejected, status: 'PENDING' }).success).toBe(false);
+  });
+
+  it.each([
+    ['no message', { messageId: undefined }],
+    ['a zero width', { width: 0 }],
+    ['a fractional height', { height: 1.5 }],
+    ['READY without a size', { width: undefined }],
+    ['a malformed file id', { fileId: 'nope' }],
+  ])('refuses %s', (_label, change) => {
+    expect(FileReadyEvent.safeParse({ ...event, ...change }).success).toBe(false);
+  });
+});
+
 describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
   it('has a schema for every server → client event and nothing else', () => {
     expect(Object.keys(SERVER_TO_CLIENT_EVENT_SCHEMAS).sort()).toEqual(
@@ -257,6 +296,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         DIRECT_MESSAGES_CHANGED_EVENT,
         CHANNEL_CHANGED_EVENT,
         CHANNEL_UPDATED_EVENT,
+        FILE_READY_EVENT,
         'thread:reply:new',
         'thread:reply:updated',
         'thread:reply:deleted',
@@ -267,6 +307,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'task:created',
         'task:updated',
         'account:impersonation',
+        'presence:changed',
         'reaction:changed',
       ].sort(),
     );

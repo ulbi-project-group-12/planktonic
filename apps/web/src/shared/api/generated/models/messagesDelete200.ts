@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { MessagesDelete200AttachmentsItem } from './messagesDelete200AttachmentsItem';
 import type { MessagesDelete200Forwarded } from './messagesDelete200Forwarded';
 import type { MessagesDelete200ReactionsItem } from './messagesDelete200ReactionsItem';
 import type { MessagesDelete200TasksItem } from './messagesDelete200TasksItem';
@@ -41,6 +42,7 @@ export type MessagesDelete200 = {
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: MessagesDelete200Thread;
+  attachments?: MessagesDelete200AttachmentsItem[];
   forwarded?: MessagesDelete200Forwarded;
   reactions?: MessagesDelete200ReactionsItem[];
 };

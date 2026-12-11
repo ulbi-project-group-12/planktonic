@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { PinsPin200MessageAttachmentsItem } from './pinsPin200MessageAttachmentsItem';
 import type { PinsPin200MessageForwarded } from './pinsPin200MessageForwarded';
 import type { PinsPin200MessageReactionsItem } from './pinsPin200MessageReactionsItem';
 import type { PinsPin200MessageTasksItem } from './pinsPin200MessageTasksItem';
@@ -41,6 +42,7 @@ export type PinsPin200Message = {
   /** @pattern ^[1-9][0-9]*$ */
   seq: string;
   thread?: PinsPin200MessageThread;
+  attachments?: PinsPin200MessageAttachmentsItem[];
   forwarded?: PinsPin200MessageForwarded;
   reactions?: PinsPin200MessageReactionsItem[];
 };
