@@ -2,9 +2,9 @@ export { cn } from './utils';
 export { copyTextToClipboard } from './copy-text';
 export { uuidv7 } from './uuidv7';
 export { getRequestOrigin } from './request-origin';
-export { destinationAfterSignIn } from './after-sign-in';
 export {
   createSingleUseNonceCache,
+  destinationAfterSignIn,
   type FetchedNonce,
   type RenderTwoFactorStep,
   SIGN_IN_NONCE_MAX_AGE_MS,

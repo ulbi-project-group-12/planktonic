@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { Link2Off } from 'lucide-react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { routes } from '@/shared/config';
-import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
+import { destinationAfterSignIn } from '@/shared/lib';
 import { Button, Spinner } from '@/shared/ui';
 import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useGithubComplete } from '../api/github';
