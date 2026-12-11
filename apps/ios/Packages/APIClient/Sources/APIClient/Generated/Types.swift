@@ -231,6 +231,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
     func messagesForward(_ input: Operations.MessagesForward.Input) async throws -> Operations.MessagesForward.Output
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -912,6 +917,21 @@ extension APIProtocol {
         body: Operations.MessagesForward.Input.Body
     ) async throws -> Operations.MessagesForward.Output {
         try await messagesForward(Operations.MessagesForward.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    public func channelMarkRead(
+        path: Operations.ChannelMarkRead.Input.Path,
+        headers: Operations.ChannelMarkRead.Input.Headers = .init(),
+        body: Operations.ChannelMarkRead.Input.Body
+    ) async throws -> Operations.ChannelMarkRead.Output {
+        try await channelMarkRead(Operations.ChannelMarkRead.Input(
             path: path,
             headers: headers,
             body: body
