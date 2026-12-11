@@ -38,7 +38,11 @@ import {
   nextOutgoingHistory,
   type OutgoingHistory,
 } from '../model/outgoing-messages';
-import { retryPendingChannelSend, usePendingChannelSends } from '../model/composer-drafts';
+import {
+  retryPendingChannelSend,
+  useOutbox,
+  usePendingChannelSends,
+} from '../model/composer-drafts';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
 
@@ -210,6 +214,8 @@ export function ChannelMessages({
   const firstLoadFailed = !messages.data && (firstLoadStalled || stalledIn === channelId);
   const viewingHistory = messages.data?.isViewingHistory ?? false;
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
+  // Unsent messages a closed page left behind come back with Retry (UL-194).
+  useOutbox(channelId, currentUserId, confirmed);
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
