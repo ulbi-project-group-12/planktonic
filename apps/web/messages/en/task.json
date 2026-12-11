@@ -76,6 +76,34 @@
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
   },
+  "activity": {
+    "title": "Activity"
+  },
+  "history": {
+    "title": "History",
+    "loading": "Loading the history",
+    "empty": "No changes yet",
+    "loadFailed": "Couldn’t load the history",
+    "loadMore": "Show earlier changes",
+    "loadMoreFailed": "Couldn’t load earlier changes. Try again.",
+    "noValue": "none",
+    "before": "Was",
+    "after": "Now",
+    "changedTo": "changed to",
+    "actor": {
+      "github": "GitHub",
+      "system": "System",
+      "unknown": "Unknown user"
+    },
+    "fields": {
+      "title": "Title",
+      "description": "Description",
+      "status": "Status",
+      "assignee": "Assignee",
+      "due": "Due date",
+      "unknown": "Field {kind}"
+    }
+  },
   "linked": {
     "title": "Linked messages",
     "loading": "Loading linked messages…",

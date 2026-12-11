@@ -12,6 +12,8 @@ import { SessionIssuer } from '../session/session-issuer.js';
 import { LoginService } from './login.service.js';
 import { SessionRepository } from '../session/session.repository.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
+import { SettingsService } from '../../../core/settings/settings.service.js';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const request = { email: 'ada@example.com', password: 'example-passphrase' };
 const accessSecret = 'test-only-access-token-signing-secret';
@@ -46,6 +48,7 @@ async function setup(
   };
   const moduleRef = await Test.createTestingModule({
     providers: [
+      { provide: SettingsService, useValue: settingsStub() },
       LoginService,
       SessionIssuer,
       {

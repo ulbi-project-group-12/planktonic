@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { TaskActivity } from './task-activity';
 import { TaskCard } from './task-card';
 import { useTask } from '@/entities/task';
 import { TaskLinkedMessages } from '@/features/link-message-to-task';
@@ -93,6 +94,12 @@ export function TaskView({ workspaceSlug, projectKey, taskKey }: TaskViewProps) 
         workspaceSlug={workspaceSlug}
         projectKey={projectKey}
         taskKey={task.data.key}
+      />
+      <TaskActivity
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        taskKey={taskKey}
+        version={task.data.version}
       />
     </main>
   );
