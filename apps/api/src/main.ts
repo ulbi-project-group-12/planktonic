@@ -20,7 +20,13 @@ import { configureRealtime } from './core/realtime/realtime.setup.js';
 async function bootstrap(): Promise<void> {
   // abortOnError: false makes a startup failure (an invalid environment included) reject here
   // instead of Nest calling process.exit, so the catch below sets the exit code.
-  const app = await NestFactory.create(AppModule, { abortOnError: false, bufferLogs: true });
+  // rawBody keeps the request bytes next to the parsed JSON: the GitHub webhook signature is
+  // checked over exactly those bytes (UL-317). The built-in body parser must stay on for it.
+  const app = await NestFactory.create(AppModule, {
+    abortOnError: false,
+    bufferLogs: true,
+    rawBody: true,
+  });
 
   try {
     // Nest startup and runtime logs go through the same pino as the request logs; bufferLogs

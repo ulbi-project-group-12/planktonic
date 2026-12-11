@@ -141,6 +141,7 @@ variable and the rule, never the value, and the process exits 1.
 | `API_METRICS_ENABLED`        | `true` or `false`: metrics listener; image: `true`             | `false`                                                  |
 | `API_METRICS_PORT`           | integer 1–65535; not `API_PORT` while metrics are on           | `9464`                                                   |
 | `API_METRICS_HOST`           | metrics interface to bind; image: `0.0.0.0`                    | `127.0.0.1`                                              |
+| `WORKER_METRICS_PORT`        | worker's metrics port (UL-258); same switch and host as above  | `9465`                                                   |
 | `API_LOG_LEVEL`              | pino level name or `silent` (the default in tests)             | `info`                                                   |
 | `API_BEHIND_TRAEFIK`         | `true`: behind Traefik; alone, trusts one Docker-network proxy | `false`                                                  |
 | `API_TRUSTED_PROXIES`        | proxies that may name the visitor: IPs, CIDRs, `uniquelocal`…  | unset (`loopback,uniquelocal` behind Traefik)            |
@@ -152,8 +153,12 @@ variable and the rule, never the value, and the process exits 1.
 | `JWT_ACCESS_SECRET`          | at least 32 characters, signs access tokens                    | required                                                 |
 | `JWT_REFRESH_SECRET`         | at least 32 characters, not the access secret                  | required                                                 |
 | `TWO_FACTOR_ENCRYPTION_KEY`  | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key    | required in production; unset elsewhere: 2FA answers 503 |
+| `GITHUB_APP_ID`              | numeric App ID ([GitHub App](#github-app-for-development))     | all three or none; none: GitHub answers 503              |
+| `GITHUB_APP_PRIVATE_KEY`     | the App's PEM RSA key, multi-line or one line with `\n`        | all three or none                                        |
+| `GITHUB_APP_WEBHOOK_SECRET`  | at least 32 characters: `openssl rand -hex 32`                 | all three or none                                        |
 | `REALTIME_DEBUG`             | `true` or `false`: diagnostic room and ping endpoint           | `false`                                                  |
 | `QUEUE_DEBUG`                | `true` or `false`: `POST /api/debug/queue/ping` (worker check) | `false`                                                  |
+| `WORKER_SHUTDOWN_TIMEOUT_MS` | worker: ms to wait for active jobs after SIGTERM (1000–600000) | `25000`                                                  |
 | `MOBILE_MIN_VERSION_IOS`     | `major.minor.patch`: lowest iOS app version served, else 426   | `0.0.0` (no minimum)                                     |
 | `MOBILE_MIN_VERSION_ANDROID` | `major.minor.patch`: lowest Android app version served         | `0.0.0` (no minimum)                                     |
 | `MOBILE_STORE_URL_IOS`       | `https://` App Store page sent with the 426                    | none                                                     |
@@ -225,6 +230,10 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   tabs refetch the channel and the workspace's channel lists: a rename, a new description and the
   archive (which disables the composer) show without a reload. Nothing is sent for a refused or
   failed patch;
+- a committed pin or unpin (`PinsService`, UL-249) sends `pin:added { pin }` or
+  `pin:removed { channelId, messageId }` through `publishToChannel`, so every reader's open tabs
+  update the pinned marks and the "Pinned" panel. A repeated pin or an unpin of a message that is
+  not pinned sends nothing; a deleted message loses its pin with `message:deleted` alone;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -255,6 +264,173 @@ On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 sec
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open
 once the publisher is done, so shutdown never waits on Redis longer than that deadline, even when a
 duplicate is still connecting to an unreachable Redis.
+
+## GitHub App for development
+
+The GitHub integration (phase 10, architecture §8) talks to GitHub as a **GitHub App**:
+`src/modules/github`, `GithubAppService` on `@octokit/app`. Every developer registers their own
+test App on their own account and installs it on an empty repository: there is no shared App
+secret in the repository or in CI. The production App is the lead's (UL-321).
+
+### Why an App, not an OAuth app or a personal token
+
+- **The installer picks the repositories.** An App is installed on chosen repositories and sees
+  nothing else. OAuth's `repo` scope and a classic personal token open every private repository
+  the user can read.
+- **Fine-grained, read-only permissions** (below), fixed by the App, not by whoever connects it.
+- **It does not belong to a person.** Tokens are minted for the installation, so the integration
+  keeps working when the member who connected the repository leaves the project.
+- **Short-lived credentials.** The api signs a JWT with the App's private key (valid at most
+  10 minutes) and exchanges it for an installation token (1 hour) through
+  `POST /app/installations/{id}/access_tokens`. `@octokit/app` issues, caches and renews those
+  tokens itself: `GithubAppService.getInstallationOctokit(installationId)` returns a ready client,
+  and the api keeps no token cache of its own.
+- **One webhook for every installation**, signed with the App's webhook secret.
+
+### Permissions and events
+
+Repository permissions, **read-only**, nothing else (everything not listed stays "No access"):
+
+| Permission    | Access    | Why                                               |
+| ------------- | --------- | ------------------------------------------------- |
+| Pull requests | Read-only | PR state, title, branch, reviews                  |
+| Checks        | Read-only | CI results of a PR (`check_suite`)                |
+| Actions       | Read-only | workflow runs behind those checks                 |
+| Metadata      | Read-only | mandatory for every App; repository names and ids |
+
+Subscribe to these events (architecture §8 "Events"):
+
+- **Pull request**: opened, reopened, edited, ready_for_review, converted_to_draft, synchronize,
+  review_requested, closed (`merged: true` means merged);
+- **Pull request review**: submitted;
+- **Check suite**: completed.
+
+`installation` and `installation_repositories` (an App is uninstalled or loses a repository) are
+delivered to every App without a checkbox; the integration uses them to disconnect.
+
+### Register your test App
+
+1. Create an empty repository on your own account (private is fine), e.g. `gh-app-sandbox`.
+2. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**:
+   - **GitHub App name**: unique on GitHub, e.g. `<your-login>-dev-app`;
+   - **Homepage URL**: this repository's GitHub page;
+   - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
+   - **Setup URL**: empty for now (the install return flow comes with UL-313);
+   - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
+     (see [Webhook](#webhook) for forwarding it to your local api);
+   - **Webhook secret**: `openssl rand -hex 32`, and keep the value for `.env`;
+   - **Permissions** and **Subscribe to events**: exactly the tables above;
+   - **Where can this GitHub App be installed?**: Only on this account.
+3. **Create GitHub App**. On its page note the **App ID** (a number; not the Client ID).
+4. **Private keys → Generate a private key**: GitHub downloads a `.pem` file once. Keep it out of
+   the repository (e.g. `~/.config/github-app/dev.pem`).
+5. **Install App** → your account → **Only select repositories** → the empty repository. The
+   number at the end of the installation page URL (`…/settings/installations/<id>`) is the
+   installation id the integration stores per project.
+
+### Put it in `.env`
+
+In the repo-root `.env` (git-ignored; `.env.example` lists the names with empty values):
+
+```dotenv
+GITHUB_APP_ID=123456
+GITHUB_APP_WEBHOOK_SECRET=<the value from step 2>
+GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----
+...
+-----END RSA PRIVATE KEY-----"
+```
+
+The key may also sit on one line with `\n` escapes, which is how a CI secret or a single-line
+env file usually carries it:
+
+```bash
+printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' ~/.config/github-app/dev.pem)" >> .env
+```
+
+The api normalizes both forms. All three variables or none: a partial set, a value that is not an
+RSA private key, a non-numeric App ID or a webhook secret under 32 characters stop the api at
+startup with the variable's name, never its value. With none set the integration is off and its
+endpoints answer 503. The key is never logged: pino redacts `privateKey` and `secret` fields
+([Logs](#logs)), and error reports cut any PEM block ([Errors](#errors)).
+
+### Webhook
+
+GitHub posts every event to `POST /api/github/webhooks` (`GithubWebhookController`, UL-317). The
+route is public to the session guard, since GitHub has no session, and trusts only the
+signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body under
+`GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
+created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
+never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
+wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
+signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
+route answers 503.
+
+A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
+answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
+
+- the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
+  (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
+- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+  `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
+  writes), 5 attempts with exponential backoff; the worker reads the payload from the row
+  (UL-319);
+- **202** for new work; **200** for a redelivery of a delivery that is already queued or
+  `DONE` or `IGNORED`, with no new row and no new job, also when two arrive at once; a manual
+  redelivery of a `FAILED` delivery goes back to `PENDING` and is queued again (202);
+- **503** when Redis is unreachable: the row stays `PENDING` and GitHub shows the delivery as
+  failed. GitHub does not retry by itself; its manual redelivery then queues it, since a `PENDING`
+  row is always queued again under the same job id (a no-op while the job exists).
+
+The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWorkerModule`,
+imported by `WorkerModule` only):
+
+- **`IGNORED`**: the event or action is not in architecture §8 "Events"
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+- **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
+  yet is `DONE` too);
+- **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
+  BullMQ's `UnrecoverableError`; the row keeps `last_error` and `attempts`. An earlier failure
+  stays `PENDING` and BullMQ retries it.
+
+A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', ['closed'])`
+(actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
+`GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
+change to the processor. A handler of an event or action §8 does not list stops the worker at
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+
+### Webhooks locally
+
+Three ways to get deliveries into a local api (`pnpm dev`, port `API_PORT`):
+
+1. **Fixtures** (no GitHub at all): `pnpm --filter @app/api webhook:send <fixture>` signs a stored
+   delivery with your `GITHUB_APP_WEBHOOK_SECRET` and posts it
+   ([`test/fixtures/github-webhooks`](test/fixtures/github-webhooks/README.md); `--list` names
+   them, `--new-delivery` makes a resend a new delivery instead of a redelivery).
+2. **smee.io** (live deliveries of your test App): open a channel on https://smee.io, put its URL
+   in the App's **Webhook URL**, and forward it:
+
+   ```bash
+   npx smee-client --url https://smee.io/<channel> --target http://127.0.0.1:3001/api/github/webhooks
+   ```
+
+   smee passes the body and the `X-Hub-Signature-256` header through, so the signature check
+   runs as in production. A channel URL is public: anyone who has it sees your deliveries, so use
+   it with a test repository only.
+
+3. **`gh webhook forward`** (a repository's own webhook, not the App's): needs admin rights on
+   the repository and the `gh-webhook` extension (`gh extension install cli/gh-webhook`):
+
+   ```bash
+   gh webhook forward --repo=<you>/<sandbox> --events=pull_request,pull_request_review,check_suite \
+     --url=http://127.0.0.1:3001/api/github/webhooks --secret="$GITHUB_APP_WEBHOOK_SECRET"
+   ```
+
+   These are repository webhook deliveries: they carry no `installation`, so they check the
+   route, not the installation lookups of later handlers. (Not tried in this repository yet.)
+
+GitHub's **Recent Deliveries** on the App's **Advanced** page shows every delivery and can
+redeliver it (same `X-GitHub-Delivery`: a duplicate for the api unless it failed).
 
 ## Background jobs (BullMQ)
 
@@ -306,6 +482,25 @@ A processor that must postpone a job without spending an attempt (for example a 
 rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws BullMQ's
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
+
+**Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
+`RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
+`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
+`user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
+`@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
+(`server.local`), so each client gets it once. A channel event is resolved to the readers'
+sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
+restarting misses it, and the client heals the gap.
+
+**Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
+takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
+and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the
+container's `stop_grace_period` (30 s in compose; Docker's default is 10 s). A job still running at
+the deadline is cut off: the process exits with code 1, the job keeps its lock until it expires
+(`lockDuration`, 30 s by default), and the next worker finds it stalled and runs it again. A job
+can therefore run twice, so **every processor must be idempotent**: a second run of the same job
+must change nothing more than the first.
 
 **Outbox (UL-256).** A job that must start because of a change (a file preview, a notification)
 is never added with `queue.add()` after the commit: a crash between the two loses it. Instead the
@@ -386,6 +581,14 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 `/api/workspaces/:slug`; unmatched URLs use the fixed value `unmatched`. Socket.IO transport
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
+
+**Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
+(`http://127.0.0.1:9465/metrics` in host development), switched by the same
+`API_METRICS_ENABLED`. Besides the Node.js defaults it serves `bullmq_queue_jobs{queue, state}`:
+the jobs of every queue in `QUEUES` in the states `waiting`, `active`, `failed` and `delayed`,
+read from Redis at each scrape (`Queue.getJobCounts`). Only the worker reports it: the counts
+belong to the queue, so two api replicas would count each job twice. If Redis does not answer
+within 3 s the scrape carries no queue series rather than stale counts.
 
 ## Logs
 
@@ -496,21 +699,23 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script             | What it does                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `dev`              | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`       | the worker in watch mode, built into `dist-worker/`             |
-| `build`            | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`            | `node dist/main.js`                                             |
-| `start:worker`     | `node dist/worker.js`                                           |
-| `generate`         | `prisma generate`                                               |
-| `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `typecheck`        | `tsc --noEmit`                                                  |
-| `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`             | `vitest run`                                                    |
-| `test:integration` | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                 | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `dev`                  | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`           | the worker in watch mode, built into `dist-worker/`             |
+| `build`                | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                | `node dist/main.js`                                             |
+| `start:worker`         | `node dist/worker.js`                                           |
+| `generate`             | `prisma generate`                                               |
+| `db:migrate`           | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`       | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`              | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `db:seed:long-history` | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:load`         | the same channel with 10 000 messages and 50 users (UL-425)     |
+| `typecheck`            | `tsc --noEmit`                                                  |
+| `lint`                 | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                 | `vitest run`                                                    |
+| `test:integration`     | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.

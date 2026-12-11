@@ -228,6 +228,23 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/delete(Messages_delete)`.
     func messagesDelete(_ input: Operations.MessagesDelete.Input) async throws -> Operations.MessagesDelete.Output
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    func messagesForward(_ input: Operations.MessagesForward.Input) async throws -> Operations.MessagesForward.Output
+    /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
+    func pinsList(_ input: Operations.PinsList.Input) async throws -> Operations.PinsList.Output
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/put(Pins_pin)`.
+    func pinsPin(_ input: Operations.PinsPin.Input) async throws -> Operations.PinsPin.Output
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/delete(Pins_unpin)`.
+    func pinsUnpin(_ input: Operations.PinsUnpin.Input) async throws -> Operations.PinsUnpin.Output
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -423,6 +440,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/workspaces/{slug}/projects/{key}/tasks`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/post(Task_create)`.
     func taskCreate(_ input: Operations.TaskCreate.Input) async throws -> Operations.TaskCreate.Output
+    /// Key, title and status of the tasks among the given keys (task mentions)
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/mentions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/mentions/get(Task_mentions)`.
+    func taskMentions(_ input: Operations.TaskMentions.Input) async throws -> Operations.TaskMentions.Output
     /// Get a task by its project key
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}`.
@@ -899,6 +921,67 @@ extension APIProtocol {
         try await messagesDelete(Operations.MessagesDelete.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
+    public func messagesForward(
+        path: Operations.MessagesForward.Input.Path,
+        headers: Operations.MessagesForward.Input.Headers = .init(),
+        body: Operations.MessagesForward.Input.Body
+    ) async throws -> Operations.MessagesForward.Output {
+        try await messagesForward(Operations.MessagesForward.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
+    public func pinsList(
+        path: Operations.PinsList.Input.Path,
+        headers: Operations.PinsList.Input.Headers = .init()
+    ) async throws -> Operations.PinsList.Output {
+        try await pinsList(Operations.PinsList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/put(Pins_pin)`.
+    public func pinsPin(
+        path: Operations.PinsPin.Input.Path,
+        headers: Operations.PinsPin.Input.Headers = .init()
+    ) async throws -> Operations.PinsPin.Output {
+        try await pinsPin(Operations.PinsPin.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/pins/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/{messageId}/delete(Pins_unpin)`.
+    public func pinsUnpin(
+        path: Operations.PinsUnpin.Input.Path,
+        headers: Operations.PinsUnpin.Input.Headers = .init()
+    ) async throws -> Operations.PinsUnpin.Output {
+        try await pinsUnpin(Operations.PinsUnpin.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Mark a channel read up to a seq
+    ///
+    /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
+    public func channelMarkRead(
+        path: Operations.ChannelMarkRead.Input.Path,
+        headers: Operations.ChannelMarkRead.Input.Headers = .init(),
+        body: Operations.ChannelMarkRead.Input.Body
+    ) async throws -> Operations.ChannelMarkRead.Output {
+        try await channelMarkRead(Operations.ChannelMarkRead.Input(
+            path: path,
+            headers: headers,
+            body: body
         ))
     }
     /// Minimum version and store page of each native app
@@ -1404,6 +1487,21 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Key, title and status of the tasks among the given keys (task mentions)
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/mentions`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/mentions/get(Task_mentions)`.
+    public func taskMentions(
+        path: Operations.TaskMentions.Input.Path,
+        query: Operations.TaskMentions.Input.Query,
+        headers: Operations.TaskMentions.Input.Headers = .init()
+    ) async throws -> Operations.TaskMentions.Output {
+        try await taskMentions(Operations.TaskMentions.Input(
+            path: path,
+            query: query,
+            headers: headers
         ))
     }
     /// Get a task by its project key
