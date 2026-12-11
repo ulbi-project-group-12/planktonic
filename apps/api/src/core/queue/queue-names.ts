@@ -6,6 +6,8 @@
 export const QUEUES = {
   /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
   debugPing: 'debug.ping',
+  /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
+  githubWebhook: 'github.webhook',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
