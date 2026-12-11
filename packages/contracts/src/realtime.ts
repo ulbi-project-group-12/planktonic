@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
-import { MessageResponse, MessageTaskSchema } from './message.js';
+import { MentionKind } from './mention.js';
+import { MessageResponse, MessageSeq, MessageTaskSchema } from './message.js';
+import { ReadSeq } from './read-state.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -109,6 +111,8 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const READ_UPDATED_EVENT = 'read:updated';
+export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
 /** Both directions: the client says it is typing, the server relays it to the other readers. */
@@ -252,6 +256,49 @@ export const TypingEvent = z.object({
 export type TypingEvent = z.infer<typeof TypingEvent>;
 
 /**
+ * `read:updated`: this user marked a channel read (UL-230): `POST /channels/:id/read` committed.
+ * Sent to `user:{id}` after the commit, so every open tab and device of the user — on any api
+ * instance — clears that channel's counter without a reload. `lastReadSeq` is the stored pointer;
+ * a client ignores an event whose `lastReadSeq` is not above the one it already has (events are
+ * at most once and may arrive after a fresher list load). Not sent for a person's own message:
+ * their sockets get `message:new` with themselves as the author and treat it as read.
+ */
+export const ReadUpdatedEvent = z.object({
+  channelId: z.uuid(),
+  lastReadSeq: ReadSeq,
+  /**
+   * The caller's unread mentions left above the stored pointer (UL-236). Optional so that a
+   * client keeps clearing the unread counter while an older api instance (no count yet) is still
+   * serving during a rolling deploy; the current api always sends it.
+   */
+  mentionCount: z.number().int().min(0).optional(),
+});
+
+export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
+
+/**
+ * `mention:new`: someone mentioned this user in a message (UL-234). The server reads the
+ * `<@userId>` tokens of the body when the message is sent and writes a `mentions` row for every
+ * person named there who may read the channel, except the author, in the same transaction as the
+ * message. After the commit it sends this event to the `user:{id}` room of each of them who can
+ * still read the channel. A person who cannot see the channel gets neither a row nor the event,
+ * and the send is not refused for it.
+ *
+ * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
+ * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
+ * this event only says that it names them, so the client can bump the channel's mention badge.
+ */
+export const MentionNewEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  seq: MessageSeq,
+  authorId: z.uuid(),
+  kind: MentionKind,
+});
+
+export type MentionNewEvent = z.infer<typeof MentionNewEvent>;
+
+/**
  * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
  * after the commit to the live sessions of the users who may read BOTH the message's channel and
  * the tasks of the task's project (ADR-0006: recipients read at emit time, no project rooms): a
@@ -319,6 +366,8 @@ export interface ServerToClientEvents {
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
   [TYPING_EVENT]: (event: TypingEvent) => void;
+  [READ_UPDATED_EVENT]: (event: ReadUpdatedEvent) => void;
+  [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
