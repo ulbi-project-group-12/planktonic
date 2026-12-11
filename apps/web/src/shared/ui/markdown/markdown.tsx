@@ -7,6 +7,8 @@ import remarkGfm from 'remark-gfm';
 import { cn } from '@/shared/lib';
 import { remarkLimitDepth } from './remark-limit-depth';
 import { remarkLinkedImages } from './remark-linked-images';
+import { Mention } from './mention';
+import { prepareMentionSource, remarkMentions } from './remark-mentions';
 import { remarkSoftBreaks } from './remark-soft-breaks';
 
 interface MarkdownProps {
@@ -14,6 +16,8 @@ interface MarkdownProps {
   className?: string;
   /** Plain newlines inside text render as line breaks (chat messages); off for documents. */
   softBreaks?: boolean;
+  /** `<@userId>` and `<!here>` render as mentions (chat messages, UL-253); off for documents. */
+  mentions?: boolean;
 }
 
 // Same colors as the Link atom: the base brand color gives only 3.78:1 on the dark background.
@@ -119,6 +123,16 @@ const markdownComponents: Components = {
     const label = alt === undefined || alt === '' ? url : alt;
     return url ? <ExternalLink href={url}>{label}</ExternalLink> : label;
   },
+  span: ({ children, ...props }) => {
+    // Only `remarkMentions` makes spans with `data-mention`; the sanitizer keeps nothing else on them.
+    const attributes = props as Record<string, unknown>;
+    const kind = attributes['data-mention'];
+    if (kind === 'user' || kind === 'here') {
+      const userId = attributes['data-user-id'];
+      return <Mention kind={kind} userId={typeof userId === 'string' ? userId : undefined} />;
+    }
+    return <span>{children}</span>;
+  },
   pre: ({ children }) => (
     <pre className="my-2 max-h-96 overflow-auto rounded-md bg-sunken p-3 text-xs leading-relaxed last:mb-0 [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-inherit [&>code]:break-normal">
       {children}
@@ -136,7 +150,7 @@ const markdownComponents: Components = {
   ),
 };
 
-function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
+function Markdown({ content, className, softBreaks = false, mentions = false }: MarkdownProps) {
   // Footnote ids must be unique on a page that shows many messages, each with its own `[^1]`.
   const idPrefix = `${useId()}-`;
 
@@ -147,6 +161,9 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
           remarkGfm,
           remarkLinkedImages,
           remarkLimitDepth,
+          // After the depth limit, which prints over-deep subtrees back as source and knows no
+          // mention nodes.
+          ...(mentions ? [remarkMentions] : []),
           // After the depth limit: it turns over-deep subtrees back into source text, newlines
           // included, which would drop break nodes made earlier.
           ...(softBreaks ? [remarkSoftBreaks] : []),
@@ -160,6 +177,14 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
               // The sanitizer puts this prefix on every id, so an id cannot shadow page globals.
               clobberPrefix: idPrefix,
               protocols: { ...defaultSchema.protocols, href: ['http', 'https', 'mailto'] },
+              attributes: {
+                ...defaultSchema.attributes,
+                span: [
+                  ...(defaultSchema.attributes?.span ?? []),
+                  ['dataMention', 'user', 'here'],
+                  'dataUserId',
+                ],
+              },
             },
           ],
         ]}
@@ -169,7 +194,7 @@ function Markdown({ content, className, softBreaks = false }: MarkdownProps) {
         }
         components={markdownComponents}
       >
-        {content}
+        {mentions ? prepareMentionSource(content) : content}
       </ReactMarkdown>
     </div>
   );
