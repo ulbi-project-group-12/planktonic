@@ -184,6 +184,12 @@
       "unavailable": "Voice rooms are not available on this server.",
       "channel_archived": "This channel is archived, so its voice room is closed."
     },
+    "decision": {
+      "not_found": "Decision not found.",
+      "read_forbidden": "You cannot see the decisions of this project.",
+      "write_forbidden": "You cannot save decisions in this project.",
+      "source_message_forbidden": "This message cannot be saved as a decision of the project."
+    },
     "settings": {
       "unknown_key": "There is no such setting.",
       "env_only": "This setting is set only on the server, in its environment.",

@@ -264,29 +264,49 @@ import type {
   ChannelUpdateMemberRole404,
   ChannelUpdateMemberRole409,
   ChannelUpdateMemberRoleBody,
+  DecisionCreate201,
+  DecisionCreate400,
+  DecisionCreate401,
+  DecisionCreate403,
+  DecisionCreate404,
+  DecisionCreateBody,
+  DecisionGetById200,
+  DecisionGetById400,
+  DecisionGetById401,
+  DecisionGetById403,
+  DecisionGetById404,
+  DecisionList200Item,
+  DecisionList400,
+  DecisionList401,
+  DecisionList403,
+  DecisionList404,
   HealthLive200,
   HealthReady200,
   HealthReady503,
   InviteAccept200,
+  InviteAccept400,
   InviteAccept401,
   InviteAccept403,
   InviteAccept404,
   InviteAccept410,
+  InviteAcceptBody,
   InviteCreate201,
   InviteCreate400,
   InviteCreate401,
   InviteCreate403,
   InviteCreate404,
   InviteCreateBody,
-  InviteGet200,
-  InviteGet401,
-  InviteGet404,
-  InviteGet410,
   InviteList200Item,
   InviteList400,
   InviteList401,
   InviteList403,
   InviteList404,
+  InvitePreview200,
+  InvitePreview400,
+  InvitePreview401,
+  InvitePreview404,
+  InvitePreview410,
+  InvitePreviewBody,
   InviteRevoke400,
   InviteRevoke401,
   InviteRevoke403,
@@ -9010,6 +9030,405 @@ export const useChannelMarkRead = <
   return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
 };
 
+export const getDecisionCreateUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions`;
+};
+
+/**
+ * @summary Save a message as a decision of the project
+ */
+export const decisionCreate = async (
+  slug: string,
+  key: string,
+  decisionCreateBody: DecisionCreateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionCreate201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<DecisionCreate201>(getDecisionCreateUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(decisionCreateBody),
+  });
+};
+
+export const getDecisionCreateMutationKey = () => ['decisionCreate'] as const;
+
+export const getDecisionCreateMutationOptions = <
+  TError = ErrorType<DecisionCreate400 | DecisionCreate401 | DecisionCreate403 | DecisionCreate404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decisionCreate>>,
+    TError,
+    DecisionCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decisionCreate>>,
+  TError,
+  DecisionCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecisionCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decisionCreate>>,
+    DecisionCreateMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return decisionCreate(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecisionCreateMutationResult = NonNullable<Awaited<ReturnType<typeof decisionCreate>>>;
+export type DecisionCreateMutationBody = DecisionCreateBody;
+export type DecisionCreateMutationError = ErrorType<
+  DecisionCreate400 | DecisionCreate401 | DecisionCreate403 | DecisionCreate404
+>;
+export type DecisionCreateMutationVariables = {
+  slug: string;
+  key: string;
+  data: DecisionCreateBody;
+};
+
+/** @summary Save a message as a decision of the project */
+export const useDecisionCreate = <
+  TError = ErrorType<DecisionCreate400 | DecisionCreate401 | DecisionCreate403 | DecisionCreate404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decisionCreate>>,
+      TError,
+      DecisionCreateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decisionCreate>>,
+  TError,
+  DecisionCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(getDecisionCreateMutationOptions(options), queryClient);
+};
+
+export const getDecisionListUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions`;
+};
+
+/**
+ * @summary List the decisions of a project
+ */
+export const decisionList = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionList200Item[]> => {
+  return apiFetch<DecisionList200Item[]>(getDecisionListUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getDecisionListQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/decisions`] as const;
+};
+
+export const getDecisionListQueryOptions = <
+  TData = Awaited<ReturnType<typeof decisionList>>,
+  TError = ErrorType<DecisionList400 | DecisionList401 | DecisionList403 | DecisionList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getDecisionListQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof decisionList>>> = ({ signal }) =>
+    decisionList(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof decisionList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type DecisionListQueryResult = NonNullable<Awaited<ReturnType<typeof decisionList>>>;
+export type DecisionListQueryError = ErrorType<
+  DecisionList400 | DecisionList401 | DecisionList403 | DecisionList404
+>;
+
+/** @summary List the decisions of a project */
+export function useDecisionList<
+  TData = Awaited<ReturnType<typeof decisionList>>,
+  TError = ErrorType<DecisionList400 | DecisionList401 | DecisionList403 | DecisionList404>,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof decisionList>>,
+          TError,
+          Awaited<ReturnType<typeof decisionList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions of a project */
+export function useDecisionList<
+  TData = Awaited<ReturnType<typeof decisionList>>,
+  TError = ErrorType<DecisionList400 | DecisionList401 | DecisionList403 | DecisionList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof decisionList>>,
+          TError,
+          Awaited<ReturnType<typeof decisionList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions of a project */
+export function useDecisionList<
+  TData = Awaited<ReturnType<typeof decisionList>>,
+  TError = ErrorType<DecisionList400 | DecisionList401 | DecisionList403 | DecisionList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the decisions of a project */
+export function useDecisionList<
+  TData = Awaited<ReturnType<typeof decisionList>>,
+  TError = ErrorType<DecisionList400 | DecisionList401 | DecisionList403 | DecisionList404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getDecisionListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDecisionGetByIdUrl = (slug: string, key: string, decisionId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions/${encodeURIComponent(String(decisionId))}`;
+};
+
+/**
+ * @summary Get a decision by its id
+ */
+export const decisionGetById = async (
+  slug: string,
+  key: string,
+  decisionId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionGetById200> => {
+  return apiFetch<DecisionGetById200>(getDecisionGetByIdUrl(slug, key, decisionId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getDecisionGetByIdQueryKey = (slug: string, key: string, decisionId: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/decisions/${decisionId}`] as const;
+};
+
+export const getDecisionGetByIdQueryOptions = <
+  TData = Awaited<ReturnType<typeof decisionGetById>>,
+  TError = ErrorType<
+    DecisionGetById400 | DecisionGetById401 | DecisionGetById403 | DecisionGetById404
+  >,
+>(
+  slug: string,
+  key: string,
+  decisionId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getDecisionGetByIdQueryKey(slug, key, decisionId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof decisionGetById>>> = ({ signal }) =>
+    decisionGetById(slug, key, decisionId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      decisionId !== null &&
+      decisionId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof decisionGetById>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type DecisionGetByIdQueryResult = NonNullable<Awaited<ReturnType<typeof decisionGetById>>>;
+export type DecisionGetByIdQueryError = ErrorType<
+  DecisionGetById400 | DecisionGetById401 | DecisionGetById403 | DecisionGetById404
+>;
+
+/** @summary Get a decision by its id */
+export function useDecisionGetById<
+  TData = Awaited<ReturnType<typeof decisionGetById>>,
+  TError = ErrorType<
+    DecisionGetById400 | DecisionGetById401 | DecisionGetById403 | DecisionGetById404
+  >,
+>(
+  slug: string,
+  key: string,
+  decisionId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionGetById>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof decisionGetById>>,
+          TError,
+          Awaited<ReturnType<typeof decisionGetById>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a decision by its id */
+export function useDecisionGetById<
+  TData = Awaited<ReturnType<typeof decisionGetById>>,
+  TError = ErrorType<
+    DecisionGetById400 | DecisionGetById401 | DecisionGetById403 | DecisionGetById404
+  >,
+>(
+  slug: string,
+  key: string,
+  decisionId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionGetById>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof decisionGetById>>,
+          TError,
+          Awaited<ReturnType<typeof decisionGetById>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a decision by its id */
+export function useDecisionGetById<
+  TData = Awaited<ReturnType<typeof decisionGetById>>,
+  TError = ErrorType<
+    DecisionGetById400 | DecisionGetById401 | DecisionGetById403 | DecisionGetById404
+  >,
+>(
+  slug: string,
+  key: string,
+  decisionId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get a decision by its id */
+export function useDecisionGetById<
+  TData = Awaited<ReturnType<typeof decisionGetById>>,
+  TError = ErrorType<
+    DecisionGetById400 | DecisionGetById401 | DecisionGetById403 | DecisionGetById404
+  >,
+>(
+  slug: string,
+  key: string,
+  decisionId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof decisionGetById>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getDecisionGetByIdQueryOptions(slug, key, decisionId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getThreadsCreateUrl = (channelId: string, messageId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/replies`;
 };
@@ -11033,129 +11452,223 @@ export const useInviteCreate = <
   return useMutation(getInviteCreateMutationOptions(options), queryClient);
 };
 
-export const getInviteGetUrl = (token: string) => {
-  return `/api/invites/${encodeURIComponent(String(token))}`;
+export const getInvitePreviewUrl = () => {
+  return `/api/invites/preview`;
 };
 
 /**
  * @summary Preview a workspace invitation
  */
-export const inviteGet = async (
-  token: string,
+export const invitePreview = async (
+  invitePreviewBody: InvitePreviewBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<InviteGet200> => {
-  return apiFetch<InviteGet200>(getInviteGetUrl(token), {
+): Promise<InvitePreview200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<InvitePreview200>(getInvitePreviewUrl(), {
     ...options,
-    method: 'GET',
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(invitePreviewBody),
   });
 };
 
-export const getInviteGetQueryKey = (token: string) => {
-  return [`/api/invites/${token}`] as const;
-};
+export const getInvitePreviewMutationKey = () => ['invitePreview'] as const;
 
-export const getInviteGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof inviteGet>>,
-  TError = ErrorType<InviteGet401 | InviteGet404 | InviteGet410>,
->(
-  token: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
+export const getInvitePreviewMutationOptions = <
+  TError = ErrorType<InvitePreview400 | InvitePreview401 | InvitePreview404 | InvitePreview410>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof invitePreview>>,
+    TError,
+    InvitePreviewMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof invitePreview>>,
+  TError,
+  InvitePreviewMutationVariables,
+  TContext
+> => {
+  const mutationKey = getInvitePreviewMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
 
-  const queryKey = queryOptions?.queryKey ?? getInviteGetQueryKey(token);
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof invitePreview>>,
+    InvitePreviewMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof inviteGet>>> = ({ signal }) =>
-    inviteGet(token, { signal, ...requestOptions });
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: token !== null && token !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<Awaited<ReturnType<typeof inviteGet>>, TError, TData> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
-  };
-};
-
-export type InviteGetQueryResult = NonNullable<Awaited<ReturnType<typeof inviteGet>>>;
-export type InviteGetQueryError = ErrorType<InviteGet401 | InviteGet404 | InviteGet410>;
-
-/** @summary Preview a workspace invitation */
-export function useInviteGet<
-  TData = Awaited<ReturnType<typeof inviteGet>>,
-  TError = ErrorType<InviteGet401 | InviteGet404 | InviteGet410>,
->(
-  token: string,
-  options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteGet>>, TError, TData>> &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof inviteGet>>,
-          TError,
-          Awaited<ReturnType<typeof inviteGet>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Preview a workspace invitation */
-export function useInviteGet<
-  TData = Awaited<ReturnType<typeof inviteGet>>,
-  TError = ErrorType<InviteGet401 | InviteGet404 | InviteGet410>,
->(
-  token: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteGet>>, TError, TData>> &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof inviteGet>>,
-          TError,
-          Awaited<ReturnType<typeof inviteGet>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Preview a workspace invitation */
-export function useInviteGet<
-  TData = Awaited<ReturnType<typeof inviteGet>>,
-  TError = ErrorType<InviteGet401 | InviteGet404 | InviteGet410>,
->(
-  token: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Preview a workspace invitation */
-export function useInviteGet<
-  TData = Awaited<ReturnType<typeof inviteGet>>,
-  TError = ErrorType<InviteGet401 | InviteGet404 | InviteGet410>,
->(
-  token: string,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof inviteGet>>, TError, TData>>;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getInviteGetQueryOptions(token, options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>;
+    return invitePreview(data, requestOptions);
   };
 
-  return withQueryKey(query, queryOptions.queryKey);
-}
+  return { mutationFn, ...mutationOptions };
+};
+
+export type InvitePreviewMutationResult = NonNullable<Awaited<ReturnType<typeof invitePreview>>>;
+export type InvitePreviewMutationBody = InvitePreviewBody;
+export type InvitePreviewMutationError = ErrorType<
+  InvitePreview400 | InvitePreview401 | InvitePreview404 | InvitePreview410
+>;
+export type InvitePreviewMutationVariables = { data: InvitePreviewBody };
+
+/** @summary Preview a workspace invitation */
+export const useInvitePreview = <
+  TError = ErrorType<InvitePreview400 | InvitePreview401 | InvitePreview404 | InvitePreview410>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof invitePreview>>,
+      TError,
+      InvitePreviewMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof invitePreview>>,
+  TError,
+  InvitePreviewMutationVariables,
+  TContext
+> => {
+  return useMutation(getInvitePreviewMutationOptions(options), queryClient);
+};
+
+export const getInviteAcceptUrl = () => {
+  return `/api/invites/accept`;
+};
+
+/**
+ * @summary Accept a workspace invitation
+ */
+export const inviteAccept = async (
+  inviteAcceptBody: InviteAcceptBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<InviteAccept200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<InviteAccept200>(getInviteAcceptUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(inviteAcceptBody),
+  });
+};
+
+export const getInviteAcceptMutationKey = () => ['inviteAccept'] as const;
+
+export const getInviteAcceptMutationOptions = <
+  TError = ErrorType<
+    InviteAccept400 | InviteAccept401 | InviteAccept403 | InviteAccept404 | InviteAccept410
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof inviteAccept>>,
+    TError,
+    InviteAcceptMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof inviteAccept>>,
+  TError,
+  InviteAcceptMutationVariables,
+  TContext
+> => {
+  const mutationKey = getInviteAcceptMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof inviteAccept>>,
+    InviteAcceptMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return inviteAccept(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type InviteAcceptMutationResult = NonNullable<Awaited<ReturnType<typeof inviteAccept>>>;
+export type InviteAcceptMutationBody = InviteAcceptBody;
+export type InviteAcceptMutationError = ErrorType<
+  InviteAccept400 | InviteAccept401 | InviteAccept403 | InviteAccept404 | InviteAccept410
+>;
+export type InviteAcceptMutationVariables = { data: InviteAcceptBody };
+
+/** @summary Accept a workspace invitation */
+export const useInviteAccept = <
+  TError = ErrorType<
+    InviteAccept400 | InviteAccept401 | InviteAccept403 | InviteAccept404 | InviteAccept410
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof inviteAccept>>,
+      TError,
+      InviteAcceptMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof inviteAccept>>,
+  TError,
+  InviteAcceptMutationVariables,
+  TContext
+> => {
+  return useMutation(getInviteAcceptMutationOptions(options), queryClient);
+};
 
 export const getInviteRevokeUrl = (inviteId: string) => {
   return `/api/invites/${encodeURIComponent(String(inviteId))}/revoke`;
@@ -11241,90 +11754,4 @@ export const useInviteRevoke = <
   TContext
 > => {
   return useMutation(getInviteRevokeMutationOptions(options), queryClient);
-};
-
-export const getInviteAcceptUrl = (token: string) => {
-  return `/api/invites/${encodeURIComponent(String(token))}/accept`;
-};
-
-/**
- * @summary Accept a workspace invitation
- */
-export const inviteAccept = async (
-  token: string,
-  options?: Parameters<typeof apiFetch>[1],
-): Promise<InviteAccept200> => {
-  return apiFetch<InviteAccept200>(getInviteAcceptUrl(token), {
-    ...options,
-    method: 'POST',
-  });
-};
-
-export const getInviteAcceptMutationKey = () => ['inviteAccept'] as const;
-
-export const getInviteAcceptMutationOptions = <
-  TError = ErrorType<InviteAccept401 | InviteAccept403 | InviteAccept404 | InviteAccept410>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof inviteAccept>>,
-    TError,
-    InviteAcceptMutationVariables,
-    TContext
-  >;
-  request?: SecondParameter<typeof apiFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof inviteAccept>>,
-  TError,
-  InviteAcceptMutationVariables,
-  TContext
-> => {
-  const mutationKey = getInviteAcceptMutationKey();
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof inviteAccept>>,
-    InviteAcceptMutationVariables
-  > = (props) => {
-    const { token } = props ?? {};
-
-    return inviteAccept(token, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type InviteAcceptMutationResult = NonNullable<Awaited<ReturnType<typeof inviteAccept>>>;
-
-export type InviteAcceptMutationError = ErrorType<
-  InviteAccept401 | InviteAccept403 | InviteAccept404 | InviteAccept410
->;
-export type InviteAcceptMutationVariables = { token: string };
-
-/** @summary Accept a workspace invitation */
-export const useInviteAccept = <
-  TError = ErrorType<InviteAccept401 | InviteAccept403 | InviteAccept404 | InviteAccept410>,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof inviteAccept>>,
-      TError,
-      InviteAcceptMutationVariables,
-      TContext
-    >;
-    request?: SecondParameter<typeof apiFetch>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof inviteAccept>>,
-  TError,
-  InviteAcceptMutationVariables,
-  TContext
-> => {
-  return useMutation(getInviteAcceptMutationOptions(options), queryClient);
 };

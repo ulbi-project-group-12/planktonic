@@ -86,8 +86,13 @@ it('rejects member creation and lets an owner create a link that can be previewe
       expiresAt: stored.expiresAt,
     });
 
-    const previewUrl = `${await app.getUrl()}/invites/${token}`;
-    expect((await fetch(previewUrl)).status).toBe(404);
+    const previewUrl = `${await app.getUrl()}/invites/preview`;
+    const previewRequest = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    };
+    expect((await fetch(previewUrl, previewRequest)).status).toBe(404);
     findInvite.mockResolvedValue({
       id: 'invite-id',
       workspaceId: workspace.id,
@@ -98,7 +103,7 @@ it('rejects member creation and lets an owner create a link that can be previewe
       consumedAt: null,
     });
     for (let attempt = 0; attempt < 2; attempt++) {
-      const preview = await fetch(previewUrl);
+      const preview = await fetch(previewUrl, previewRequest);
       expect(preview.status).toBe(200);
       expect(await preview.json()).toEqual({
         workspaceName: workspace.name,

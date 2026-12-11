@@ -39,8 +39,17 @@ export const routes = {
   // Public
   home: () => '/',
   prototype: () => '/prototype',
-  /** Outside the shell, but behind the login: only a signed-in user accepts an invite. */
-  invite: (token: string) => `/invite/${encodeURIComponent(token)}`,
+  /**
+   * Outside the shell, but behind the login: only a signed-in user accepts an invite. The page
+   * itself carries no token: the invite layout keeps it in local storage (UL-477), so this bare
+   * address is what `next` and every sign-in path return to.
+   */
+  invite: () => '/invite',
+  /**
+   * The link to share: the token in the fragment, which no browser sends to a server, so it
+   * reaches no proxy or api log (UL-477). Only ever copied, never navigated to by the app.
+   */
+  inviteLink: (token: string) => `/invite#${encodeURIComponent(token)}`,
   channelInvite: (slug: string, channelId: string, inviteId: string) =>
     `/channel-invite/${encodeURIComponent(slug)}/${encodeURIComponent(channelId)}/${encodeURIComponent(inviteId)}`,
   /**
@@ -98,6 +107,7 @@ export const routes = {
   projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
   projectTasks: (slug: string, key: string) => `${project(slug, key)}/tasks`,
+  projectDecisions: (slug: string, key: string) => `${project(slug, key)}/decisions`,
   task: (slug: string, key: string, taskKey: string) => `${project(slug, key)}/tasks/${taskKey}`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.
