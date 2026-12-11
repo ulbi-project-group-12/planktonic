@@ -202,6 +202,7 @@ export const ERROR_MESSAGES = {
   'message.version_conflict': 'The message has been edited by someone else',
   'message.attachment_invalid':
     'A file cannot be attached: it is not yours, not uploaded, from another channel or already sent',
+  'message.react_forbidden': 'Reacting to messages in this channel is forbidden',
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
 

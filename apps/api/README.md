@@ -986,6 +986,9 @@ The specs:
 - `message-changes.int-spec.ts` (UL-460): an edit and a soft delete on instance 1 reach the author
   on instance 2 as `message:updated` and `message:deleted` after the commit; failed edits/deletes
   publish nothing.
+- `reactions-realtime.int-spec.ts` (UL-247): a put and a take-back reach readers on both instances
+  as `reaction:changed` (actor, emoji, the message's full counts) after the commit, once each; a
+  repeated put and a take-back of a missing reaction publish nothing.
 - `catch-up.int-spec.ts` (UL-130): `afterSeq`/`limit` pages and `hasMore` at the limit boundary;
   then a client that missed five messages while disconnected runs the web client's own `catchUp`
   (`@app/contracts`) over HTTP and gets all five once, in order, and `hasMore` resets it to the

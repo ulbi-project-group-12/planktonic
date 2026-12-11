@@ -26,6 +26,7 @@ import { PushDevicesModule } from './modules/push-devices/push-devices.module.js
 import { PushModule } from './modules/push/push.module.js';
 import { SavedMessagesModule } from './modules/saved/saved-messages.module.js';
 import { QueueDebugModule } from './modules/queue-debug/queue-debug.module.js';
+import { ReactionsModule } from './modules/reactions/reactions.module.js';
 import { ReadStateModule } from './modules/read-state/read-state.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { StandupsModule } from './modules/standups/standups.module.js';
@@ -73,6 +74,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     PushModule,
     SavedMessagesModule,
     QueueDebugModule,
+    ReactionsModule,
     ReadStateModule,
     RealtimeModule,
     StandupsModule,
