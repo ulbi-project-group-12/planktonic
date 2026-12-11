@@ -21,7 +21,10 @@ import { SessionGate } from '../app-layout';
 export function InviteLayout({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = usePathname();
   const router = useRouter();
-  const legacy = pathname !== routes.invite();
+  // Only `/invite/<token>` is the old format. The channel invitation page (`/channel-invite/…`)
+  // shares this layout and goes straight to the gate: its id is useless without being the
+  // addressee, and nothing here may redirect it.
+  const legacy = /^\/invite\/[^/]+\/?$/.test(pathname);
   const legacyAccepted = legacy && legacyInviteLinksAccepted();
 
   useLayoutEffect(() => {

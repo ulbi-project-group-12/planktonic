@@ -115,6 +115,17 @@ describe('InviteLayout', () => {
     expect(screen.queryByText('invite screen')).not.toBeInTheDocument();
   });
 
+  it('leaves the channel invitation page, which shares this layout, to the gate', async () => {
+    openAddress(
+      '/channel-invite/team/0193a5e0-0000-7000-8000-000000000001/0193a5e0-0000-7000-8000-000000000002',
+    );
+    renderLayout();
+
+    expect(await screen.findByText('invite screen')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+    expect(readPendingInvite()).toBeUndefined();
+  });
+
   it('stops accepting old-format links after their sunset date', () => {
     vi.spyOn(Date, 'now').mockReturnValue(LEGACY_INVITE_LINKS_UNTIL);
     openAddress(`/invite/${TOKEN}`);
