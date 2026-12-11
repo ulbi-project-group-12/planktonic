@@ -27,6 +27,7 @@
     "livekit-client": "catalog:",
     "lucide-react": "catalog:",
     "next": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
     "next-intl": "catalog:",
     "qrcode": "catalog:",
     "radix-ui": "catalog:",

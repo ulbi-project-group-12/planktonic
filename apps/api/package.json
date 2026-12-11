@@ -36,6 +36,8 @@
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
+    "@aws-sdk/client-s3": "catalog:",
+    "@aws-sdk/s3-request-presigner": "catalog:",
     "@date-fns/tz": "catalog:",
     "@nestjs/bullmq": "catalog:",
     "@nestjs/common": "catalog:",
@@ -54,6 +56,7 @@
     "@socket.io/redis-streams-adapter": "catalog:",
     "argon2": "catalog:",
     "bullmq": "catalog:",
+    "file-type": "catalog:",
     "ioredis": "catalog:",
     "livekit-server-sdk": "catalog:",
     "mdast-util-from-markdown": "catalog:",
@@ -69,6 +72,7 @@
     "redis": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
+    "sharp": "catalog:",
     "socket.io": "catalog:",
     "zod": "catalog:"
   },

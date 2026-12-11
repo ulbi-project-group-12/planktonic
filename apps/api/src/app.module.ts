@@ -10,10 +10,12 @@ import { PrismaModule } from './core/prisma/prisma.module.js';
 import { MaintenanceModule } from './core/settings/maintenance.module.js';
 import { SettingsModule } from './core/settings/settings.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
+import { StorageModule } from './core/storage/storage.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { ImpersonationModule } from './modules/impersonation/impersonation.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
+import { FilesModule } from './modules/files/files.module.js';
 import { GithubModule } from './modules/github/github.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
@@ -48,6 +50,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MaintenanceModule,
     // The api only enqueues: no processor is a provider here (UL-254, worker.module.ts).
     QueueModule.forRoot('producer'),
+    StorageModule,
     // Before AuthModule: its global guard (the minimum app version, UL-493) must run before the
     // auth guard, so an outdated app gets 426 rather than 401. Global guards run in the order
     // their modules are registered; app-version.e2e-spec.ts checks it.
@@ -56,6 +59,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     AdminModule,
     ImpersonationModule,
     ChannelsModule,
+    FilesModule,
     GithubModule,
     HealthModule,
     MessagesModule,

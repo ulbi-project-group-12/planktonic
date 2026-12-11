@@ -27,6 +27,8 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/channels/{channelId}/messages/{messageId}/replies',
   'GET /api/channels/{channelId}/pins',
   'GET /api/config/mobile',
+  // A file of a message the user may read (UL-264): the same channel read check as the feed.
+  'GET /api/files/{fileId}/download',
   'GET /api/health',
   'GET /api/health/ready',
   'GET /api/workspaces',
