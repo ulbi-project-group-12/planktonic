@@ -4,6 +4,8 @@ import type { Env } from '../../../core/config/env.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type {
   AppleTokenRow,
+  BackupCodeRow,
+  StoredCiphertextVersions,
   TwoFactorReencryptionStore,
   TwoFactorSecretRow,
 } from './two-factor-reencryption.js';
@@ -12,10 +14,30 @@ import type {
 export class TwoFactorKeyRotationRepository implements TwoFactorReencryptionStore {
   constructor(private readonly prisma: PrismaService) {}
 
-  listSecrets(): Promise<TwoFactorSecretRow[]> {
+  /** Distinct version labels in front of the stored ciphertexts; null for one without a label. */
+  async storedCiphertextVersions(): Promise<StoredCiphertextVersions> {
+    const [totp, appleTokens] = await Promise.all([
+      this.prisma.$queryRaw<{ version: string | null }[]>`
+        SELECT DISTINCT CASE WHEN strpos(totp_secret_encrypted, ':') > 0
+          THEN split_part(totp_secret_encrypted, ':', 1) END AS version
+        FROM users WHERE totp_secret_encrypted IS NOT NULL`,
+      this.prisma.$queryRaw<{ version: string | null }[]>`
+        SELECT DISTINCT CASE WHEN strpos(token_encrypted, ':') > 0
+          THEN split_part(token_encrypted, ':', 1) END AS version
+        FROM apple_refresh_tokens`,
+    ]);
+    return {
+      totp: totp.map((row) => row.version),
+      appleTokens: appleTokens.map((row) => row.version),
+    };
+  }
+
+  listSecrets(afterId: string | null, take: number): Promise<TwoFactorSecretRow[]> {
     return this.prisma.user.findMany({
-      where: { totpSecretEncrypted: { not: null } },
+      where: { totpSecretEncrypted: { not: null }, ...(afterId ? { id: { gt: afterId } } : {}) },
       select: { id: true, totpSecretEncrypted: true },
+      orderBy: { id: 'asc' },
+      take,
     });
   }
 
@@ -25,6 +47,7 @@ export class TwoFactorKeyRotationRepository implements TwoFactorReencryptionStor
     previousCiphertext: string,
     nextCiphertext: string,
   ): Promise<boolean> {
+    // The generation stays: re-encryption is the same setting under another key.
     const updated = await this.prisma.user.updateMany({
       where: { id: userId, totpSecretEncrypted: previousCiphertext },
       data: { totpSecretEncrypted: nextCiphertext },
@@ -32,16 +55,22 @@ export class TwoFactorKeyRotationRepository implements TwoFactorReencryptionStor
     return updated.count === 1;
   }
 
-  async listUnusedBackupCodeHashes(): Promise<string[]> {
-    const rows = await this.prisma.twoFactorBackupCode.findMany({
-      where: { usedAt: null },
-      select: { codeHash: true },
+  listUnusedBackupCodes(afterId: string | null, take: number): Promise<BackupCodeRow[]> {
+    return this.prisma.twoFactorBackupCode.findMany({
+      where: { usedAt: null, ...(afterId ? { id: { gt: afterId } } : {}) },
+      select: { id: true, codeHash: true },
+      orderBy: { id: 'asc' },
+      take,
     });
-    return rows.map((row) => row.codeHash);
   }
 
-  listAppleTokens(): Promise<AppleTokenRow[]> {
-    return this.prisma.appleRefreshToken.findMany({ select: { id: true, tokenEncrypted: true } });
+  listAppleTokens(afterId: string | null, take: number): Promise<AppleTokenRow[]> {
+    return this.prisma.appleRefreshToken.findMany({
+      where: afterId ? { id: { gt: afterId } } : {},
+      select: { id: true, tokenEncrypted: true },
+      orderBy: { id: 'asc' },
+      take,
+    });
   }
 
   /** Compare-and-set: a token a new Apple sign-in replaced meanwhile is reported, not overwritten. */

@@ -877,7 +877,7 @@ const twoFactorKeyed = appleSignInKeyed
       env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
     {
       path: ['TWO_FACTOR_ENCRYPTION_KEYS'],
-      message: 'is required in production (generate with: openssl rand -base64 32)',
+      message: 'is required in production (generate with: echo "v1:$(openssl rand -base64 32)")',
     },
   );
 

@@ -44,9 +44,14 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
      api node dist/reencrypt-two-factor.js
    ```
 
-   The command is idempotent: rows already at the current version are skipped. Each row is updated
-   only if its ciphertext is still the one the command read, so a concurrent setup or disable is
-   reported instead of overwritten. A nonzero exit means some rows failed or changed concurrently;
+   Before it writes anything, the command checks that the ring holds every key version the stored
+   TOTP secrets and Apple tokens use, and stops with the missing versions otherwise. Data written
+   under the legacy singular key is `v1`, so that key must be listed as `v1`. It then works through
+   the tables 500 rows at a time. The command is idempotent: rows already at the current version
+   are skipped. Each row is updated only if its ciphertext is still the one the command read, so a
+   concurrent setup, disable or Apple sign-in is reported instead of overwritten. Re-encryption
+   keeps each 2FA setting's identity (its generation), so sign-ins and settings changes in flight
+   while it runs are not refused. A nonzero exit means some rows failed or changed concurrently;
    inspect the value-free error lines and rerun the command after fixing the cause.
 
 5. Run the command once more and wait until that repeat reports zero failures, zero conflicts and
@@ -58,8 +63,15 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
    version that still has unused codes is a compromise-only path: first tell the affected users to
    regenerate their recovery codes (or re-enroll 2FA), as described below.
 
-Rolling back to an image from before UL-482 breaks every recovery code generated after the upgrade:
-those hashes are `v1:`-prefixed and the old code reads only unprefixed hashes.
+## Rolling back
+
+An image from before UL-482 reads only the singular `TWO_FACTOR_ENCRYPTION_KEY` and only `v1` data.
+Roll back only before step 3, while nothing has been written under a newer version yet: restore
+`TWO_FACTOR_ENCRYPTION_KEY=<the v1 key>`, remove `TWO_FACTOR_ENCRYPTION_KEYS`, and deploy the old
+tag. After step 3, `v2` secrets, recovery codes and Apple tokens exist that the old image cannot
+read; roll forward instead. Even before step 3, a rollback breaks every recovery code generated
+after the upgrade: those hashes are `v1:`-prefixed and the old code reads only unprefixed hashes.
+The `totp_generation` column the upgrade added is ignored by the old image and can stay.
 
 ## Recovery codes
 

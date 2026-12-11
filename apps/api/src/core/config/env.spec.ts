@@ -5,6 +5,7 @@ import {
   appPublicUrl,
   isNativeRedirectUri,
   parseTwoFactorKeyRing,
+  twoFactorKeyRingFromEnv,
   resolveMailTransport,
   validateEnv as validateRawEnv,
 } from './env.js';
@@ -406,6 +407,31 @@ describe('TWO_FACTOR_ENCRYPTION_KEYS (UL-482) and the legacy single key', () => 
       validateEnv({ ...production, TWO_FACTOR_ENCRYPTION_KEY: key }).TWO_FACTOR_ENCRYPTION_KEY,
     ).toBe(key);
     expect(validateEnv({ DATABASE_URL, REDIS_URL }).TWO_FACTOR_ENCRYPTION_KEYS).toBeUndefined();
+    // The hint prints a ring entry, not a bare key the ring would refuse.
+    expect(errorOf(production)).toContain('v1:$(openssl rand -base64 32)');
+  });
+
+  // @nestjs/config hands an unset-but-declared variable over as '' (compose's `${X:-}`), so the
+  // ring must treat '' as absent on either side rather than as a value.
+  it('builds the ring from whichever spelling is set when the other one is empty', () => {
+    const legacy = twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEYS: '',
+      TWO_FACTOR_ENCRYPTION_KEY: key,
+    });
+    expect(legacy?.currentVersion).toBe('v1');
+    expect(legacy?.keys.get('v1')?.toString('base64')).toBe(key);
+    expect([...(legacy?.keys.keys() ?? [])]).toEqual(['v1']);
+
+    const versioned = twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEYS: ring,
+      TWO_FACTOR_ENCRYPTION_KEY: '',
+    });
+    expect(versioned?.currentVersion).toBe('v2');
+    expect([...(versioned?.keys.keys() ?? [])]).toEqual(['v2', 'v1']);
+
+    expect(
+      twoFactorKeyRingFromEnv({ TWO_FACTOR_ENCRYPTION_KEYS: '', TWO_FACTOR_ENCRYPTION_KEY: '' }),
+    ).toBeNull();
   });
 });
 

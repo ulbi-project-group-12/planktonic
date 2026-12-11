@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { decryptAppleToken, encryptAppleToken } from '../apple/apple.secrets.js';
 import {
   countRecoveryCodesByVersion,
@@ -16,23 +16,63 @@ const RING = {
   ]),
 };
 
-/** An in-memory store whose compare-and-set behaves like the repository's. */
+function page<T extends { id: string }>(rows: T[], afterId: string | null, take: number): T[] {
+  return rows
+    .filter((row) => afterId === null || row.id > afterId)
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .slice(0, take);
+}
+
+function versionOf(ciphertext: string): string | null {
+  const separator = ciphertext.indexOf(':');
+  return separator === -1 ? null : ciphertext.slice(0, separator);
+}
+
+/** An in-memory store whose paging and compare-and-set behave like the repository's. */
 function memoryStore(
   totp: Map<string, string>,
   apple: Map<string, string>,
   overrides: Partial<TwoFactorReencryptionStore> = {},
+  backupHashes: string[] = [],
 ): TwoFactorReencryptionStore {
   return {
-    listSecrets: () =>
-      Promise.resolve([...totp].map(([id, totpSecretEncrypted]) => ({ id, totpSecretEncrypted }))),
+    storedCiphertextVersions: () =>
+      Promise.resolve({
+        totp: [...new Set([...totp.values()].map(versionOf))],
+        appleTokens: [...new Set([...apple.values()].map(versionOf))],
+      }),
+    listSecrets: (afterId, take) =>
+      Promise.resolve(
+        page(
+          [...totp].map(([id, totpSecretEncrypted]) => ({ id, totpSecretEncrypted })),
+          afterId,
+          take,
+        ),
+      ),
     updateSecretIfUnchanged: (id, previous, next) => {
       if (totp.get(id) !== previous) return Promise.resolve(false);
       totp.set(id, next);
       return Promise.resolve(true);
     },
-    listUnusedBackupCodeHashes: () => Promise.resolve([]),
-    listAppleTokens: () =>
-      Promise.resolve([...apple].map(([id, tokenEncrypted]) => ({ id, tokenEncrypted }))),
+    listUnusedBackupCodes: (afterId, take) =>
+      Promise.resolve(
+        page(
+          backupHashes.map((codeHash, index) => ({
+            id: `b${String(index).padStart(3, '0')}`,
+            codeHash,
+          })),
+          afterId,
+          take,
+        ),
+      ),
+    listAppleTokens: (afterId, take) =>
+      Promise.resolve(
+        page(
+          [...apple].map(([id, tokenEncrypted]) => ({ id, tokenEncrypted })),
+          afterId,
+          take,
+        ),
+      ),
     updateAppleTokenIfUnchanged: (id, previous, next) => {
       if (apple.get(id) !== previous) return Promise.resolve(false);
       apple.set(id, next);
@@ -72,13 +112,13 @@ describe('two-factor re-encryption', () => {
     });
   });
 
-  it('reports an Apple token replaced meanwhile as a conflict and an unknown version as a failure', async () => {
+  it('reports an Apple token replaced meanwhile as a conflict and an unreadable one as a failure', async () => {
     const apple = new Map([
       ['a1', encryptAppleToken('apple', V1)],
-      ['a2', 'v9:x.y.z'],
+      ['a2', 'v1:x.y.z'],
     ]);
     const store = memoryStore(new Map(), apple, {
-      updateAppleTokenIfUnchanged: () => Promise.resolve(false),
+      updateAppleTokenIfUnchanged: (id) => Promise.resolve(id !== 'a1'),
     });
     const summary = await reencryptTwoFactorSecrets(store, RING);
     expect(summary.appleTokens).toEqual({
@@ -88,9 +128,55 @@ describe('two-factor re-encryption', () => {
       conflicts: 1,
       failed: 1,
     });
-    expect(summary.errors).toEqual([
-      'Apple token a2: No key for Apple token ciphertext version: "v9"',
+    expect(summary.errors).toEqual(['Apple token a2: Invalid Apple token ciphertext']);
+  });
+
+  it('writes nothing when stored data uses a version the ring lacks', async () => {
+    const totp = new Map([
+      ['u1', encryptTotpSecret('SECRET', V1)],
+      ['u2', encryptTotpSecret('OTHER', RING)],
     ]);
+    const apple = new Map([['a1', 'v9:x.y.z']]);
+    const before = new Map(totp);
+    // The singular key re-labelled as v2 instead of v1: v1 data can no longer be read.
+    const relabelled = { currentVersion: 'v2', keys: new Map([['v2', Buffer.alloc(32, 2)]]) };
+    await expect(reencryptTwoFactorSecrets(memoryStore(totp, apple), relabelled)).rejects.toThrow(
+      'missing from TWO_FACTOR_ENCRYPTION_KEYS: "v1" (TOTP), "v9" (Apple token). Nothing was re-encrypted',
+    );
+    expect(totp).toEqual(before);
+    await expect(
+      reencryptTwoFactorSecrets(memoryStore(new Map([['u1', 'unlabelled']]), new Map()), RING),
+    ).rejects.toThrow('none (TOTP)');
+  });
+
+  it('walks every table a page at a time', async () => {
+    const totp = new Map(
+      Array.from({ length: 7 }, (_, index) => [`u${String(index)}`, encryptTotpSecret('S', V1)]),
+    );
+    const apple = new Map(
+      Array.from({ length: 5 }, (_, index) => [`a${String(index)}`, encryptAppleToken('t', V1)]),
+    );
+    const digest = 'a'.repeat(64);
+    const listSecrets = vi.fn(memoryStore(totp, apple).listSecrets);
+    const store = memoryStore(totp, apple, { listSecrets }, [
+      digest,
+      `v2:${digest}`,
+      digest,
+      `v1:${digest}`,
+      `v2:${digest}`,
+    ]);
+    const summary = await reencryptTwoFactorSecrets(store, RING, 3);
+    expect(summary).toMatchObject({ total: 7, reencrypted: 7, appleTokens: { reencrypted: 5 } });
+    expect(summary.unusedRecoveryCodesByVersion).toEqual({ v1: 3, v2: 2 });
+    expect(summary.unreadableRecoveryCodeVersions).toEqual([]);
+    expect(listSecrets.mock.calls).toEqual([
+      [null, 3],
+      ['u2', 3],
+      ['u5', 3],
+    ]);
+    const v2Only = { currentVersion: 'v2', keys: new Map([['v2', Buffer.alloc(32, 2)]]) };
+    const after = await reencryptTwoFactorSecrets(store, v2Only, 3);
+    expect(after.unreadableRecoveryCodeVersions).toEqual(['v1']);
   });
 });
 

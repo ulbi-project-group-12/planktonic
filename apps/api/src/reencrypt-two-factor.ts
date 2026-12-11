@@ -29,6 +29,15 @@ async function main(): Promise<void> {
       .join(', ');
     // Counts only: recovery codes are one-way HMACs that stay under the key that wrote them.
     console.log(`2FA unused recovery codes by key version: ${recoveryCodes || 'none'}`);
+    const unreadable = summary.unreadableRecoveryCodeVersions;
+    if (unreadable.length > 0) {
+      // Not a failure: removing a compromised key on purpose strands its codes (the rotation doc).
+      console.error(
+        `2FA warning: unused recovery codes under versions missing from the ring no longer work: ${unreadable
+          .map((version) => JSON.stringify(version.slice(0, 16)))
+          .join(', ')}`,
+      );
+    }
     for (const error of summary.errors) console.error(`2FA re-encryption error: ${error}`);
     if (summary.failed + summary.conflicts + apple.failed + apple.conflicts > 0) {
       process.exitCode = 1;
