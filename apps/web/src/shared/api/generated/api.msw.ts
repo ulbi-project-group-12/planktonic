@@ -54,6 +54,28 @@ import type {
   AdminUpdateSetting404,
   AdminUpdateSetting409,
   AdminUpdateSettingBody,
+  AuthAppleAndroidComplete200,
+  AuthAppleAndroidComplete400,
+  AuthAppleAndroidComplete401,
+  AuthAppleAndroidComplete403,
+  AuthAppleAndroidComplete429,
+  AuthAppleAndroidComplete503,
+  AuthAppleAndroidCompleteBody,
+  AuthAppleAndroidStart200,
+  AuthAppleAndroidStart400,
+  AuthAppleAndroidStart429,
+  AuthAppleAndroidStart503,
+  AuthAppleAndroidStartBody,
+  AuthAppleNonce200,
+  AuthAppleNonce429,
+  AuthAppleNonce503,
+  AuthAppleSignIn200,
+  AuthAppleSignIn400,
+  AuthAppleSignIn401,
+  AuthAppleSignIn403,
+  AuthAppleSignIn429,
+  AuthAppleSignIn503,
+  AuthAppleSignInBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
   AuthCompleteGithubLink409,
@@ -84,6 +106,16 @@ import type {
   AuthGithubComplete429,
   AuthGithubComplete503,
   AuthGithubCompleteBody,
+  AuthGoogleNonce200,
+  AuthGoogleNonce429,
+  AuthGoogleNonce503,
+  AuthGoogleSignIn200,
+  AuthGoogleSignIn400,
+  AuthGoogleSignIn401,
+  AuthGoogleSignIn403,
+  AuthGoogleSignIn429,
+  AuthGoogleSignIn503,
+  AuthGoogleSignInBody,
   AuthImpersonation200,
   AuthImpersonation401,
   AuthImpersonation404,
@@ -1803,26 +1835,33 @@ export const getAuthGithubCompleteResponseMock400 = (): AuthGithubComplete400 =>
     },
   ]);
 
-export const getAuthGithubCompleteResponseMock401 = (
-  overrideResponse: Partial<Extract<AuthGithubComplete401, object>> = {},
-): AuthGithubComplete401 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
+export const getAuthGithubCompleteResponseMock401 = (): AuthGithubComplete401 =>
+  faker.helpers.arrayElement([
     {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+      message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+      error: faker.helpers.arrayElement(['Unauthorized'] as const),
+      twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
     },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getAuthGithubCompleteResponseMock429 = (
   overrideResponse: Partial<Extract<AuthGithubComplete429, object>> = {},
@@ -1985,26 +2024,33 @@ export const getAuthCompleteGithubNativeResponseMock400 = (): AuthCompleteGithub
     },
   ]);
 
-export const getAuthCompleteGithubNativeResponseMock401 = (
-  overrideResponse: Partial<Extract<AuthCompleteGithubNative401, object>> = {},
-): AuthCompleteGithubNative401 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
+export const getAuthCompleteGithubNativeResponseMock401 = (): AuthCompleteGithubNative401 =>
+  faker.helpers.arrayElement([
     {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+      message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+      error: faker.helpers.arrayElement(['Unauthorized'] as const),
+      twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
     },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getAuthCompleteGithubNativeResponseMock403 = (
   overrideResponse: Partial<Extract<AuthCompleteGithubNative403, object>> = {},
@@ -2244,6 +2290,674 @@ export const getAuthCompleteGithubLinkResponseMock429 = (
 export const getAuthCompleteGithubLinkResponseMock503 = (
   overrideResponse: Partial<Extract<AuthCompleteGithubLink503, object>> = {},
 ): AuthCompleteGithubLink503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleNonceResponseMock = (
+  overrideResponse: Partial<Extract<AuthGoogleNonce200, object>> = {},
+): AuthGoogleNonce200 => ({
+  nonce: faker.helpers.fromRegExp('^[A-Za-z0-9_-]{43}$'),
+  webClientId: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleNonceResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthGoogleNonce200, object>> = {},
+): AuthGoogleNonce200 => ({
+  nonce: faker.helpers.fromRegExp('^[A-Za-z0-9_-]{43}$'),
+  webClientId: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleNonceResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthGoogleNonce429, object>> = {},
+): AuthGoogleNonce429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_external_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleNonceResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthGoogleNonce503, object>> = {},
+): AuthGoogleNonce503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleSignInResponseMock = (
+  overrideResponse: Partial<Extract<AuthGoogleSignIn200, object>> = {},
+): AuthGoogleSignIn200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleSignInResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthGoogleSignIn200, object>> = {},
+): AuthGoogleSignIn200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleSignInResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthGoogleSignIn400, object>> = {},
+): AuthGoogleSignIn400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleSignInResponseMock401 = (): AuthGoogleSignIn401 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.external_token_invalid'] as const),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+      message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+      error: faker.helpers.arrayElement(['Unauthorized'] as const),
+      twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getAuthGoogleSignInResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthGoogleSignIn403, object>> = {},
+): AuthGoogleSignIn403 => ({
+  statusCode: faker.helpers.arrayElement([403] as const),
+  code: faker.helpers.arrayElement([
+    'auth.external_no_verified_email',
+    'auth.external_email_unverified',
+    'auth.external_email_ambiguous',
+    'auth.external_unlinked',
+    'auth.external_account_taken',
+  ] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleSignInResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthGoogleSignIn429, object>> = {},
+): AuthGoogleSignIn429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_external_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthGoogleSignInResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthGoogleSignIn503, object>> = {},
+): AuthGoogleSignIn503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleNonceResponseMock = (
+  overrideResponse: Partial<Extract<AuthAppleNonce200, object>> = {},
+): AuthAppleNonce200 => ({
+  nonce: faker.helpers.fromRegExp('^[A-Za-z0-9_-]{43}$'),
+  webClientId: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
+  webRedirectUri: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthAppleNonceResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthAppleNonce200, object>> = {},
+): AuthAppleNonce200 => ({
+  nonce: faker.helpers.fromRegExp('^[A-Za-z0-9_-]{43}$'),
+  webClientId: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
+  webRedirectUri: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthAppleNonceResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthAppleNonce429, object>> = {},
+): AuthAppleNonce429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_external_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleNonceResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthAppleNonce503, object>> = {},
+): AuthAppleNonce503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleSignInResponseMock = (
+  overrideResponse: Partial<Extract<AuthAppleSignIn200, object>> = {},
+): AuthAppleSignIn200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthAppleSignInResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthAppleSignIn200, object>> = {},
+): AuthAppleSignIn200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthAppleSignInResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthAppleSignIn400, object>> = {},
+): AuthAppleSignIn400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthAppleSignInResponseMock401 = (): AuthAppleSignIn401 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.external_token_invalid'] as const),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+      message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+      error: faker.helpers.arrayElement(['Unauthorized'] as const),
+      twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getAuthAppleSignInResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthAppleSignIn403, object>> = {},
+): AuthAppleSignIn403 => ({
+  statusCode: faker.helpers.arrayElement([403] as const),
+  code: faker.helpers.arrayElement([
+    'auth.external_no_verified_email',
+    'auth.external_email_unverified',
+    'auth.external_email_ambiguous',
+    'auth.external_unlinked',
+    'auth.external_account_taken',
+  ] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleSignInResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthAppleSignIn429, object>> = {},
+): AuthAppleSignIn429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_external_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleSignInResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthAppleSignIn503, object>> = {},
+): AuthAppleSignIn503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidStartResponseMock = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidStart200, object>> = {},
+): AuthAppleAndroidStart200 => ({
+  authorizeUrl: faker.internet.url(),
+  state: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidStartResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidStart200, object>> = {},
+): AuthAppleAndroidStart200 => ({
+  authorizeUrl: faker.internet.url(),
+  state: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidStartResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidStart400, object>> = {},
+): AuthAppleAndroidStart400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidStartResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidStart429, object>> = {},
+): AuthAppleAndroidStart429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_external_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidStartResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidStart503, object>> = {},
+): AuthAppleAndroidStart503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidCompleteResponseMock = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidComplete200, object>> = {},
+): AuthAppleAndroidComplete200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidCompleteResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidComplete200, object>> = {},
+): AuthAppleAndroidComplete200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidCompleteResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidComplete400, object>> = {},
+): AuthAppleAndroidComplete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidCompleteResponseMock401 = (): AuthAppleAndroidComplete401 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.external_token_invalid'] as const),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+      message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+      error: faker.helpers.arrayElement(['Unauthorized'] as const),
+      twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getAuthAppleAndroidCompleteResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidComplete403, object>> = {},
+): AuthAppleAndroidComplete403 => ({
+  statusCode: faker.helpers.arrayElement([403] as const),
+  code: faker.helpers.arrayElement([
+    'auth.external_no_verified_email',
+    'auth.external_email_unverified',
+    'auth.external_email_ambiguous',
+    'auth.external_unlinked',
+    'auth.external_account_taken',
+  ] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidCompleteResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidComplete429, object>> = {},
+): AuthAppleAndroidComplete429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_external_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthAppleAndroidCompleteResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthAppleAndroidComplete503, object>> = {},
+): AuthAppleAndroidComplete503 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -14854,6 +15568,822 @@ export const getAuthCompleteGithubLinkMockHandler503 = (
   );
 };
 
+export const getAuthGoogleNonceMockHandler = (
+  overrideResponse?:
+    | AuthGoogleNonce200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthGoogleNonce200> | AuthGoogleNonce200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/google/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleNonceResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleNonceMockHandler200 = (
+  overrideResponse?:
+    | AuthGoogleNonce200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthGoogleNonce200> | AuthGoogleNonce200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/google/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleNonceResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleNonceMockHandler429 = (
+  overrideResponse?:
+    | AuthGoogleNonce429
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthGoogleNonce429> | AuthGoogleNonce429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/google/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleNonceResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleNonceMockHandler503 = (
+  overrideResponse?:
+    | AuthGoogleNonce503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthGoogleNonce503> | AuthGoogleNonce503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/google/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleNonceResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleSignInMockHandler = (
+  overrideResponse?:
+    | AuthGoogleSignIn200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
+      ) => Promise<AuthGoogleSignIn200> | AuthGoogleSignIn200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGoogleSignInBody>(
+    '*/api/auth/google',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleSignInResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleSignInMockHandler200 = (
+  overrideResponse?:
+    | AuthGoogleSignIn200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
+      ) => Promise<AuthGoogleSignIn200> | AuthGoogleSignIn200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGoogleSignInBody>(
+    '*/api/auth/google',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleSignInResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleSignInMockHandler400 = (
+  overrideResponse?:
+    | AuthGoogleSignIn400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
+      ) => Promise<AuthGoogleSignIn400> | AuthGoogleSignIn400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGoogleSignInBody>(
+    '*/api/auth/google',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleSignInResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleSignInMockHandler401 = (
+  overrideResponse?:
+    | AuthGoogleSignIn401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
+      ) => Promise<AuthGoogleSignIn401> | AuthGoogleSignIn401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGoogleSignInBody>(
+    '*/api/auth/google',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleSignInResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleSignInMockHandler403 = (
+  overrideResponse?:
+    | AuthGoogleSignIn403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
+      ) => Promise<AuthGoogleSignIn403> | AuthGoogleSignIn403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGoogleSignInBody>(
+    '*/api/auth/google',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleSignInResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleSignInMockHandler429 = (
+  overrideResponse?:
+    | AuthGoogleSignIn429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
+      ) => Promise<AuthGoogleSignIn429> | AuthGoogleSignIn429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGoogleSignInBody>(
+    '*/api/auth/google',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleSignInResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthGoogleSignInMockHandler503 = (
+  overrideResponse?:
+    | AuthGoogleSignIn503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
+      ) => Promise<AuthGoogleSignIn503> | AuthGoogleSignIn503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthGoogleSignInBody>(
+    '*/api/auth/google',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthGoogleSignInResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleNonceMockHandler = (
+  overrideResponse?:
+    | AuthAppleNonce200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthAppleNonce200> | AuthAppleNonce200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/apple/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleNonceResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleNonceMockHandler200 = (
+  overrideResponse?:
+    | AuthAppleNonce200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthAppleNonce200> | AuthAppleNonce200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/apple/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleNonceResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleNonceMockHandler429 = (
+  overrideResponse?:
+    | AuthAppleNonce429
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthAppleNonce429> | AuthAppleNonce429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/apple/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleNonceResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleNonceMockHandler503 = (
+  overrideResponse?:
+    | AuthAppleNonce503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthAppleNonce503> | AuthAppleNonce503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/apple/nonce',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleNonceResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleSignInMockHandler = (
+  overrideResponse?:
+    | AuthAppleSignIn200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
+      ) => Promise<AuthAppleSignIn200> | AuthAppleSignIn200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleSignInBody>(
+    '*/api/auth/apple',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleSignInResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleSignInMockHandler200 = (
+  overrideResponse?:
+    | AuthAppleSignIn200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
+      ) => Promise<AuthAppleSignIn200> | AuthAppleSignIn200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleSignInBody>(
+    '*/api/auth/apple',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleSignInResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleSignInMockHandler400 = (
+  overrideResponse?:
+    | AuthAppleSignIn400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
+      ) => Promise<AuthAppleSignIn400> | AuthAppleSignIn400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleSignInBody>(
+    '*/api/auth/apple',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleSignInResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleSignInMockHandler401 = (
+  overrideResponse?:
+    | AuthAppleSignIn401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
+      ) => Promise<AuthAppleSignIn401> | AuthAppleSignIn401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleSignInBody>(
+    '*/api/auth/apple',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleSignInResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleSignInMockHandler403 = (
+  overrideResponse?:
+    | AuthAppleSignIn403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
+      ) => Promise<AuthAppleSignIn403> | AuthAppleSignIn403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleSignInBody>(
+    '*/api/auth/apple',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleSignInResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleSignInMockHandler429 = (
+  overrideResponse?:
+    | AuthAppleSignIn429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
+      ) => Promise<AuthAppleSignIn429> | AuthAppleSignIn429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleSignInBody>(
+    '*/api/auth/apple',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleSignInResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleSignInMockHandler503 = (
+  overrideResponse?:
+    | AuthAppleSignIn503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
+      ) => Promise<AuthAppleSignIn503> | AuthAppleSignIn503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleSignInBody>(
+    '*/api/auth/apple',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleSignInResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidStartMockHandler = (
+  overrideResponse?:
+    | AuthAppleAndroidStart200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0],
+      ) => Promise<AuthAppleAndroidStart200> | AuthAppleAndroidStart200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidStartBody>(
+    '*/api/auth/apple/android/start',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidStartResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidStartMockHandler200 = (
+  overrideResponse?:
+    | AuthAppleAndroidStart200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0],
+      ) => Promise<AuthAppleAndroidStart200> | AuthAppleAndroidStart200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidStartBody>(
+    '*/api/auth/apple/android/start',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidStartResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidStartMockHandler400 = (
+  overrideResponse?:
+    | AuthAppleAndroidStart400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0],
+      ) => Promise<AuthAppleAndroidStart400> | AuthAppleAndroidStart400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidStartBody>(
+    '*/api/auth/apple/android/start',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidStartResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidStartMockHandler429 = (
+  overrideResponse?:
+    | AuthAppleAndroidStart429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0],
+      ) => Promise<AuthAppleAndroidStart429> | AuthAppleAndroidStart429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidStartBody>(
+    '*/api/auth/apple/android/start',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidStartResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidStartMockHandler503 = (
+  overrideResponse?:
+    | AuthAppleAndroidStart503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0],
+      ) => Promise<AuthAppleAndroidStart503> | AuthAppleAndroidStart503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidStartBody>(
+    '*/api/auth/apple/android/start',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidStartBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidStartResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidCompleteMockHandler = (
+  overrideResponse?:
+    | AuthAppleAndroidComplete200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
+      ) => Promise<AuthAppleAndroidComplete200> | AuthAppleAndroidComplete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidCompleteBody>(
+    '*/api/auth/apple/android/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidCompleteResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidCompleteMockHandler200 = (
+  overrideResponse?:
+    | AuthAppleAndroidComplete200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
+      ) => Promise<AuthAppleAndroidComplete200> | AuthAppleAndroidComplete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidCompleteBody>(
+    '*/api/auth/apple/android/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidCompleteResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidCompleteMockHandler400 = (
+  overrideResponse?:
+    | AuthAppleAndroidComplete400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
+      ) => Promise<AuthAppleAndroidComplete400> | AuthAppleAndroidComplete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidCompleteBody>(
+    '*/api/auth/apple/android/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidCompleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidCompleteMockHandler401 = (
+  overrideResponse?:
+    | AuthAppleAndroidComplete401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
+      ) => Promise<AuthAppleAndroidComplete401> | AuthAppleAndroidComplete401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidCompleteBody>(
+    '*/api/auth/apple/android/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidCompleteResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidCompleteMockHandler403 = (
+  overrideResponse?:
+    | AuthAppleAndroidComplete403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
+      ) => Promise<AuthAppleAndroidComplete403> | AuthAppleAndroidComplete403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidCompleteBody>(
+    '*/api/auth/apple/android/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidCompleteResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidCompleteMockHandler429 = (
+  overrideResponse?:
+    | AuthAppleAndroidComplete429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
+      ) => Promise<AuthAppleAndroidComplete429> | AuthAppleAndroidComplete429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidCompleteBody>(
+    '*/api/auth/apple/android/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidCompleteResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthAppleAndroidCompleteMockHandler503 = (
+  overrideResponse?:
+    | AuthAppleAndroidComplete503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
+      ) => Promise<AuthAppleAndroidComplete503> | AuthAppleAndroidComplete503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthAppleAndroidCompleteBody>(
+    '*/api/auth/apple/android/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthAppleAndroidCompleteResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthListLinkedAccountsMockHandler = (
   overrideResponse?:
     | AuthListLinkedAccounts200Item[]
@@ -26836,6 +28366,12 @@ export const getApiMock = () => [
   getAuthCompleteGithubNativeMockHandler(),
   getAuthStartGithubLinkMockHandler(),
   getAuthCompleteGithubLinkMockHandler(),
+  getAuthGoogleNonceMockHandler(),
+  getAuthGoogleSignInMockHandler(),
+  getAuthAppleNonceMockHandler(),
+  getAuthAppleSignInMockHandler(),
+  getAuthAppleAndroidStartMockHandler(),
+  getAuthAppleAndroidCompleteMockHandler(),
   getAuthListLinkedAccountsMockHandler(),
   getAuthUnlinkGithubMockHandler(),
   getAdminModeMockHandler(),

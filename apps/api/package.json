@@ -59,6 +59,7 @@
     "file-type": "catalog:",
     "grammy": "catalog:",
     "ioredis": "catalog:",
+    "jose": "catalog:",
     "livekit-server-sdk": "catalog:",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
