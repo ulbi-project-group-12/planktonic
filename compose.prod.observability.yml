@@ -322,10 +322,11 @@ services:
       GF_PLUGINS_PREINSTALL_AUTO_UPDATE: 'false'
       GF_LOG_MODE: console
       # Alerts (UL-429): the Telegram chat of the contact point `team`
-      # (infra/grafana/provisioning/alerting/contact-points.yml). Required, like the token below,
-      # or the contact point is invalid. A laptop that sends nothing can use any placeholder
-      # (runbook, "Alerts").
-      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:?set ALERT_TELEGRAM_CHAT_ID to the Telegram chat id of the alerts (runbook, "Alerts")}
+      # (infra/grafana/provisioning/alerting/contact-points.yml). Defaults to the placeholder 0,
+      # not `:?`: a required variable would stop every compose command (deploy.sh's pull
+      # included) on a stack whose env file lacks it. With 0 Grafana starts, evaluates the rules
+      # and logs failed sends; an empty chat id would stop Grafana (runbook, "Alerts").
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-0}
       # Optional: the forum topic of that group the alerts go to (its message_thread_id). Empty
       # posts to the chat itself.
       ALERT_TELEGRAM_THREAD_ID: ${ALERT_TELEGRAM_THREAD_ID:-}

@@ -122,6 +122,11 @@ groups:
       #   Nor do `paused` and `prioritized` jobs: UL-258 does not export those states.
       # - Paused until the worker runs on the server with its metrics (UL-257, UL-258): without
       #   them the query is empty and the rule would fire as No Data. Set `isPaused: false` then.
+      # - TODO before unpausing: branch 2 also fires on a busy but healthy queue, one whose jobs
+      #   keep coming as fast as they are done, so the backlog never empties nor shrinks. It
+      #   needs a "no progress" condition, e.g. `rate(<completed jobs counter>[10m]) == 0`, but
+      #   the worker exports no completed counter (bullmq_queue_jobs has no `completed` state):
+      #   add one to the worker's metrics (UL-258), then AND it into branch 2, with a test.
       # - The value is the number of waiting jobs of a stuck queue; `or ... * 0` keeps every
       #   other queue at 0, so the query is empty only when there is no queue metric at all.
       # - No queue metric means the worker is down, not scraped, or cannot read Redis on any

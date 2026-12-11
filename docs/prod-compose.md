@@ -632,7 +632,9 @@ on every start; a rule, the contact point or the policy cannot be edited in the 
 worker's metrics listener serves (UL-258) and Prometheus scrapes as `job="worker"` (UL-257).
 Until both are on the server the query has no series and the rule would fire as No Data, so it
 ships paused (`isPaused: true`). Set `isPaused: false` in `rules-app.yml` with the deploy that
-brings the worker and its metrics, then restart Grafana.
+brings the worker and its metrics, then restart Grafana. Not before branch 2 below has a "no
+progress" condition (the TODO in `rules-app.yml`): as it stands it also fires on a busy but
+healthy queue, whose jobs come as fast as they are done.
 
 - **Stuck, per queue**, for 10 evaluations in a row (one a minute):
   1. jobs are waiting and none is active: nobody takes them;
@@ -697,10 +699,12 @@ The chat id and the thread id are not secret: they are useless without the token
 thread id posts to the group itself (Grafana skips an empty `message_thread_id`).
 
 The token reaches Grafana as the file `/run/secrets/alert_telegram_bot_token`, which the contact
-point reads with `$__file{...}`, so it is not in the container's environment. Set both, or the
-contact point is invalid. On a laptop that sends nothing, any placeholder works
-(`ALERT_TELEGRAM_BOT_TOKEN=0:none`, `ALERT_TELEGRAM_CHAT_ID=0`): rules are evaluated, the
-sends fail in Grafana's log.
+point reads with `$__file{...}`, so it is not in the container's environment. Never leave the
+token or the chat id empty: an empty or missing token stops Grafana (`could not find Bot
+Token`), and so does an empty chat id. Until the real values are in, and on a laptop that sends
+nothing, use the placeholders of `.env.prod.example` (`ALERT_TELEGRAM_BOT_TOKEN=0:none`,
+`ALERT_TELEGRAM_CHAT_ID=0`): rules are evaluated, the sends fail in Grafana's log. A missing
+chat id defaults to 0 in `compose.prod.observability.yml`, so no compose command stops on it.
 
 Grafana needs a route to `api.telegram.org`. On the server it has one through the `edge`
 network (`compose.prod.observability.server.yml`). On a laptop its networks are all
@@ -713,9 +717,10 @@ Setting it up (once, by the lead):
 2. In the team's group (topics turned on), create the forum topic "alerts" and add the bot to
    the group as a member: it posts to the topic as a group member, and needs no admin rights
    unless the group restricts members' messages.
-3. In the topic "alerts", send `/start@<bot name>` (a command reaches the bot even with its
-   privacy mode on), and read both ids from
-   `curl -s "https://api.telegram.org/bot<token>/getUpdates"`: the chat id is
+3. In the topic "alerts", send `/start@<bot name>`. In a group, a bot in privacy mode (the
+   default) sees only commands addressed to it, not ordinary messages. Then read both ids from
+   `getUpdates`, typing the token at the prompt so it stays out of the shell history:
+   `read -rs T; curl -s "https://api.telegram.org/bot$T/getUpdates"; unset T`. The chat id is
    `"chat":{"id":...}` (a negative number), the thread id is `"message_thread_id":...`. Or take
    them from the topic's link (right-click the topic > Copy link), `https://t.me/c/<id>/<thread>`:
    the thread id is `<thread>`, the chat id is `-100<id>`.
