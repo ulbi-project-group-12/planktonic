@@ -21,6 +21,24 @@ function utcOffsetLabel(timeZone: string, date: Date): string {
   return part?.value.replace('GMT', 'UTC') ?? 'UTC';
 }
 
+/**
+ * Whether a zone moves its clocks: its offsets in January and July of `year` differ. UTC, Moscow
+ * or Tokyo never do, so a standup at 02:30 there neither skips nor repeats. An unknown zone
+ * counts as not moving (the form shows its own error for it).
+ */
+export function observesDaylightSaving(
+  timeZone: string,
+  year: number = new Date().getUTCFullYear(),
+): boolean {
+  try {
+    const winter = utcOffsetLabel(timeZone, new Date(Date.UTC(year, 0, 1)));
+    const summer = utcOffsetLabel(timeZone, new Date(Date.UTC(year, 6, 1)));
+    return winter !== summer;
+  } catch {
+    return false;
+  }
+}
+
 const now = new Date();
 
 export const TIMEZONE_OPTIONS: TimeZoneOption[] = TIMEZONES.map((tz) => ({

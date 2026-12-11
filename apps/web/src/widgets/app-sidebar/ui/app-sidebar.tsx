@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams, usePathname } from 'next/navigation';
-import { FolderKanban, Inbox, Layers, Mail, MessageSquare } from 'lucide-react';
+import { Bookmark, FolderKanban, Inbox, Layers, Mail, MessageSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { NavItem } from './nav-item';
@@ -110,6 +110,13 @@ export function AppSidebar({
             <NavItem disabled>
               <FolderKanban className="size-4" />
               {t('myWork')}
+            </NavItem>
+            <NavItem
+              href={routes.savedMessages(workspaceSlug)}
+              active={pathname === routes.savedMessages(workspaceSlug)}
+            >
+              <Bookmark className="size-4" />
+              {t('saved')}
             </NavItem>
 
             <Separator className="my-2" />
