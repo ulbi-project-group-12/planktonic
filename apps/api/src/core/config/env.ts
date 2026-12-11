@@ -753,8 +753,9 @@ const LOCAL_WEB_ORIGIN = 'http://localhost:3000';
 
 /** The origin letters link to, without a trailing slash. */
 export function appPublicUrl(env: Pick<Env, 'APP_PUBLIC_URL'>): string {
-  // `ConfigService.get` falls back to the raw process.env value, so an unset variable passed by
-  // compose as `''` can arrive here even though the schema maps it to unset: blank means unset.
+  // Blank still means unset (defence in depth): the schema already maps compose's `''` to unset,
+  // and ConfigService reads only the validated env since UL-585, but other callers may pass any
+  // `Env`-shaped object.
   const configured = env.APP_PUBLIC_URL?.trim();
   if (!configured) return LOCAL_WEB_ORIGIN;
   return configured.replace(/\/+$/, '');

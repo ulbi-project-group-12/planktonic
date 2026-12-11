@@ -210,9 +210,9 @@ export class GithubClient {
 }
 
 /**
- * The env schema maps `''` to unset, but `ConfigService.get` falls back to the raw
- * `process.env` value, and compose passes an unset credential as an empty string. A blank value
- * must read as "not configured" here too, or the flow would start and fail with a 500.
+ * A blank credential still reads as "not configured" (defence in depth), or the flow would start
+ * and fail with a 500. The env schema maps compose's `''` to unset, and ConfigService reads only
+ * the validated env since UL-585.
  */
 function nonBlank(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
