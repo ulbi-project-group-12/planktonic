@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
-import { errorMessage } from '@app/contracts';
+import { errorMessage, RATE_LIMITED_CODE, retryAfterSeconds } from '@app/contracts';
 import { errorBody, fallbackErrorCode, statusText } from './api-error.js';
 import { reportUnexpectedError } from './report-error.js';
 
@@ -21,6 +21,12 @@ function isStatusError(error: unknown): error is StatusError {
   if (typeof error !== 'object' || error === null) return false;
   const { statusCode } = error as { statusCode?: unknown };
   return typeof statusCode === 'number' && statusCode >= 400 && statusCode < 600;
+}
+
+/** The `retryAfterMs` of a `request.rate_limited` body, if this is one. */
+function rateLimitedWait(body: object): number | undefined {
+  const { code, retryAfterMs } = body as { code?: unknown; retryAfterMs?: unknown };
+  return code === RATE_LIMITED_CODE && typeof retryAfterMs === 'number' ? retryAfterMs : undefined;
 }
 
 /**
@@ -76,7 +82,16 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
     const adapter = this.httpAdapterHost?.httpAdapter ?? this.applicationRef;
     if (!adapter) throw new Error('ApiExceptionFilter needs the HTTP adapter');
     const response: unknown = host.getArgByIndex(1);
-    if (adapter.isHeadersSent(response)) adapter.end(response);
-    else adapter.reply(response, body, status);
+    if (adapter.isHeadersSent(response)) {
+      adapter.end(response);
+      return;
+    }
+    // A per-user rate limit (UL-417) names its wait in the body; RFC 9110 also wants it in
+    // Retry-After, in whole seconds, for clients that do not read the body.
+    const retryAfterMs = rateLimitedWait(body);
+    if (retryAfterMs !== undefined) {
+      adapter.setHeader(response, 'Retry-After', String(retryAfterSeconds(retryAfterMs)));
+    }
+    adapter.reply(response, body, status);
   }
 }

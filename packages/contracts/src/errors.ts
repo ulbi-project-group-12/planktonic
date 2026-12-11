@@ -14,6 +14,8 @@ export const ERROR_MESSAGES = {
   'request.invalid': 'Bad request',
   'request.conflict': 'Conflict',
   'request.too_many': 'Too many requests',
+  // A per-user rate limit (UL-417): the body carries `retryAfterMs`, see `RateLimitedResponse`.
+  'request.rate_limited': 'Too many requests, retry later',
   'request.too_large': 'Payload too large',
   'request.failed': 'Request failed',
   'resource.not_found': 'Not found',
@@ -146,6 +148,8 @@ export const ERROR_MESSAGES = {
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
+  'task.column_not_in_project': 'The column does not belong to the project of the task',
+  'task.assignee_not_member': 'The assignee must be a member of the project',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
