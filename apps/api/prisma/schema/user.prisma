@@ -46,6 +46,7 @@ model User {
   mentions                  Mention[]
   tasks                     Task[]                     @relation("TaskAuthor")
   assignedTasks             Task[]                     @relation("TaskAssignee")
+  savedMessages             SavedMessage[]
   taskEvents                TaskEvent[]
   decisions                 Decision[]
   workspaceMemberships      WorkspaceMember[]
@@ -69,6 +70,7 @@ model User {
   uploadedFiles             File[]                     @relation("FileUploader")
   twoFactorBackupCodes      TwoFactorBackupCode[]
   twoFactorLoginChallenges  TwoFactorLoginChallenge[]
+  updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
   pushSubscriptions         PushSubscription[]
 
   @@map("users")

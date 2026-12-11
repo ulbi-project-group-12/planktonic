@@ -59,7 +59,8 @@
     "directMessagesLoading": "Loading direct messages",
     "directMessagesLoadFailed": "Could not load direct messages.",
     "noWorkspaceHint": "Sections appear once you choose a workspace",
-    "resize": "Sidebar width"
+    "resize": "Sidebar width",
+    "saved": "Saved"
   },
   "projects": {
     "section": "Workspace projects",
