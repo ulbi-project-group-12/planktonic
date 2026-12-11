@@ -6,6 +6,7 @@ export const LOGIN_CHALLENGE_TTL_MS = 5 * 60_000;
 export const LoginChallengeKind = {
   PASSWORD: 'PASSWORD',
   EMAIL_LINK: 'EMAIL_LINK',
+  EXTERNAL: 'EXTERNAL',
 } as const;
 
 export type LoginChallengeKind = (typeof LoginChallengeKind)[keyof typeof LoginChallengeKind];
@@ -52,4 +53,9 @@ export function preparePasswordLoginChallenge(
 
 export function prepareEmailLinkLoginChallenge(userId: string): PreparedLoginChallenge {
   return prepared(userId, LoginChallengeKind.EMAIL_LINK, null);
+}
+
+/** A sign-in through an external identity provider (UL-526): no password to re-check later. */
+export function prepareExternalLoginChallenge(userId: string): PreparedLoginChallenge {
+  return prepared(userId, LoginChallengeKind.EXTERNAL, null);
 }

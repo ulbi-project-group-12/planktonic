@@ -7,8 +7,9 @@ import { useTranslations } from 'next-intl';
 import { Link2Off } from 'lucide-react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { routes } from '@/shared/config';
-import { destinationAfterSignIn } from '@/shared/lib/after-sign-in';
+import { destinationAfterSignIn } from '@/shared/lib';
 import { Button, Spinner } from '@/shared/ui';
+import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useGithubComplete } from '../api/github';
 import { classifyFailure, type GithubFailure } from '../model/errors';
 import { takeLandingFragment } from '../model/landing-fragment';
@@ -33,6 +34,8 @@ export function GithubLandingPage({ next }: { next?: string } = {}) {
   const complete = useGithubComplete();
   const [fragment, setFragment] = useState<Fragment>({ status: 'reading' });
   const [failure, setFailure] = useState<GithubFailure>();
+  // An account with two-factor authentication: GitHub proved the identity, the code is next.
+  const [twoFactor, setTwoFactor] = useState<{ ticket: string }>();
   const readRef = useRef(false);
   const spentRef = useRef(false);
   const mountedRef = useRef(true);
@@ -65,6 +68,10 @@ export function GithubLandingPage({ next }: { next?: string } = {}) {
         if (!isActive()) return;
         if (!result.accepted) {
           router.push(routes.login());
+          return;
+        }
+        if (result.kind === 'two_factor_required') {
+          setTwoFactor({ ticket: result.ticket });
           return;
         }
         const destination = await destinationAfterSignIn(queryClient, result.next);
@@ -118,6 +125,26 @@ export function GithubLandingPage({ next }: { next?: string } = {}) {
       <GithubCard title={t('github.landing.failed')} subtitle={fragmentErrorText(t, fragment.code)}>
         <Link2Off className="mx-auto size-10 text-warning-hover dark:text-warning" aria-hidden />
         {backToLogin}
+      </GithubCard>
+    );
+  }
+
+  if (twoFactor) {
+    return (
+      <GithubCard title={t('login.twoFactor.title')} subtitle={t('login.twoFactor.githubSubtitle')}>
+        <TwoFactorSignInForm
+          ticket={twoFactor.ticket}
+          onSignedIn={async (signedIn) => {
+            const destination = await destinationAfterSignIn(queryClient, signedIn.next);
+            if (isActive()) router.push(destination);
+          }}
+          // The GitHub ticket is spent and the challenge lives five minutes: the way out is a
+          // new sign-in.
+          onBack={() => {
+            router.push(routes.login(next));
+          }}
+          backLabel={t('login.twoFactor.backToOptions')}
+        />
       </GithubCard>
     );
   }

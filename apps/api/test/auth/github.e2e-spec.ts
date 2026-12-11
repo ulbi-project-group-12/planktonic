@@ -19,6 +19,8 @@ import { EmailVerificationRepository } from '../../src/modules/auth/email-verifi
 import { GithubClient, type GithubEmailRow } from '../../src/modules/auth/github/github.client.js';
 import { GithubOAuthConnection } from '../../src/modules/auth/github/github.connection.js';
 import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repository.js';
+import { GoogleAccountRepository } from '../../src/modules/auth/google/google.repository.js';
+import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { GithubOAuthStore } from '../../src/modules/auth/github/github.store.js';
 import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-attempts.connection.js';
@@ -78,6 +80,7 @@ const repository = {
   listLinks: vi.fn(),
   deleteLink: vi.fn(),
   findTombstone: vi.fn(),
+  findSignInState: vi.fn(),
 };
 
 const findActiveSession = vi.fn();
@@ -112,6 +115,10 @@ beforeAll(async () => {
     })
     .overrideProvider(GithubOAuthRepository)
     .useValue(repository)
+    .overrideProvider(GoogleAccountRepository)
+    .useValue({})
+    .overrideProvider(AppleAccountRepository)
+    .useValue({})
     .overrideProvider(TwoFactorRepository)
     .useValue({})
     .overrideProvider(MailService)
@@ -159,6 +166,8 @@ beforeEach(() => {
     linkId: '019a8f00-0000-7000-8000-000000000004',
   });
   repository.findTombstone.mockResolvedValue(false);
+  // No TOTP: the GitHub proof is the whole sign-in (the 2FA cases are in the int spec).
+  repository.findSignInState.mockResolvedValue({ totpEnabled: false });
   repository.autoLinkIfAbsent.mockResolvedValue({
     outcome: 'created',
     row: {

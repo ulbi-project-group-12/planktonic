@@ -1,5 +1,8 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useTranslations } from 'next-intl';
+import { AppleSignIn } from '@/features/apple-sign-in';
+import { GoogleSignIn } from '@/features/google-sign-in';
+import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
 import { routes } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
@@ -30,32 +33,37 @@ export function RegisterPage({ next }: { next?: string } = {}) {
             {t('brand.tagline')}
           </Typography>
         </div>
-        <RegisterForm next={next} />
-        <div aria-hidden className="flex w-full items-center gap-3">
-          <div className="h-px flex-1 bg-line" />
-          <span className="text-body-xs leading-6 text-fg-muted">{t('register.or')}</span>
-          <div className="h-px flex-1 bg-line" />
-        </div>
-        {/* A plain anchor, never the router: the api's start route answers with a redirect
+        {/* An external sign-in that needs the second factor swaps every method for the code form. */}
+        <TwoFactorStepScope next={next}>
+          <RegisterForm next={next} />
+          <div aria-hidden className="flex w-full items-center gap-3">
+            <div className="h-px flex-1 bg-line" />
+            <span className="text-body-xs leading-6 text-fg-muted">{t('register.or')}</span>
+            <div className="h-px flex-1 bg-line" />
+          </div>
+          <GoogleSignIn next={next} mode="signup" />
+          <AppleSignIn next={next} mode="signup" />
+          {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
-        <a
-          href={routes.githubSignIn(next)}
-          className={buttonClassName({
-            variant: 'secondary',
-            size: 'l',
-            fullWidth: true,
-            className: 'text-[15px] leading-6',
-          })}
-        >
-          {t('register.github')}
-        </a>
-        {/* The password form gates its submit on the same consent; the OAuth path cannot
+          <a
+            href={routes.githubSignIn(next)}
+            className={buttonClassName({
+              variant: 'secondary',
+              size: 'l',
+              fullWidth: true,
+              className: 'text-[15px] leading-6',
+            })}
+          >
+            {t('register.github')}
+          </a>
+          {/* The password form gates its submit on the same consent; the OAuth path cannot
             carry the checkbox through the redirect chain, so its affirmative action is the
             click itself, named by this copy. A GitHub sign-in can create an account from
             /login too, so the login page shows the same line under its GitHub button. */}
-        <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
-          {t('github.terms')}
-        </Typography>
+          <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
+            {t('github.terms')}
+          </Typography>
+        </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('register.hasAccount')}{' '}
           <Link href={routes.login(next)} className="font-bold">
