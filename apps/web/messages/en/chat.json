@@ -45,6 +45,7 @@
     },
     "failure": {
       "unknown": "something went wrong",
+      "interrupted": "the page was closed before the server answered",
       "offline": "you are offline",
       "network": "no connection to the server",
       "timeout": "the server didn't answer in time",

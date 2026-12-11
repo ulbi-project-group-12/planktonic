@@ -176,6 +176,11 @@ import type {
   AuthVerifyEmailLink429,
   AuthVerifyEmailLink503,
   AuthVerifyEmailLinkBody,
+  BoardColumnList200Item,
+  BoardColumnList400,
+  BoardColumnList401,
+  BoardColumnList403,
+  BoardColumnList404,
   ChannelAcceptInvite200,
   ChannelAcceptInvite400,
   ChannelAcceptInvite401,
@@ -344,6 +349,11 @@ import type {
   TaskList401,
   TaskList403,
   TaskList404,
+  TaskListAssignees200Item,
+  TaskListAssignees400,
+  TaskListAssignees401,
+  TaskListAssignees403,
+  TaskListAssignees404,
   TaskListEvents200,
   TaskListEvents400,
   TaskListEvents401,
@@ -7693,6 +7703,305 @@ export function useTaskGetByKey<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getTaskGetByKeyQueryOptions(slug, key, taskKey, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getBoardColumnListUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/columns`;
+};
+
+/**
+ * @summary List the board columns a task of the project can be in
+ */
+export const boardColumnList = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<BoardColumnList200Item[]> => {
+  return apiFetch<BoardColumnList200Item[]>(getBoardColumnListUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getBoardColumnListQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/columns`] as const;
+};
+
+export const getBoardColumnListQueryOptions = <
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getBoardColumnListQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof boardColumnList>>> = ({ signal }) =>
+    boardColumnList(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type BoardColumnListQueryResult = NonNullable<Awaited<ReturnType<typeof boardColumnList>>>;
+export type BoardColumnListQueryError = ErrorType<
+  BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+>;
+
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardColumnList>>,
+          TError,
+          Awaited<ReturnType<typeof boardColumnList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardColumnList>>,
+          TError,
+          Awaited<ReturnType<typeof boardColumnList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the board columns a task of the project can be in */
+export function useBoardColumnList<
+  TData = Awaited<ReturnType<typeof boardColumnList>>,
+  TError = ErrorType<
+    BoardColumnList400 | BoardColumnList401 | BoardColumnList403 | BoardColumnList404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardColumnList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getBoardColumnListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskListAssigneesUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/assignees`;
+};
+
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export const taskListAssignees = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskListAssignees200Item[]> => {
+  return apiFetch<TaskListAssignees200Item[]>(getTaskListAssigneesUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskListAssigneesQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/assignees`] as const;
+};
+
+export const getTaskListAssigneesQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskListAssigneesQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskListAssignees>>> = ({ signal }) =>
+    taskListAssignees(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskListAssigneesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof taskListAssignees>>
+>;
+export type TaskListAssigneesQueryError = ErrorType<
+  TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+>;
+
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListAssignees>>,
+          TError,
+          Awaited<ReturnType<typeof taskListAssignees>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListAssignees>>,
+          TError,
+          Awaited<ReturnType<typeof taskListAssignees>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Active project members, ordered by name.
+ * @summary List the people a task of the project may be assigned to
+ */
+export function useTaskListAssignees<
+  TData = Awaited<ReturnType<typeof taskListAssignees>>,
+  TError = ErrorType<
+    TaskListAssignees400 | TaskListAssignees401 | TaskListAssignees403 | TaskListAssignees404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListAssignees>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskListAssigneesQueryOptions(slug, key, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
