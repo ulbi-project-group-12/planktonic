@@ -186,7 +186,7 @@ export class TwoFactorService {
     );
     const revokedSessionIds = await this.repository.enable(
       user.id,
-      row.totpSecretEncrypted,
+      row.totpGeneration,
       step,
       hashes,
       currentSessionId,
@@ -221,7 +221,7 @@ export class TwoFactorService {
     await this.requirePassword(row, password);
     await this.requireSecondFactor(row, code);
     // Bound to the verified setting: if it was replaced meanwhile, the new one stays enabled.
-    const result = await this.repository.disable(user.id, row.totpSecretEncrypted);
+    const result = await this.repository.disable(user.id, row.totpGeneration);
     if (result === 'platform_admin') throw apiError(409, 'platform.two_factor_locked');
     if (result === 'changed') throw apiError(409, 'auth.two_factor_not_enabled');
     this.notify('disabled', user.id, currentSessionId, acceptLanguage);
@@ -254,7 +254,7 @@ export class TwoFactorService {
     const recoveryCodes = generateBackupCodes();
     const replaced = await this.repository.replaceBackupCodes(
       user.id,
-      row.totpSecretEncrypted,
+      row.totpGeneration,
       recoveryCodes.map((recoveryCode) => backupCodeHash(user.id, recoveryCode, keyRing)),
     );
     if (!replaced) throw apiError(409, 'auth.two_factor_not_enabled');
@@ -397,7 +397,7 @@ export class TwoFactorService {
           challenge.passwordHash,
           userAgent,
           locale,
-          row.totpSecretEncrypted,
+          row.totpGeneration,
           client,
         );
       } else {
@@ -406,7 +406,7 @@ export class TwoFactorService {
           challenge.userId,
           userAgent,
           locale,
-          row.totpSecretEncrypted,
+          row.totpGeneration,
           client,
         );
       }
