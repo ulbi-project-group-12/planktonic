@@ -526,6 +526,13 @@ sed -i "s/^GRAFANA_ADMIN_PASSWORD=\$/GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 
 # and GRAFANA_HOST=grafana.<domain>
 ```
 
+Alerts (UL-429) are sent with the Telegram bot's token and the chat id in the same `.env`,
+`ALERT_TELEGRAM_BOT_TOKEN` and `ALERT_TELEGRAM_CHAT_ID`; `ALERT_TELEGRAM_THREAD_ID`, the forum
+topic "alerts" of the group, is optional. Until the real values are in, keep the placeholders of
+`.env.prod.example` (`0:none` and `0`): Grafana starts and evaluates the rules, and the sends
+fail in its log. An empty or missing token stops Grafana (`could not find Bot Token`). Creating the bot
+and finding the ids: [prod-compose.md](prod-compose.md#alerts).
+
 Add the two overlay files to `COMPOSE_FILE` in `.env` (after GlitchTip's), so every plain
 `docker compose` command of this stack passes them:
 

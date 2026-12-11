@@ -24,9 +24,11 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { PinsModule } from './modules/pins/pins.module.js';
 import { PushDevicesModule } from './modules/push-devices/push-devices.module.js';
 import { PushModule } from './modules/push/push.module.js';
+import { SavedMessagesModule } from './modules/saved/saved-messages.module.js';
 import { QueueDebugModule } from './modules/queue-debug/queue-debug.module.js';
 import { ReadStateModule } from './modules/read-state/read-state.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
+import { StandupsModule } from './modules/standups/standups.module.js';
 import { DecisionsModule } from './modules/decisions/decisions.module.js';
 import { SearchModule } from './modules/search/search.module.js';
 import { ScheduledMessagesModule } from './modules/scheduled-messages/scheduled-messages.module.js';
@@ -70,10 +72,12 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     PinsModule,
     PushDevicesModule,
     PushModule,
+    SavedMessagesModule,
     QueueDebugModule,
     ReadStateModule,
     RealtimeModule,
     ScheduledMessagesModule,
+    StandupsModule,
     SearchModule,
     TasksModule,
     DecisionsModule,

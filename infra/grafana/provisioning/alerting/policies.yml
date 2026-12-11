@@ -1,0 +1,20 @@
+# Notification policy (UL-429): every alert of this Grafana goes to the contact point `team`
+# (contact-points.yml). Runbook: docs/prod-compose.md, "Alerts".
+#
+# Provisioning replaces the whole policy tree, so there is one root route and no child routes:
+# a new rule (UL-430 and later) needs no change here. A policy provisioned from a file cannot be
+# edited in the UI.
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: team
+    # One message per rule: two rules firing together arrive as two messages.
+    group_by: ['grafana_folder', 'alertname']
+    # Wait this long after the first alert of a group, so alerts that start together arrive in
+    # one message.
+    group_wait: 30s
+    # A group that changes (another alert joins, one resolves) is sent again at most this often.
+    group_interval: 5m
+    # An alert that keeps firing is repeated this often, so a forgotten one is not lost in the chat.
+    repeat_interval: 4h

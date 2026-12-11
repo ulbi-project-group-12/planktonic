@@ -27,45 +27,27 @@ package app.mobile.api.models
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
 
 /**
+ * @param archivedAt
  * @param id
  * @param name
- * @param projectKey
- * @param type
  */
 @Serializable
 
-data class SearchMessages200ResponseItemsInnerChannel (
+data class StandupChannel (
+
+    @Contextual @SerialName(value = "archivedAt")
+    val archivedAt: java.time.OffsetDateTime?,
 
     @Contextual @SerialName(value = "id")
     val id: java.util.UUID,
 
     @SerialName(value = "name")
-    val name: kotlin.String?,
-
-    @SerialName(value = "projectKey")
-    val projectKey: kotlin.String?,
-
-    @SerialName(value = "type")
-    val type: SearchMessages200ResponseItemsInnerChannel.Type
+    val name: kotlin.String
 
 ) {
 
-    /**
-     * Values: PUBLIC,PRIVATE,DM,GROUP
-     */
-    @Serializable
-    enum class Type(val value: kotlin.String) {
-        @SerialName(value = "PUBLIC") PUBLIC("PUBLIC"),
-        @SerialName(value = "PRIVATE") PRIVATE("PRIVATE"),
-        @SerialName(value = "DM") DM("DM"),
-        @SerialName(value = "GROUP") GROUP("GROUP");
-    }
 
 }
 

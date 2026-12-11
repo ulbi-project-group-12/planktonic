@@ -20,6 +20,7 @@ model Project {
   channels     Channel[]
   boardColumns BoardColumn[]
   tasks        Task[]
+  standupConfig StandupConfig?
   decisions    Decision[]
 
   @@unique([workspaceId, key])

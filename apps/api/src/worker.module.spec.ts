@@ -13,6 +13,7 @@ import { GithubWebhookProcessor } from './modules/github/github-webhook.processo
 import { PushMessageProcessor } from './modules/push/push-message.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
+import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
 import { WorkerModule } from './worker.module.js';
 
@@ -48,6 +49,7 @@ describe('processor registration', () => {
       TaskAssignedProcessor,
       OutboxRelayProcessor,
       FilePreviewProcessor,
+      StandupRemindProcessor,
       ScheduledMessagesProcessor,
       GithubWebhookProcessor,
       PushMessageProcessor,

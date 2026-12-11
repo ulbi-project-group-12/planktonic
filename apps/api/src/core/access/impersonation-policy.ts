@@ -45,6 +45,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
+  'GET /api/workspaces/{slug}/projects/{key}/standup',
   'GET /api/workspaces/{slug}/projects/{key}/assignees',
   'GET /api/workspaces/{slug}/projects/{key}/tasks',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/mentions',
@@ -81,6 +82,10 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}',
   // AI (§7.6): even a PUBLIC question spends the user's quota and writes as them.
   'GET /api/ai/*',
+  // Saved messages (UL-250): the user's private bookmarks, and the lists reach DM and group items
+  // through membership alone, not through the closed-channel filter of the readable routes.
+  'GET /api/channels/{channelId}/saved-messages',
+  'GET /api/workspaces/{slug}/saved-messages',
   // Development-only diagnostics.
   'GET /api/debug/*',
 ];
