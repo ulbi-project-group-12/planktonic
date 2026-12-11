@@ -184,6 +184,7 @@ export class EmailLinkService {
     // The recipient's saved language; the request's for an account that has none yet (UL-451).
     const rendered = signInLinkLetter(letterLocale(user.locale, context.acceptLanguage), {
       url: `${origin}/login/link#${token}`,
+      logoUrl: `${origin}/brand/logo-light-640.png`,
       code,
       ttlMinutes,
       productName: await settingsProductName(this.settings),
