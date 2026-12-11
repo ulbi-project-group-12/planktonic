@@ -693,21 +693,23 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 
 ## Scripts
 
-| Script             | What it does                                                    |
-| ------------------ | --------------------------------------------------------------- |
-| `dev`              | `prisma generate`, then `nest start --watch`                    |
-| `dev:worker`       | the worker in watch mode, built into `dist-worker/`             |
-| `build`            | `tsc -p tsconfig.build.json` into `dist/`                       |
-| `start`            | `node dist/main.js`                                             |
-| `start:worker`     | `node dist/worker.js`                                           |
-| `generate`         | `prisma generate`                                               |
-| `db:migrate`       | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`   | `prisma migrate dev` (new migration, interactive)               |
-| `db:seed`          | `prisma generate`, then `prisma db seed` (development fixtures) |
-| `typecheck`        | `tsc --noEmit`                                                  |
-| `lint`             | ESLint with the `nest()` preset, `--max-warnings=0`             |
-| `test`             | `vitest run`                                                    |
-| `test:integration` | `vitest run` on `vitest.integration.config.ts` (needs services) |
+| Script                 | What it does                                                    |
+| ---------------------- | --------------------------------------------------------------- |
+| `dev`                  | `prisma generate`, then `nest start --watch`                    |
+| `dev:worker`           | the worker in watch mode, built into `dist-worker/`             |
+| `build`                | `tsc -p tsconfig.build.json` into `dist/`                       |
+| `start`                | `node dist/main.js`                                             |
+| `start:worker`         | `node dist/worker.js`                                           |
+| `generate`             | `prisma generate`                                               |
+| `db:migrate`           | `prisma migrate deploy` (committed migrations)                  |
+| `db:migrate:dev`       | `prisma migrate dev` (new migration, interactive)               |
+| `db:seed`              | `prisma generate`, then `prisma db seed` (development fixtures) |
+| `db:seed:long-history` | the `long-history` channel, 5000 messages (UL-188)              |
+| `db:seed:load`         | the same channel with 10 000 messages and 50 users (UL-425)     |
+| `typecheck`            | `tsc --noEmit`                                                  |
+| `lint`                 | ESLint with the `nest()` preset, `--max-warnings=0`             |
+| `test`                 | `vitest run`                                                    |
+| `test:integration`     | `vitest run` on `vitest.integration.config.ts` (needs services) |
 
 The root scripts `pnpm db:migrate`, `pnpm db:migrate:dev` and `pnpm db:seed` forward to the api
 scripts.
