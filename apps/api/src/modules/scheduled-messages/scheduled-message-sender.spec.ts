@@ -44,6 +44,10 @@ const stored: MessageRow = {
   forwardedChannelId: null,
   forwardedBody: null,
   forwardedCreatedAt: null,
+  parentId: null,
+  threadSeq: null,
+  replyCount: 0,
+  lastReplyAt: null,
 };
 
 function setup(create: MessagesService['create'], earlier: MessageRow | null = null) {
@@ -91,8 +95,11 @@ describe('ScheduledMessageSender', () => {
     expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
   });
 
-  it('does not take a message with the same key in another channel for this one', async () => {
-    const elsewhere = { ...stored, channelId: '00000000-0000-7000-8000-0000000000ff' };
+  it.each([
+    ['in another channel', { channelId: '00000000-0000-7000-8000-0000000000ff' }],
+    ['as a thread reply', { parentId: '00000000-0000-7000-8000-0000000000ee', threadSeq: 1 }],
+  ])('does not take a message with the same key %s for this one', async (_where, change) => {
+    const elsewhere = { ...stored, ...change };
     const { sender, messages, repository } = setup(
       () => Promise.reject(apiError(409, 'message.client_msg_id_reused')),
       elsewhere,

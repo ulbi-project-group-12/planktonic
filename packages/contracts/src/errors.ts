@@ -170,6 +170,7 @@ export const ERROR_MESSAGES = {
     'The send time must be in the future and at most a year ahead',
   'scheduled_message.sending': 'The scheduled message is being sent right now',
   'scheduled_message.expired': 'The server could not send the message in time',
+  'thread.nested_reply': 'A thread reply cannot have replies of its own',
 
   'invite.not_found': 'Invite not found',
   'invite.expired': 'Invite has expired',

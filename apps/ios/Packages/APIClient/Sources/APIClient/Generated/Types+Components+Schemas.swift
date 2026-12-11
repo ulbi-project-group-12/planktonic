@@ -272,6 +272,7 @@ extension Components {
             case scheduledMessage_sendAtInvalid = "scheduled_message.send_at_invalid"
             case scheduledMessage_sending = "scheduled_message.sending"
             case scheduledMessage_expired = "scheduled_message.expired"
+            case thread_nestedReply = "thread.nested_reply"
             case invite_notFound = "invite.not_found"
             case invite_expired = "invite.expired"
             case invite_consumed = "invite.consumed"

@@ -91,6 +91,20 @@ describe('scheduling from the composer', () => {
     renderWithApi(<MessageComposer channelId={CHANNEL} channelName="general" isArchived={false} />);
     expect(screen.getByRole('button', { name: 'Schedule message' })).toBeDisabled();
   });
+
+  it('offers no scheduling in a thread reply: a scheduled message is a channel message', () => {
+    renderWithApi(
+      <MessageComposer
+        channelId={CHANNEL}
+        channelName="general"
+        isArchived={false}
+        draftKey={`thread:${CHANNEL}`}
+        onSubmitMessage={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Schedule message' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+  });
 });
 
 describe('ScheduledMessagesPanel', () => {

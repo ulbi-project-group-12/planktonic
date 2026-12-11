@@ -49,11 +49,11 @@ export class ScheduledMessageSender {
     row: ScheduledMessageRow,
     options: { now?: Date; enforceLateness: boolean },
   ): Promise<SendOutcome> {
-    // Sent by an earlier run that died before marking it: done, whatever access says now. Only in
-    // this channel: the same key on a message elsewhere is not this one, and the send below then
-    // refuses it as a reused key.
+    // Sent by an earlier run that died before marking it: done, whatever access says now. Only a
+    // root message of this channel: the same key on a message elsewhere or on a thread reply
+    // (UL-242) is not this one, and the send below then refuses it as a reused key.
     const earlier = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
-    if (earlier !== null && earlier.channelId === row.channelId) {
+    if (earlier !== null && earlier.channelId === row.channelId && earlier.parentId === null) {
       await this.repository.markSent(row.id, earlier.id);
       this.notify(row);
       return { outcome: 'sent', message: toResponse(earlier) };

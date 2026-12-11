@@ -143,6 +143,7 @@ export const ErrorCode = {
   scheduled_messagesend_at_invalid: 'scheduled_message.send_at_invalid',
   scheduled_messagesending: 'scheduled_message.sending',
   scheduled_messageexpired: 'scheduled_message.expired',
+  threadnested_reply: 'thread.nested_reply',
   invitenot_found: 'invite.not_found',
   inviteexpired: 'invite.expired',
   inviteconsumed: 'invite.consumed',
