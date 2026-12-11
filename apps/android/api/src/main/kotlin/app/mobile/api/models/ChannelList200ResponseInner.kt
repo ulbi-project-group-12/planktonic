@@ -37,6 +37,7 @@ import kotlinx.serialization.encoding.Encoder
  * @param description
  * @param id
  * @param lastReadSeq
+ * @param mentionCount
  * @param name
  * @param type
  * @param unreadCount
@@ -56,6 +57,9 @@ data class ChannelList200ResponseInner (
 
     @SerialName(value = "lastReadSeq")
     val lastReadSeq: kotlin.String,
+
+    @SerialName(value = "mentionCount")
+    val mentionCount: kotlin.Int,
 
     @SerialName(value = "name")
     val name: kotlin.String,
