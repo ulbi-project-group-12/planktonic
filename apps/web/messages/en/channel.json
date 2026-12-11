@@ -181,6 +181,18 @@
       "of": "{name}’s screen",
       "switchLabel": "Choose a screen",
       "show": "Show {name}"
+    },
+    "summary": {
+      "open": "Write up agreements",
+      "title": "Call summary",
+      "label": "What did you agree on?",
+      "placeholder": "Decisions, owners, next steps…",
+      "hint": "Posted to this channel as a regular message marked “Call summary”. Tasks can be created from it as from any message.",
+      "submit": "Post to channel",
+      "marker": "Call summary",
+      "required": "Write what you agreed on.",
+      "tooLong": "Too long: at most {max} characters.",
+      "archived": "The channel is archived: the summary can no longer be posted here."
     }
   }
 }

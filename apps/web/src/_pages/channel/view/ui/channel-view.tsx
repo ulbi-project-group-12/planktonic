@@ -10,6 +10,7 @@ import { ScreenShareStage, VoiceParticipants, VoiceRoomControls } from '@/featur
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
+import { CallSummary } from './call-summary';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
@@ -113,6 +114,15 @@ export function ChannelView({ workspaceSlug, channelId }: ChannelViewProps) {
                 workspaceSlug={workspaceSlug}
                 channelId={channelId}
                 disabled={isArchived}
+              />
+              {/* Keyed: an open form never follows the user to another channel. */}
+              <CallSummary
+                key={channelId}
+                channelId={channelId}
+                disabled={isArchived}
+                onSend={() => {
+                  setSendCount((count) => count + 1);
+                }}
               />
               <ChannelMembers
                 key={channelId}
