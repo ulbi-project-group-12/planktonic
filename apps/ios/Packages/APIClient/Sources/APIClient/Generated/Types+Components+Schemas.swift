@@ -210,6 +210,7 @@ extension Components {
             case auth_twoFactorSetupNotStarted = "auth.two_factor_setup_not_started"
             case auth_tooManyTwoFactorAttempts = "auth.too_many_two_factor_attempts"
             case user_timeZoneInvalid = "user.time_zone_invalid"
+            case telegram_unavailable = "telegram.unavailable"
             case platform_twoFactorRequired = "platform.two_factor_required"
             case platform_adminHasNoWorkspaceRoles = "platform.admin_has_no_workspace_roles"
             case platform_adminModeRequired = "platform.admin_mode_required"
@@ -419,6 +420,99 @@ extension Components {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "minVersion",
                     "storeUrl"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TelegramLinkStartResponse`.
+        public struct TelegramLinkStartResponse: Codable, Hashable, Sendable {
+            /// When the address stops working, UTC.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TelegramLinkStartResponse/expiresAt`.
+            public var expiresAt: Foundation.Date
+            /// - Remark: Generated from `#/components/schemas/TelegramLinkStartResponse/url`.
+            public var url: Swift.String
+            /// Creates a new `TelegramLinkStartResponse`.
+            ///
+            /// - Parameters:
+            ///   - expiresAt: When the address stops working, UTC.
+            ///   - url:
+            public init(
+                expiresAt: Foundation.Date,
+                url: Swift.String
+            ) {
+                self.expiresAt = expiresAt
+                self.url = url
+            }
+            public enum CodingKeys: String, CodingKey {
+                case expiresAt
+                case url
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.expiresAt = try container.decode(
+                    Foundation.Date.self,
+                    forKey: .expiresAt
+                )
+                self.url = try container.decode(
+                    Swift.String.self,
+                    forKey: .url
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "expiresAt",
+                    "url"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TelegramLinkStatus`.
+        public struct TelegramLinkStatus: Codable, Hashable, Sendable {
+            /// False when this server has no Telegram bot; linking then answers 503.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TelegramLinkStatus/available`.
+            public var available: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/TelegramLinkStatus/linked`.
+            public var linked: Swift.Bool
+            /// When the current chat was linked, UTC; null when not linked.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TelegramLinkStatus/linkedAt`.
+            public var linkedAt: Foundation.Date?
+            /// Creates a new `TelegramLinkStatus`.
+            ///
+            /// - Parameters:
+            ///   - available: False when this server has no Telegram bot; linking then answers 503.
+            ///   - linked:
+            ///   - linkedAt: When the current chat was linked, UTC; null when not linked.
+            public init(
+                available: Swift.Bool,
+                linked: Swift.Bool,
+                linkedAt: Foundation.Date? = nil
+            ) {
+                self.available = available
+                self.linked = linked
+                self.linkedAt = linkedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case available
+                case linked
+                case linkedAt
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.available = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .available
+                )
+                self.linked = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .linked
+                )
+                self.linkedAt = try container.decodeIfPresent(
+                    Foundation.Date.self,
+                    forKey: .linkedAt
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "available",
+                    "linked",
+                    "linkedAt"
                 ])
             }
         }

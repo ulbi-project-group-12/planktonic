@@ -20,6 +20,7 @@ src/main/kotlin/app/mobile/api/apis/RegisterApi.kt
 src/main/kotlin/app/mobile/api/apis/SessionsApi.kt
 src/main/kotlin/app/mobile/api/apis/TaskEventsApi.kt
 src/main/kotlin/app/mobile/api/apis/TasksApi.kt
+src/main/kotlin/app/mobile/api/apis/TelegramSettingsApi.kt
 src/main/kotlin/app/mobile/api/apis/TwoFactorApi.kt
 src/main/kotlin/app/mobile/api/apis/UsersApi.kt
 src/main/kotlin/app/mobile/api/apis/WorkspaceApi.kt
@@ -165,6 +166,8 @@ src/main/kotlin/app/mobile/api/models/TaskListEvents200ResponseEventsInner.kt
 src/main/kotlin/app/mobile/api/models/TaskListEvents200ResponseEventsInnerActor.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/TelegramLinkStartResponse.kt
+src/main/kotlin/app/mobile/api/models/TelegramLinkStatus.kt
 src/main/kotlin/app/mobile/api/models/UsersUpdateMeRequest.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreate409Response.kt
 src/main/kotlin/app/mobile/api/models/WorkspaceCreate409ResponseIssuesInner.kt
