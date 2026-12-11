@@ -1,3 +1,4 @@
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { HERE_MENTION, userMentionToken } from '@/shared/lib';
 
 /**
@@ -18,6 +19,24 @@ export interface MentionPick {
 export interface MentionCandidate {
   userId: string;
   name: string;
+  /** What `@` inserts, unique among the candidates; the name unless two people share it. */
+  label?: string;
+}
+
+/**
+ * Gives every candidate a label no one else has, so a pick always points at one person: two
+ * people named `Ann` become `Ann (1)` and `Ann (2)`, in the order the list shows them.
+ */
+export function withMentionLabels(candidates: readonly MentionCandidate[]): MentionCandidate[] {
+  const counts = new Map<string, number>();
+  for (const { name } of candidates) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return candidates.map((candidate) => {
+    if ((counts.get(candidate.name) ?? 0) < 2) return { ...candidate, label: candidate.name };
+    const index = (seen.get(candidate.name) ?? 0) + 1;
+    seen.set(candidate.name, index);
+    return { ...candidate, label: `${candidate.name} (${String(index)})` };
+  });
 }
 
 /** The `@…` being typed: where its `@` is and the text after it up to the caret. */
@@ -36,55 +55,30 @@ const TRIGGER_PATTERN = new RegExp(
 );
 
 /**
- * Where Markdown would see code: fenced blocks and inline code spans, as `[start, end)` ranges.
- * A mention in code is text, not a mention (the feed shows code as written), so the composer
- * neither suggests nor encodes one there. A close approximation of CommonMark, enough for this.
+ * Where Markdown sees code: code blocks (fenced or indented, in lists too) and inline code spans,
+ * as `[start, end)` ranges. A mention in code is text, not a mention (the feed shows code as
+ * written), so the composer neither suggests nor encodes one there. Parsed with the same CommonMark
+ * parser the feed renders with, so the two agree on escaped backticks, list nesting and the like.
  */
+interface ParsedNode {
+  type: string;
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  children?: ParsedNode[];
+}
+
 export function codeRanges(text: string): [number, number][] {
   const ranges: [number, number][] = [];
-  const fence = /^ {0,3}(`{3,}|~{3,})/;
-  let offset = 0;
-  let open: { marker: string; start: number } | null = null;
-  const prose: [number, number][] = [];
-  let proseStart = 0;
-
-  for (const line of text.split('\n')) {
-    const end = offset + line.length;
-    const marker = fence.exec(line)?.[1];
-    if (open) {
-      if (
-        marker?.startsWith(open.marker.charAt(0)) === true &&
-        marker.length >= open.marker.length
-      ) {
-        ranges.push([open.start, end]);
-        open = null;
-        proseStart = end + 1;
-      }
-    } else if (marker) {
-      prose.push([proseStart, offset]);
-      open = { marker, start: offset };
-    }
-    offset = end + 1;
-  }
-  if (open) ranges.push([open.start, text.length]);
-  else prose.push([proseStart, text.length]);
-
-  for (const [from, to] of prose) {
-    const segment = text.slice(from, to);
-    const runs = [...segment.matchAll(/`+/g)];
-    for (let index = 0; index < runs.length; index += 1) {
-      const opening = runs[index];
-      if (!opening) continue;
-      const closing = runs.findIndex(
-        (run, later) => later > index && run[0].length === opening[0].length,
-      );
-      const close = runs[closing];
-      if (closing === -1 || !close) continue;
-      ranges.push([from + opening.index, from + close.index + close[0].length]);
-      index = closing;
+  const pending: ParsedNode[] = [fromMarkdown(text)];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node.type === 'code' || node.type === 'inlineCode') {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start !== undefined && end !== undefined) ranges.push([start, end]);
+    } else if (node.children) {
+      pending.push(...node.children);
     }
   }
-  return ranges;
+  return ranges.sort((left, right) => left[0] - right[0]);
 }
 
 function inRanges(position: number, ranges: readonly [number, number][]): boolean {
