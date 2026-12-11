@@ -147,6 +147,7 @@ src/main/kotlin/app/mobile/api/models/DecisionList200ResponseInnerSourceMessage.
 src/main/kotlin/app/mobile/api/models/DndGet200Response.kt
 src/main/kotlin/app/mobile/api/models/DndSetRequest.kt
 src/main/kotlin/app/mobile/api/models/ErrorCode.kt
+src/main/kotlin/app/mobile/api/models/FileDownloadDisposition.kt
 src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201Response.kt
 src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201ResponseFile.kt
 src/main/kotlin/app/mobile/api/models/FilesCreateUploadUrl201ResponseUploadHeaders.kt

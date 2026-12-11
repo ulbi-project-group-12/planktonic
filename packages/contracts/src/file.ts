@@ -135,7 +135,9 @@ export type FileDownloadResponse = z.infer<typeof FileDownloadResponse>;
  * `<a download>` would not do it, since browsers ignore `download` on another origin (S3).
  */
 export const FileDownloadQuery = z.object({
-  as: z.enum(['attachment']).optional(),
+  // A named schema, not an inline enum: the Kotlin generator escapes the keyword `as` into the
+  // name of an inline enum class it cannot compile (the mobile clients get a model enum instead).
+  as: z.enum(['attachment']).meta({ id: 'FileDownloadDisposition' }).optional(),
 });
 
 export type FileDownloadQuery = z.infer<typeof FileDownloadQuery>;

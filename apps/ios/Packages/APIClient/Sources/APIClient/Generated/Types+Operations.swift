@@ -37551,8 +37551,22 @@ public enum Operations {
             /// - Remark: Generated from `#/paths/api/files/{fileId}/download/GET/query`.
             public struct Query: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/files/{fileId}/download/GET/query/as`.
-                @frozen public enum AsPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                    case attachment = "attachment"
+                public struct AsPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/paths/api/files/{fileId}/download/GET/query/as/value1`.
+                    public var value1: Components.Schemas.FileDownloadDisposition
+                    /// Creates a new `AsPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - value1:
+                    public init(value1: Components.Schemas.FileDownloadDisposition) {
+                        self.value1 = value1
+                    }
+                    public init(from decoder: any Swift.Decoder) throws {
+                        self.value1 = try decoder.decodeFromSingleValueContainer()
+                    }
+                    public func encode(to encoder: any Swift.Encoder) throws {
+                        try encoder.encodeToSingleValueContainer(self.value1)
+                    }
                 }
                 /// - Remark: Generated from `#/paths/api/files/{fileId}/download/GET/query/as`.
                 public var _as: Operations.FilesDownload.Input.Query.AsPayload?

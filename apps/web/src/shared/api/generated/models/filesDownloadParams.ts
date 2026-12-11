@@ -4,8 +4,8 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { FilesDownloadAs } from './filesDownloadAs';
+import type { FileDownloadDisposition } from './fileDownloadDisposition';
 
 export type FilesDownloadParams = {
-  as?: FilesDownloadAs;
+  as?: FileDownloadDisposition;
 };

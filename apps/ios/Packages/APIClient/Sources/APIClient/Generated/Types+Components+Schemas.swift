@@ -365,6 +365,10 @@ extension Components {
                 try encoder.encodeAdditionalProperties(additionalProperties)
             }
         }
+        /// - Remark: Generated from `#/components/schemas/FileDownloadDisposition`.
+        @frozen public enum FileDownloadDisposition: String, Codable, Hashable, Sendable, CaseIterable {
+            case attachment = "attachment"
+        }
         /// - Remark: Generated from `#/components/schemas/MobileConfigResponse`.
         public struct MobileConfigResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/MobileConfigResponse/android`.

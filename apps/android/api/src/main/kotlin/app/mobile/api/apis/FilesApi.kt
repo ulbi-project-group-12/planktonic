@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 
 import app.mobile.api.models.AdminAudit400Response
 import app.mobile.api.models.AdminAudit403Response
+import app.mobile.api.models.FileDownloadDisposition
 import app.mobile.api.models.FilesCreateUploadUrl201Response
 import app.mobile.api.models.FilesCreateUploadUrl201ResponseFile
 import app.mobile.api.models.FilesCreateUploadUrlRequest
@@ -54,15 +55,6 @@ interface FilesApi {
     @POST("api/files/upload-url")
     suspend fun filesCreateUploadUrl(@Body filesCreateUploadUrlRequest: FilesCreateUploadUrlRequest): FilesCreateUploadUrl201Response
 
-
-    /**
-    * enum for parameter &#x60;as&#x60;
-    */
-    @Serializable
-    enum class &#x60;As&#x60;FilesDownload(val value: kotlin.String) {
-        @SerialName(value = "attachment") ATTACHMENT("attachment")
-    }
-
     /**
      * GET api/files/{fileId}/download
      * 
@@ -78,7 +70,7 @@ interface FilesApi {
      * @return [FilesDownload200Response]
      */
     @GET("api/files/{fileId}/download")
-    suspend fun filesDownload(@Path("fileId") fileId: java.util.UUID, @Query("as") `as`: &#x60;As&#x60;FilesDownload? = null): FilesDownload200Response
+    suspend fun filesDownload(@Path("fileId") fileId: java.util.UUID, @Query("as") `as`: FileDownloadDisposition? = null): FilesDownload200Response
 
     /**
      * POST api/files/sign
