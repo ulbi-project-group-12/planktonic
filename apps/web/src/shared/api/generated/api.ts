@@ -2917,7 +2917,7 @@ export const getAuthGithubCompleteUrl = () => {
 };
 
 /**
- * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+ * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Spend the sign-in ticket
  */
 export const authGithubComplete = async (
@@ -3001,7 +3001,7 @@ export type AuthGithubCompleteMutationError = ErrorType<
 export type AuthGithubCompleteMutationVariables = { data: AuthGithubCompleteBody };
 
 /**
- * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie.
+ * The one-time ticket of the redirect fragment becomes an ordinary session: an access token in the body, the refresh token in the cookie. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Spend the sign-in ticket
  */
 export const useAuthGithubComplete = <
@@ -3151,7 +3151,7 @@ export const getAuthCompleteGithubNativeUrl = () => {
 };
 
 /**
- * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Finish sign-in with GitHub in a native app
  */
 export const authCompleteGithubNative = async (
@@ -3245,7 +3245,7 @@ export type AuthCompleteGithubNativeMutationError = ErrorType<
 export type AuthCompleteGithubNativeMutationVariables = { data: AuthCompleteGithubNativeBody };
 
 /**
- * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow.
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and starts a native session: both tokens in the body, no cookie. Needs `X-Client: ios|android`; the web keeps the redirect flow. An account with two-factor authentication answers the 401 challenge of the password sign-in instead.
  * @summary Finish sign-in with GitHub in a native app
  */
 export const useAuthCompleteGithubNative = <

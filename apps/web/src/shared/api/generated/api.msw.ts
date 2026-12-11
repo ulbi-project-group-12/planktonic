@@ -1817,26 +1817,33 @@ export const getAuthGithubCompleteResponseMock400 = (): AuthGithubComplete400 =>
     },
   ]);
 
-export const getAuthGithubCompleteResponseMock401 = (
-  overrideResponse: Partial<Extract<AuthGithubComplete401, object>> = {},
-): AuthGithubComplete401 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
+export const getAuthGithubCompleteResponseMock401 = (): AuthGithubComplete401 =>
+  faker.helpers.arrayElement([
     {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+      message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+      error: faker.helpers.arrayElement(['Unauthorized'] as const),
+      twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
     },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getAuthGithubCompleteResponseMock429 = (
   overrideResponse: Partial<Extract<AuthGithubComplete429, object>> = {},
@@ -1999,26 +2006,33 @@ export const getAuthCompleteGithubNativeResponseMock400 = (): AuthCompleteGithub
     },
   ]);
 
-export const getAuthCompleteGithubNativeResponseMock401 = (
-  overrideResponse: Partial<Extract<AuthCompleteGithubNative401, object>> = {},
-): AuthCompleteGithubNative401 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
+export const getAuthCompleteGithubNativeResponseMock401 = (): AuthCompleteGithubNative401 =>
+  faker.helpers.arrayElement([
     {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
+      statusCode: faker.helpers.arrayElement([401] as const),
+      code: faker.helpers.arrayElement(['auth.two_factor_required'] as const),
+      message: faker.helpers.arrayElement(['Two-factor authentication required'] as const),
+      error: faker.helpers.arrayElement(['Unauthorized'] as const),
+      twoFactorTicket: faker.string.alpha({ length: { min: 32, max: 32 } }),
     },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getAuthCompleteGithubNativeResponseMock403 = (
   overrideResponse: Partial<Extract<AuthCompleteGithubNative403, object>> = {},
