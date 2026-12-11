@@ -136,6 +136,108 @@ describe('MessagesRepository.update', () => {
     });
   }
 
+  describe('mentions (UL-235)', () => {
+    const ANN = '00000000-0000-7000-8000-0000000000a1';
+    const BOB = '00000000-0000-7000-8000-0000000000b2';
+    const CAT = '00000000-0000-7000-8000-0000000000c3';
+
+    function mentionTransaction(had: { userId: string; kind: 'USER' | 'HERE' }[]) {
+      const mention = {
+        findMany: vi.fn().mockResolvedValue(had),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      };
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          $queryRaw: mockQueryRaw(publicChannelFacts),
+          message: {
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+            findUnique: vi.fn().mockResolvedValue(updatedRow),
+          },
+          mention,
+        }),
+      );
+      return { mention, repository: setup(vi.fn(), $transaction) };
+    }
+
+    it('drops rows no longer mentioned, adds the new, updates a changed kind, returns the new', async () => {
+      // Before: ANN named, BOB by <!here>. After: BOB named, CAT by <!here>.
+      const { mention, repository } = mentionTransaction([
+        { userId: ANN, kind: 'USER' },
+        { userId: BOB, kind: 'HERE' },
+      ]);
+      const resolve = vi.fn().mockResolvedValue([
+        { userId: BOB, kind: 'USER' },
+        { userId: CAT, kind: 'HERE' },
+      ]);
+
+      const result = await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        resolve,
+      );
+
+      expect(result).toEqual({ ...updatedRow, newMentions: [{ userId: CAT, kind: 'HERE' }] });
+      expect(mention.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: row.id, userId: { in: [ANN] } },
+      });
+      expect(mention.updateMany).toHaveBeenCalledTimes(1);
+      expect(mention.updateMany).toHaveBeenCalledWith({
+        where: { messageId: row.id, userId: { in: [BOB] } },
+        data: { kind: 'USER' },
+      });
+      expect(mention.createMany).toHaveBeenCalledWith({
+        data: [{ userId: CAT, messageId: row.id, channelId: CHANNEL, seq: row.seq, kind: 'HERE' }],
+      });
+    });
+
+    it('writes nothing and reports nobody new when the mentions are unchanged', async () => {
+      const { mention, repository } = mentionTransaction([{ userId: ANN, kind: 'USER' }]);
+      const resolve = vi.fn().mockResolvedValue([{ userId: ANN, kind: 'USER' }]);
+
+      const result = await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        resolve,
+      );
+
+      expect(result).toEqual({ ...updatedRow, newMentions: [] });
+      expect(mention.deleteMany).not.toHaveBeenCalled();
+      expect(mention.updateMany).not.toHaveBeenCalled();
+      expect(mention.createMany).not.toHaveBeenCalled();
+    });
+
+    it('removes every row when the edit mentions nobody', async () => {
+      const { mention, repository } = mentionTransaction([{ userId: ANN, kind: 'HERE' }]);
+
+      await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        vi.fn().mockResolvedValue([]),
+      );
+
+      expect(mention.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: row.id, userId: { in: [ANN] } },
+      });
+    });
+  });
+
   it('returns the updated row when the conditional update matches', async () => {
     const repository = setup(vi.fn(), mockTransaction({ count: 1 }, updatedRow));
 
@@ -308,6 +410,7 @@ describe('MessagesRepository.delete', () => {
         $queryRaw: mockQueryRaw(publicChannelFacts),
         message: { updateMany, findUnique },
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(tx);
     });
@@ -325,6 +428,7 @@ describe('MessagesRepository.delete', () => {
           $queryRaw: ReturnType<typeof vi.fn>;
           message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
           pin: { deleteMany: ReturnType<typeof vi.fn> };
+          mention: { deleteMany: ReturnType<typeof vi.fn> };
         }
       | undefined;
     const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
@@ -334,6 +438,7 @@ describe('MessagesRepository.delete', () => {
         $queryRaw: vi.fn().mockImplementation(mockQueryRaw(publicChannelFacts)),
         message: { updateMany, findUnique },
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(capturedTx);
     });
@@ -361,6 +466,8 @@ describe('MessagesRepository.delete', () => {
     });
     // The pins of the deleted message go in the same transaction (UL-248).
     expect(capturedTx?.pin.deleteMany).toHaveBeenCalledWith({ where: { messageId: row.id } });
+    // And its mentions (UL-235), so no mention counter keeps counting it.
+    expect(capturedTx?.mention.deleteMany).toHaveBeenCalledWith({ where: { messageId: row.id } });
   });
 
   it('returns the existing tombstone idempotently when already deleted by the author', async () => {
@@ -433,6 +540,7 @@ describe('MessagesRepository.delete', () => {
           $queryRaw: mockQueryRaw(publicChannelFacts),
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(currentRow) },
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       return { updateMany, repository: setup(vi.fn(), $transaction) };
@@ -476,6 +584,7 @@ describe('MessagesRepository.delete', () => {
           $queryRaw: mockQueryRaw([...publicChannelFacts, [{ role: 'ADMIN' }]]),
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(deletedRow) },
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       const repository = setup(vi.fn(), $transaction);

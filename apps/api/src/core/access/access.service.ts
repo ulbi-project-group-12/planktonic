@@ -566,6 +566,19 @@ export class AccessService {
   }
 
   /**
+   * The ids of everyone who may read the channel right now, by the same rule as
+   * `filterChannelReaders`: who `<!here>` mentions (UL-235). Pass the transaction's client to
+   * decide inside it.
+   */
+  async listChannelReaders(
+    channelId: string,
+    client?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    const rows = await this.repository.listChannelReaders(channelId, client);
+    return rows.map(({ id }) => id);
+  }
+
+  /**
    * Ids of the live sessions of the active users who may read the tasks of the project right now
    * (`project.task.read`): the recipients of task events (UL-285), read per event after the commit
    * like `listReaderSessionIds` (ADR-0006), so a former project member gets nothing. With
