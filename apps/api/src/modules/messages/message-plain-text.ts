@@ -1,3 +1,5 @@
+import { MENTION_PATTERN } from '@app/contracts';
+
 /**
  * The plain-text projection of a message body (`messages.body_text`, STACK §4.9): what search
  * indexes, and what search results and task source previews show.
@@ -12,7 +14,8 @@
  *   code;
  * - HTML tags are dropped, as the renderer drops raw HTML;
  * - quote, list, heading and table markup goes; each line stays a line;
- * - `@mentions` are plain text in the body, so they stay as typed.
+ * - mention tokens lose their id: `<@userId>` gives `@` (the name is not known here, and an id is
+ *   not a word anyone searches), `<!here>` gives `@here`; inside code they stay as written.
  *
  * Why not the renderer's own parser (`mdast-util-from-markdown` + GFM): it is superlinear on
  * crafted input, and this runs on every send and edit in the API process. Measured on a
@@ -137,6 +140,8 @@ function lineText(line: string): string {
 function inlineText(line: string): string {
   return line
     .replace(ESCAPE, '$1')
+    .replace(MENTION_PATTERN, '@')
+    .replace(HERE_MENTION, '@here')
     .replace(IMAGE, '$1')
     .replace(INLINE_LINK, '$1')
     .replace(REFERENCE_LINK, '$1')
@@ -148,6 +153,8 @@ function inlineText(line: string): string {
     .replace(EMPHASIS_UNDERSCORE, '');
 }
 
+/** `<!here>`: everyone who reads the channel (UL-235). */
+const HERE_MENTION = /<!here>/g;
 /** `![alt](src "title")` gives its alt text. */
 const IMAGE = /!\[([^\]\n]{0,500})\]\([^)\n]{0,2000}\)/g;
 /** `[label](href "title")` gives its label. */

@@ -105,6 +105,29 @@ describe('messagePlainText', () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  describe('mention tokens (UL-234, UL-235)', () => {
+    const id = '0193a6f2-7c1e-7d4b-9a2f-3e5c8b1d0f42';
+
+    it.each([
+      ['a user mention loses its id', `ping <@${id}> please`, 'ping @ please'],
+      ['in any letter case', `ping <@${id.toUpperCase()}>`, 'ping @'],
+      ['@here keeps its word', '<!here> standup in 5', '@here standup in 5'],
+      [
+        'several in one line, next to markup',
+        `**<@${id}>** and <@${id}>, <!here>`,
+        '@ and @, @here',
+      ],
+      ['inside code they stay as written', `\`<@${id}>\` and \`<!here>\``, `<@${id}> and <!here>`],
+      ['a malformed token is plain text', '<@not-a-uuid> <!there>', '<@not-a-uuid> <!there>'],
+    ])('%s', (_, body, text) => {
+      expect(messagePlainText(body)).toBe(text);
+    });
+
+    it('leaves no part of the id to index', () => {
+      expect(messagePlainText(`<@${id}>`)).not.toMatch(/0193a6f2|3e5c8b1d0f42/);
+    });
+  });
+
   it('is empty for a body of markup only', () => {
     expect(messagePlainText('<div></div>')).toBe('');
     expect(messagePlainText('***')).toBe('');
