@@ -14,7 +14,6 @@ import {
   applyChannelMention,
   applyChannelMessage,
   applyChannelRead,
-  isChannelOpen,
   isUnreadListKey,
   refetchLoadingUnreadLists,
 } from './unread-cache';
@@ -22,10 +21,11 @@ import {
 /**
  * The live sidebar counters (UL-230), one subscription per app:
  * - `read:updated` (another tab or device of this user read a channel) moves the pointer forward;
- * - `message:new` in a channel this tab does not show raises its counter; the user's own message
- *   counts as read, as it does on the server;
- * - `mention:new` in a channel this tab does not show raises its mention counter (UL-236). In an
- *   open channel the message is read on arrival, so the mention is too.
+ * - `message:new` from someone else raises the channel's counter, the open channel's too: a message
+ *   is read only once it has been on screen in an active tab (UL-231), and then the mark's reply
+ *   brings the counter down. The user's own message counts as read, as it does on the server;
+ * - `mention:new` raises the channel's mention counter (UL-236), the open channel's too, for the
+ *   same reason; the mark's reply brings it down with the unread count.
  * Events are at most once: a reconnect refetches the lists (the channel access catch-up), and the
  * refetched counts win. A malformed payload is ignored.
  */
@@ -50,16 +50,14 @@ export function subscribeToUnread(
     if (me.toLowerCase() === authorId.toLowerCase()) {
       // No server count: a newer message from someone else may have arrived first.
       applyChannelRead(queryClient, { channelId, lastReadSeq: seq });
-    } else if (!isChannelOpen(channelId)) {
-      applyChannelMessage(queryClient, { channelId, seq });
     } else {
-      return;
+      applyChannelMessage(queryClient, { channelId, seq });
     }
     refetchLoadingUnreadLists(queryClient);
   };
   const onMentionNew = (payload: unknown) => {
     const parsed = MentionNewEvent.safeParse(payload);
-    if (!parsed.success || isChannelOpen(parsed.data.channelId)) return;
+    if (!parsed.success) return;
     applyChannelMention(queryClient, parsed.data);
     // The event comes after the commit, so a list loaded in between already counts this mention:
     // mentions are rare, so the lists are simply reloaded and the server count wins.

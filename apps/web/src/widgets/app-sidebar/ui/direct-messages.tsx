@@ -67,7 +67,11 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
                 <NavItem
                   href={href}
                   active={pathname === href}
-                  badge={<UnreadBadge count={unreadCount} mentionCount={mentionCount} />}
+                  badge={
+                    pathname === href ? null : (
+                      <UnreadBadge count={unreadCount} mentionCount={mentionCount} />
+                    )
+                  }
                 >
                   <span className="truncate" title={title}>
                     {title}

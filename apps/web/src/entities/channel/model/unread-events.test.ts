@@ -13,7 +13,7 @@ import {
   getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
 } from '@/shared/api';
-import { applyChannelRead, registerOpenChannel } from './unread-cache';
+import { applyChannelRead } from './unread-cache';
 import { subscribeToUnread } from './unread-events';
 
 const ME = '019a8f00-0000-7000-8000-000000000001';
@@ -118,16 +118,6 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(dms()?.[0]).toMatchObject({ lastReadSeq: '1', unreadCount: 4 });
   });
 
-  it('leaves the open channel alone: its feed marks it read', () => {
-    const { socket, list } = setup();
-    const close = registerOpenChannel(RANDOM);
-    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '4'));
-    expect(list()?.[1]).toMatchObject({ unreadCount: 0 });
-    close();
-    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '5'));
-    expect(list()?.[1]).toMatchObject({ unreadCount: 2 });
-  });
-
   it("treats the user's own message as read", () => {
     const { socket, list } = setup();
     socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16', ME));
@@ -190,15 +180,10 @@ describe('unread mentions (UL-236)', () => {
     expect(list()?.[1]).toMatchObject({ unreadCount: 3, mentionCount: 2 });
   });
 
-  it('ignores a mention at or below the pointer, and one in the open channel', () => {
+  it('ignores a mention at or below the pointer', () => {
     const { socket, list } = setup();
     socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '9'));
     expect(list()?.[0]).toMatchObject({ mentionCount: 0 });
-
-    const close = registerOpenChannel(RANDOM);
-    socket.emit(MENTION_NEW_EVENT, mention(RANDOM, '4'));
-    expect(list()?.[1]).toMatchObject({ mentionCount: 0 });
-    close();
   });
 
   it('a read in another tab takes the server count of the mentions left', () => {

@@ -13,13 +13,14 @@ import { ArrowDown, ListTodo, Pencil, Trash2 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
-import { useMarkChannelRead } from '@/entities/channel';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { useMarkRead } from '@/features/mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
-import { Button, Spinner, Typography } from '@/shared/ui';
+import { Button, Separator, Spinner, Typography } from '@/shared/ui';
 import { getNewMessagesStore } from '../model/new-messages';
+import { dividerRowKey, useNewMessagesDivider } from '../model/new-divider';
 import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
@@ -168,19 +169,11 @@ export function ChannelMessages({
   const inUnreadWindow = unreadTarget.aroundSeq !== null;
   const windowMessages = unreadWindow.data?.messages;
   const { leave: leaveUnreadWindow } = unreadTarget;
-  // The newest message the reader has had on screen in the window: the read mark goes this far,
-  // not as far as the window has loaded ahead.
-  const [windowSeen, setWindowSeen] = useState<{ channelId: string; seq: string } | null>(null);
-  const onWindowSeen = useCallback(
-    (seq: string) => {
-      setWindowSeen((previous) =>
-        previous?.channelId === channelId && BigInt(previous.seq) >= BigInt(seq)
-          ? previous
-          : { channelId, seq },
-      );
-    },
-    [channelId],
-  );
+  // The window's own scroller: its rows are read by the same rule as the live feed's (UL-231).
+  const [windowScroller, setWindowScroller] = useState<HTMLElement | null>(null);
+  const setWindowScrollerElement = useCallback((element: HTMLElement | Window | null) => {
+    setWindowScroller(element instanceof HTMLElement ? element : null);
+  }, []);
   // Where the live feed opens after the window reached its end: at the window's last message,
   // so messages that arrived meanwhile wait below instead of being skipped over.
   const [liveAnchor, setLiveAnchor] = useState<{ channelId: string; seq: string } | null>(null);
@@ -221,9 +214,19 @@ export function ChannelMessages({
   const listRef = useRef<VirtuosoHandle>(null);
   const scrollerRef = useRef<HTMLElement | null>(null);
   const readingPositionRef = useRef<ReadingPosition | undefined>(undefined);
+  // The scroller as state too: the read marks watch its rows once Virtuoso has mounted it (UL-231).
+  const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
   const setScroller = useCallback((element: HTMLElement | Window | null) => {
     scrollerRef.current = element instanceof HTMLElement ? element : null;
+    setScrollerElement(scrollerRef.current);
   }, []);
+  // Messages count as read once on screen in a visible, focused tab (UL-231), in the live feed or
+  // in the unread window, whichever is shown. Nothing is read before the window decision is made
+  // (UL-233): a mark sent first would move the pointer the decision is made from.
+  useMarkRead(
+    channelId,
+    unreadTarget.pending ? null : inUnreadWindow ? windowScroller : scrollerElement,
+  );
   const deferredOlderChannelRef = useRef<string | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
@@ -242,27 +245,14 @@ export function ChannelMessages({
   const firstLoadFailed = !messages.data && (firstLoadStalled || stalledIn === channelId);
   const viewingHistory = messages.data?.isViewingHistory ?? false;
   const confirmed = messages.data?.messages ?? EMPTY_MESSAGES;
-  // Opening the channel reads it up to the newest message (UL-229). A window pinned in older
-  // history has no newest message to offer, and the server keeps the highest mark anyway.
-  // Nothing is marked before the unread state is known (the window decision would lose it), and in
-  // the unread window only as far as the reader has seen.
-  useMarkChannelRead(
-    channelId,
-    unreadTarget.pending
-      ? undefined
-      : inUnreadWindow
-        ? windowSeen?.channelId === channelId
-          ? windowSeen.seq
-          : undefined
-        : viewingHistory
-          ? undefined
-          : confirmed.at(-1)?.seq,
-  );
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
     [confirmed, pendingSends, currentUserId],
   );
+  // «New» stands above the first message that was unread when the channel was opened (UL-232).
+  const firstUnreadSeq = useNewMessagesDivider(channelId);
+  const dividerKey = dividerRowKey(rows, firstUnreadSeq, hasNextPage);
   // Moving the first index back by the number of prepended rows keeps the reading position.
   const firstItemIndex = INITIAL_ITEM_INDEX + (messages.data?.offset ?? 0);
 
@@ -772,7 +762,7 @@ export function ChannelMessages({
         feed={unreadWindow}
         currentUserId={currentUserId}
         renderRow={renderFeedRow}
-        onSeen={onWindowSeen}
+        scrollerRef={setWindowScrollerElement}
         onLeave={leaveWindowAt}
       />,
     );
@@ -878,7 +868,16 @@ export function ChannelMessages({
             deferredOlderChannelRef.current = undefined;
           }
         }}
-        itemContent={(_, row) => <div className="py-0.5">{renderFeedRow(row)}</div>}
+        itemContent={(_, row) => (
+          <div className="py-0.5">
+            {row.key === dividerKey ? (
+              <Separator tone="brand" section decorative={false} className="my-2 px-3">
+                {t('newDivider')}
+              </Separator>
+            ) : null}
+            {renderFeedRow(row)}
+          </div>
+        )}
       />
       {editingId !== undefined && !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.

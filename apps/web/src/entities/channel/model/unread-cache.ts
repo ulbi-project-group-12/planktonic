@@ -14,17 +14,18 @@ export function isUnreadListKey(queryKey: readonly unknown[]): boolean {
 }
 
 /**
- * The caller's cached unread state of one channel, from whichever sidebar list of the workspace has
- * it (UL-233). `undefined` while no list with the channel is loaded: the feed then opens at the
- * newest messages, as it would without unread ones.
+ * The caller's cached unread state of one channel, from whichever sidebar list has it (UL-232,
+ * UL-233), only the lists of `workspaceSlug` when given. `undefined` while no list with the channel
+ * is loaded: the feed then opens at the newest messages, as it would without unread ones.
  */
 export function findChannelUnread(
   queryClient: QueryClient,
-  workspaceSlug: string,
   channelId: string,
+  workspaceSlug?: string,
 ): ChannelUnread | undefined {
   const id = channelId.toLowerCase();
-  const prefix = `/api/workspaces/${workspaceSlug}/`;
+  const prefix =
+    workspaceSlug === undefined ? '/api/workspaces/' : `/api/workspaces/${workspaceSlug}/`;
   const lists = queryClient.getQueriesData<ListEntry[]>({
     predicate: (query) =>
       isUnreadListKey(query.queryKey) && String(query.queryKey[0]).startsWith(prefix),
@@ -97,7 +98,8 @@ export function applyChannelRead(
 }
 
 /**
- * `mention:new` (UL-236): a message with `seq` names the user in a channel this tab does not show.
+ * `mention:new` (UL-236): a message with `seq` names the user; in the open channel too, since it is
+ * read only once on screen (UL-231).
  * A mention at or below the read pointer is already read and adds nothing. The message itself
  * arrives as `message:new` too and raises the unread count; the mention count stays within it.
  * Not idempotent on its own (a list load may already have counted the mention): the caller
@@ -139,24 +141,4 @@ export function refetchLoadingUnreadLists(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({
     predicate: (query) => isUnreadListKey(query.queryKey) && query.state.fetchStatus === 'fetching',
   });
-}
-
-/**
- * Channels open on this tab, by how many feeds show them. Their new messages are read on arrival
- * (the feed marks them), so they never bump the counter.
- */
-const openChannels = new Map<string, number>();
-
-export function registerOpenChannel(channelId: string): () => void {
-  const id = channelId.toLowerCase();
-  openChannels.set(id, (openChannels.get(id) ?? 0) + 1);
-  return () => {
-    const left = (openChannels.get(id) ?? 1) - 1;
-    if (left > 0) openChannels.set(id, left);
-    else openChannels.delete(id);
-  };
-}
-
-export function isChannelOpen(channelId: string): boolean {
-  return openChannels.has(channelId.toLowerCase());
 }

@@ -165,7 +165,7 @@ export function useUnreadWindowTarget(
     current = { channelId, aroundSeq: null, pending: true };
   }
   if (current.pending) {
-    const unread = findChannelUnread(queryClient, workspaceSlug, channelId);
+    const unread = findChannelUnread(queryClient, channelId, workspaceSlug);
     if (unread !== undefined || listsSettled) {
       current = { channelId, aroundSeq: firstUnreadTarget(unread, livePageSize), pending: false };
     }
