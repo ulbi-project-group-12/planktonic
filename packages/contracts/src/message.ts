@@ -177,6 +177,7 @@ export const MessageResponse = z.object({
    * Reaction chips under the message (UL-246), in display order, each with its count and whether
    * the reader put it. Only the history `GET` fills the array, and only when there is at least one
    * reaction; a tombstone shows none. The reaction routes answer with the new summary themselves.
+   * Thread replies (UL-242) carry no reactions: the reaction routes answer `404` for a reply.
    */
   reactions: z.array(MessageReactionSchema).optional(),
 });

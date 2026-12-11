@@ -7,6 +7,8 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
 export interface ReactionTargetRow {
   id: string;
   channelId: string;
+  /** Set on a thread reply (UL-242), which takes no reactions yet. */
+  parentId: string | null;
   deletedAt: Date | null;
 }
 
@@ -25,7 +27,7 @@ export class ReactionsRepository {
   findMessage(messageId: string): Promise<ReactionTargetRow | null> {
     return this.prisma.message.findUnique({
       where: { id: messageId },
-      select: { id: true, channelId: true, deletedAt: true },
+      select: { id: true, channelId: true, parentId: true, deletedAt: true },
     });
   }
 

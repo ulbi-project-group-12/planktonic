@@ -37,7 +37,7 @@ beforeEach(async () => {
   can.mockReset().mockResolvedValue(true);
   repository.findMessage
     .mockReset()
-    .mockResolvedValue({ id: MESSAGE, channelId: CHANNEL, deletedAt: null });
+    .mockResolvedValue({ id: MESSAGE, channelId: CHANNEL, parentId: null, deletedAt: null });
   repository.add.mockReset().mockResolvedValue('added');
   repository.remove.mockReset().mockResolvedValue(true);
   publishToChannel.mockReset().mockResolvedValue(undefined);
@@ -97,16 +97,34 @@ describe('ReactionsService', () => {
     ['missing', null],
     [
       'in another channel',
-      { id: MESSAGE, channelId: '00000000-0000-7000-8000-000000000009', deletedAt: null },
+      {
+        id: MESSAGE,
+        channelId: '00000000-0000-7000-8000-000000000009',
+        parentId: null,
+        deletedAt: null,
+      },
     ],
-    ['deleted', { id: MESSAGE, channelId: CHANNEL, deletedAt: new Date() }],
+    ['deleted', { id: MESSAGE, channelId: CHANNEL, parentId: null, deletedAt: new Date() }],
+    [
+      'a thread reply',
+      {
+        id: MESSAGE,
+        channelId: CHANNEL,
+        parentId: '00000000-0000-7000-8000-00000000000a',
+        deletedAt: null,
+      },
+    ],
   ])('is 404 message.not_found for a message that is %s', async (_, found) => {
     repository.findMessage.mockResolvedValue(found);
 
     const failure = service.add(CHANNEL, MESSAGE, USER, '👍');
     await expect(failure).rejects.toBeInstanceOf(NotFoundException);
     await expect(failure).rejects.toMatchObject({ response: { code: 'message.not_found' } });
+    await expect(service.remove(CHANNEL, MESSAGE, USER, '👍')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     expect(repository.add).not.toHaveBeenCalled();
+    expect(repository.remove).not.toHaveBeenCalled();
   });
 
   it('is 404 when the message disappears between the check and the insert', async () => {

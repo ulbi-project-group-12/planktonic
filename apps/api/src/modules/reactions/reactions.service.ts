@@ -12,7 +12,8 @@ import { ReactionsRepository } from './reactions.repository.js';
  * Who may react: whoever may send to the channel (`channel.message.send`) — a reader of an
  * archived channel or of a DM whose peer left sees the chips but cannot change them. A channel the
  * caller cannot read is `404 channel.not_found` (ADR-0002 §0); a message that is not in that
- * channel, or is deleted, is `404 message.not_found`.
+ * channel, is deleted, or is a thread reply (no reactions on replies yet) is
+ * `404 message.not_found`.
  *
  * A real change is announced after its commit to the channel's readers (UL-247, ADR-0006):
  * `reaction:changed` with the actor, the emoji and the message's full counts. A no-op (a repeated
@@ -97,7 +98,12 @@ export class ReactionsService {
     const channel = await this.access.assertCanRead(user, channelId);
     const message = await this.repository.findMessage(messageId);
     // The path keeps its letter case (ChannelMessageParams) and Postgres returns lowercase.
-    if (message?.channelId !== channel.id || message.deletedAt !== null) {
+    // A thread reply (UL-242) takes no reactions yet: no read of a reply shows chips.
+    if (
+      message?.channelId !== channel.id ||
+      message.deletedAt !== null ||
+      message.parentId !== null
+    ) {
       throw apiError(404, 'message.not_found');
     }
     if (!(await this.access.can(user, 'channel.message.send', { channel }))) {

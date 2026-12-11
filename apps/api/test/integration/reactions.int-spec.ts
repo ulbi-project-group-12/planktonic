@@ -171,6 +171,29 @@ describe('reactions (UL-246)', () => {
     expect(await answer.json()).toMatchObject({ code: 'message.not_found' });
   });
 
+  it('refuses reactions on a thread reply with 404 and stores nothing (UL-242)', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const root = await addMessage(channelId);
+    const reply = await stand.prisma.message.create({
+      data: {
+        channelId,
+        authorId: DEFAULT_AUTHOR_ID,
+        clientMsgId: randomUUID(),
+        body: 'a reply',
+        bodyText: 'a reply',
+        parentId: root.id,
+        threadSeq: 1,
+      },
+    });
+
+    for (const method of ['PUT', 'DELETE'] as const) {
+      const answer = await react(method, channelId, reply.id, '👍');
+      expect(answer.status).toBe(404);
+      expect(await answer.json()).toMatchObject({ code: 'message.not_found' });
+    }
+    expect(await stand.prisma.reaction.count({ where: { messageId: reply.id } })).toBe(0);
+  });
+
   it('is 403 in an archived channel and 404 for someone outside the channel', async () => {
     const channelId = await createChannel(stand.prisma);
     const message = await addMessage(channelId);
