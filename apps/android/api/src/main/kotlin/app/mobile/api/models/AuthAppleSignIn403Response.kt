@@ -41,10 +41,10 @@ import kotlinx.serialization.encoding.Encoder
  */
 @Serializable
 
-data class AuthGoogleSignIn403Response (
+data class AuthAppleSignIn403Response (
 
     @SerialName(value = "code")
-    val code: AuthGoogleSignIn403Response.Code,
+    val code: AuthAppleSignIn403Response.Code,
 
     @SerialName(value = "error")
     val error: kotlin.String,

@@ -9,6 +9,34 @@
 public import Foundation
 /// A type that performs HTTP operations defined by the OpenAPI document.
 public protocol APIProtocol: Sendable {
+    /// Sign in with an Apple identity token
+    ///
+    /// Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/post(Auth_appleSignIn)`.
+    func authAppleSignIn(_ input: Operations.AuthAppleSignIn.Input) async throws -> Operations.AuthAppleSignIn.Output
+    /// Finish Sign in with Apple on Android
+    ///
+    /// Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/complete/post(Auth_appleAndroidComplete)`.
+    func authAppleAndroidComplete(_ input: Operations.AuthAppleAndroidComplete.Input) async throws -> Operations.AuthAppleAndroidComplete.Output
+    /// Start Sign in with Apple on Android
+    ///
+    /// Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/start`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/start/post(Auth_appleAndroidStart)`.
+    func authAppleAndroidStart(_ input: Operations.AuthAppleAndroidStart.Input) async throws -> Operations.AuthAppleAndroidStart.Output
+    /// Get a nonce for Sign in with Apple
+    ///
+    /// A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/nonce/post(Auth_appleNonce)`.
+    func authAppleNonce(_ input: Operations.AuthAppleNonce.Input) async throws -> Operations.AuthAppleNonce.Output
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
@@ -393,6 +421,60 @@ public protocol APIProtocol: Sendable {
 
 /// Convenience overloads for operation inputs.
 extension APIProtocol {
+    /// Sign in with an Apple identity token
+    ///
+    /// Verifies the identity token (ES256 signature, issuer, audience, expiry, nonce) and signs the Apple account in: by its link, else by a verified matching address (a private relay address included), else as a new account named by `name`. The authorization code is exchanged for the refresh token Apple needs to revoke the authorization on account deletion. The web gets the refresh token as the cookie, a native app (`X-Client`) in the body. An account with two-factor authentication answers the 401 challenge of the password sign-in.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/post(Auth_appleSignIn)`.
+    public func authAppleSignIn(
+        headers: Operations.AuthAppleSignIn.Input.Headers = .init(),
+        body: Operations.AuthAppleSignIn.Input.Body
+    ) async throws -> Operations.AuthAppleSignIn.Output {
+        try await authAppleSignIn(Operations.AuthAppleSignIn.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Finish Sign in with Apple on Android
+    ///
+    /// Spends the deep link code with the PKCE verifier and signs in like `POST /api/auth/apple`, including the two-factor challenge. Send `X-Client: android` for the refresh token in the body.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/complete`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/complete/post(Auth_appleAndroidComplete)`.
+    public func authAppleAndroidComplete(
+        headers: Operations.AuthAppleAndroidComplete.Input.Headers = .init(),
+        body: Operations.AuthAppleAndroidComplete.Input.Body
+    ) async throws -> Operations.AuthAppleAndroidComplete.Output {
+        try await authAppleAndroidComplete(Operations.AuthAppleAndroidComplete.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start Sign in with Apple on Android
+    ///
+    /// Apple has no Android SDK: open `authorizeUrl` in a Custom Tab. Apple posts its answer to the api, which sends the browser to `APPLE_SIGNIN_ANDROID_REDIRECT_URI` with `code` and `state` (or `error`: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on `POST /api/auth/apple/android/complete` within two minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/android/start`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/android/start/post(Auth_appleAndroidStart)`.
+    public func authAppleAndroidStart(
+        headers: Operations.AuthAppleAndroidStart.Input.Headers = .init(),
+        body: Operations.AuthAppleAndroidStart.Input.Body
+    ) async throws -> Operations.AuthAppleAndroidStart.Output {
+        try await authAppleAndroidStart(Operations.AuthAppleAndroidStart.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Get a nonce for Sign in with Apple
+    ///
+    /// A single-use nonce, valid for ten minutes. The native apps pass Apple its SHA-256 (lowercase hex), the web the value itself; the identity token carries it back. Also names the Services ID and return URL for Sign in with Apple JS.
+    ///
+    /// - Remark: HTTP `POST /api/auth/apple/nonce`.
+    /// - Remark: Generated from `#/paths//api/auth/apple/nonce/post(Auth_appleNonce)`.
+    public func authAppleNonce(headers: Operations.AuthAppleNonce.Input.Headers = .init()) async throws -> Operations.AuthAppleNonce.Output {
+        try await authAppleNonce(Operations.AuthAppleNonce.Input(headers: headers))
+    }
     /// Email a sign-in link and code
     ///
     /// Always 202 for a well-formed address, registered or not, so the answer reveals nothing.

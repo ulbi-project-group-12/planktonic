@@ -7,14 +7,14 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+import app.mobile.api.models.AuthAppleSignIn200Response
+import app.mobile.api.models.AuthAppleSignIn400Response
+import app.mobile.api.models.AuthAppleSignIn401Response
+import app.mobile.api.models.AuthAppleSignIn401ResponseAnyOf2
+import app.mobile.api.models.AuthAppleSignIn403Response
+import app.mobile.api.models.AuthAppleSignIn429Response
 import app.mobile.api.models.AuthGoogleNonce200Response
-import app.mobile.api.models.AuthGoogleSignIn200Response
-import app.mobile.api.models.AuthGoogleSignIn401Response
-import app.mobile.api.models.AuthGoogleSignIn403Response
-import app.mobile.api.models.AuthGoogleSignIn429Response
 import app.mobile.api.models.AuthGoogleSignInRequest
-import app.mobile.api.models.AuthRequestEmailLink400Response
-import app.mobile.api.models.AuthRequestEmailLink503Response
 
 interface GoogleApi {
     /**
@@ -44,9 +44,9 @@ interface GoogleApi {
      *  - 503: Sign-in with Google is unavailable
      *
      * @param authGoogleSignInRequest 
-     * @return [AuthGoogleSignIn200Response]
+     * @return [AuthAppleSignIn200Response]
      */
     @POST("api/auth/google")
-    suspend fun authGoogleSignIn(@Body authGoogleSignInRequest: AuthGoogleSignInRequest): AuthGoogleSignIn200Response
+    suspend fun authGoogleSignIn(@Body authGoogleSignInRequest: AuthGoogleSignInRequest): AuthAppleSignIn200Response
 
 }
