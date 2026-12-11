@@ -1867,6 +1867,7 @@ function createMessageHandlers(
     messagesByChannel.set(channelId, list.map(normalizeMessage));
   }
   readState.lastSeq = (channelId) => messagesByChannel.get(channelId)?.at(-1)?.seq ?? 0;
+  const saved = new Map<string, { channelId: string; savedAt: string }>();
   const saveMessages = () => {
     saveMap(MESSAGES_KEY, messagesByChannel);
   };
@@ -1959,6 +1960,71 @@ function createMessageHandlers(
         return HttpResponse.json(toMessageResponse(message), { status: 201 });
       },
     ),
+
+    // Personal saves (UL-250), in memory: a reload forgets them, like the read pointers.
+    http.get<{ channelId: string }>('*/api/channels/:channelId/saved-messages', ({ params }) => {
+      const channel = channels.get(params.channelId);
+      if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+      const messageIds = [...saved]
+        .filter(([, entry]) => entry.channelId === params.channelId)
+        .map(([messageId]) => messageId);
+      return HttpResponse.json({ messageIds });
+    }),
+
+    http.put<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/messages/:messageId/saved',
+      ({ params }) => {
+        const channel = channels.get(params.channelId);
+        if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+        const message = messagesByChannel
+          .get(params.channelId)
+          ?.find((candidate) => candidate.id === params.messageId);
+        if (message?.deletedAt !== null) return channelNotFound();
+        if (!saved.has(message.id)) {
+          saved.set(message.id, { channelId: params.channelId, savedAt: new Date().toISOString() });
+        }
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+
+    http.delete<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/messages/:messageId/saved',
+      ({ params }) => {
+        const channel = channels.get(params.channelId);
+        if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+        saved.delete(params.messageId);
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+
+    http.get<{ slug: string }>('*/api/workspaces/:slug/saved-messages', ({ params }) => {
+      const items = [...saved]
+        .flatMap(([messageId, entry]) => {
+          const channel = channels.get(entry.channelId);
+          if (channel?.workspaceSlug !== params.slug || !canReadMockChannel(channel)) {
+            return [];
+          }
+          const message = messagesByChannel
+            .get(entry.channelId)
+            ?.find((candidate) => candidate.id === messageId);
+          if (!message) return [];
+          const direct = channel.type === 'DM' || channel.type === 'GROUP';
+          return [
+            {
+              savedAt: entry.savedAt,
+              message: toMessageResponse(message),
+              channel: {
+                id: channel.id,
+                type: channel.type,
+                name: direct ? null : channel.name,
+                projectKey: direct ? null : channel.projectKey,
+              },
+            },
+          ];
+        })
+        .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+      return HttpResponse.json({ items, nextCursor: null });
+    }),
 
     http.post<{ channelId: string }>(
       '*/api/channels/:channelId/read',

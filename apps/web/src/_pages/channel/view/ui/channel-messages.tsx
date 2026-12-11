@@ -314,7 +314,9 @@ export function ChannelMessages({
         id: 'save',
         label: t('saveAction'),
         icon: <Bookmark className="size-3.5 text-fg-muted" />,
-        visible: ({ message }) => message.deletedAt == null && !savedIdsRef.current.has(message.id),
+        // An archived channel is read-only: its menu stays closed, Saved still removes.
+        visible: ({ message }) =>
+          !isArchived && message.deletedAt == null && !savedIdsRef.current.has(message.id),
         onSelect: ({ message }) => {
           toggleSavedRef.current(
             { channelId, messageId: message.id, saved: true },
@@ -326,7 +328,8 @@ export function ChannelMessages({
         id: 'unsave',
         label: t('unsaveAction'),
         icon: <BookmarkX className="size-3.5 text-fg-muted" />,
-        visible: ({ message }) => message.deletedAt == null && savedIdsRef.current.has(message.id),
+        visible: ({ message }) =>
+          !isArchived && message.deletedAt == null && savedIdsRef.current.has(message.id),
         onSelect: ({ message }) => {
           toggleSavedRef.current(
             { channelId, messageId: message.id, saved: false },
