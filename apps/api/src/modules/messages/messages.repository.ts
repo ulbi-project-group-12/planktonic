@@ -8,6 +8,7 @@ import {
 } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { markOwnMessageRead } from '../read-state/read-state.repository.js';
 
 export interface MessageRow {
   id: string;
@@ -205,6 +206,8 @@ export class MessagesRepository {
           // Until Markdown rendering exists, the stored plain text is the message body itself.
           data: { channelId, authorId, clientMsgId, body, bodyText: body, seq },
         });
+        // A person's own message is never unread to them (UL-229).
+        await markOwnMessageRead(tx, authorId, channelId, seq);
         const mentionedUserIds =
           mentions === undefined || mentions.userIds.length === 0
             ? []

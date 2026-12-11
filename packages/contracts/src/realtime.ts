@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MentionKind } from './mention.js';
 import { MessageResponse, MessageSeq, MessageTaskSchema } from './message.js';
+import { ReadSeq } from './read-state.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -108,6 +109,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const READ_UPDATED_EVENT = 'read:updated';
 export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
@@ -214,6 +216,27 @@ export const ChannelUpdatedEvent = z.object({
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
 
 /**
+ * `read:updated`: this user marked a channel read (UL-230): `POST /channels/:id/read` committed.
+ * Sent to `user:{id}` after the commit, so every open tab and device of the user — on any api
+ * instance — clears that channel's counter without a reload. `lastReadSeq` is the stored pointer;
+ * a client ignores an event whose `lastReadSeq` is not above the one it already has (events are
+ * at most once and may arrive after a fresher list load). Not sent for a person's own message:
+ * their sockets get `message:new` with themselves as the author and treat it as read.
+ */
+export const ReadUpdatedEvent = z.object({
+  channelId: z.uuid(),
+  lastReadSeq: ReadSeq,
+  /**
+   * The caller's unread mentions left above the stored pointer (UL-236). Optional so that a
+   * client keeps clearing the unread counter while an older api instance (no count yet) is still
+   * serving during a rolling deploy; the current api always sends it.
+   */
+  mentionCount: z.number().int().min(0).optional(),
+});
+
+export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
+
+/**
  * `mention:new`: someone mentioned this user in a message (UL-234). The server reads the
  * `<@userId>` tokens of the body when the message is sent and writes a `mentions` row for every
  * person named there who may read the channel, except the author, in the same transaction as the
@@ -302,6 +325,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [READ_UPDATED_EVENT]: (event: ReadUpdatedEvent) => void;
   [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;

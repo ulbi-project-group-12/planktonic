@@ -408,6 +408,65 @@ describe('MessagesService', () => {
     expect(result.messages).toHaveLength(1);
   });
 
+  describe('aroundSeq (UL-233)', () => {
+    const rowsOf = (...seqs: bigint[]) =>
+      seqs.map((seq) => ({ ...row, id: `${row.id.slice(0, -1)}${String(seq)}`, seq }));
+
+    it('reads half the limit before the seq and the rest from it, both one row long', async () => {
+      const findBefore = vi.fn().mockResolvedValue(rowsOf(17n, 18n, 19n));
+      const findAfter = vi.fn().mockResolvedValue(rowsOf(20n, 21n, 22n));
+      const service = await setup({ findBefore, findAfter });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '20', limit: 4 });
+
+      expect(assertCanRead).toHaveBeenCalledWith({ id: AUTHOR }, CHANNEL);
+      expect(findBefore).toHaveBeenCalledWith(CHANNEL, 20n, 3);
+      expect(findAfter).toHaveBeenCalledWith(CHANNEL, 19n, 3);
+      expect(result.messages.map((m) => m.seq)).toEqual(['18', '19', '20', '21']);
+      expect(result).toMatchObject({ hasMore: true, hasMoreAfter: true });
+    });
+
+    it('near both ends reports no more on either side', async () => {
+      const service = await setup({
+        findBefore: vi.fn().mockResolvedValue(rowsOf(1n)),
+        findAfter: vi.fn().mockResolvedValue(rowsOf(2n, 3n)),
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '2', limit: 4 });
+
+      expect(result.messages.map((m) => m.seq)).toEqual(['1', '2', '3']);
+      expect(result).toMatchObject({ hasMore: false, hasMoreAfter: false });
+    });
+
+    it('limit 1 still tells whether older messages exist', async () => {
+      const findBefore = vi.fn().mockResolvedValue(rowsOf(4n));
+      const service = await setup({
+        findBefore,
+        findAfter: vi.fn().mockResolvedValue(rowsOf(5n)),
+      });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundSeq: '5', limit: 1 });
+
+      expect(findBefore).toHaveBeenCalledWith(CHANNEL, 5n, 1);
+      expect(result.messages.map((m) => m.seq)).toEqual(['5']);
+      expect(result).toMatchObject({ hasMore: true, hasMoreAfter: false });
+    });
+
+    it('a channel the reader cannot see reads nothing', async () => {
+      const findBefore = vi.fn();
+      const findAfter = vi.fn();
+      const service = await setup({ findBefore, findAfter });
+      // After setup, which resets the access double.
+      assertCanRead.mockRejectedValueOnce(new NotFoundException());
+
+      await expect(
+        service.list(CHANNEL, AUTHOR, { aroundSeq: '5', limit: 10 }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(findBefore).not.toHaveBeenCalled();
+      expect(findAfter).not.toHaveBeenCalled();
+    });
+  });
+
   it('afterSeq reads after it as a BigInt and trims the extra row into hasMore', async () => {
     const rows = [8n, 9n, 10n].map((seq) => ({
       ...row,
