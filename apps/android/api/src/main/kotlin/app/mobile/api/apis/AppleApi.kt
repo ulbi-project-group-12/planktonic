@@ -7,6 +7,9 @@ import okhttp3.RequestBody
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+import app.mobile.api.models.AuthAppleAndroidCompleteRequest
+import app.mobile.api.models.AuthAppleAndroidStart200Response
+import app.mobile.api.models.AuthAppleAndroidStartRequest
 import app.mobile.api.models.AuthAppleNonce200Response
 import app.mobile.api.models.AuthAppleSignIn200Response
 import app.mobile.api.models.AuthAppleSignIn400Response
@@ -17,6 +20,40 @@ import app.mobile.api.models.AuthAppleSignIn429Response
 import app.mobile.api.models.AuthAppleSignInRequest
 
 interface AppleApi {
+    /**
+     * POST api/auth/apple/android/complete
+     * Finish Sign in with Apple on Android
+     * Spends the deep link code with the PKCE verifier and signs in like &#x60;POST /api/auth/apple&#x60;, including the two-factor challenge. Send &#x60;X-Client: android&#x60; for the refresh token in the body.
+     * Responses:
+     *  - 200: Access token issued
+     *  - 400: A body that fails the contract
+     *  - 401: An unknown or spent code, a wrong verifier, an invalid token, or the second factor is due
+     *  - 403: This Apple account cannot sign in here
+     *  - 429: Too many attempts from this client
+     *  - 503: Sign in with Apple on Android is unavailable
+     *
+     * @param authAppleAndroidCompleteRequest 
+     * @return [AuthAppleSignIn200Response]
+     */
+    @POST("api/auth/apple/android/complete")
+    suspend fun authAppleAndroidComplete(@Body authAppleAndroidCompleteRequest: AuthAppleAndroidCompleteRequest): AuthAppleSignIn200Response
+
+    /**
+     * POST api/auth/apple/android/start
+     * Start Sign in with Apple on Android
+     * Apple has no Android SDK: open &#x60;authorizeUrl&#x60; in a Custom Tab. Apple posts its answer to the api, which sends the browser to &#x60;APPLE_SIGNIN_ANDROID_REDIRECT_URI&#x60; with &#x60;code&#x60; and &#x60;state&#x60; (or &#x60;error&#x60;: cancelled, failed, invalid_state, unavailable). Spend the code with the PKCE verifier on &#x60;POST /api/auth/apple/android/complete&#x60; within two minutes.
+     * Responses:
+     *  - 200: Apple authorization address and the flow state
+     *  - 400: A body that fails the contract
+     *  - 429: Too many attempts from this client
+     *  - 503: Sign in with Apple on Android is unavailable
+     *
+     * @param authAppleAndroidStartRequest 
+     * @return [AuthAppleAndroidStart200Response]
+     */
+    @POST("api/auth/apple/android/start")
+    suspend fun authAppleAndroidStart(@Body authAppleAndroidStartRequest: AuthAppleAndroidStartRequest): AuthAppleAndroidStart200Response
+
     /**
      * POST api/auth/apple/nonce
      * Get a nonce for Sign in with Apple

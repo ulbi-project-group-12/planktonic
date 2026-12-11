@@ -1,7 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  APPLE_AUTHORIZATION_CODE_PATTERN,
+  type AppleAndroidCompleteRequest,
+  type AppleAndroidStartRequest,
+  type AppleAndroidStartResponse,
+  type AppleFormPost,
+  AppleFormPostSchema,
   type AppleNonceResponse,
   type AppleSignInRequest,
   errorMessage,
@@ -10,7 +16,7 @@ import {
   type Locale,
   type LoginTwoFactorRequiredResponse,
 } from '@app/contracts';
-import { decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
+import { appPublicUrl, decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { type ExternalLoginRefusal, resolveExternalLogin } from '../external/external-signin.js';
@@ -30,6 +36,42 @@ import {
 
 const NONCE_TTL_MS = 10 * 60 * 1000;
 const MINUTE = 60_000;
+
+/** Android (UL-525): how long a started flow waits for Apple's post, and the app for its code. */
+const ANDROID_FLOW_TTL_MS = 10 * MINUTE;
+const ANDROID_EXCHANGE_TTL_MS = 2 * MINUTE;
+const ANDROID_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+export const APPLE_AUTHORIZE_URL = 'https://appleid.apple.com/auth/authorize';
+/** Android's return URL at Apple, under APP_PUBLIC_URL (the web app proxies `/api`). */
+export const APPLE_ANDROID_CALLBACK_PATH = '/api/auth/apple/android-callback';
+const APPLE_NAME_PART_MAX = 100;
+
+/** The name in Apple's `user` form field (JSON, first authorization only), cut to the contract. */
+export function appleFormName(user: string | undefined): AppleSignInRequest['name'] {
+  if (!user) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(user);
+  } catch {
+    return undefined;
+  }
+  const name = (parsed as { name?: { firstName?: unknown; lastName?: unknown } } | null)?.name;
+  const part = (value: unknown) =>
+    typeof value === 'string'
+      ? value.trim().slice(0, APPLE_NAME_PART_MAX).trim() || undefined
+      : undefined;
+  const givenName = part(name?.firstName);
+  const familyName = part(name?.lastName);
+  if (!givenName && !familyName) return undefined;
+  return { ...(givenName ? { givenName } : {}), ...(familyName ? { familyName } : {}) };
+}
+
+/** PKCE S256 (RFC 7636): the verifier hashes to the challenge of the start request. */
+export function pkceMatches(verifier: string, challenge: string): boolean {
+  const computed = Buffer.from(createHash('sha256').update(verifier).digest('base64url'));
+  const expected = Buffer.from(challenge);
+  return computed.length === expected.length && timingSafeEqual(computed, expected);
+}
 
 /** A nonce spends a Redis record; a sign-in a signature check, a call to Apple and maybe an account. */
 export const APPLE_SIGNIN_LIMITS = {
@@ -146,6 +188,7 @@ export class AppleSignInService {
     locale: Locale,
     ip: string,
     client: SessionClient,
+    options: { redirectUri?: string } = {},
   ): Promise<IssuedSession> {
     this.requireConfigured();
     this.sessionIssuer.secrets();
@@ -163,7 +206,11 @@ export class AppleSignInService {
 
     // The code must come from the same authorization as the token: Apple's answer names its
     // `sub`. Exchanged before any account is touched, so a refused code changes nothing.
-    const exchange = await this.exchangeCode(identity, request.authorizationCode);
+    const exchange = await this.exchangeCode(
+      identity,
+      request.authorizationCode,
+      options.redirectUri,
+    );
 
     const resolution = await resolveExternalLogin(
       this.repository,
@@ -220,6 +267,153 @@ export class AppleSignInService {
   }
 
   /**
+   * `POST /api/auth/apple/android/start` (UL-525): a nonce and a state, the app's PKCE challenge
+   * kept under the state, and Apple's authorization address for the Custom Tab.
+   */
+  async startAndroid(
+    request: AppleAndroidStartRequest,
+    ip: string,
+  ): Promise<AppleAndroidStartResponse> {
+    this.requireConfigured();
+    const servicesId = this.verifier.servicesId();
+    if (!servicesId || !this.androidDeepLink()) throw apiError(503, 'auth.external_unavailable');
+    await this.consumeLimit(ip, 'apple:nonce:ip', APPLE_SIGNIN_LIMITS.noncePerIp);
+    const nonce = randomBytes(32).toString('base64url');
+    const state = randomBytes(32).toString('base64url');
+    await this.connection.run(async (store) => {
+      // The nonce outlives the state and the one-time code, which may be spent near their ends.
+      await store.saveNonce(
+        APPLE_PROVIDER,
+        sha256Hex(nonce),
+        ANDROID_FLOW_TTL_MS + ANDROID_EXCHANGE_TTL_MS,
+      );
+      await store.saveAppleAndroidState(
+        state,
+        { codeChallenge: request.codeChallenge },
+        ANDROID_FLOW_TTL_MS,
+      );
+    });
+    const url = new URL(APPLE_AUTHORIZE_URL);
+    url.search = new URLSearchParams({
+      client_id: servicesId,
+      redirect_uri: this.androidCallbackUrl(),
+      response_type: 'code id_token',
+      // Apple's only mode with the name and email scopes: a POST to the return URL.
+      response_mode: 'form_post',
+      scope: 'name email',
+      state,
+      nonce,
+    }).toString();
+    return { authorizeUrl: url.toString(), state };
+  }
+
+  /**
+   * `POST /api/auth/apple/android-callback`: Apple's form post. Answers with the deep link to send
+   * the browser to, never with an error page: the app learns the outcome from the `error` or the
+   * one-time `code` (with the flow's `state`). The token and code wait in Redis for the app; they
+   * are verified when the app completes, so a forged post only burns a state it cannot know.
+   * Null when the Android flow is not configured.
+   */
+  async relayAndroid(body: unknown): Promise<string | null> {
+    const deepLink = this.androidDeepLink();
+    if (!deepLink) return null;
+    const back = (params: Record<string, string>) =>
+      `${deepLink}?${new URLSearchParams(params).toString()}`;
+    // Parsed here, not by the global pipe: a malformed post still returns the person to the app.
+    const parsed = AppleFormPostSchema.safeParse(body);
+    if (!parsed.success) return back({ error: 'failed' });
+    const form: AppleFormPost = parsed.data;
+    const state = form.state && ANDROID_STATE_PATTERN.test(form.state) ? form.state : null;
+    if (!state) return back({ error: 'invalid_state' });
+    try {
+      const flow = await this.connection.run((store) => store.takeAppleAndroidState(state));
+      if (!flow) return back({ error: 'invalid_state' });
+      if (form.error) {
+        return back({
+          error: form.error === 'user_cancelled_authorize' ? 'cancelled' : 'failed',
+          state,
+        });
+      }
+      const identityToken = form.id_token;
+      const authorizationCode = form.code;
+      if (
+        !identityToken ||
+        !authorizationCode ||
+        !APPLE_AUTHORIZATION_CODE_PATTERN.test(authorizationCode)
+      ) {
+        return back({ error: 'failed', state });
+      }
+      const name = appleFormName(form.user);
+      const code = randomBytes(32).toString('base64url');
+      await this.connection.run((store) =>
+        store.saveAppleAndroidExchange(
+          sha256Hex(code),
+          {
+            codeChallenge: flow.codeChallenge,
+            identityToken,
+            authorizationCode,
+            ...(name ? { name } : {}),
+          },
+          ANDROID_EXCHANGE_TTL_MS,
+        ),
+      );
+      return back({ code, state });
+    } catch (error) {
+      this.logger.warn(`Apple Android relay unavailable: ${describe(error)}`);
+      return back({ error: 'unavailable', state });
+    }
+  }
+
+  /**
+   * `POST /api/auth/apple/android/complete`: the app's verifier spends the one-time code, then
+   * the kept answer signs in exactly like `POST /api/auth/apple`, its authorization code exchanged
+   * with the relay's return URL.
+   */
+  async completeAndroid(
+    request: AppleAndroidCompleteRequest,
+    userAgent: string | undefined,
+    locale: Locale,
+    ip: string,
+    client: SessionClient,
+  ): Promise<IssuedSession> {
+    this.requireConfigured();
+    if (!this.androidDeepLink()) throw apiError(503, 'auth.external_unavailable');
+    const exchange = await this.connection.run((store) =>
+      store.takeAppleAndroidExchange(sha256Hex(request.code)),
+    );
+    if (!exchange || !pkceMatches(request.codeVerifier, exchange.codeChallenge)) {
+      throw apiError(401, 'auth.external_token_invalid');
+    }
+    return this.signIn(
+      {
+        identityToken: exchange.identityToken,
+        authorizationCode: exchange.authorizationCode,
+        ...(exchange.name ? { name: exchange.name } : {}),
+      },
+      userAgent,
+      locale,
+      ip,
+      client,
+      { redirectUri: this.androidCallbackUrl() },
+    );
+  }
+
+  /** The https return URL Apple posts Android's answer to (a return URL of the Services ID). */
+  androidCallbackUrl(): string {
+    const base = appPublicUrl({
+      APP_PUBLIC_URL: this.config.get('APP_PUBLIC_URL', { infer: true }),
+    });
+    return `${base}${APPLE_ANDROID_CALLBACK_PATH}`;
+  }
+
+  private androidDeepLink(): string | null {
+    const value: string | undefined = this.config.get('APPLE_SIGNIN_ANDROID_REDIRECT_URI', {
+      infer: true,
+    });
+    return value ?? null;
+  }
+
+  /**
    * Revokes every Apple authorization stored for the user and forgets the tokens that Apple
    * accepted. For the account deletion (UL-566), before the user row goes: the rows cascade with
    * it. A failed call keeps its row, so the caller can report or retry it.
@@ -260,10 +454,14 @@ export class AppleSignInService {
   private async exchangeCode(
     identity: AppleIdentity,
     code: string,
+    flowRedirectUri: string | undefined,
   ): Promise<Extract<AppleCodeExchange, { kind: 'exchanged' | 'unavailable' }>> {
-    // Android's web flow must return to this same URL: Apple checks it against the authorization.
-    const redirectUri =
-      identity.audience === this.verifier.servicesId() ? this.webRedirectUri() : null;
+    // The return URL of the authorization, which Apple checks: Android's relay names its own,
+    // the web (Sign in with Apple JS) the web one; the iOS app sends none.
+    let redirectUri: string | null = null;
+    if (identity.audience === this.verifier.servicesId()) {
+      redirectUri = flowRedirectUri ?? this.webRedirectUri();
+    }
     const exchange = await this.client.exchangeCode(code, identity.audience, redirectUri);
     if (exchange.kind === 'rejected') throw apiError(401, 'auth.external_token_invalid');
     if (exchange.kind === 'exchanged' && exchange.sub !== identity.sub) {

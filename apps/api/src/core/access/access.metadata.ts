@@ -1,4 +1,6 @@
 import { Reflector } from '@nestjs/core';
+import type { PlatformPermission } from './platform-permissions.js';
+
 // These checks need only the actor and the workspace ID.
 type WorkspaceRoutePermission =
   | 'workspace.read'
@@ -14,6 +16,8 @@ export type RouteAccess =
       kind: 'workspace';
       permission: WorkspaceRoutePermission;
       param?: string;
-    };
+    }
+  /** A platform admin route (ADR-0007 §2): 404 to anyone without the permission. */
+  | { kind: 'platform'; permission: PlatformPermission };
 
 export const AccessMetadata = Reflector.createDecorator<RouteAccess>();
