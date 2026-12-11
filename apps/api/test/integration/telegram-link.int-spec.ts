@@ -9,6 +9,7 @@ import { TelegramBotService } from '../../src/modules/telegram/telegram-bot.serv
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { waitFor } from './support/wait.js';
 
 // Test-only values in BotFather's and `openssl rand -hex 32`'s shape; no real bot.
 const { WEBHOOK_SECRET } = vi.hoisted(() => {
@@ -269,7 +270,7 @@ describe('Telegram unlinking (UL-355)', () => {
     const before = sent.length;
     expect((await unlink()).status).toBe(204);
     expect((await status()).linked).toBe(false);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(sent.slice(before)).toContainEqual({
         chatId: '777000103',
         text: expect.stringMatching(/^Telegram is unlinked/) as string,
