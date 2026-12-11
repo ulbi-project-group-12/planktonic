@@ -53,6 +53,7 @@ describe('useCreateGroupConversation', () => {
       ],
       lastReadSeq: '0',
       unreadCount: 0,
+      mentionCount: 0,
     };
 
     server.use(

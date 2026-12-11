@@ -22,13 +22,21 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
   const groups = useGroupConversations(workspaceSlug);
   const entries = [
     ...(conversations.isSuccess ? conversations.data : []).map(
-      ({ channelId, peer, unreadCount }) => ({ channelId, title: peer.name, unreadCount }),
+      ({ channelId, peer, unreadCount, mentionCount }) => ({
+        channelId,
+        title: peer.name,
+        unreadCount,
+        mentionCount,
+      }),
     ),
-    ...(groups.isSuccess ? groups.data : []).map(({ channelId, participants, unreadCount }) => ({
-      channelId,
-      title: groupConversationTitle(participants, tChannel('groupConversation')),
-      unreadCount,
-    })),
+    ...(groups.isSuccess ? groups.data : []).map(
+      ({ channelId, participants, unreadCount, mentionCount }) => ({
+        channelId,
+        title: groupConversationTitle(participants, tChannel('groupConversation')),
+        unreadCount,
+        mentionCount,
+      }),
+    ),
   ];
 
   return (
@@ -52,14 +60,18 @@ export function DirectMessages({ workspaceSlug }: { workspaceSlug: string }) {
       ) : null}
       {entries.length > 0 ? (
         <ul className="flex flex-col gap-1 pl-4">
-          {entries.map(({ channelId, title, unreadCount }) => {
+          {entries.map(({ channelId, title, unreadCount, mentionCount }) => {
             const href = routes.channel(workspaceSlug, channelId);
             return (
               <li key={channelId}>
                 <NavItem
                   href={href}
                   active={pathname === href}
-                  badge={<UnreadBadge count={unreadCount} />}
+                  badge={
+                    pathname === href ? null : (
+                      <UnreadBadge count={unreadCount} mentionCount={mentionCount} />
+                    )
+                  }
                 >
                   <span className="truncate" title={title}>
                     {title}

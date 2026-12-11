@@ -53,7 +53,7 @@ export function unreadWindowKey(channelId: string, aroundSeq: string) {
  * feed, at the newest messages (no unread state known, nothing unread, or all of it on one page).
  */
 export function firstUnreadTarget(
-  unread: ChannelUnread | undefined,
+  unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'> | undefined,
   livePageSize: number,
 ): string | null {
   if (!unread || unread.unreadCount <= livePageSize) return null;
@@ -165,7 +165,7 @@ export function useUnreadWindowTarget(
     current = { channelId, aroundSeq: null, pending: true };
   }
   if (current.pending) {
-    const unread = findChannelUnread(queryClient, workspaceSlug, channelId);
+    const unread = findChannelUnread(queryClient, channelId, workspaceSlug);
     if (unread !== undefined || listsSettled) {
       current = { channelId, aroundSeq: firstUnreadTarget(unread, livePageSize), pending: false };
     }

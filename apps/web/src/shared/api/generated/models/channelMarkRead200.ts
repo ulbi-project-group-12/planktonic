@@ -13,6 +13,11 @@ export type ChannelMarkRead200 = {
    * @maximum 9007199254740991
    */
   unreadCount: number;
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  mentionCount: number;
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
   channelId: string;
 };
