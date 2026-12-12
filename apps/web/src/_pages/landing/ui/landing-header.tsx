@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { LocaleSwitcher } from '@/features/locale-switch';
 import { routes } from '@/shared/config';
 import { BrandMark, Link as UiLink } from '@/shared/ui';
+import type { LandingLinks } from '../model/links';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
 /**
@@ -11,7 +12,7 @@ import { LandingCta, LandingLoginButton } from './landing-cta';
  * actions. There is no theme switch: the landing follows the system theme (UL-584). Sticky,
  * so the sign-up button is always at hand while scrolling.
  */
-export function LandingHeader() {
+export function LandingHeader({ links }: Readonly<{ links: LandingLinks }>) {
   const t = useTranslations('landing.header');
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-surface">
@@ -37,8 +38,8 @@ export function LandingHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <LocaleSwitcher />
-          <LandingLoginButton size="m" />
-          <LandingCta size="m" className="hidden mobile-xl:inline-flex" />
+          <LandingLoginButton links={links} size="m" />
+          <LandingCta links={links} size="m" className="hidden mobile-xl:inline-flex" />
         </div>
       </div>
     </header>

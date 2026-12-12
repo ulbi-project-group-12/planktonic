@@ -574,9 +574,10 @@ The checks are `scripts/check-metrics.sh` and `scripts/check-logs.sh`; see prod-
 
 ## Known gaps
 
-- **The landing host is a full copy of the app** for now: `/api` and `/socket.io` are routed on
-  `LANDING_HOST` too, because the landing's CTA links to the same host. Once web serves only the
-  landing there and links to `APP_HOST`, drop that router rule in `compose.prod.server.yml`.
+- **The landing host is a full copy of the app** for now. The landing's "Log in" and "Sign up" lead
+  to `APP_HOST`, but `LANDING_HOST` still serves every page, for old links and sessions opened
+  there, so `/api` and `/socket.io` are routed on it too. Once web serves only the landing and the
+  app links there, drop that router rule in `compose.prod.server.yml`.
 
 - **`CLOUDFLARE_IPS` is not refreshed** in the `.env` files the way the firewall refreshes its
   list (see "The visitor's address"). A stale line only coarsens the per-IP limits for visitors

@@ -1,10 +1,11 @@
 import { Typography } from '@/shared/ui';
 import { useTranslations } from 'next-intl';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import type { LandingLinks } from '../model/links';
 import { LandingCta } from './landing-cta';
 
 /** The closing call to action before the footer. */
-export function CtaSection() {
+export function CtaSection({ links }: Readonly<{ links: LandingLinks }>) {
   const t = useTranslations('landing.closing');
   return (
     <section className="border-b border-line">
@@ -23,7 +24,7 @@ export function CtaSection() {
             {t('lead')}
           </Typography>
           {/* secondary sits on bg-sunken, which reads on the brand fill in both themes. */}
-          <LandingCta variant="secondary" />
+          <LandingCta links={links} variant="secondary" />
         </div>
       </div>
     </section>

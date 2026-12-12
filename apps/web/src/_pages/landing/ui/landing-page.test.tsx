@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { LandingPage } from './landing-page';
 
@@ -123,5 +123,32 @@ describe('LandingPage in Russian', () => {
     expect(screen.getAllByRole('link', { name: /Войти/ }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: /Регистрация/ })).toHaveAttribute('href', '/register');
     expect(screen.getByRole('link', { name: 'Русский' })).toHaveAttribute('aria-current', 'true');
+  });
+});
+
+describe('LandingPage on its own host', () => {
+  // Created per test, after the MSW server wrapped fetch, so the spy sees every request.
+  let fetchSpy: MockInstance<typeof fetch>;
+
+  beforeEach(() => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch');
+  });
+
+  afterEach(() => {
+    fetchSpy.mockRestore();
+  });
+
+  it('links every entry point to the app host and does not ask for a session', () => {
+    const login = 'https://app.example.com/workspaces';
+    const register = 'https://app.example.com/register';
+    renderWithIntl(<LandingPage links={{ login, register, external: true }} />);
+
+    const hrefs = (name: string) =>
+      screen.getAllByRole('link', { name }).map((link) => link.getAttribute('href'));
+    // The header, the hero and the footer; the sign-up is also in the closing section.
+    expect(hrefs('Log in')).toEqual([login, login, login]);
+    expect(hrefs('Sign up')).toEqual([register, register, register, register]);
+    expect(screen.queryByRole('button', { name: 'Sign up' })).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

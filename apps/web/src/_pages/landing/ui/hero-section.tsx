@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Avatar, Typography } from '@/shared/ui';
 import { useTranslations } from 'next-intl';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import type { LandingLinks } from '../model/links';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
 function MockMessage({
@@ -80,7 +81,7 @@ function ChatMockup() {
 }
 
 /** Hero: the promise, the main CTA and the product scenario in one screen. */
-export function HeroSection() {
+export function HeroSection({ links }: Readonly<{ links: LandingLinks }>) {
   const t = useTranslations('landing.hero');
   return (
     <section className="border-b border-line">
@@ -98,8 +99,8 @@ export function HeroSection() {
             {t('lead', { product: PRODUCT_DISPLAY_NAME })}
           </Typography>
           <div className="flex flex-wrap items-center gap-3">
-            <LandingCta />
-            <LandingLoginButton />
+            <LandingCta links={links} />
+            <LandingLoginButton links={links} />
           </div>
           <Typography as="p" size="caption" color="text-muted">
             {t('note')}
