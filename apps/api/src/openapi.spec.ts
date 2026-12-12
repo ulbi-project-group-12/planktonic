@@ -93,6 +93,8 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/decisions Decision_list',
       'get /api/workspaces/{slug}/projects/{key}/decisions/{decisionId} Decision_getById',
       'get /api/workspaces/{slug}/projects/{key}/standup Standup_getSettings',
+      'get /api/workspaces/{slug}/projects/{key}/standup/runs Standup_listRuns',
+      'get /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate} Standup_getRun',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',

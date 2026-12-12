@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import {
   Controller,
   type FieldError,
@@ -54,6 +54,8 @@ function isFormPath(path: string): path is FieldPath<StandupFormValues> {
 interface StandupSettingsProps {
   workspaceSlug: string;
   projectKey: string;
+  /** Shown under the form once the settings are loaded: the day history (UL-375). */
+  children?: ReactNode;
 }
 
 const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
@@ -62,7 +64,7 @@ const columnClass = 'mx-auto flex w-full max-w-2xl flex-col gap-6 p-8';
  * Standup page of a project (UL-370): schedule, time zone, channel and questions. Everybody in
  * the project sees the settings; only project and workspace admins change them (ADR-0002 §3).
  */
-export function StandupSettings({ workspaceSlug, projectKey }: StandupSettingsProps) {
+export function StandupSettings({ workspaceSlug, projectKey, children }: StandupSettingsProps) {
   const t = useTranslations('project.standups');
   const settings = useStandupSettings(workspaceSlug, projectKey);
   // Kept here, not in the form: the form remounts on every saved state.
@@ -109,6 +111,7 @@ export function StandupSettings({ workspaceSlug, projectKey }: StandupSettingsPr
         settings={settings.data}
         onSaved={setSavedAt}
       />
+      {children}
     </main>
   );
 }

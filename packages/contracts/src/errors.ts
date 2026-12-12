@@ -174,6 +174,7 @@ export const ERROR_MESSAGES = {
   'standup.channel_invalid': 'Pick an active public channel of this project',
   'standup.local_time_invalid': 'Expected a time like 09:30',
   'standup.days_duplicate': 'Days must not repeat',
+  'standup.run_not_found': 'Standup day not found',
 
   'channel.not_found': 'Channel not found',
   'channel.dm_self': 'You cannot open a direct message with yourself',
