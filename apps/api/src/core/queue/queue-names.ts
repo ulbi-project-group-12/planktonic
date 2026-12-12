@@ -16,6 +16,8 @@ export const QUEUES = {
   filesProcess: 'files.process',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
+  /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
+  scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
   githubWebhook: 'github.webhook',
 } as const;

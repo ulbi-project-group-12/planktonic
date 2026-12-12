@@ -140,6 +140,8 @@ export const TYPING_EVENT = 'typing';
 export const TYPING_SEND_INTERVAL_MS = 3_000;
 export const TYPING_EXPIRES_AFTER_MS = 5_000;
 
+export const SCHEDULED_MESSAGES_CHANGED_EVENT = 'scheduled-messages:changed';
+
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
  * live sessions of the channel's readers after the commit and sends the event to their
@@ -485,6 +487,18 @@ export const TaskUpdatedEvent = z.object({
 export type TaskUpdatedEvent = z.infer<typeof TaskUpdatedEvent>;
 
 /**
+ * `scheduled-messages:changed`: one of the user's scheduled messages changed without a request of
+ * theirs in this tab (UL-201): the worker sent it or could not send it, or another tab edited it.
+ * Sent to `user:{id}` after the commit. The client refetches its scheduled list (of that channel),
+ * so a failed send shows its error instead of silence. At most once: the list is also read on open.
+ */
+export const ScheduledMessagesChangedEvent = z.object({
+  channelId: z.uuid(),
+});
+
+export type ScheduledMessagesChangedEvent = z.infer<typeof ScheduledMessagesChangedEvent>;
+
+/**
  * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
  * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
  * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
@@ -526,6 +540,7 @@ export interface ServerToClientEvents {
   [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
+  [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
 }
 
@@ -558,6 +573,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [TYPING_EVENT]: TypingEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
   [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,
+  [SCHEDULED_MESSAGES_CHANGED_EVENT]: ScheduledMessagesChangedEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

@@ -527,6 +527,27 @@ import type {
   SavedMessageRemove400,
   SavedMessageSave400,
   SavedMessageSave404,
+  ScheduledMessagesCreate201,
+  ScheduledMessagesCreate400,
+  ScheduledMessagesCreate403,
+  ScheduledMessagesCreate404,
+  ScheduledMessagesCreate409,
+  ScheduledMessagesCreateBody,
+  ScheduledMessagesDelete400,
+  ScheduledMessagesDelete404,
+  ScheduledMessagesDelete409,
+  ScheduledMessagesList200,
+  ScheduledMessagesList400,
+  ScheduledMessagesSendNow201,
+  ScheduledMessagesSendNow400,
+  ScheduledMessagesSendNow403,
+  ScheduledMessagesSendNow404,
+  ScheduledMessagesSendNow409,
+  ScheduledMessagesUpdate200,
+  ScheduledMessagesUpdate400,
+  ScheduledMessagesUpdate404,
+  ScheduledMessagesUpdate409,
+  ScheduledMessagesUpdateBody,
   SearchMessages200,
   SearchMessages400,
   SearchMessages401,
@@ -12438,6 +12459,641 @@ export const getChannelMarkReadResponseMock400 = (
 export const getChannelMarkReadResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelMarkRead404, object>> = {},
 ): ChannelMarkRead404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate201, object>> = {},
+): ScheduledMessagesCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock201 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate201, object>> = {},
+): ScheduledMessagesCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock400 = (): ScheduledMessagesCreate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getScheduledMessagesCreateResponseMock403 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate403, object>> = {},
+): ScheduledMessagesCreate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate404, object>> = {},
+): ScheduledMessagesCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate409, object>> = {},
+): ScheduledMessagesCreate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesListResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesList200, object>> = {},
+): ScheduledMessagesList200 => ({
+  scheduledMessages: Array.from(
+    { length: faker.number.int({ min: 1, max: 10 }) },
+    (_, i) => i + 1,
+  ).map(() => ({
+    id: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    clientMsgId: faker.string.uuid(),
+    body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+    failureCode: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(Object.values(ErrorCode)),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  })),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesListResponseMock200 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesList200, object>> = {},
+): ScheduledMessagesList200 => ({
+  scheduledMessages: Array.from(
+    { length: faker.number.int({ min: 1, max: 10 }) },
+    (_, i) => i + 1,
+  ).map(() => ({
+    id: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    clientMsgId: faker.string.uuid(),
+    body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+    failureCode: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(Object.values(ErrorCode)),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  })),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesListResponseMock400 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesList400, object>> = {},
+): ScheduledMessagesList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate200, object>> = {},
+): ScheduledMessagesUpdate200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate200, object>> = {},
+): ScheduledMessagesUpdate200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock400 = (): ScheduledMessagesUpdate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getScheduledMessagesUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate404, object>> = {},
+): ScheduledMessagesUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate409, object>> = {},
+): ScheduledMessagesUpdate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesDeleteResponseMock400 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesDelete400, object>> = {},
+): ScheduledMessagesDelete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesDeleteResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesDelete404, object>> = {},
+): ScheduledMessagesDelete404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesDeleteResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesDelete409, object>> = {},
+): ScheduledMessagesDelete409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow201, object>> = {},
+): ScheduledMessagesSendNow201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock201 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow201, object>> = {},
+): ScheduledMessagesSendNow201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock400 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow400, object>> = {},
+): ScheduledMessagesSendNow400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock403 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow403, object>> = {},
+): ScheduledMessagesSendNow403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow404, object>> = {},
+): ScheduledMessagesSendNow404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow409, object>> = {},
+): ScheduledMessagesSendNow409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -31135,6 +31791,654 @@ export const getChannelMarkReadMockHandler404 = (
   );
 };
 
+export const getScheduledMessagesCreateMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesCreate201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate201> | ScheduledMessagesCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler201 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate201> | ScheduledMessagesCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate400> | ScheduledMessagesCreate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler403 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate403> | ScheduledMessagesCreate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate404> | ScheduledMessagesCreate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate409> | ScheduledMessagesCreate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesListMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<ScheduledMessagesList200> | ScheduledMessagesList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/scheduled-messages',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesListMockHandler200 = (
+  overrideResponse?:
+    | ScheduledMessagesList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<ScheduledMessagesList200> | ScheduledMessagesList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/scheduled-messages',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesListMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesList400
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<ScheduledMessagesList400> | ScheduledMessagesList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/scheduled-messages',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate200> | ScheduledMessagesUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler200 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate200> | ScheduledMessagesUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate400> | ScheduledMessagesUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate404> | ScheduledMessagesUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate409> | ScheduledMessagesUpdate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesDelete400
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesDelete400> | ScheduledMessagesDelete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesDeleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesDelete404
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesDelete404> | ScheduledMessagesDelete404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesDeleteResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesDelete409
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesDelete409> | ScheduledMessagesDelete409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesDeleteResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow201
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow201> | ScheduledMessagesSendNow201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler201 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow201
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow201> | ScheduledMessagesSendNow201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow400
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow400> | ScheduledMessagesSendNow400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler403 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow403
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow403> | ScheduledMessagesSendNow403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow404
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow404> | ScheduledMessagesSendNow404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow409
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow409> | ScheduledMessagesSendNow409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getStandupGetSettingsMockHandler = (
   overrideResponse?:
     | StandupGetSettings200
@@ -35923,6 +37227,11 @@ export const getApiMock = () => [
   getSavedMessageListInChannelMockHandler(),
   getSavedMessageListMockHandler(),
   getChannelMarkReadMockHandler(),
+  getScheduledMessagesCreateMockHandler(),
+  getScheduledMessagesListMockHandler(),
+  getScheduledMessagesUpdateMockHandler(),
+  getScheduledMessagesDeleteMockHandler(),
+  getScheduledMessagesSendNowMockHandler(),
   getStandupGetSettingsMockHandler(),
   getStandupUpdateSettingsMockHandler(),
   getStandupListRunsMockHandler(),

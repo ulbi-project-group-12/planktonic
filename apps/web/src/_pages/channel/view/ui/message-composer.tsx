@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import {
   type RefObject,
   useId,
@@ -17,9 +17,12 @@ import { useChannelMembers } from '@/entities/channel';
 import { useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
+import { useApiErrorText } from '@/shared/api';
 import { Button, Tooltip } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
 import {
   addPendingChannelSend,
+  clearChannelDraftIf,
   setChannelDraft,
   setChannelMentions,
   useComposerDraft,
@@ -38,9 +41,11 @@ import {
   withMentionLabels,
 } from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
+import { browserTimeZone, useScheduleMessage } from '../model/scheduled-messages';
 import { isTypingChange, useTypingSender } from '../model/typing';
 import { ComposerToolbar } from './composer-toolbar';
 import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
+import { ScheduleSendMenu } from './schedule-send-menu';
 
 // The counter appears at 80% of the limit (3200 of 4000).
 const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
@@ -99,11 +104,19 @@ export function MessageComposer({
   const t = useTranslations('chat.composer');
   const draft = useComposerDraft(draftKey);
   const send = useSendMessage();
+  const schedule = useScheduleMessage(channelId);
+  const tSchedule = useTranslations('chat.schedule');
+  const format = useFormatter();
+  const errorText = useApiErrorText();
   const typing = useTypingSender(channelId);
   const pendingSends = usePendingChannelSends(draftKey);
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  // The last scheduling that did not succeed, to retry it under the same key.
+  const scheduleAttemptRef = useRef<{ draftKey: string; body: string; clientMsgId: string } | null>(
+    null,
+  );
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
@@ -171,6 +184,9 @@ export function MessageComposer({
   const sendDisabled =
     isArchived || (trimmed === '' && readyFileIds.length === 0) || overLimit || uploading;
   const inputDisabled = isArchived;
+  // A scheduled message is text only (UL-201: no attachments), so files in the composer, ready or
+  // not, keep it off until they are sent or removed.
+  const scheduleDisabled = sendDisabled || trimmed === '' || uploads.length > 0;
 
   const lengthErrorId = `${textareaId}-length`;
   const describedBy = overLimit ? lengthErrorId : undefined;
@@ -262,6 +278,46 @@ export function MessageComposer({
     setChannelDraft(draftKey, '');
     setChannelMentions(draftKey, []);
     onSend?.();
+  };
+
+  /**
+   * Schedules the draft (UL-201). The draft is cleared only once the server has it, so a refusal
+   * (archived channel, a time that passed meanwhile) loses no text.
+   */
+  const handleSchedule = async (sendAt: Date): Promise<boolean> => {
+    if (scheduleDisabled || schedule.isPending) return false;
+    // Scheduling the same text again after a failure is a retry: the same key, so a request the
+    // server stored but whose answer was lost gives that one back instead of a second message.
+    const last = scheduleAttemptRef.current;
+    const clientMsgId =
+      last !== null && last.draftKey === draftKey && last.body === body
+        ? last.clientMsgId
+        : uuidv7();
+    scheduleAttemptRef.current = { draftKey, body, clientMsgId };
+    const sentDraft = draft;
+    let stored;
+    try {
+      stored = await schedule.mutateAsync({
+        channelId,
+        data: { clientMsgId, body, sendAt: sendAt.toISOString() },
+      });
+    } catch (error) {
+      toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
+      return false;
+    }
+    scheduleAttemptRef.current = null;
+    clearChannelDraftIf(draftKey, sentDraft);
+    typing.sent();
+    toast({
+      palette: 'success',
+      // The stored time: a retry gets the first request's.
+      title: tSchedule('scheduled', {
+        time: format.dateTime(new Date(stored.sendAt), 'dateTime', {
+          timeZone: browserTimeZone(),
+        }),
+      }),
+    });
+    return true;
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -463,6 +519,15 @@ export function MessageComposer({
                 {isSending ? t('sending') : t('send')}
               </span>
             </Button>
+            {/* A scheduled message is a channel message: none for a thread reply (UL-243). */}
+            {onSubmitMessage === undefined ? (
+              <ScheduleSendMenu
+                disabled={scheduleDisabled}
+                disabledReason={uploads.length > 0 ? tSchedule('noFiles') : undefined}
+                pending={schedule.isPending}
+                onSchedule={handleSchedule}
+              />
+            ) : null}
           </div>
         </div>
       </div>

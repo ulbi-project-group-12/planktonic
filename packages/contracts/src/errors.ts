@@ -222,6 +222,11 @@ export const ERROR_MESSAGES = {
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
 
+  'scheduled_message.not_found': 'Scheduled message not found',
+  'scheduled_message.send_at_invalid':
+    'The send time must be in the future and at most a year ahead',
+  'scheduled_message.sending': 'The scheduled message is being sent right now',
+  'scheduled_message.expired': 'The server could not send the message in time',
   'file.not_found': 'File not found',
   'file.too_large': 'Files may be at most {maximum} bytes',
   'file.upload_forbidden': 'File upload to this channel is forbidden',

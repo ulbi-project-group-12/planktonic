@@ -19,6 +19,7 @@ import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
 import { MessageComposer, type MentionSource } from './message-composer';
+import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 import { TypingIndicator } from './typing-indicator';
 import { ThreadPanel } from './thread-panel';
 
@@ -280,17 +281,20 @@ export function ChannelView({
               {t('directMessageUnavailable')}
             </Typography>
           ) : (
-            <MessageComposer
-              channelId={channelId}
-              channelName={channelDisplayName}
-              isArchived={isArchived}
-              inputRef={composerInputRef}
-              addFilesRef={addFilesRef}
-              mentionSource={mentionSource}
-              onSend={() => {
-                setSendCount((count) => count + 1);
-              }}
-            />
+            <>
+              <ScheduledMessagesPanel workspaceSlug={workspaceSlug} channelId={channelId} />
+              <MessageComposer
+                channelId={channelId}
+                channelName={channelDisplayName}
+                isArchived={isArchived}
+                inputRef={composerInputRef}
+                addFilesRef={addFilesRef}
+                mentionSource={mentionSource}
+                onSend={() => {
+                  setSendCount((count) => count + 1);
+                }}
+              />
+            </>
           )}
         </FileDropZone>
       </main>
