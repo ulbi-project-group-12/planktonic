@@ -125,6 +125,53 @@ export function decodeTwoFactorKey(encoded: string): Buffer | null {
   return key.length === 32 ? key : null;
 }
 
+/** Versioned 2FA keys: the first entry seals new secrets, every entry opens what it sealed. */
+export interface TwoFactorKeyRing {
+  currentVersion: string;
+  keys: ReadonlyMap<string, Buffer>;
+}
+
+const TWO_FACTOR_KEY_VERSION = /^v[1-9]\d*$/;
+
+/**
+ * Parses TWO_FACTOR_ENCRYPTION_KEYS (`v2:<base64>,v1:<base64>`). The first entry is current.
+ * Returns null for anything malformed, so validation can name the variable without its value.
+ */
+export function parseTwoFactorKeyRing(encoded: string): TwoFactorKeyRing | null {
+  const entries = encoded.split(',').map((entry) => entry.trim());
+  if (entries.length === 0 || entries.some((entry) => entry.length === 0)) return null;
+
+  const keys = new Map<string, Buffer>();
+  const keyMaterial = new Set<string>();
+  for (const entry of entries) {
+    const separator = entry.indexOf(':');
+    if (separator <= 0) return null;
+    const version = entry.slice(0, separator);
+    const key = decodeTwoFactorKey(entry.slice(separator + 1));
+    if (!TWO_FACTOR_KEY_VERSION.test(version) || !key || keys.has(version)) return null;
+    const material = key.toString('base64');
+    if (keyMaterial.has(material)) return null;
+    keyMaterial.add(material);
+    keys.set(version, key);
+  }
+
+  const [first] = entries;
+  if (first === undefined) return null;
+  const currentVersion = first.slice(0, first.indexOf(':'));
+  return { currentVersion, keys };
+}
+
+/** The configured ring, with the legacy single-key variable read as version v1. */
+export function twoFactorKeyRingFromEnv(env: {
+  TWO_FACTOR_ENCRYPTION_KEY?: string | undefined;
+  TWO_FACTOR_ENCRYPTION_KEYS?: string | undefined;
+}): TwoFactorKeyRing | null {
+  if (env.TWO_FACTOR_ENCRYPTION_KEYS) return parseTwoFactorKeyRing(env.TWO_FACTOR_ENCRYPTION_KEYS);
+  if (!env.TWO_FACTOR_ENCRYPTION_KEY) return null;
+  const key = decodeTwoFactorKey(env.TWO_FACTOR_ENCRYPTION_KEY);
+  return key ? { currentVersion: 'v1', keys: new Map([['v1', key]]) } : null;
+}
+
 /**
  * A PEM private key from the environment (UL-497). A `.env` line or a secret store often keeps it
  * on one line with literal `\n`, so those are turned back into newlines. Null when it does not
@@ -256,10 +303,8 @@ export const envSchema = z.object({
   ),
   JWT_ACCESS_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
   JWT_REFRESH_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(32).optional()),
-  // Master key of two-factor authentication (UL-161): encrypts stored TOTP secrets and keys the
-  // backup-code HMAC. Its own secret, never a token-signing one, so rotating the JWT secrets keeps
-  // every enrolled authenticator. Required in production (checked below); unset elsewhere makes
-  // the two-factor endpoints answer 503. Changing it invalidates every enrolled authenticator.
+  // Legacy single master key of two-factor authentication (UL-161), read as version v1. New
+  // installations and rotations use TWO_FACTOR_ENCRYPTION_KEYS below; both together are refused.
   TWO_FACTOR_ENCRYPTION_KEY: z.preprocess(
     emptyAsUnset,
     z
@@ -267,6 +312,22 @@ export const envSchema = z.object({
       .trim()
       .refine((value) => decodeTwoFactorKey(value) !== null, {
         message: 'must be 32 bytes, base64-encoded (generate with: openssl rand -base64 32)',
+      })
+      .optional(),
+  ),
+  // Versioned master keys of two-factor authentication (UL-482), comma-separated as
+  // `v2:<base64>,v1:<base64>`. The first key seals new TOTP secrets and backup-code HMACs;
+  // every listed key opens what that version sealed, so rotation needs no outage. Required in
+  // production (the legacy variable above also satisfies that during migration); unset elsewhere
+  // makes the two-factor endpoints answer 503.
+  TWO_FACTOR_ENCRYPTION_KEYS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => parseTwoFactorKeyRing(value) !== null, {
+        message:
+          'must be comma-separated v<N>:<base64> entries with unique versions and distinct 32-byte keys',
       })
       .optional(),
   ),
@@ -410,6 +471,31 @@ export const envSchema = z.object({
       // Links append `/login/link?…#…`: a query or fragment here would swallow that path.
       .refine((value) => !value.includes('?') && !value.includes('#'), {
         message: 'must be an origin without a query or fragment',
+      })
+      .optional(),
+  ),
+  // Passkeys (UL-530, docs/passkeys.md). The relying-party id is the registrable domain the keys
+  // belong to, e.g. example.com, shared by the web app and the native apps; unset means the host
+  // of APP_PUBLIC_URL (localhost in development).
+  PASSKEY_RP_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)*$/, { message: 'must be a domain name' })
+      .optional(),
+  ),
+  // Origins besides APP_PUBLIC_URL that may finish a passkey ceremony, comma-separated: other https
+  // origins under the rp id and the Android app as `android:apk-key-hash:<base64url sha256 of the
+  // signing certificate>` (Credential Manager). The iOS app signs in as the web origin.
+  PASSKEY_EXTRA_ORIGINS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => parsePasskeyOrigins(value) !== null, {
+        message: 'must list https origins or android:apk-key-hash:<base64url sha256>, by commas',
       })
       .optional(),
   ),
@@ -690,10 +776,31 @@ function mailRules(env: Env): { path: string; message: string }[] {
 
 const LOCAL_WEB_ORIGIN = 'http://localhost:3000';
 
+const ANDROID_ORIGIN = /^android:apk-key-hash:[A-Za-z0-9_-]{43}$/;
+
+/** PASSKEY_EXTRA_ORIGINS as a list; null when an entry is neither an https origin nor an APK hash. */
+export function parsePasskeyOrigins(value: string | undefined): string[] | null {
+  const entries = (value ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  for (const entry of entries) {
+    if (ANDROID_ORIGIN.test(entry)) continue;
+    try {
+      const url = new URL(entry);
+      if (url.protocol !== 'https:' || url.origin !== entry) return null;
+    } catch {
+      return null;
+    }
+  }
+  return entries;
+}
+
 /** The origin letters link to, without a trailing slash. */
 export function appPublicUrl(env: Pick<Env, 'APP_PUBLIC_URL'>): string {
-  // `ConfigService.get` falls back to the raw process.env value, so an unset variable passed by
-  // compose as `''` can arrive here even though the schema maps it to unset: blank means unset.
+  // Blank still means unset (defence in depth): the schema already maps compose's `''` to unset,
+  // and ConfigService reads only the validated env since UL-585, but other callers may pass any
+  // `Env`-shaped object.
   const configured = env.APP_PUBLIC_URL?.trim();
   if (!configured) return LOCAL_WEB_ORIGIN;
   return configured.replace(/\/+$/, '');
@@ -758,8 +865,6 @@ const githubOAuthPaired = mailConfigured
     },
   );
 
-// Production has enrolled authenticators to decrypt: starting without the key would lock every
-// two-factor user out at their next login, so it is a startup error instead of a 503.
 const appleSignInKeyed = githubOAuthPaired
   .superRefine((env, context) => {
     if (env.APPLE_SIGNIN_BUNDLE_ID === undefined && env.APPLE_SIGNIN_SERVICES_ID === undefined) {
@@ -797,13 +902,30 @@ const appleSignInKeyed = githubOAuthPaired
     },
   );
 
-const twoFactorKeyed = appleSignInKeyed.refine(
-  (env) => env.NODE_ENV !== 'production' || env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
-  {
-    path: ['TWO_FACTOR_ENCRYPTION_KEY'],
-    message: 'is required in production (generate with: openssl rand -base64 32)',
-  },
-);
+// One spelling of the key ring at a time: if both are set, which one wrote the next ciphertext
+// would depend on a precedence rule an operator may not know. The legacy singular variable stays
+// accepted on its own so an existing deployment can boot this version before its env is migrated.
+const twoFactorKeyed = appleSignInKeyed
+  .refine(
+    (env) =>
+      env.TWO_FACTOR_ENCRYPTION_KEY === undefined || env.TWO_FACTOR_ENCRYPTION_KEYS === undefined,
+    {
+      path: ['TWO_FACTOR_ENCRYPTION_KEYS'],
+      message: 'replaces TWO_FACTOR_ENCRYPTION_KEY; set only one of them',
+    },
+  )
+  // Production has enrolled authenticators to decrypt: starting without the key would lock every
+  // two-factor user out at their next login, so it is a startup error instead of a 503.
+  .refine(
+    (env) =>
+      env.NODE_ENV !== 'production' ||
+      env.TWO_FACTOR_ENCRYPTION_KEYS !== undefined ||
+      env.TWO_FACTOR_ENCRYPTION_KEY !== undefined,
+    {
+      path: ['TWO_FACTOR_ENCRYPTION_KEYS'],
+      message: 'is required in production (generate with: echo "v1:$(openssl rand -base64 32)")',
+    },
+  );
 
 // Voice needs the server address, both halves of the key pair and the room prefix: a partial set
 // would turn voice off silently, sign tokens for no server or for rooms another environment shares,
@@ -837,7 +959,7 @@ const GITHUB_APP_VARIABLES = [
 // The integration needs all three: a partial set would start an api whose webhooks or
 // installation tokens fail on first use, so it is a startup error naming what is missing. None
 // at all is allowed for now, production included: the servers get their App with UL-321, which
-// then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEY is).
+// then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEYS is).
 const githubAppConfigured = livekitComplete.superRefine((env, context) => {
   const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
   if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;

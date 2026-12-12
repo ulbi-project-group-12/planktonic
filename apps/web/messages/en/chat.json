@@ -57,6 +57,10 @@
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
     },
+    "saveAction": "Save",
+    "unsaveAction": "Remove from saved",
+    "saved": "Saved",
+    "saveToggleFailed": "Could not update your saved messages. Try again.",
     "attachments": "Files",
     "download": "Download {name}",
     "openImage": "Open image {name}",
@@ -73,7 +77,8 @@
     },
     "forwardAction": "Forward",
     "forwarded": "Forwarded",
-    "forwardedOpen": "Open original"
+    "forwardedOpen": "Open original",
+    "reactAction": "Add reaction"
   },
   "pins": {
     "open": "Pinned",
@@ -221,6 +226,19 @@
     "status": "Status",
     "instance": "Instance"
   },
+  "saved": {
+    "title": "Saved",
+    "subtitle": "Messages you saved for yourself. Only you see this list.",
+    "loading": "Loading saved messages",
+    "empty": "Nothing saved yet. Use “Save” in a message’s menu to keep it here.",
+    "loadFailed": "Couldn’t load saved messages.",
+    "loadMore": "Show older",
+    "open": "Open in channel",
+    "remove": "Remove from saved",
+    "directMessage": "Direct message",
+    "groupConversation": "Group conversation",
+    "removeFailed": "Could not remove it from saved. Try again."
+  },
   "thread": {
     "label": "Thread",
     "title": "Thread",
@@ -246,5 +264,14 @@
     "done": "Message forwarded",
     "openCopy": "Open",
     "groupFallback": "Group conversation"
+  },
+  "reactions": {
+    "label": "Reactions",
+    "chip": "{emoji} {count, plural, one {# reaction} other {# reactions}}. React too",
+    "chipMine": "{emoji} {count, plural, one {# reaction} other {# reactions}}, including yours. Remove yours",
+    "add": "Add reaction",
+    "pickerTitle": "Add reaction",
+    "pick": "React with {emoji}",
+    "failed": "The reaction was not saved. Try again."
   }
 }

@@ -64,6 +64,17 @@ describe('checkMigrations', () => {
     assert.deepEqual(check(base, base), []);
   });
 
+  it("accepts this repository's own migrations as a base, shared stamps included", () => {
+    const real = readdirSync(join(dirname(scriptPath), '..', MIGRATIONS_DIR)).filter(
+      (f) => f !== 'migration_lock.toml',
+    );
+    assert.ok(real.length > 0);
+    assert.deepEqual(check(real, real), []);
+    // A new migration stamped after all of them passes on top.
+    const later = `${nextStamp(real, NOW)}_next_feature`;
+    assert.deepEqual(check(real, [...real, later]), []);
+  });
+
   it('rejects a folder that sorts before the newest on the base, with a rename command', () => {
     const [problem] = check(base, [...base, '20261211130000_reactions']);
     assert.match(problem ?? '', /not after 20261211140000_push_devices/);

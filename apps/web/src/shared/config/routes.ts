@@ -100,6 +100,8 @@ export const routes = {
   workspace: (slug: string) => ws(slug),
   workspaceMembers: (slug: string) => `${ws(slug)}/members`,
   workspaceSettings: (slug: string) => `${ws(slug)}/settings`,
+  /** The user's own saved messages in the workspace (UL-250). */
+  savedMessages: (slug: string) => `${ws(slug)}/saved-messages`,
   /** Message search of the workspace (UL-381); the query lives in the URL so it can be shared. */
   workspaceSearch: (
     slug: string,
@@ -113,7 +115,10 @@ export const routes = {
   projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
   projectTasks: (slug: string, key: string) => `${project(slug, key)}/tasks`,
+  projectStandups: (slug: string, key: string) => `${project(slug, key)}/standups`,
   projectDecisions: (slug: string, key: string) => `${project(slug, key)}/decisions`,
+  projectStandupDay: (slug: string, key: string, localDate: string) =>
+    `${project(slug, key)}/standups/${localDate}`,
   task: (slug: string, key: string, taskKey: string) => `${project(slug, key)}/tasks/${taskKey}`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.

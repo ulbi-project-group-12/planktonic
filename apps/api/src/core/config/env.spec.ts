@@ -4,6 +4,9 @@ import webPush from 'web-push';
 import {
   appPublicUrl,
   isNativeRedirectUri,
+  parsePasskeyOrigins,
+  parseTwoFactorKeyRing,
+  twoFactorKeyRingFromEnv,
   resolveMailTransport,
   validateEnv as validateRawEnv,
 } from './env.js';
@@ -330,14 +333,24 @@ describe('validateEnv', () => {
   });
 });
 
-describe('TWO_FACTOR_ENCRYPTION_KEY (UL-161)', () => {
+describe('TWO_FACTOR_ENCRYPTION_KEYS (UL-482) and the legacy single key', () => {
   const key = TWO_FACTOR_ENCRYPTION_KEY;
+  const keyV2 = Buffer.from('fedcba9876543210fedcba9876543210').toString('base64');
+  const ring = `v2:${keyV2},v1:${key}`;
 
-  it('accepts base64 of exactly 32 bytes', () => {
+  it('accepts the legacy base64 key of exactly 32 bytes as v1', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEY: key })
         .TWO_FACTOR_ENCRYPTION_KEY,
     ).toBe(key);
+  });
+
+  it('accepts a versioned key ring with the current key first', () => {
+    const env = validateEnv({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEYS: ring });
+
+    expect(env.TWO_FACTOR_ENCRYPTION_KEYS).toBe(ring);
+    expect(parseTwoFactorKeyRing(env.TWO_FACTOR_ENCRYPTION_KEYS!)?.currentVersion).toBe('v2');
+    expect([...(parseTwoFactorKeyRing(ring)?.keys.keys() ?? [])]).toEqual(['v2', 'v1']);
   });
 
   it.each([
@@ -346,10 +359,34 @@ describe('TWO_FACTOR_ENCRYPTION_KEY (UL-161)', () => {
     ['a hex key', 'a'.repeat(64)],
     ['not base64', `${key.slice(0, -2)}!=`],
     ['base64url', Buffer.alloc(32, 0xfb).toString('base64url')],
-  ])('rejects %s, naming the variable but not the value', (_label, value) => {
+  ])('rejects a legacy key of %s, naming the variable but not the value', (_label, value) => {
     const message = errorOf({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEY: value });
     expect(message).toContain('TWO_FACTOR_ENCRYPTION_KEY: must be 32 bytes, base64-encoded');
     expect(message).not.toContain(value);
+  });
+
+  it.each([
+    ['a missing version', key],
+    ['a bad version', `v0:${key}`],
+    ['a missing key', 'v1:'],
+    ['a bad key', `v1:${Buffer.alloc(16, 7).toString('base64')}`],
+    ['a duplicate version', `v1:${key},v1:${keyV2}`],
+    ['the same key twice', `v2:${key},v1:${key}`],
+    ['an empty entry', `v2:${keyV2},`],
+  ])('rejects %s in the key ring without echoing it', (_label, value) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEYS: value });
+    expect(message).toContain('TWO_FACTOR_ENCRYPTION_KEYS: must be comma-separated');
+    expect(message).not.toContain(value);
+  });
+
+  it('rejects the legacy key and the key ring together', () => {
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      TWO_FACTOR_ENCRYPTION_KEY: key,
+      TWO_FACTOR_ENCRYPTION_KEYS: ring,
+    });
+    expect(message).toContain('TWO_FACTOR_ENCRYPTION_KEYS: replaces TWO_FACTOR_ENCRYPTION_KEY');
   });
 
   it('is required in production and optional elsewhere', () => {
@@ -359,14 +396,43 @@ describe('TWO_FACTOR_ENCRYPTION_KEY (UL-161)', () => {
       REDIS_URL,
       MAIL_TRANSPORT: 'disabled',
     };
-    expect(errorOf(production)).toContain('TWO_FACTOR_ENCRYPTION_KEY: is required in production');
-    expect(errorOf({ ...production, TWO_FACTOR_ENCRYPTION_KEY: '' })).toContain(
-      'TWO_FACTOR_ENCRYPTION_KEY: is required in production',
+    expect(errorOf(production)).toContain('TWO_FACTOR_ENCRYPTION_KEYS: is required in production');
+    expect(errorOf({ ...production, TWO_FACTOR_ENCRYPTION_KEYS: '' })).toContain(
+      'TWO_FACTOR_ENCRYPTION_KEYS: is required in production',
     );
+    expect(
+      validateEnv({ ...production, TWO_FACTOR_ENCRYPTION_KEYS: ring }).TWO_FACTOR_ENCRYPTION_KEYS,
+    ).toBe(ring);
+    // Existing deployments may boot this version once with the singular variable, then migrate.
     expect(
       validateEnv({ ...production, TWO_FACTOR_ENCRYPTION_KEY: key }).TWO_FACTOR_ENCRYPTION_KEY,
     ).toBe(key);
-    expect(validateEnv({ DATABASE_URL, REDIS_URL }).TWO_FACTOR_ENCRYPTION_KEY).toBeUndefined();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).TWO_FACTOR_ENCRYPTION_KEYS).toBeUndefined();
+    // The hint prints a ring entry, not a bare key the ring would refuse.
+    expect(errorOf(production)).toContain('v1:$(openssl rand -base64 32)');
+  });
+
+  // @nestjs/config hands an unset-but-declared variable over as '' (compose's `${X:-}`), so the
+  // ring must treat '' as absent on either side rather than as a value.
+  it('builds the ring from whichever spelling is set when the other one is empty', () => {
+    const legacy = twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEYS: '',
+      TWO_FACTOR_ENCRYPTION_KEY: key,
+    });
+    expect(legacy?.currentVersion).toBe('v1');
+    expect(legacy?.keys.get('v1')?.toString('base64')).toBe(key);
+    expect([...(legacy?.keys.keys() ?? [])]).toEqual(['v1']);
+
+    const versioned = twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEYS: ring,
+      TWO_FACTOR_ENCRYPTION_KEY: '',
+    });
+    expect(versioned?.currentVersion).toBe('v2');
+    expect([...(versioned?.keys.keys() ?? [])]).toEqual(['v2', 'v1']);
+
+    expect(
+      twoFactorKeyRingFromEnv({ TWO_FACTOR_ENCRYPTION_KEYS: '', TWO_FACTOR_ENCRYPTION_KEY: '' }),
+    ).toBeNull();
   });
 });
 
@@ -486,7 +552,7 @@ describe('mail settings (UL-458)', () => {
       'https://app.example.com',
     );
     expect(appPublicUrl({})).toBe('http://localhost:3000');
-    // ConfigService falls back to the raw '' compose passes for an unset variable.
+    // Blank still means unset (defence in depth; ConfigService reads only the validated env).
     expect(appPublicUrl({ APP_PUBLIC_URL: '' })).toBe('http://localhost:3000');
     expect(appPublicUrl({ APP_PUBLIC_URL: '  ' })).toBe('http://localhost:3000');
   });
@@ -702,6 +768,43 @@ describe('native app settings (UL-493)', () => {
       expect(message).toContain('APNS_PRIVATE_KEY: must be a PEM private key');
       expect(message).not.toContain('not-a-key');
     });
+  });
+});
+
+describe('passkey settings', () => {
+  const APK = `android:apk-key-hash:${'A'.repeat(42)}w`;
+
+  it('lowercases the relying-party id', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: 'Example.COM' }).PASSKEY_RP_ID,
+    ).toBe('example.com');
+  });
+
+  it.each(['https://example.com/', 'localhost:3000', 'a b.app'])(
+    'refuses %s as a relying-party id',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: value })).toContain('PASSKEY_RP_ID');
+    },
+  );
+
+  it('accepts https origins and an APK signing hash', () => {
+    const value = `https://www.example.com, ${APK}`;
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toMatchObject({
+      PASSKEY_EXTRA_ORIGINS: value,
+    });
+    expect(parsePasskeyOrigins(value)).toEqual(['https://www.example.com', APK]);
+    expect(parsePasskeyOrigins(undefined)).toEqual([]);
+  });
+
+  it.each([
+    'http://example.com',
+    'https://example.com/login',
+    'android:apk-key-hash:short',
+    'example.com',
+  ])('refuses the extra origin %s', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toContain(
+      'PASSKEY_EXTRA_ORIGINS',
+    );
   });
 });
 

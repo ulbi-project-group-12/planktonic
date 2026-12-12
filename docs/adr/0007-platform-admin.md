@@ -78,7 +78,7 @@
 
 **Только env** (решение, а не значение по умолчанию):
 
-- `DATABASE_URL`, `REDIS_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `TWO_FACTOR_ENCRYPTION_KEY`, будущий `AI_KEYS_ENCRYPTION_KEY`;
+- `DATABASE_URL`, `REDIS_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `TWO_FACTOR_ENCRYPTION_KEYS` (до миграции — `TWO_FACTOR_ENCRYPTION_KEY`), будущий `AI_KEYS_ENCRYPTION_KEY`;
 - ключи и адреса провайдеров: `GITHUB_OAUTH_CLIENT_ID/SECRET`, `RESEND_API_KEY`, `SMTP_URL`, `MAIL_TRANSPORT`, `MAIL_FROM`, ключ и base URL общего ИИ-провайдера (UL-382), ключи GitHub App, Telegram, APNs/FCM, S3;
 - `AI_BYOK_ALLOWED_HOSTS` (UL-537: «не из интерфейса»);
 - `IMPERSONATION_ENABLED` (по умолчанию `false`), `ADMIN_MODE_TTL` (по умолчанию 1 ч), IP allowlist `/admin`, срок хранения `audit_log`, срок жизни access JWT;

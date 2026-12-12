@@ -191,6 +191,20 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/login`.
     /// - Remark: Generated from `#/paths//api/auth/login/post(Auth_login)`.
     func authLogin(_ input: Operations.AuthLogin.Input) async throws -> Operations.AuthLogin.Output
+    /// Sign in with a passkey
+    ///
+    /// The passkey with user verification counts as both factors: the session is issued without the two-factor step.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/post(Auth_passkeyLogin)`.
+    func authPasskeyLogin(_ input: Operations.AuthPasskeyLogin.Input) async throws -> Operations.AuthPasskeyLogin.Output
+    /// Start a passkey sign-in
+    ///
+    /// WebAuthn request options for a discoverable passkey; no account is named.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey/options`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/options/post(Auth_passkeyLoginOptions)`.
+    func authPasskeyLoginOptions(_ input: Operations.AuthPasskeyLoginOptions.Input) async throws -> Operations.AuthPasskeyLoginOptions.Output
     /// Complete sign-in with a second factor
     ///
     /// - Remark: HTTP `POST /api/auth/login/two-factor`.
@@ -206,6 +220,30 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/auth/me`.
     /// - Remark: Generated from `#/paths//api/auth/me/get(Auth_me)`.
     func authMe(_ input: Operations.AuthMe.Input) async throws -> Operations.AuthMe.Output
+    /// List the account’s passkeys
+    ///
+    /// - Remark: HTTP `GET /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/get(Auth_passkeyList)`.
+    func authPasskeyList(_ input: Operations.AuthPasskeyList.Input) async throws -> Operations.AuthPasskeyList.Output
+    /// Add a passkey
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/post(Auth_passkeyRegister)`.
+    func authPasskeyRegister(_ input: Operations.AuthPasskeyRegister.Input) async throws -> Operations.AuthPasskeyRegister.Output
+    /// Start adding a passkey
+    ///
+    /// Re-authenticates (the password if the account has one, the code if two-factor is on) and returns WebAuthn creation options; finish with `POST /auth/passkeys` within five minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/registration-options`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/registration-options/post(Auth_passkeyRegistrationOptions)`.
+    func authPasskeyRegistrationOptions(_ input: Operations.AuthPasskeyRegistrationOptions.Input) async throws -> Operations.AuthPasskeyRegistrationOptions.Output
+    /// Remove a passkey
+    ///
+    /// Re-authenticates like `POST /auth/passkeys/registration-options`.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/{id}/delete`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/{id}/delete/post(Auth_passkeyDelete)`.
+    func authPasskeyDelete(_ input: Operations.AuthPasskeyDelete.Input) async throws -> Operations.AuthPasskeyDelete.Output
     /// Refresh the access token
     ///
     /// Rotates the refresh token: the one sent stops working. The web sends it as the httpOnly cookie; a native app (`X-Client: ios|android`) sends it as `refreshToken` and gets the new one in the body. Reusing a replaced token ends the session, except that a native app may repeat a refresh whose response it lost within a few seconds.
@@ -287,6 +325,12 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/channels/{channelId}/messages/{messageId}/forward`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/forward/post(Messages_forward)`.
     func messagesForward(_ input: Operations.MessagesForward.Input) async throws -> Operations.MessagesForward.Output
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/put(Reactions_add)`.
+    func reactionsAdd(_ input: Operations.ReactionsAdd.Input) async throws -> Operations.ReactionsAdd.Output
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/delete(Reactions_remove)`.
+    func reactionsRemove(_ input: Operations.ReactionsRemove.Input) async throws -> Operations.ReactionsRemove.Output
     /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
     func threadsList(_ input: Operations.ThreadsList.Input) async throws -> Operations.ThreadsList.Output
@@ -299,6 +343,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/replies/{replyId}`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/{replyId}/delete(Threads_delete)`.
     func threadsDelete(_ input: Operations.ThreadsDelete.Input) async throws -> Operations.ThreadsDelete.Output
+    /// Save a message for yourself
+    ///
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/put(SavedMessage_save)`.
+    func savedMessageSave(_ input: Operations.SavedMessageSave.Input) async throws -> Operations.SavedMessageSave.Output
+    /// Remove a message from your saved
+    ///
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/delete(SavedMessage_remove)`.
+    func savedMessageRemove(_ input: Operations.SavedMessageRemove.Input) async throws -> Operations.SavedMessageRemove.Output
     /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
     func pinsList(_ input: Operations.PinsList.Input) async throws -> Operations.PinsList.Output
@@ -313,6 +367,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/channels/{channelId}/read`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/read/post(Channel_markRead)`.
     func channelMarkRead(_ input: Operations.ChannelMarkRead.Input) async throws -> Operations.ChannelMarkRead.Output
+    /// Which messages of the channel you saved
+    ///
+    /// - Remark: HTTP `GET /api/channels/{channelId}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/saved-messages/get(SavedMessage_listInChannel)`.
+    func savedMessageListInChannel(_ input: Operations.SavedMessageListInChannel.Input) async throws -> Operations.SavedMessageListInChannel.Output
     /// Minimum version and store page of each native app
     ///
     /// - Remark: HTTP `GET /api/config/mobile`.
@@ -600,6 +659,26 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
     func decisionGetById(_ input: Operations.DecisionGetById.Input) async throws -> Operations.DecisionGetById.Output
+    /// Get the standup settings of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/get(Standup_getSettings)`.
+    func standupGetSettings(_ input: Operations.StandupGetSettings.Input) async throws -> Operations.StandupGetSettings.Output
+    /// Create or replace the standup settings of a project
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/put(Standup_updateSettings)`.
+    func standupUpdateSettings(_ input: Operations.StandupUpdateSettings.Input) async throws -> Operations.StandupUpdateSettings.Output
+    /// List the standup days of a project, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/get(Standup_listRuns)`.
+    func standupListRuns(_ input: Operations.StandupListRuns.Input) async throws -> Operations.StandupListRuns.Output
+    /// Get one standup day of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/get(Standup_getRun)`.
+    func standupGetRun(_ input: Operations.StandupGetRun.Input) async throws -> Operations.StandupGetRun.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -630,6 +709,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events/get(Task_listEvents)`.
     func taskListEvents(_ input: Operations.TaskListEvents.Input) async throws -> Operations.TaskListEvents.Output
+    /// Your saved messages in the workspace, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/saved-messages/get(SavedMessage_list)`.
+    func savedMessageList(_ input: Operations.SavedMessageList.Input) async throws -> Operations.SavedMessageList.Output
     /// Search messages
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/search/messages`.
@@ -991,6 +1075,30 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// Sign in with a passkey
+    ///
+    /// The passkey with user verification counts as both factors: the session is issued without the two-factor step.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/post(Auth_passkeyLogin)`.
+    public func authPasskeyLogin(
+        headers: Operations.AuthPasskeyLogin.Input.Headers = .init(),
+        body: Operations.AuthPasskeyLogin.Input.Body
+    ) async throws -> Operations.AuthPasskeyLogin.Output {
+        try await authPasskeyLogin(Operations.AuthPasskeyLogin.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start a passkey sign-in
+    ///
+    /// WebAuthn request options for a discoverable passkey; no account is named.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey/options`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/options/post(Auth_passkeyLoginOptions)`.
+    public func authPasskeyLoginOptions(headers: Operations.AuthPasskeyLoginOptions.Input.Headers = .init()) async throws -> Operations.AuthPasskeyLoginOptions.Output {
+        try await authPasskeyLoginOptions(Operations.AuthPasskeyLoginOptions.Input(headers: headers))
+    }
     /// Complete sign-in with a second factor
     ///
     /// - Remark: HTTP `POST /api/auth/login/two-factor`.
@@ -1023,6 +1131,58 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/auth/me/get(Auth_me)`.
     public func authMe(headers: Operations.AuthMe.Input.Headers = .init()) async throws -> Operations.AuthMe.Output {
         try await authMe(Operations.AuthMe.Input(headers: headers))
+    }
+    /// List the account’s passkeys
+    ///
+    /// - Remark: HTTP `GET /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/get(Auth_passkeyList)`.
+    public func authPasskeyList(headers: Operations.AuthPasskeyList.Input.Headers = .init()) async throws -> Operations.AuthPasskeyList.Output {
+        try await authPasskeyList(Operations.AuthPasskeyList.Input(headers: headers))
+    }
+    /// Add a passkey
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/post(Auth_passkeyRegister)`.
+    public func authPasskeyRegister(
+        headers: Operations.AuthPasskeyRegister.Input.Headers = .init(),
+        body: Operations.AuthPasskeyRegister.Input.Body
+    ) async throws -> Operations.AuthPasskeyRegister.Output {
+        try await authPasskeyRegister(Operations.AuthPasskeyRegister.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start adding a passkey
+    ///
+    /// Re-authenticates (the password if the account has one, the code if two-factor is on) and returns WebAuthn creation options; finish with `POST /auth/passkeys` within five minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/registration-options`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/registration-options/post(Auth_passkeyRegistrationOptions)`.
+    public func authPasskeyRegistrationOptions(
+        headers: Operations.AuthPasskeyRegistrationOptions.Input.Headers = .init(),
+        body: Operations.AuthPasskeyRegistrationOptions.Input.Body
+    ) async throws -> Operations.AuthPasskeyRegistrationOptions.Output {
+        try await authPasskeyRegistrationOptions(Operations.AuthPasskeyRegistrationOptions.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Remove a passkey
+    ///
+    /// Re-authenticates like `POST /auth/passkeys/registration-options`.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/{id}/delete`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/{id}/delete/post(Auth_passkeyDelete)`.
+    public func authPasskeyDelete(
+        path: Operations.AuthPasskeyDelete.Input.Path,
+        headers: Operations.AuthPasskeyDelete.Input.Headers = .init(),
+        body: Operations.AuthPasskeyDelete.Input.Body
+    ) async throws -> Operations.AuthPasskeyDelete.Output {
+        try await authPasskeyDelete(Operations.AuthPasskeyDelete.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
     }
     /// Refresh the access token
     ///
@@ -1219,6 +1379,28 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/put(Reactions_add)`.
+    public func reactionsAdd(
+        path: Operations.ReactionsAdd.Input.Path,
+        headers: Operations.ReactionsAdd.Input.Headers = .init()
+    ) async throws -> Operations.ReactionsAdd.Output {
+        try await reactionsAdd(Operations.ReactionsAdd.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/reactions/{emoji}`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/reactions/{emoji}/delete(Reactions_remove)`.
+    public func reactionsRemove(
+        path: Operations.ReactionsRemove.Input.Path,
+        headers: Operations.ReactionsRemove.Input.Headers = .init()
+    ) async throws -> Operations.ReactionsRemove.Output {
+        try await reactionsRemove(Operations.ReactionsRemove.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// - Remark: HTTP `GET /api/channels/{channelId}/messages/{messageId}/replies`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/replies/get(Threads_list)`.
     public func threadsList(
@@ -1269,6 +1451,32 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Save a message for yourself
+    ///
+    /// - Remark: HTTP `PUT /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/put(SavedMessage_save)`.
+    public func savedMessageSave(
+        path: Operations.SavedMessageSave.Input.Path,
+        headers: Operations.SavedMessageSave.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageSave.Output {
+        try await savedMessageSave(Operations.SavedMessageSave.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Remove a message from your saved
+    ///
+    /// - Remark: HTTP `DELETE /api/channels/{channelId}/messages/{messageId}/saved`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/messages/{messageId}/saved/delete(SavedMessage_remove)`.
+    public func savedMessageRemove(
+        path: Operations.SavedMessageRemove.Input.Path,
+        headers: Operations.SavedMessageRemove.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageRemove.Output {
+        try await savedMessageRemove(Operations.SavedMessageRemove.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// - Remark: HTTP `GET /api/channels/{channelId}/pins`.
     /// - Remark: Generated from `#/paths//api/channels/{channelId}/pins/get(Pins_list)`.
     public func pinsList(
@@ -1315,6 +1523,19 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Which messages of the channel you saved
+    ///
+    /// - Remark: HTTP `GET /api/channels/{channelId}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/channels/{channelId}/saved-messages/get(SavedMessage_listInChannel)`.
+    public func savedMessageListInChannel(
+        path: Operations.SavedMessageListInChannel.Input.Path,
+        headers: Operations.SavedMessageListInChannel.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageListInChannel.Output {
+        try await savedMessageListInChannel(Operations.SavedMessageListInChannel.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// Minimum version and store page of each native app
@@ -2030,6 +2251,62 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// Get the standup settings of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/get(Standup_getSettings)`.
+    public func standupGetSettings(
+        path: Operations.StandupGetSettings.Input.Path,
+        headers: Operations.StandupGetSettings.Input.Headers = .init()
+    ) async throws -> Operations.StandupGetSettings.Output {
+        try await standupGetSettings(Operations.StandupGetSettings.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Create or replace the standup settings of a project
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/standup`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/put(Standup_updateSettings)`.
+    public func standupUpdateSettings(
+        path: Operations.StandupUpdateSettings.Input.Path,
+        headers: Operations.StandupUpdateSettings.Input.Headers = .init(),
+        body: Operations.StandupUpdateSettings.Input.Body
+    ) async throws -> Operations.StandupUpdateSettings.Output {
+        try await standupUpdateSettings(Operations.StandupUpdateSettings.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// List the standup days of a project, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/get(Standup_listRuns)`.
+    public func standupListRuns(
+        path: Operations.StandupListRuns.Input.Path,
+        query: Operations.StandupListRuns.Input.Query = .init(),
+        headers: Operations.StandupListRuns.Input.Headers = .init()
+    ) async throws -> Operations.StandupListRuns.Output {
+        try await standupListRuns(Operations.StandupListRuns.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Get one standup day of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/get(Standup_getRun)`.
+    public func standupGetRun(
+        path: Operations.StandupGetRun.Input.Path,
+        headers: Operations.StandupGetRun.Input.Headers = .init()
+    ) async throws -> Operations.StandupGetRun.Output {
+        try await standupGetRun(Operations.StandupGetRun.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -2111,6 +2388,21 @@ extension APIProtocol {
         headers: Operations.TaskListEvents.Input.Headers = .init()
     ) async throws -> Operations.TaskListEvents.Output {
         try await taskListEvents(Operations.TaskListEvents.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Your saved messages in the workspace, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/saved-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/saved-messages/get(SavedMessage_list)`.
+    public func savedMessageList(
+        path: Operations.SavedMessageList.Input.Path,
+        query: Operations.SavedMessageList.Input.Query = .init(),
+        headers: Operations.SavedMessageList.Input.Headers = .init()
+    ) async throws -> Operations.SavedMessageList.Output {
+        try await savedMessageList(Operations.SavedMessageList.Input(
             path: path,
             query: query,
             headers: headers

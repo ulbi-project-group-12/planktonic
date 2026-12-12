@@ -1,0 +1,198 @@
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  fieldConflictIssue,
+  type ListStandupRunsQuery,
+  type ListStandupRunsResponse,
+  ListStandupRunsResponseSchema,
+  StandupQuestionSchema,
+  type StandupRun,
+  StandupRunSchema,
+  type StandupSettingsResponse,
+  StandupSettingsResponseSchema,
+  type UpdateStandupConfigRequest,
+  type ValidationErrorResponse,
+} from '@app/contracts';
+import { AccessService } from '../../core/access/access.service.js';
+import { apiError } from '../../core/errors/api-error.js';
+import { StandupSchedulerService } from './standup-scheduler.service.js';
+import {
+  StandupsRepository,
+  type StandupConfigRow,
+  type StandupRunRow,
+} from './standups.repository.js';
+
+function toConfig(row: StandupConfigRow) {
+  return {
+    channelId: row.channelId,
+    questions: StandupQuestionSchema.array().parse(row.questions),
+    localTime: row.localTime,
+    days: row.days,
+    tz: row.tz,
+    enabled: row.enabled,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** Standup settings of a project (UL-370): who may read and change them, and what is stored. */
+@Injectable()
+export class StandupsService {
+  private readonly logger = new Logger(StandupsService.name);
+
+  constructor(
+    private readonly repository: StandupsRepository,
+    private readonly access: AccessService,
+    private readonly scheduler: StandupSchedulerService,
+  ) {}
+
+  /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
+  private async requireReadableProject(slug: string, key: string, userId: string) {
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
+    const user = { id: userId };
+    const scope = workspace && project && { workspaceId: workspace.id, projectId: project.id };
+    if (!scope || !(await this.access.can(user, 'project.read', scope))) {
+      throw apiError(404, 'project.not_found');
+    }
+    return { user, scope };
+  }
+
+  async getSettings(slug: string, key: string, userId: string): Promise<StandupSettingsResponse> {
+    const { user, scope } = await this.requireReadableProject(slug, key, userId);
+    const [config, canManage] = await Promise.all([
+      this.repository.findConfig(scope.projectId),
+      this.access.can(user, 'project.standup.manage', scope),
+    ]);
+    return StandupSettingsResponseSchema.parse({
+      config: config && toConfig(config),
+      channels: await this.channels(scope.projectId, config?.channelId ?? null),
+      canManage,
+    });
+  }
+
+  async updateSettings(
+    slug: string,
+    key: string,
+    input: UpdateStandupConfigRequest,
+    userId: string,
+  ): Promise<StandupSettingsResponse> {
+    const { user, scope } = await this.requireReadableProject(slug, key, userId);
+    if (!(await this.access.can(user, 'project.standup.manage', scope))) {
+      throw apiError(403, 'standup.manage_forbidden');
+    }
+    const result = await this.repository.saveConfig(
+      scope.workspaceId,
+      scope.projectId,
+      userId,
+      input,
+      (workspaceRole, projectRole) => this.access.canManageStandup(workspaceRole, projectRole),
+    );
+    switch (result.status) {
+      case 'not_found':
+        throw apiError(404, 'project.not_found');
+      case 'forbidden':
+        throw apiError(403, 'standup.manage_forbidden');
+      case 'channel_invalid': {
+        const body: ValidationErrorResponse = {
+          statusCode: 400,
+          code: 'validation.failed',
+          message: 'Validation failed',
+          issues: [fieldConflictIssue('channelId', 'standup.channel_invalid')],
+        };
+        throw new BadRequestException(body);
+      }
+      case 'saved':
+        await this.syncScheduler(result.config);
+        return StandupSettingsResponseSchema.parse({
+          config: toConfig(result.config),
+          channels: await this.channels(scope.projectId, result.config.channelId),
+          canManage: true,
+        });
+    }
+  }
+
+  /**
+   * The project's standup days, newest first, one page at a time (UL-375). Any project member
+   * reads the history (TZ-STANDUP-07); what the days' threads hold stays behind the channel's
+   * own read check (see `toRuns`).
+   */
+  async listRuns(
+    slug: string,
+    key: string,
+    query: ListStandupRunsQuery,
+    userId: string,
+  ): Promise<ListStandupRunsResponse> {
+    const { user, scope } = await this.requireReadableProject(slug, key, userId);
+    const rows = await this.repository.listRuns(scope.projectId, query.before, query.limit + 1);
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return ListStandupRunsResponseSchema.parse({
+      runs: await this.toRuns(user, page),
+      nextBefore: rows.length > query.limit && last ? last.localDate : null,
+    });
+  }
+
+  /** One standup day of the project, or 404 `standup.run_not_found`. */
+  async getRun(slug: string, key: string, localDate: string, userId: string): Promise<StandupRun> {
+    const { user, scope } = await this.requireReadableProject(slug, key, userId);
+    const row = await this.repository.findRun(scope.projectId, localDate);
+    if (!row) throw apiError(404, 'standup.run_not_found');
+    const [run] = await this.toRuns(user, [row]);
+    return StandupRunSchema.parse(run);
+  }
+
+  /**
+   * The standup channel is public when a day opens (UL-371), but it may turn private later, and a
+   * project member outside it must not learn its message ids or how busy it is (ADR-0002 §0).
+   * So `channelId`, `threadRootId` and `answerCount` are filled only for a channel the caller may
+   * read; each distinct channel of the page is checked once.
+   */
+  private async toRuns(user: { id: string }, rows: readonly StandupRunRow[]) {
+    const readable = new Map<string, boolean>();
+    for (const row of rows) {
+      const channelId = row.threadRoot?.channelId;
+      if (channelId !== undefined && !readable.has(channelId)) {
+        readable.set(channelId, await this.access.can(user, 'channel.read', { channelId }));
+      }
+    }
+    const visible = (row: StandupRunRow) =>
+      row.threadRoot !== null && readable.get(row.threadRoot.channelId) === true;
+    const counts = await this.repository.countReplies(
+      rows.flatMap((row) => (visible(row) && row.threadRootId !== null ? [row.threadRootId] : [])),
+    );
+    return rows.map((row) => {
+      const shown = visible(row) ? row : null;
+      return {
+        id: row.id,
+        localDate: row.localDate,
+        questions: StandupQuestionSchema.array().parse(row.questions),
+        channelId: shown?.threadRoot?.channelId ?? null,
+        threadRootId: shown?.threadRootId ?? null,
+        answerCount: shown?.threadRootId ? (counts.get(shown.threadRootId) ?? 0) : null,
+        createdAt: row.createdAt.toISOString(),
+      };
+    });
+  }
+
+  /**
+   * After the commit: the database is the source of truth, so a Redis failure does not undo or
+   * fail the save. The worker's periodic reconcile (StandupSchedulerReconciler) or the next save
+   * repairs the scheduler (UL-371).
+   */
+  private async syncScheduler(config: StandupConfigRow): Promise<void> {
+    try {
+      await this.scheduler.sync(config.id);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Standup scheduler of config ${config.id} not updated: ${reason}`);
+    }
+  }
+
+  private async channels(projectId: string, configuredId: string | null) {
+    const rows = await this.repository.listChannels(projectId, configuredId);
+    return rows.map((channel) => ({
+      id: channel.id,
+      name: channel.name ?? '',
+      archivedAt: channel.archivedAt?.toISOString() ?? null,
+    }));
+  }
+}

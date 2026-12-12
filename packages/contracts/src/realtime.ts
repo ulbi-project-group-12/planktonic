@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ErrorCode } from './errors.js';
 import { MentionKind } from './mention.js';
 import { MessageResponse, MessageSeq, MessageTaskSchema, ThreadSummarySchema } from './message.js';
+import { ReactionEmoji } from './reaction.js';
 import { PresenceStatus } from './presence.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
@@ -114,6 +115,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const REACTION_CHANGED_EVENT = 'reaction:changed';
 export const FILE_READY_EVENT = 'file:ready';
 export const PRESENCE_CHANGED_EVENT = 'presence:changed';
 export const THREAD_REPLY_NEW_EVENT = 'thread:reply:new';
@@ -238,6 +240,35 @@ export const ChannelUpdatedEvent = z.object({
 });
 
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
+
+/**
+ * `reaction:changed`: someone put or took back a reaction and it committed (UL-247). Sent
+ * after the commit to the live sessions of the channel's readers, the actor's other tabs included.
+ *
+ * It carries the message's full summary as counts, not a "+1": a client that missed an event is
+ * corrected by the next one for that message. The summary has no `mine`, since the event goes to
+ * every reader alike: a client keeps its own `mine` per chip and sets it for `emoji` from
+ * `actorReacted` only when `actorId` is the reader (a change from another tab of theirs). A
+ * repeated put or a take-back of a reaction that is not there changes nothing and sends nothing.
+ */
+export const ReactionChangedEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  actorId: z.uuid(),
+  emoji: ReactionEmoji,
+  /** `true` for a put, `false` for a take-back. */
+  added: z.boolean(),
+  /**
+   * Whether the actor has `emoji` on the message in `reactions`, read with the counts. A client
+   * sets its own `mine` for `emoji` from this, not from `added`: the actor's other tab may have
+   * changed it again before the counts were read.
+   */
+  actorReacted: z.boolean(),
+  /** Every chip of the message after the change, in display order. */
+  reactions: z.array(z.object({ emoji: ReactionEmoji, count: z.number().int().min(1) })),
+});
+
+export type ReactionChangedEvent = z.infer<typeof ReactionChangedEvent>;
 
 /**
  * `typing` from the client: "my user is typing in this channel". Sent at most once per
@@ -396,6 +427,11 @@ export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
  * still read the channel. A person who cannot see the channel gets neither a row nor the event,
  * and the send is not refused for it.
  *
+ * `<!here>` (UL-235) does the same for every other reader of the channel, with `kind: 'HERE'`;
+ * someone also named with `<@userId>` gets one event, `kind: 'USER'`. An edit re-syncs the rows
+ * and sends this event only to the people the new text mentions for the first time; a delete
+ * removes the message's rows, so the mention counter drops without an event.
+ *
  * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
  * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
  * this event only says that it names them, so the client can bump the channel's mention badge.
@@ -477,6 +513,7 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [REACTION_CHANGED_EVENT]: (event: ReactionChangedEvent) => void;
   [TYPING_EVENT]: (event: TypingEvent) => void;
   [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
   [PRESENCE_CHANGED_EVENT]: (event: PresenceChangedEvent) => void;
@@ -517,6 +554,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [MENTION_NEW_EVENT]: MentionNewEvent,
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [REACTION_CHANGED_EVENT]: ReactionChangedEvent,
   [TYPING_EVENT]: TypingEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
   [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,

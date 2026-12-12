@@ -214,17 +214,21 @@ on another origin fails with a CORS error.
 ## Environment
 
 Every variable is described in `.env.prod.example`. Secrets have no defaults in the compose
-file: a missing one stops `up` and names the variable.
+file: a missing one stops `up` and names the variable. The two-factor keys are the exception:
+`TWO_FACTOR_ENCRYPTION_KEYS` and the legacy `TWO_FACTOR_ENCRYPTION_KEY` both default to empty, so
+that either spelling can be set alone, and a missing key stops the api at startup instead, with
+the variable named in its log.
 
 - **Local:** `.env.prod` in the repo root (git-ignored), passed with `--env-file .env.prod`.
   Without the flag compose would read the dev `.env`. The example leaves the five secrets
   empty; fill them with any generated values, e.g. `openssl rand -hex 24` each
-  (`JWT_ACCESS_SECRET` needs at least 32 characters). `TWO_FACTOR_ENCRYPTION_KEY` is the one
-  exception to the hex rule: exactly 32 bytes, base64, from `openssl rand -base64 32`.
+  (`JWT_ACCESS_SECRET` needs at least 32 characters). `TWO_FACTOR_ENCRYPTION_KEYS` is the one
+  exception to the hex rule: comma-separated `v<N>:<base64>` entries of exactly 32 bytes, each key
+  from `openssl rand -base64 32`; see [Two-factor key rotation](two-factor-key-rotation.md).
 - **Server:** the filled-in file sits next to `compose.prod.yml` as `.env` with mode 600, so the
   commands need no `--env-file`. Generate every password and key with `openssl rand -hex 32`;
   they end up inside connection URLs, so keep to letters, digits, `-` and `_`. The exception is
-  again `TWO_FACTOR_ENCRYPTION_KEY`: `openssl rand -base64 32` (a hex value is rejected).
+  again `TWO_FACTOR_ENCRYPTION_KEYS`: `openssl rand -base64 32` per entry (hex is rejected).
 - `API_LOG_LEVEL` sets the level of the api's JSON log (empty means `info`); see
   [Logs](../apps/api/README.md#logs) for the line format.
 - `SENTRY_API_DSN` turns on error reporting from the api to GlitchTip (empty means off); compose
@@ -309,7 +313,8 @@ docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observab
 scripts/check-metrics.sh        # project name as the argument, default app-prod
 ```
 
-It needs `DOCKER_GID` and `GRAFANA_ADMIN_PASSWORD` in the env file and the directory `infra/`
+It needs `DOCKER_GID`, `GRAFANA_ADMIN_PASSWORD`, `ALERT_TELEGRAM_BOT_TOKEN` and
+`ALERT_TELEGRAM_CHAT_ID` (see "Alerts"; `ALERT_TELEGRAM_THREAD_ID` is optional) in the env file and the directory `infra/`
 next to the compose files (on the server too). Leave `API_METRICS_ENABLED` at `true` (the
 default of `compose.prod.yml`): with `false` the api replicas have no metrics listener, their targets are
 down and `scripts/check-metrics.sh` fails. Without the overlay `false` is safe and saves the
@@ -587,6 +592,212 @@ docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_passwor
 
 Expect `"status":"OK"` twice. A fresh Loki may answer 503 for a minute or two (see "The logs
 check"); ask again.
+
+## Alerts
+
+Grafana (see "Dashboards (Grafana)") evaluates the alert rules and sends them to one Telegram
+chat (UL-429): the forum topic "alerts" of the team's group. Like the dashboards, everything comes from `infra/grafana/provisioning/alerting/`
+on every start; a rule, the contact point or the policy cannot be edited in the UI:
+
+| File                 | What                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `rules-app.yml`      | Folder `Alerts`, group `app` (evaluated every minute): the rules, with conventions |
+| `contact-points.yml` | Contact point `team`: a Telegram bot posting to one topic, resolves included       |
+| `policies.yml`       | Every alert goes to `team`, one message per rule; repeated every 4 h while firing  |
+| `templates.yml`      | The message: FIRING or RESOLVED, summary, value, dashboard, runbook, silence link  |
+
+| Rule (uid)             | Fires when                                                                                                               | No data  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------- |
+| `api-5xx-share`        | over 2 % of api responses are 5xx (5-minute window) for 5 min                                                            | OK       |
+| `queue-stuck`          | a queue has waiting jobs and none active for 10 min, or a backlog that does not shrink for about 20 min (paused for now) | Alerting |
+| `api-ws-zero-instance` | an api instance holds no WebSocket while the others hold 10 or more, for 10 min                                          | OK       |
+
+- **5xx share.** From the counter of the api's request histogram, all replicas together:
+  `5xx / all` over `rate(http_request_duration_seconds_count[5m])`. The liveness probes
+  (`route="/api/health"`, about 180 requests per 5 minutes from Traefik and Docker, always 200)
+  are left out, or they would dilute the share; `/api/health/ready` stays in.
+- **Too little traffic is not an error.** The share is computed only with at least 50 requests
+  in the 5-minute window (with fewer, one error alone would be over 2 %). With zero requests it
+  would be 0/0 = NaN. In both cases the query returns nothing, No Data, which the rule treats as
+  OK: a quiet night does not page anybody. All api replicas down also means No Data; that is a
+  job for a target-down alert, not this one.
+- **5 minutes pending.** The share must stay above 2 % on 5 evaluations in a row (one a
+  minute), so one spike or a rolling restart does not page anybody. After a fault starts, the
+  message arrives in about 6 to 8 minutes; RESOLVED arrives a minute or two after the share
+  drops back.
+- **A failing query** (Prometheus down) fires as an error alert after the same 5 minutes, so
+  the alerting itself does not go quiet unnoticed.
+- **The dashboard.** The panel "5xx share per instance" of "App by instance" also draws the
+  alert's own query ("all instances (alert)") and the 2 % threshold; the message links to it.
+
+### Queue not processed
+
+`queue-stuck` (UL-430, severity `critical`) reads `bullmq_queue_jobs{queue, state}`, which the
+worker's metrics listener serves (UL-258) and Prometheus scrapes as `job="worker"` (UL-257).
+Until both are on the server the query has no series and the rule would fire as No Data, so it
+ships paused (`isPaused: true`). Set `isPaused: false` in `rules-app.yml` with the deploy that
+brings the worker and its metrics, then restart Grafana. Not before branch 2 below has a "no
+progress" condition (the TODO in `rules-app.yml`): as it stands it also fires on a busy but
+healthy queue, whose jobs come as fast as they are done.
+
+- **Stuck, per queue**, for 10 evaluations in a row (one a minute):
+  1. jobs are waiting and none is active: nobody takes them;
+  2. or the waiting count has not been 0 once in the last 10 minutes and does not shrink
+     (`deriv` over 10 minutes at least 0): a job that hangs while others wait, or jobs taken
+     slower than they come. With the 10-minute window this one fires after about 20 minutes.
+     A backlog that drains, a burst that empties within 10 minutes and delayed jobs (retries
+     waiting for their backoff, scheduled jobs) do not fire. `paused` and `prioritized` jobs are
+     not counted (UL-258 exports waiting, active, failed and delayed only). The message names the queue and the
+     number of waiting jobs.
+- **No queue metric at all fires too** (`noDataState: Alerting`): the worker is down, not
+  scraped, or did not reach Redis within 3 s on any scrape for 10 minutes. In every one of these
+  cases no queue is processed. The message then says that the worker sends no metrics. When a
+  stuck queue turns into a dead worker, the per-queue alert resolves (its series is gone) while
+  the No Data alert is still pending: a RESOLVED then is not good news; check the dashboard.
+- **The counts are the queue's**, read in Redis, so `max by (queue)`: a second worker replica
+  reports the same jobs and must not double them.
+- **What to do.** The worker's logs (`{service="worker"}` in Loki), then Redis
+  (`docker compose ps redis` shows its healthcheck, a `redis-cli ping`). A worker that runs but takes nothing:
+  restart it (`docker compose restart worker`); jobs stay in Redis and are taken after the
+  restart. A growing backlog with active jobs: look for one job that hangs (the same job id
+  active for long in the logs) or a slow dependency (Telegram, GitHub, the LLM).
+- **The dashboard.** "Queues (worker)" in "App by instance": "Waiting jobs per queue" (the
+  message links to it) and "Active, delayed and failed jobs per queue".
+
+### API instance without WebSocket connections
+
+`api-ws-zero-instance` (UL-430, severity `warning`) reads `ws_connections`, the gauge of open
+Socket.IO connections of every api replica. It fires for one instance that is up (`up == 1`),
+has run for more than 15 minutes, and holds no connection while the other instances hold 10 or
+more together, for 10 minutes. Such an instance answers HTTP, so Traefik keeps it, but its Socket.IO does not
+take connections (a broken upgrade, the Redis adapter): the users sent there get no live
+updates.
+
+- **The value** in the message is the number of connections the other instances hold.
+- **Not this alert:** fewer than 10 connections in all (Traefik's sticky cookie keeps all tabs
+  of one browser on one replica, so with a few people online one replica often holds them all;
+  No Data, OK), a single replica, or a replica that is down (its scrape fails and `up` is 0: a job for a target-down alert).
+- **The 15 minutes after a start** are left out. Traefik's sticky cookie keeps every client on
+  the replica it first reached, so a replica that restarted alone gets only new sessions; with a
+  small team that can take a while. If it still fires after a lone restart in a quiet hour,
+  check that a new browser tab gets a connection there before restarting anything.
+- **What to do.** The instance's logs (`{service="api", instance="<name>"}` in Loki) for
+  Socket.IO and Redis adapter errors, then restart that replica alone with
+  `docker restart <name>` (`docker compose restart api` restarts every replica). New sessions
+  reach it again after the restart.
+- **The dashboard.** "Open connections per instance" of "App by instance" (the message links to
+  it): the instance's line at 0 next to the others.
+
+### Delivery: the Telegram bot
+
+The bot token and the chat ids are never in git. Three variables in the stack's env file
+(`.env.prod.example` lists them); `compose.prod.observability.yml` requires the first two:
+
+| Variable                   | What                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `ALERT_TELEGRAM_BOT_TOKEN` | The bot's token from @BotFather. Handed to Grafana as a compose secret.      |
+| `ALERT_TELEGRAM_CHAT_ID`   | The group the bot posts to: its negative id, e.g. `-1001234567890`.          |
+| `ALERT_TELEGRAM_THREAD_ID` | Optional: the group's forum topic, its `message_thread_id`. Empty: no topic. |
+
+The chat id and the thread id are not secret: they are useless without the token. An empty
+thread id posts to the group itself (Grafana skips an empty `message_thread_id`).
+
+The token reaches Grafana as the file `/run/secrets/alert_telegram_bot_token`, which the contact
+point reads with `$__file{...}`, so it is not in the container's environment. Never leave the
+token or the chat id empty: an empty or missing token stops Grafana (`could not find Bot
+Token`), and so does an empty chat id. Until the real values are in, and on a laptop that sends
+nothing, use the placeholders of `.env.prod.example` (`ALERT_TELEGRAM_BOT_TOKEN=0:none`,
+`ALERT_TELEGRAM_CHAT_ID=0`): rules are evaluated, the sends fail in Grafana's log. A missing
+chat id defaults to 0 in `compose.prod.observability.yml`, so no compose command stops on it.
+
+Grafana needs a route to `api.telegram.org`. On the server it has one through the `edge`
+network (`compose.prod.observability.server.yml`). On a laptop its networks are all
+`internal`; for a delivery test, attach it to the stack's ordinary network for a while (below).
+
+Setting it up (once, by the lead):
+
+1. In Telegram, create the bot with @BotFather (`/newbot`), and keep its token. Turn off
+   "Allow Groups?" after the next step, so nobody adds it elsewhere.
+2. In the team's group (topics turned on), create the forum topic "alerts" and add the bot to
+   the group as a member: it posts to the topic as a group member, and needs no admin rights
+   unless the group restricts members' messages.
+3. In the topic "alerts", send `/start@<bot name>`. In a group, a bot in privacy mode (the
+   default) sees only commands addressed to it, not ordinary messages. Then read both ids from
+   `getUpdates`, typing the token at the prompt so it stays out of the shell history:
+   `read -rs T; curl -s "https://api.telegram.org/bot$T/getUpdates"; unset T`. The chat id is
+   `"chat":{"id":...}` (a negative number), the thread id is `"message_thread_id":...`. Or take
+   them from the topic's link (right-click the topic > Copy link), `https://t.me/c/<id>/<thread>`:
+   the thread id is `<thread>`, the chat id is `-100<id>`.
+4. Add the three variables to `/opt/app/prod/.env`, then recreate Grafana:
+   `docker compose up -d --wait grafana`.
+
+### Check it
+
+```bash
+# The rules, the contact point and the policy are provisioned, and the rules' states:
+docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_password);
+  curl -s -u "admin:$P" http://127.0.0.1:3000/api/v1/provisioning/alert-rules | grep -o "\"uid\":\"[a-z0-9-]*\"";
+  curl -s -u "admin:$P" http://127.0.0.1:3000/api/v1/provisioning/contact-points | grep -o "\"name\":\"team\"";
+  curl -s -u "admin:$P" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules | grep -o "\"state\":\"[a-z]*\""'
+```
+
+Expect the three uids, the name and `"state":"inactive"` (Normal) for every rule; a paused rule
+(`queue-stuck` until the worker runs) is listed with `"isPaused":true`. Before a change reaches the server,
+`pnpm check:alerts` checks the rule files' conventions and runs the promtool unit tests in
+`infra/grafana/alerting-tests/` (one file per rule uid), and `scripts/check-alerts-grafana.sh`
+starts the pinned Grafana with the provisioning files and placeholder variables and checks that
+every rule, the contact point and the policy load. Both need Docker; CI runs them in the job
+`alerts`. The delivery alone: Alerting >
+Contact points > `team` > Test sends a test message to the topic.
+
+The whole chain, with an artificial fault (on the server in a quiet window, or on a laptop
+running the stack with the overlay): stop the database and keep asking the readiness check,
+which answers 503 without it. Liveness stays 200, so Traefik keeps the replicas.
+
+```bash
+# On the server (COMPOSE_FILE in /opt/app/prod/.env picks the files):
+DC="docker compose"; BASE_URL="https://<APP_HOST>"
+# On a laptop, the stack of "Metrics" (plain HTTP on HTTP_PORT, 58180 by default); a plain
+# `docker compose` there would pick compose.yaml and the dev postgres:
+DC="docker compose --env-file .env.prod -f compose.prod.yml -f compose.prod.observability.yml"
+BASE_URL="http://localhost:58180"
+# Laptop only: give Grafana a route out for the test.
+docker network connect app-prod_edge app-prod-grafana-1
+
+$DC stop postgres
+# About 30 requests a minute, all 503, for 10 minutes (more than the 50-request minimum):
+for i in $(seq 300); do curl -s -o /dev/null "$BASE_URL/api/health/ready"; sleep 2; done
+# FIRING arrives after about 7 minutes. Then:
+$DC start postgres
+# RESOLVED arrives within a few minutes, once the 5-minute window is mostly clean.
+
+docker network disconnect app-prod_edge app-prod-grafana-1   # laptop only
+```
+
+`queue-stuck` the same way, once the worker runs in the stack (UL-257): stop the worker. Its
+metrics stop with it, so the rule fires as No Data ("No queue metrics from the worker") after
+about 11 minutes; `$DC start worker` resolves it within a few minutes.
+`api-ws-zero-instance` has no such switch: nothing outside the process stops Socket.IO while
+HTTP keeps answering. Its query is covered by the promtool tests.
+
+### Silencing
+
+During planned work (a migration, a database restart) silence the alert instead of ignoring
+it: the "Silence" link of the message, or Alerting > Silences > New silence with the matcher
+`alertname = API 5xx share above 2%` (or `service = api`) and a duration. A silence ends by
+itself; nothing is sent while it lasts, and the alert is sent once more if it is still firing
+when the silence ends. Provisioned rules cannot be paused in the UI; to switch a rule off for
+good, set `isPaused: true` in its file and restart Grafana.
+
+### Adding an alert
+
+Append the rule to the group `app` of `rules-app.yml`, following the
+conventions in that file's header (refIds A and C, `for` of at least 5 minutes, an explicit
+`noDataState`, a `summary`, a `description`, the same `runbook_url`), add a row to the table
+above and its promtool unit test `infra/grafana/alerting-tests/<uid>.test.yml` (the query is the
+recording rule `grafana_rule:<uid>`, `-` written as `_`). Run `pnpm check:alerts`, then restart
+Grafana (`docker compose restart grafana`) and check it with the commands above. The contact
+point and the policy need no change.
 
 ## Voice (LiveKit)
 

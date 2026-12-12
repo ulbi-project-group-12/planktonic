@@ -13,6 +13,7 @@ import { GithubOAuthRepository } from '../github/github.repository.js';
 import { GoogleAccountRepository } from '../google/google.repository.js';
 import { AppleAccountRepository } from '../apple/apple.repository.js';
 import { TwoFactorRepository } from '../two-factor/two-factor.repository.js';
+import { PasskeyRepository } from '../passkey/passkey.repository.js';
 import { SettingsTestingModule } from '../../../core/settings/settings.testing.js';
 
 it('documents the refresh request and responses', async () => {
@@ -36,6 +37,8 @@ it('documents the refresh request and responses', async () => {
     .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
+    .useValue({})
+    .overrideProvider(PasskeyRepository)
     .useValue({})
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });

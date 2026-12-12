@@ -45,7 +45,9 @@ describe('pnpm openapi:export', () => {
       'delete /api/auth/sessions Auth_revokeOtherSessions',
       'delete /api/auth/sessions/{sessionId} Auth_revokeSession',
       'delete /api/channels/{channelId}/messages/{messageId} Messages_delete',
+      'delete /api/channels/{channelId}/messages/{messageId}/reactions/{emoji} Reactions_remove',
       'delete /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_delete',
+      'delete /api/channels/{channelId}/messages/{messageId}/saved SavedMessage_remove',
       'delete /api/channels/{channelId}/pins/{messageId} Pins_unpin',
       'delete /api/me/push-devices/{id} PushDevices_remove',
       'delete /api/users/me/dnd Dnd_clear',
@@ -60,11 +62,13 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/impersonation Auth_impersonation',
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
       'get /api/auth/me Auth_me',
+      'get /api/auth/passkeys Auth_passkeyList',
       'get /api/auth/sessions Auth_listSessions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
       'get /api/channels/{channelId}/messages/{messageId}/replies Threads_list',
       'get /api/channels/{channelId}/pins Pins_list',
+      'get /api/channels/{channelId}/saved-messages SavedMessage_listInChannel',
       'get /api/config/mobile Config_mobile',
       'get /api/files/{fileId}/download Files_download',
       'get /api/health Health_live',
@@ -89,10 +93,14 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/columns BoardColumn_list',
       'get /api/workspaces/{slug}/projects/{key}/decisions Decision_list',
       'get /api/workspaces/{slug}/projects/{key}/decisions/{decisionId} Decision_getById',
+      'get /api/workspaces/{slug}/projects/{key}/standup Standup_getSettings',
+      'get /api/workspaces/{slug}/projects/{key}/standup/runs Standup_listRuns',
+      'get /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate} Standup_getRun',
       'get /api/workspaces/{slug}/projects/{key}/tasks Task_list',
       'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
+      'get /api/workspaces/{slug}/saved-messages SavedMessage_list',
       'get /api/workspaces/{slug}/search/messages Search_messages',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_update',
@@ -121,8 +129,13 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/impersonation/exchange Auth_exchangeImpersonation',
       'post /api/auth/impersonation/stop Auth_stopImpersonation',
       'post /api/auth/login Auth_login',
+      'post /api/auth/login/passkey Auth_passkeyLogin',
+      'post /api/auth/login/passkey/options Auth_passkeyLoginOptions',
       'post /api/auth/login/two-factor Auth_twoFactorLogin',
       'post /api/auth/logout Auth_logout',
+      'post /api/auth/passkeys Auth_passkeyRegister',
+      'post /api/auth/passkeys/registration-options Auth_passkeyRegistrationOptions',
+      'post /api/auth/passkeys/{id}/delete Auth_passkeyDelete',
       'post /api/auth/refresh Auth_refresh',
       'post /api/auth/register Auth_register',
       'post /api/auth/two-factor/confirm Auth_twoFactorSetupConfirm',
@@ -157,10 +170,13 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects/{key}/decisions Decision_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
       'put /api/admin/settings/{key} Admin_updateSetting',
+      'put /api/channels/{channelId}/messages/{messageId}/reactions/{emoji} Reactions_add',
+      'put /api/channels/{channelId}/messages/{messageId}/saved SavedMessage_save',
       'put /api/channels/{channelId}/pins/{messageId} Pins_pin',
       'put /api/push/subscriptions Push_subscribe',
       'put /api/users/me/dnd Dnd_set',
       'put /api/users/me/work-hours WorkHours_set',
+      'put /api/workspaces/{slug}/projects/{key}/standup Standup_updateSettings',
     ]);
   });
 
@@ -410,6 +426,34 @@ describe('pnpm openapi:export', () => {
       '429',
       '503',
     ]);
+  });
+
+  it('documents the passkey routes (UL-530)', () => {
+    const responsesOf = (path: string) =>
+      Object.keys(document.paths[path]?.post?.responses ?? {}).sort();
+
+    expect(responsesOf('/api/auth/login/passkey')).toEqual(['200', '400', '401', '429', '503']);
+    expect(responsesOf('/api/auth/login/passkey/options')).toEqual(['200', '429', '503']);
+    // Authenticated: a failed check is a 403, so clients do not refresh and resend a spent challenge.
+    expect(responsesOf('/api/auth/passkeys')).toEqual(['201', '400', '401', '403', '409', '503']);
+    expect(responsesOf('/api/auth/passkeys/registration-options')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '409',
+      '429',
+      '503',
+    ]);
+    expect(responsesOf('/api/auth/passkeys/{id}/delete')).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '404',
+      '429',
+    ]);
+    expect(document.paths['/api/auth/passkeys']?.get).toMatchObject({ security: [{ bearer: [] }] });
   });
 
   it('documents a wrong factor on authenticated two-factor routes as 403, not 401', () => {

@@ -46,9 +46,21 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // One consumer today (the standup settings page); the standup history and day pages (UL-375)
+    // and the answers (UL-373) read the same runs and settings, so the slice stays an entity.
+    files: ['./src/entities/standup/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // Forwarding opens from the same message menu as create-task: the channel feed today, the
     // thread view (UL-246) and later feeds next — kept as a feature rather than copied per page.
     files: ['./src/features/forward-message/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // Reactions (UL-246/UL-247) are used by the channel feed today; the thread view and later
+    // feeds render the same message row, so the picker stays a feature of its own.
+    files: ['./src/features/react/**'],
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
