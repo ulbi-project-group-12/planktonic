@@ -170,6 +170,8 @@ export const ERROR_MESSAGES = {
   'task.checklist_full': 'The checklist has reached its item limit',
   'task.column_not_in_project': 'The column does not belong to the project of the task',
   'task.assignee_not_member': 'The assignee must be a member of the project',
+  'task.link_message_forbidden': 'Linking this message to the task is forbidden',
+  'task.linked_message_not_found': 'Linked message not found',
 
   'decision.not_found': 'Decision not found',
   'decision.read_forbidden': 'Decision read forbidden',

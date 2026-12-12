@@ -15,6 +15,7 @@ import {
   BookmarkX,
   CornerUpRight,
   Landmark,
+  Link2,
   ListTodo,
   MessageSquareReply,
   Pencil,
@@ -28,6 +29,7 @@ import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { LinkMessageToTaskDialog } from '@/features/link-message-to-task';
 import { SaveDecisionDialog } from '@/features/save-decision';
 import { ForwardMessageDialog } from '@/features/forward-message';
 import {
@@ -295,6 +297,8 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the «link to task» dialog is open for (UL-287); null while it is closed.
+  const [linkSource, setLinkSource] = useState<string | null>(null);
   // The message the reaction picker is open for (UL-246); null while it is closed.
   const [reactingTo, setReactingTo] = useState<string | null>(null);
   const tReactions = useTranslations('chat.reactions');
@@ -325,6 +329,7 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setLinkSource(null);
     setReactingTo(null);
     setDecisionSource(null);
     setForwardSource(null);
@@ -473,6 +478,15 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) setTaskSource(full);
+        },
+      },
+      {
+        id: 'link-task',
+        label: tTask('linkMessage.action'),
+        icon: <Link2 className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          setLinkSource(message.id);
         },
       },
       {
@@ -1159,6 +1173,18 @@ export function ChannelMessages({
           }}
           onCreated={(task) => {
             void appendTaskToMessage(queryClient, channelId, taskSource.id, task);
+          }}
+        />
+      ) : null}
+      {linkSource ? (
+        <LinkMessageToTaskDialog
+          key={linkSource}
+          workspaceSlug={workspaceSlug}
+          messageId={linkSource}
+          channelProjectKey={channelProjectKey}
+          isShown
+          onClose={() => {
+            setLinkSource(null);
           }}
         />
       ) : null}

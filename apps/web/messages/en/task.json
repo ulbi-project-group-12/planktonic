@@ -166,5 +166,33 @@
       "unmark": "Couldn’t unmark “{text}”",
       "delete": "Couldn’t delete “{text}”"
     }
+  },
+  "linked": {
+    "title": "Linked messages",
+    "loading": "Loading linked messages…",
+    "loadFailed": "Couldn’t load the linked messages.",
+    "empty": "No linked messages yet. Use «Link to task» in a message menu to add one.",
+    "deleted": "The message was deleted.",
+    "open": "Open in channel",
+    "unlink": "Unlink",
+    "unlinkLabel": "Unlink the message by {author}",
+    "unlinkDeletedLabel": "Unlink the deleted message",
+    "unlinked": "The message is no longer linked to the task.",
+    "unlinkFailed": "Couldn’t unlink the message."
+  },
+  "linkMessage": {
+    "action": "Link to task",
+    "title": "Link the message to a task",
+    "project": "Project",
+    "projectPlaceholder": "Choose a project",
+    "search": "Task key or title",
+    "searchPlaceholder": "WEB-12 or part of the title",
+    "loadingTasks": "Loading tasks…",
+    "tasksFailed": "Couldn’t load the tasks.",
+    "noMatches": "No tasks match.",
+    "noProjects": "You aren’t a member of any project, so there is no task to link to.",
+    "linked": "The message is linked to {key}.",
+    "openTask": "Open task",
+    "failed": "Couldn’t link the message"
   }
 }

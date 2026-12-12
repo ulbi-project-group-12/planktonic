@@ -55,6 +55,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}/tasks/mentions',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events',
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages',
   // Search reads through AccessService.listReadableChannelIds, which keeps PUBLIC channels only
   // for an impersonation session (UL-363).
   'GET /api/workspaces/{slug}/search/messages',

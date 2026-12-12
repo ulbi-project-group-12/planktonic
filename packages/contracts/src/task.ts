@@ -267,6 +267,38 @@ export const ChecklistItemParamsSchema = TaskKeyParamsSchema.extend({ itemId: z.
 
 export type ChecklistItemParams = z.infer<typeof ChecklistItemParamsSchema>;
 
+/**
+ * Path params of the linked-message routes (UL-287):
+ * `/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId`.
+ */
+export const TaskLinkedMessageParamsSchema = TaskKeyParamsSchema.extend({
+  messageId: z.uuidv7(),
+});
+
+export type TaskLinkedMessageParams = z.infer<typeof TaskLinkedMessageParamsSchema>;
+
+/**
+ * One message linked to a task (UL-287), as the requesting user may see it. The link stores
+ * only the ids; the author and the text are read at request time, so an edit shows up on the
+ * card and a soft delete turns the row into a tombstone (`deleted`, no author, no preview). A
+ * message in a channel the user cannot read is never part of a response — not even as a count.
+ */
+export const TaskLinkedMessageSchema = z.object({
+  messageId: z.uuidv7(),
+  channelId: z.uuidv7(),
+  authorName: z.string().nullable(),
+  preview: z.string().nullable(),
+  deleted: z.boolean(),
+  linkedAt: z.iso.datetime(),
+});
+
+export type TaskLinkedMessage = z.infer<typeof TaskLinkedMessageSchema>;
+
+/** `GET …/tasks/:taskKey/linked-messages`: the readable links, oldest link first. */
+export const ListTaskLinkedMessagesResponseSchema = z.array(TaskLinkedMessageSchema);
+
+export type ListTaskLinkedMessagesResponse = z.infer<typeof ListTaskLinkedMessagesResponseSchema>;
+
 /** The most task keys one mention lookup may ask for (UL-291): a screenful of messages. */
 export const TASK_MENTIONS_MAX_KEYS = 100;
 
