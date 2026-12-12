@@ -15,7 +15,7 @@ interface AppHostLinkProps {
 /**
  * An entry link of the landing. On the app's own host it is the router's link. On another host
  * it is a plain anchor whose address gets the visitor's language right before the browser
- * follows it (press, key, context menu), so a language picked a moment ago is not lost to a
+ * follows it (press, key, context menu, drag), so a language picked a moment ago is not lost to a
  * refresh still on its way. Without JS it leads to the bare address.
  */
 export function AppHostLink({ href, external, className, children }: AppHostLinkProps) {
@@ -36,6 +36,7 @@ export function AppHostLink({ href, external, className, children }: AppHostLink
       onMouseDown={update}
       onKeyDown={update}
       onContextMenu={update}
+      onDragStart={update}
       onClick={update}
     >
       {children}

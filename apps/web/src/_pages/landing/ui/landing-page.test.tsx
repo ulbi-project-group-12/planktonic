@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { LandingPage } from './landing-page';
 
@@ -127,13 +127,14 @@ describe('LandingPage in Russian', () => {
 });
 
 describe('LandingPage on its own host', () => {
-  const fetchSpy = vi.spyOn(globalThis, 'fetch');
+  // Created per test, after the MSW server wrapped fetch, so the spy sees every request.
+  let fetchSpy: MockInstance<typeof fetch>;
 
-  afterEach(() => {
-    fetchSpy.mockClear();
+  beforeEach(() => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch');
   });
 
-  afterAll(() => {
+  afterEach(() => {
     fetchSpy.mockRestore();
   });
 
