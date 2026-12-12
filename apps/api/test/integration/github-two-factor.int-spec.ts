@@ -91,6 +91,8 @@ async function account(totp: boolean): Promise<{ userId: string; secret?: string
   const login = await post('/auth/login', { email: EMAIL, password: PASSWORD });
   const { accessToken } = LoginResponseSchema.parse(await login.json());
   const bearer = { authorization: `Bearer ${accessToken}` };
+  // UL-484: enabling 2FA needs a recent re-authentication of the session.
+  expect((await post('/auth/reauth', { password: PASSWORD }, bearer)).status).toBe(200);
   const setup = TwoFactorSetupStartResponseSchema.parse(
     await (await post('/auth/two-factor/setup', {}, bearer)).json(),
   );

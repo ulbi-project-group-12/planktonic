@@ -45,6 +45,8 @@ import { Public } from '../decorators/public.decorator.js';
 import type { RequestHeaders } from '../../../core/client/client-platform.js';
 import { deliverRefreshToken } from '../session/refresh-delivery.js';
 import { requestSessionClient } from '../session/session-client.js';
+import { RequireRecentAuth } from '../reauth/recent-auth.guard.js';
+import { TwoFactorSetupAllowedGuard } from './two-factor-setup-allowed.guard.js';
 import { TwoFactorService } from './two-factor.service.js';
 
 const unauthorizedResponse = z.object({
@@ -102,9 +104,13 @@ export class TwoFactorController {
   @RequireAccess({ kind: 'authenticated' })
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
+  // UL-484: a hijacked session must not bind its own authenticator, so the secret is issued only
+  // to a session that proved its owner in the last 10 minutes (POST /auth/reauth).
+  @RequireRecentAuth(TwoFactorSetupAllowedGuard)
   @ApiOperation({ summary: 'Start TOTP setup', operationId: 'Auth_twoFactorSetupStart' })
   @ApiZodResponse(200, 'TOTP secret and provisioning URL', TwoFactorSetupStartResponseSchema)
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
+  @ApiZodResponse(403, 'Re-authentication required (auth.reauth_required)', HttpErrorResponse)
   @ApiZodResponse(409, 'Two-factor authentication is already enabled', conflictResponse)
   startSetup(@CurrentUser() user: AuthenticatedUser): Promise<TwoFactorSetupStartResponse> {
     return this.twoFactor.startSetup(user);
@@ -114,18 +120,29 @@ export class TwoFactorController {
   @RequireAccess({ kind: 'authenticated' })
   @ApiBearerAuth()
   @HttpCode(HttpStatus.OK)
+  // UL-484: checked again at the binding step; the window does not slide.
+  @RequireRecentAuth()
   @ApiOperation({ summary: 'Confirm TOTP setup', operationId: 'Auth_twoFactorSetupConfirm' })
   @ApiZodResponse(200, 'Two-factor authentication enabled', TwoFactorSetupConfirmResponseSchema)
   @ApiZodResponse(400, 'Invalid code field', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
-  @ApiZodResponse(403, 'Invalid authentication code', HttpErrorResponse)
+  @ApiZodResponse(
+    403,
+    'Invalid authentication code, or re-authentication required (auth.reauth_required)',
+    HttpErrorResponse,
+  )
   @ApiZodResponse(409, 'Setup state conflict', conflictResponse)
   @ApiZodResponse(429, 'Too many authentication code attempts', TwoFactorRateLimitResponseSchema)
   confirmSetup(
     @CurrentUser() user: AuthenticatedUser,
     @Body({ schema: TwoFactorSetupConfirmRequestSchema }) body: TwoFactorSetupConfirmRequest,
     @CurrentSessionId() currentSessionId: string,
-    @Req() request: { headers: { 'accept-language'?: string } },
+    @Req()
+    request: {
+      id?: unknown;
+      ip?: string;
+      headers: { 'accept-language'?: string; 'user-agent'?: string };
+    },
     @Res({ passthrough: true }) response: HeaderResponse,
   ): Promise<TwoFactorSetupConfirmResponse> {
     return withTwoFactorRetryAfter(response, () =>
@@ -134,6 +151,14 @@ export class TwoFactorController {
         body.code,
         currentSessionId,
         request.headers['accept-language'],
+        {
+          requestId:
+            typeof request.id === 'string' || typeof request.id === 'number'
+              ? String(request.id)
+              : null,
+          ip: request.ip ?? null,
+          userAgent: request.headers['user-agent'] ?? null,
+        },
       ),
     );
   }

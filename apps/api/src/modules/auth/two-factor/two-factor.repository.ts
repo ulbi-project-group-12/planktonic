@@ -164,6 +164,7 @@ export class TwoFactorRepository {
     step: number,
     backupHashes: string[],
     keepSessionId: string,
+    record: (tx: Tx, revokedSessionIds: string[]) => Promise<unknown> = () => Promise.resolve(),
   ): Promise<string[] | null> {
     return this.prisma.$transaction(async (tx) => {
       const enabled = await tx.user.updateMany({
@@ -189,7 +190,9 @@ export class TwoFactorRepository {
         data: { revokedAt: new Date() },
         select: { id: true },
       });
-      return ended.map((session) => session.id);
+      const revokedSessionIds = ended.map((session) => session.id);
+      await record(tx, revokedSessionIds);
+      return revokedSessionIds;
     });
   }
 

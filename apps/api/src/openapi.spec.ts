@@ -66,6 +66,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/linked-accounts Auth_listLinkedAccounts',
       'get /api/auth/me Auth_me',
       'get /api/auth/passkeys Auth_passkeyList',
+      'get /api/auth/reauth Auth_reauthStatus',
       'get /api/auth/sessions Auth_listSessions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
       'get /api/channels/{channelId}/messages Messages_list',
@@ -145,6 +146,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/passkeys Auth_passkeyRegister',
       'post /api/auth/passkeys/registration-options Auth_passkeyRegistrationOptions',
       'post /api/auth/passkeys/{id}/delete Auth_passkeyDelete',
+      'post /api/auth/reauth Auth_reauth',
+      'post /api/auth/reauth/code Auth_reauthSendCode',
       'post /api/auth/refresh Auth_refresh',
       'post /api/auth/register Auth_register',
       'post /api/auth/two-factor/confirm Auth_twoFactorSetupConfirm',
@@ -475,6 +478,8 @@ describe('pnpm openapi:export', () => {
       '/api/auth/two-factor/confirm',
       '/api/auth/two-factor/disable',
       '/api/auth/two-factor/recovery-codes',
+      // UL-484: a wrong password or code of the re-authentication is a 403 for the same reason.
+      '/api/auth/reauth',
     ]) {
       const responses = document.paths[path]?.post?.responses as
         Record<string, { content?: Record<string, { schema?: unknown }> }> | undefined;

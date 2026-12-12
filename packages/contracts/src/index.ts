@@ -560,6 +560,22 @@ export {
   TwoFactorStatusResponseSchema,
 } from './auth/two-factor.js';
 export {
+  REAUTH_CODE_TTL_MINUTES,
+  REAUTH_WINDOW_MINUTES,
+  type ReauthCodeResponse,
+  ReauthCodeResponseSchema,
+  type ReauthMethod,
+  ReauthMethodSchema,
+  type ReauthRateLimitResponse,
+  ReauthRateLimitResponseSchema,
+  type ReauthRequest,
+  ReauthRequestSchema,
+  type ReauthResponse,
+  ReauthResponseSchema,
+  type ReauthStatusResponse,
+  ReauthStatusResponseSchema,
+} from './auth/reauth.js';
+export {
   PASSKEY_LIMIT,
   PASSKEY_NAME_MAX_LENGTH,
   type Passkey,

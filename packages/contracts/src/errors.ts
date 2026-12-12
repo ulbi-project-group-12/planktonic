@@ -106,6 +106,13 @@ export const ERROR_MESSAGES = {
   'auth.two_factor_not_enabled': 'Two-factor authentication is not enabled',
   'auth.two_factor_setup_not_started': 'Two-factor setup has not been started',
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
+  // Re-authentication of the current session (UL-484).
+  'auth.reauth_required': 'Confirm it is you to continue',
+  'auth.reauth_invalid': 'Incorrect password or code',
+  'auth.reauth_method_unavailable': 'This account confirms it is you another way',
+  'auth.reauth_code_unavailable': 'Confirmation codes by email are unavailable',
+  'auth.too_many_reauth_attempts': 'Too many confirmation attempts',
+  'auth.too_many_reauth_codes': 'Too many confirmation codes requested',
   'auth.passkey_invalid': 'The passkey could not be verified',
   'auth.recent_sign_in_required': 'Sign in again to continue',
   'auth.passkey_not_found': 'Passkey not found',

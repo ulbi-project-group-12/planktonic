@@ -60,6 +60,8 @@ async function signUp(email: string): Promise<{ id: string; accessToken: string 
 
 /** Turns TOTP on through the api and returns the recovery codes (each proves the factor once). */
 async function enableTwoFactor(accessToken: string): Promise<string[]> {
+  // Setup needs a recent re-authentication of the session (UL-484).
+  expect((await post('/api/auth/reauth', { password }, accessToken)).status).toBe(200);
   const setup = TwoFactorSetupStartResponseSchema.parse(
     await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
   );
