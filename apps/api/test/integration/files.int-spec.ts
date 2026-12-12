@@ -315,9 +315,13 @@ describe('content type (UL-262)', () => {
       mime: 'image/png',
     });
     const issued = UploadUrlResponse.parse(await created.json());
-    await (
-      await fetch(issued.uploadUrl, { method: 'PUT', headers: issued.uploadHeaders, body: png })
-    ).body?.cancel();
+    const put = await fetch(issued.uploadUrl, {
+      method: 'PUT',
+      headers: issued.uploadHeaders,
+      body: png,
+    });
+    expect(put.ok).toBe(true);
+    await put.body?.cancel();
 
     // Two overlapping calls: whichever claims the file settles it; the other either finds it
     // completed (200) or still claimed and answers the documented 409 file.completing (UL-261).

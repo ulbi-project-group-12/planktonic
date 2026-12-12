@@ -43,6 +43,11 @@ model User {
   /// Null for an ordinary user. Granted and revoked only from the CLI (UL-543); read from the
   /// database on every check, so a revocation takes effect on the next request (ADR-0007 §2).
   platformRole        PlatformRole? @map("platform_role")
+  /// The private chat with the Telegram bot (UL-354): in a private chat its id is the Telegram
+  /// user's id. One chat belongs to at most one user and is never moved to another one.
+  telegramChatId     BigInt?   @unique @map("telegram_chat_id")
+  /// When the current chat was linked; null exactly when telegramChatId is (users_telegram_link_check).
+  telegramLinkedAt   DateTime? @map("telegram_linked_at") @db.Timestamptz(3)
 
   messages                  Message[]                  @relation("MessageAuthor")
   deletedMessages           Message[]                  @relation("MessageDeletedBy")
@@ -53,6 +58,7 @@ model User {
   assignedTasks             Task[]                     @relation("TaskAssignee")
   savedMessages             SavedMessage[]
   taskEvents                TaskEvent[]
+  taskMessageLinks          TaskMessageLink[]
   decisions                 Decision[]
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
@@ -75,6 +81,7 @@ model User {
   uploadedFiles             File[]                     @relation("FileUploader")
   twoFactorBackupCodes      TwoFactorBackupCode[]
   twoFactorLoginChallenges  TwoFactorLoginChallenge[]
+  telegramLinkTokens        TelegramLinkToken[]
   passkeys                  Passkey[]
   reactions                 Reaction[]
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")

@@ -19,6 +19,10 @@ import {
   ListWorkspaceMembersResponseSchema,
   type ListWorkspacesResponse,
   ListWorkspacesResponseSchema,
+  type ListProjectMemberCandidatesResponse,
+  ListProjectMemberCandidatesResponseSchema,
+  type ListProjectMembersResponse,
+  ListProjectMembersResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   type ProjectKeyConflictResponse,
@@ -373,10 +377,53 @@ export class WorkspaceService {
 
   async getProject(slug: string, key: string, userId: string): Promise<ProjectDetailsResponse> {
     const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
-    const scope = { workspaceId, projectId: project.id };
-    const canEditProject = await this.access.can({ id: userId }, 'project.update', scope);
-    const canCreateChannel = await this.canCreateChannel(userId, workspaceId, project.id);
-    return ProjectDetailsResponseSchema.parse({ ...project, canEditProject, canCreateChannel });
+    const capabilities = await this.access.projectCapabilities(
+      { id: userId },
+      workspaceId,
+      project.id,
+    );
+    return ProjectDetailsResponseSchema.parse({ ...project, ...capabilities });
+  }
+
+  async listProjectMembers(
+    slug: string,
+    key: string,
+    userId: string,
+  ): Promise<ListProjectMembersResponse> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
+    // Today `project.member.list` equals `project.read`; this 403 keeps the list closed if they diverge.
+    if (
+      !(await this.access.can({ id: userId }, 'project.member.list', {
+        workspaceId,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'project.member_list_forbidden');
+    }
+    const members = await this.repository.listProjectMembers(workspaceId, project.id);
+    return ListProjectMembersResponseSchema.parse(
+      members.map(({ userId, role, user }) => ({ userId, role, name: user.name, avatarUrl: null })),
+    );
+  }
+
+  async listProjectMemberCandidates(
+    slug: string,
+    key: string,
+    userId: string,
+  ): Promise<ListProjectMemberCandidatesResponse> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can({ id: userId }, 'project.member.add', {
+        workspaceId,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'project.member_add_forbidden');
+    }
+    const candidates = await this.repository.listProjectMemberCandidates(workspaceId, project.id);
+    return ListProjectMemberCandidatesResponseSchema.parse(
+      candidates.map(({ userId, user }) => ({ userId, name: user.name, avatarUrl: null })),
+    );
   }
 
   async updateProject(

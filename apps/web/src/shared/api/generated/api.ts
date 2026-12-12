@@ -471,6 +471,16 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectListMemberCandidates200Item,
+  ProjectListMemberCandidates400,
+  ProjectListMemberCandidates401,
+  ProjectListMemberCandidates403,
+  ProjectListMemberCandidates404,
+  ProjectListMembers200Item,
+  ProjectListMembers400,
+  ProjectListMembers401,
+  ProjectListMembers403,
+  ProjectListMembers404,
   ProjectUpdate200,
   ProjectUpdate400,
   ProjectUpdate401,
@@ -573,6 +583,20 @@ import type {
   TaskGetByKey401,
   TaskGetByKey403,
   TaskGetByKey404,
+  TaskLinkedMessagesLink200,
+  TaskLinkedMessagesLink400,
+  TaskLinkedMessagesLink401,
+  TaskLinkedMessagesLink403,
+  TaskLinkedMessagesLink404,
+  TaskLinkedMessagesList200Item,
+  TaskLinkedMessagesList400,
+  TaskLinkedMessagesList401,
+  TaskLinkedMessagesList403,
+  TaskLinkedMessagesList404,
+  TaskLinkedMessagesUnlink400,
+  TaskLinkedMessagesUnlink401,
+  TaskLinkedMessagesUnlink403,
+  TaskLinkedMessagesUnlink404,
   TaskList200Item,
   TaskList400,
   TaskList401,
@@ -600,6 +624,12 @@ import type {
   TaskUpdate404,
   TaskUpdate409,
   TaskUpdateBody,
+  TelegramLinkStartResponse,
+  TelegramLinkStatus,
+  TelegramStartLink401,
+  TelegramStartLink503,
+  TelegramStatus401,
+  TelegramUnlink401,
   ThreadsCreate201,
   ThreadsCreate400,
   ThreadsCreate403,
@@ -11077,6 +11107,424 @@ export function useTaskListEvents<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getTaskLinkedMessagesListUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/linked-messages`;
+};
+
+/**
+ * @summary List the messages linked to a task that the user may read
+ */
+export const taskLinkedMessagesList = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskLinkedMessagesList200Item[]> => {
+  return apiFetch<TaskLinkedMessagesList200Item[]>(
+    getTaskLinkedMessagesListUrl(slug, key, taskKey),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+};
+
+export const getTaskLinkedMessagesListQueryKey = (slug: string, key: string, taskKey: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/tasks/${taskKey}/linked-messages`] as const;
+};
+
+export const getTaskLinkedMessagesListQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskLinkedMessagesList>>,
+  TError = ErrorType<
+    | TaskLinkedMessagesList400
+    | TaskLinkedMessagesList401
+    | TaskLinkedMessagesList403
+    | TaskLinkedMessagesList404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof taskLinkedMessagesList>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskLinkedMessagesListQueryKey(slug, key, taskKey);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskLinkedMessagesList>>> = ({ signal }) =>
+    taskLinkedMessagesList(slug, key, taskKey, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      taskKey !== null &&
+      taskKey !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskLinkedMessagesList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskLinkedMessagesListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof taskLinkedMessagesList>>
+>;
+export type TaskLinkedMessagesListQueryError = ErrorType<
+  | TaskLinkedMessagesList400
+  | TaskLinkedMessagesList401
+  | TaskLinkedMessagesList403
+  | TaskLinkedMessagesList404
+>;
+
+/** @summary List the messages linked to a task that the user may read */
+export function useTaskLinkedMessagesList<
+  TData = Awaited<ReturnType<typeof taskLinkedMessagesList>>,
+  TError = ErrorType<
+    | TaskLinkedMessagesList400
+    | TaskLinkedMessagesList401
+    | TaskLinkedMessagesList403
+    | TaskLinkedMessagesList404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof taskLinkedMessagesList>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskLinkedMessagesList>>,
+          TError,
+          Awaited<ReturnType<typeof taskLinkedMessagesList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the messages linked to a task that the user may read */
+export function useTaskLinkedMessagesList<
+  TData = Awaited<ReturnType<typeof taskLinkedMessagesList>>,
+  TError = ErrorType<
+    | TaskLinkedMessagesList400
+    | TaskLinkedMessagesList401
+    | TaskLinkedMessagesList403
+    | TaskLinkedMessagesList404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof taskLinkedMessagesList>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskLinkedMessagesList>>,
+          TError,
+          Awaited<ReturnType<typeof taskLinkedMessagesList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the messages linked to a task that the user may read */
+export function useTaskLinkedMessagesList<
+  TData = Awaited<ReturnType<typeof taskLinkedMessagesList>>,
+  TError = ErrorType<
+    | TaskLinkedMessagesList400
+    | TaskLinkedMessagesList401
+    | TaskLinkedMessagesList403
+    | TaskLinkedMessagesList404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof taskLinkedMessagesList>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the messages linked to a task that the user may read */
+export function useTaskLinkedMessagesList<
+  TData = Awaited<ReturnType<typeof taskLinkedMessagesList>>,
+  TError = ErrorType<
+    | TaskLinkedMessagesList400
+    | TaskLinkedMessagesList401
+    | TaskLinkedMessagesList403
+    | TaskLinkedMessagesList404
+  >,
+>(
+  slug: string,
+  key: string,
+  taskKey: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof taskLinkedMessagesList>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskLinkedMessagesListQueryOptions(slug, key, taskKey, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskLinkedMessagesLinkUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  messageId: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/linked-messages/${encodeURIComponent(String(messageId))}`;
+};
+
+/**
+ * @summary Link a message to a task (idempotent)
+ */
+export const taskLinkedMessagesLink = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskLinkedMessagesLink200> => {
+  return apiFetch<TaskLinkedMessagesLink200>(
+    getTaskLinkedMessagesLinkUrl(slug, key, taskKey, messageId),
+    {
+      ...options,
+      method: 'PUT',
+    },
+  );
+};
+
+export const getTaskLinkedMessagesLinkMutationKey = () => ['taskLinkedMessagesLink'] as const;
+
+export const getTaskLinkedMessagesLinkMutationOptions = <
+  TError = ErrorType<
+    | TaskLinkedMessagesLink400
+    | TaskLinkedMessagesLink401
+    | TaskLinkedMessagesLink403
+    | TaskLinkedMessagesLink404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskLinkedMessagesLink>>,
+    TError,
+    TaskLinkedMessagesLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskLinkedMessagesLink>>,
+  TError,
+  TaskLinkedMessagesLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskLinkedMessagesLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskLinkedMessagesLink>>,
+    TaskLinkedMessagesLinkMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, messageId } = props ?? {};
+
+    return taskLinkedMessagesLink(slug, key, taskKey, messageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskLinkedMessagesLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskLinkedMessagesLink>>
+>;
+
+export type TaskLinkedMessagesLinkMutationError = ErrorType<
+  | TaskLinkedMessagesLink400
+  | TaskLinkedMessagesLink401
+  | TaskLinkedMessagesLink403
+  | TaskLinkedMessagesLink404
+>;
+export type TaskLinkedMessagesLinkMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  messageId: string;
+};
+
+/** @summary Link a message to a task (idempotent) */
+export const useTaskLinkedMessagesLink = <
+  TError = ErrorType<
+    | TaskLinkedMessagesLink400
+    | TaskLinkedMessagesLink401
+    | TaskLinkedMessagesLink403
+    | TaskLinkedMessagesLink404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskLinkedMessagesLink>>,
+      TError,
+      TaskLinkedMessagesLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskLinkedMessagesLink>>,
+  TError,
+  TaskLinkedMessagesLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskLinkedMessagesLinkMutationOptions(options), queryClient);
+};
+
+export const getTaskLinkedMessagesUnlinkUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  messageId: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/linked-messages/${encodeURIComponent(String(messageId))}`;
+};
+
+/**
+ * @summary Unlink a message from a task
+ */
+export const taskLinkedMessagesUnlink = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  messageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getTaskLinkedMessagesUnlinkUrl(slug, key, taskKey, messageId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTaskLinkedMessagesUnlinkMutationKey = () => ['taskLinkedMessagesUnlink'] as const;
+
+export const getTaskLinkedMessagesUnlinkMutationOptions = <
+  TError = ErrorType<
+    | TaskLinkedMessagesUnlink400
+    | TaskLinkedMessagesUnlink401
+    | TaskLinkedMessagesUnlink403
+    | TaskLinkedMessagesUnlink404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskLinkedMessagesUnlink>>,
+    TError,
+    TaskLinkedMessagesUnlinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskLinkedMessagesUnlink>>,
+  TError,
+  TaskLinkedMessagesUnlinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskLinkedMessagesUnlinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskLinkedMessagesUnlink>>,
+    TaskLinkedMessagesUnlinkMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, messageId } = props ?? {};
+
+    return taskLinkedMessagesUnlink(slug, key, taskKey, messageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskLinkedMessagesUnlinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskLinkedMessagesUnlink>>
+>;
+
+export type TaskLinkedMessagesUnlinkMutationError = ErrorType<
+  | TaskLinkedMessagesUnlink400
+  | TaskLinkedMessagesUnlink401
+  | TaskLinkedMessagesUnlink403
+  | TaskLinkedMessagesUnlink404
+>;
+export type TaskLinkedMessagesUnlinkMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  messageId: string;
+};
+
+/** @summary Unlink a message from a task */
+export const useTaskLinkedMessagesUnlink = <
+  TError = ErrorType<
+    | TaskLinkedMessagesUnlink400
+    | TaskLinkedMessagesUnlink401
+    | TaskLinkedMessagesUnlink403
+    | TaskLinkedMessagesUnlink404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskLinkedMessagesUnlink>>,
+      TError,
+      TaskLinkedMessagesUnlinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskLinkedMessagesUnlink>>,
+  TError,
+  TaskLinkedMessagesUnlinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskLinkedMessagesUnlinkMutationOptions(options), queryClient);
+};
+
 export const getDndGetUrl = () => {
   return `/api/users/me/dnd`;
 };
@@ -14276,6 +14724,245 @@ export function useSearchMessages<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getTelegramStatusUrl = () => {
+  return `/api/users/me/telegram`;
+};
+
+/**
+ * @summary Whether the current user linked Telegram
+ */
+export const telegramStatus = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TelegramLinkStatus> => {
+  return apiFetch<TelegramLinkStatus>(getTelegramStatusUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTelegramStatusQueryKey = () => {
+  return [`/api/users/me/telegram`] as const;
+};
+
+export const getTelegramStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTelegramStatusQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof telegramStatus>>> = ({ signal }) =>
+    telegramStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof telegramStatus>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type TelegramStatusQueryResult = NonNullable<Awaited<ReturnType<typeof telegramStatus>>>;
+export type TelegramStatusQueryError = ErrorType<TelegramStatus401>;
+
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof telegramStatus>>,
+          TError,
+          Awaited<ReturnType<typeof telegramStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof telegramStatus>>,
+          TError,
+          Awaited<ReturnType<typeof telegramStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTelegramStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTelegramUnlinkUrl = () => {
+  return `/api/users/me/telegram`;
+};
+
+/**
+ * @summary Unlink Telegram
+ */
+export const telegramUnlink = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+  return apiFetch<void>(getTelegramUnlinkUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTelegramUnlinkMutationKey = () => ['telegramUnlink'] as const;
+
+export const getTelegramUnlinkMutationOptions = <
+  TError = ErrorType<TelegramUnlink401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  const mutationKey = getTelegramUnlinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof telegramUnlink>>, void> = () => {
+    return telegramUnlink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TelegramUnlinkMutationResult = NonNullable<Awaited<ReturnType<typeof telegramUnlink>>>;
+
+export type TelegramUnlinkMutationError = ErrorType<TelegramUnlink401>;
+
+/** @summary Unlink Telegram */
+export const useTelegramUnlink = <TError = ErrorType<TelegramUnlink401>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof telegramUnlink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  return useMutation(getTelegramUnlinkMutationOptions(options), queryClient);
+};
+
+export const getTelegramStartLinkUrl = () => {
+  return `/api/users/me/telegram/link`;
+};
+
+/**
+ * @summary Create a one-time Telegram link address
+ */
+export const telegramStartLink = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TelegramLinkStartResponse> => {
+  return apiFetch<TelegramLinkStartResponse>(getTelegramStartLinkUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getTelegramStartLinkMutationKey = () => ['telegramStartLink'] as const;
+
+export const getTelegramStartLinkMutationOptions = <
+  TError = ErrorType<TelegramStartLink401 | TelegramStartLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof telegramStartLink>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof telegramStartLink>>, TError, void, TContext> => {
+  const mutationKey = getTelegramStartLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof telegramStartLink>>, void> = () => {
+    return telegramStartLink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TelegramStartLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof telegramStartLink>>
+>;
+
+export type TelegramStartLinkMutationError = ErrorType<TelegramStartLink401 | TelegramStartLink503>;
+
+/** @summary Create a one-time Telegram link address */
+export const useTelegramStartLink = <
+  TError = ErrorType<TelegramStartLink401 | TelegramStartLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof telegramStartLink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof telegramStartLink>>, TError, void, TContext> => {
+  return useMutation(getTelegramStartLinkMutationOptions(options), queryClient);
+};
+
 export const getDecisionCreateUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions`;
 };
@@ -16629,6 +17316,328 @@ export const useProjectUpdate = <
 > => {
   return useMutation(getProjectUpdateMutationOptions(options), queryClient);
 };
+
+export const getProjectListMembersUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members`;
+};
+
+/**
+ * @summary List project members
+ */
+export const projectListMembers = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectListMembers200Item[]> => {
+  return apiFetch<ProjectListMembers200Item[]>(getProjectListMembersUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getProjectListMembersQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/members`] as const;
+};
+
+export const getProjectListMembersQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectListMembersQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectListMembers>>> = ({ signal }) =>
+    projectListMembers(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectListMembersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectListMembers>>
+>;
+export type ProjectListMembersQueryError = ErrorType<
+  ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+>;
+
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectListMembersQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getProjectListMemberCandidatesUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/member-candidates`;
+};
+
+/**
+ * @summary List project member candidates
+ */
+export const projectListMemberCandidates = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectListMemberCandidates200Item[]> => {
+  return apiFetch<ProjectListMemberCandidates200Item[]>(
+    getProjectListMemberCandidatesUrl(slug, key),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+};
+
+export const getProjectListMemberCandidatesQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/member-candidates`] as const;
+};
+
+export const getProjectListMemberCandidatesQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectListMemberCandidatesQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectListMemberCandidates>>> = ({
+    signal,
+  }) => projectListMemberCandidates(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectListMemberCandidatesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectListMemberCandidates>>
+>;
+export type ProjectListMemberCandidatesQueryError = ErrorType<
+  | ProjectListMemberCandidates400
+  | ProjectListMemberCandidates401
+  | ProjectListMemberCandidates403
+  | ProjectListMemberCandidates404
+>;
+
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMemberCandidates>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMemberCandidates>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMemberCandidates>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMemberCandidates>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectListMemberCandidatesQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getInviteListUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;

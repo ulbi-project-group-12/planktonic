@@ -64706,6 +64706,760 @@ public enum Operations {
             }
         }
     }
+    /// Whether the current user linked Telegram
+    ///
+    /// - Remark: HTTP `GET /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/get(Telegram_status)`.
+    public enum TelegramStatus {
+        public static let id: Swift.String = "Telegram_status"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TelegramStatus.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TelegramStatus.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.TelegramStatus.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.TelegramStatus.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.TelegramLinkStatus)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.TelegramLinkStatus {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TelegramStatus.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TelegramStatus.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Link status
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/get(Telegram_status)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.TelegramStatus.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.TelegramStatus.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/GET/responses/401/content/application\/json`.
+                    case json(Operations.TelegramStatus.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TelegramStatus.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TelegramStatus.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TelegramStatus.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/get(Telegram_status)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.TelegramStatus.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.TelegramStatus.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Unlink Telegram
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)`.
+    public enum TelegramUnlink {
+        public static let id: Swift.String = "Telegram_unlink"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/users/me/telegram/DELETE/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TelegramUnlink.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TelegramUnlink.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.TelegramUnlink.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.TelegramUnlink.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Unlinked, or nothing was linked
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.TelegramUnlink.Output.NoContent)
+            /// Unlinked, or nothing was linked
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.TelegramUnlink.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/users/me/telegram/DELETE/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/DELETE/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/DELETE/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/DELETE/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/DELETE/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/DELETE/responses/401/content/application\/json`.
+                    case json(Operations.TelegramUnlink.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TelegramUnlink.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TelegramUnlink.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TelegramUnlink.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.TelegramUnlink.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.TelegramUnlink.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Create a one-time Telegram link address
+    ///
+    /// - Remark: HTTP `POST /api/users/me/telegram/link`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)`.
+    public enum TelegramStartLink {
+        public static let id: Swift.String = "Telegram_startLink"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TelegramStartLink.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TelegramStartLink.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.TelegramStartLink.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.TelegramStartLink.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.TelegramLinkStartResponse)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.TelegramLinkStartResponse {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TelegramStartLink.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TelegramStartLink.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The t.me address to open
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.TelegramStartLink.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.TelegramStartLink.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/401/content/application\/json`.
+                    case json(Operations.TelegramStartLink.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TelegramStartLink.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TelegramStartLink.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TelegramStartLink.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.TelegramStartLink.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.TelegramStartLink.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ServiceUnavailable: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json/params`.
+                        public var params: Operations.TelegramStartLink.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.TelegramStartLink.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.TelegramStartLink.Output.ServiceUnavailable.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/users/me/telegram/link/POST/responses/503/content/application\/json`.
+                    case json(Operations.TelegramStartLink.Output.ServiceUnavailable.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TelegramStartLink.Output.ServiceUnavailable.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TelegramStartLink.Output.ServiceUnavailable.Body
+                /// Creates a new `ServiceUnavailable`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TelegramStartLink.Output.ServiceUnavailable.Body) {
+                    self.body = body
+                }
+            }
+            /// No Telegram bot on this server
+            ///
+            /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Operations.TelegramStartLink.Output.ServiceUnavailable)
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            public var serviceUnavailable: Operations.TelegramStartLink.Output.ServiceUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// Read the working hours of the current user
     ///
     /// - Remark: HTTP `GET /api/users/me/work-hours`.
@@ -85727,12 +86481,25 @@ public enum Operations {
                         public var canCreateChannel: Swift.Bool
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/canEditProject`.
                         public var canEditProject: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/canLeaveProject`.
+                        public var canLeaveProject: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/canManageMembers`.
+                        public var canManageMembers: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/canReadTasks`.
+                        public var canReadTasks: Swift.Bool
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/description`.
                         public var description: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/id`.
                         public var id: Swift.String
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/key`.
                         public var key: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/memberRole`.
+                        @frozen public enum MemberRolePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case admin = "ADMIN"
+                            case member = "MEMBER"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/memberRole`.
+                        public var memberRole: Operations.ProjectGetByKey.Output.Ok.Body.JsonPayload.MemberRolePayload?
                         /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/GET/responses/200/content/json/name`.
                         public var name: Swift.String
                         /// Creates a new `JsonPayload`.
@@ -85740,31 +86507,47 @@ public enum Operations {
                         /// - Parameters:
                         ///   - canCreateChannel:
                         ///   - canEditProject:
+                        ///   - canLeaveProject:
+                        ///   - canManageMembers:
+                        ///   - canReadTasks:
                         ///   - description:
                         ///   - id:
                         ///   - key:
+                        ///   - memberRole:
                         ///   - name:
                         public init(
                             canCreateChannel: Swift.Bool,
                             canEditProject: Swift.Bool,
+                            canLeaveProject: Swift.Bool,
+                            canManageMembers: Swift.Bool,
+                            canReadTasks: Swift.Bool,
                             description: Swift.String,
                             id: Swift.String,
                             key: Swift.String,
+                            memberRole: Operations.ProjectGetByKey.Output.Ok.Body.JsonPayload.MemberRolePayload? = nil,
                             name: Swift.String
                         ) {
                             self.canCreateChannel = canCreateChannel
                             self.canEditProject = canEditProject
+                            self.canLeaveProject = canLeaveProject
+                            self.canManageMembers = canManageMembers
+                            self.canReadTasks = canReadTasks
                             self.description = description
                             self.id = id
                             self.key = key
+                            self.memberRole = memberRole
                             self.name = name
                         }
                         public enum CodingKeys: String, CodingKey {
                             case canCreateChannel
                             case canEditProject
+                            case canLeaveProject
+                            case canManageMembers
+                            case canReadTasks
                             case description
                             case id
                             case key
+                            case memberRole
                             case name
                         }
                         public init(from decoder: any Swift.Decoder) throws {
@@ -85776,6 +86559,18 @@ public enum Operations {
                             self.canEditProject = try container.decode(
                                 Swift.Bool.self,
                                 forKey: .canEditProject
+                            )
+                            self.canLeaveProject = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .canLeaveProject
+                            )
+                            self.canManageMembers = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .canManageMembers
+                            )
+                            self.canReadTasks = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .canReadTasks
                             )
                             self.description = try container.decode(
                                 Swift.String.self,
@@ -85789,6 +86584,10 @@ public enum Operations {
                                 Swift.String.self,
                                 forKey: .key
                             )
+                            self.memberRole = try container.decodeIfPresent(
+                                Operations.ProjectGetByKey.Output.Ok.Body.JsonPayload.MemberRolePayload.self,
+                                forKey: .memberRole
+                            )
                             self.name = try container.decode(
                                 Swift.String.self,
                                 forKey: .name
@@ -85796,9 +86595,13 @@ public enum Operations {
                             try decoder.ensureNoAdditionalProperties(knownKeys: [
                                 "canCreateChannel",
                                 "canEditProject",
+                                "canLeaveProject",
+                                "canManageMembers",
+                                "canReadTasks",
                                 "description",
                                 "id",
                                 "key",
+                                "memberRole",
                                 "name"
                             ])
                         }
@@ -93177,6 +93980,1544 @@ public enum Operations {
             /// - Throws: An error if `self` is not `.notFound`.
             /// - SeeAlso: `.notFound`.
             public var notFound: Operations.DecisionGetById.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// List project member candidates
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/member-candidates`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)`.
+    public enum ProjectListMemberCandidates {
+        public static let id: Swift.String = "Project_listMemberCandidates"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/path/slug`.
+                public var slug: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/path/key`.
+                public var key: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - slug:
+                ///   - key:
+                public init(
+                    slug: Swift.String,
+                    key: Swift.String
+                ) {
+                    self.slug = slug
+                    self.key = key
+                }
+            }
+            public var path: Operations.ProjectListMemberCandidates.Input.Path
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ProjectListMemberCandidates.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ProjectListMemberCandidates.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ProjectListMemberCandidates.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.ProjectListMemberCandidates.Input.Path,
+                headers: Operations.ProjectListMemberCandidates.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/200/content/JsonPayload`.
+                    public struct JsonPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/200/content/JsonPayload/avatarUrl`.
+                        public var avatarUrl: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/200/content/JsonPayload/name`.
+                        public var name: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/200/content/JsonPayload/userId`.
+                        public var userId: Swift.String
+                        /// Creates a new `JsonPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - avatarUrl:
+                        ///   - name:
+                        ///   - userId:
+                        public init(
+                            avatarUrl: Swift.String? = nil,
+                            name: Swift.String,
+                            userId: Swift.String
+                        ) {
+                            self.avatarUrl = avatarUrl
+                            self.name = name
+                            self.userId = userId
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case avatarUrl
+                            case name
+                            case userId
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.avatarUrl = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .avatarUrl
+                            )
+                            self.name = try container.decode(
+                                Swift.String.self,
+                                forKey: .name
+                            )
+                            self.userId = try container.decode(
+                                Swift.String.self,
+                                forKey: .userId
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "avatarUrl",
+                                "name",
+                                "userId"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/200/content/json`.
+                    public typealias JsonPayload = [Operations.ProjectListMemberCandidates.Output.Ok.Body.JsonPayloadPayload]
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/200/content/application\/json`.
+                    case json(Operations.ProjectListMemberCandidates.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMemberCandidates.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMemberCandidates.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMemberCandidates.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// List project member candidates
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ProjectListMemberCandidates.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ProjectListMemberCandidates.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/code`.
+                        public var code: Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/issues`.
+                        public var issues: Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/400/content/application\/json`.
+                    case json(Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMemberCandidates.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMemberCandidates.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMemberCandidates.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid workspace slug or project key
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.ProjectListMemberCandidates.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.ProjectListMemberCandidates.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/401/content/application\/json`.
+                    case json(Operations.ProjectListMemberCandidates.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMemberCandidates.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMemberCandidates.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMemberCandidates.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.ProjectListMemberCandidates.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.ProjectListMemberCandidates.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json/params`.
+                        public var params: Operations.ProjectListMemberCandidates.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.ProjectListMemberCandidates.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.ProjectListMemberCandidates.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/403/content/application\/json`.
+                    case json(Operations.ProjectListMemberCandidates.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMemberCandidates.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMemberCandidates.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMemberCandidates.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Permission denied
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.ProjectListMemberCandidates.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.ProjectListMemberCandidates.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json/params`.
+                        public var params: Operations.ProjectListMemberCandidates.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.ProjectListMemberCandidates.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.ProjectListMemberCandidates.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/member-candidates/GET/responses/404/content/application\/json`.
+                    case json(Operations.ProjectListMemberCandidates.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMemberCandidates.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMemberCandidates.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMemberCandidates.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Project not found
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.ProjectListMemberCandidates.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.ProjectListMemberCandidates.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// List project members
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/members`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)`.
+    public enum ProjectListMembers {
+        public static let id: Swift.String = "Project_listMembers"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/path/slug`.
+                public var slug: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/path/key`.
+                public var key: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - slug:
+                ///   - key:
+                public init(
+                    slug: Swift.String,
+                    key: Swift.String
+                ) {
+                    self.slug = slug
+                    self.key = key
+                }
+            }
+            public var path: Operations.ProjectListMembers.Input.Path
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ProjectListMembers.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ProjectListMembers.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ProjectListMembers.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.ProjectListMembers.Input.Path,
+                headers: Operations.ProjectListMembers.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/JsonPayload`.
+                    public struct JsonPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/JsonPayload/avatarUrl`.
+                        public var avatarUrl: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/JsonPayload/name`.
+                        public var name: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/JsonPayload/role`.
+                        @frozen public enum RolePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case admin = "ADMIN"
+                            case member = "MEMBER"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/JsonPayload/role`.
+                        public var role: Operations.ProjectListMembers.Output.Ok.Body.JsonPayloadPayload.RolePayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/JsonPayload/userId`.
+                        public var userId: Swift.String
+                        /// Creates a new `JsonPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - avatarUrl:
+                        ///   - name:
+                        ///   - role:
+                        ///   - userId:
+                        public init(
+                            avatarUrl: Swift.String? = nil,
+                            name: Swift.String,
+                            role: Operations.ProjectListMembers.Output.Ok.Body.JsonPayloadPayload.RolePayload,
+                            userId: Swift.String
+                        ) {
+                            self.avatarUrl = avatarUrl
+                            self.name = name
+                            self.role = role
+                            self.userId = userId
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case avatarUrl
+                            case name
+                            case role
+                            case userId
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.avatarUrl = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .avatarUrl
+                            )
+                            self.name = try container.decode(
+                                Swift.String.self,
+                                forKey: .name
+                            )
+                            self.role = try container.decode(
+                                Operations.ProjectListMembers.Output.Ok.Body.JsonPayloadPayload.RolePayload.self,
+                                forKey: .role
+                            )
+                            self.userId = try container.decode(
+                                Swift.String.self,
+                                forKey: .userId
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "avatarUrl",
+                                "name",
+                                "role",
+                                "userId"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/json`.
+                    public typealias JsonPayload = [Operations.ProjectListMembers.Output.Ok.Body.JsonPayloadPayload]
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/200/content/application\/json`.
+                    case json(Operations.ProjectListMembers.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMembers.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMembers.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMembers.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// List project members
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ProjectListMembers.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ProjectListMembers.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/code`.
+                        public var code: Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/issues`.
+                        public var issues: Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/400/content/application\/json`.
+                    case json(Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMembers.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMembers.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMembers.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid workspace slug or project key
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.ProjectListMembers.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.ProjectListMembers.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/401/content/application\/json`.
+                    case json(Operations.ProjectListMembers.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMembers.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMembers.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMembers.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.ProjectListMembers.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.ProjectListMembers.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json/params`.
+                        public var params: Operations.ProjectListMembers.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.ProjectListMembers.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.ProjectListMembers.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/403/content/application\/json`.
+                    case json(Operations.ProjectListMembers.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMembers.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMembers.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMembers.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Permission denied
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.ProjectListMembers.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.ProjectListMembers.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json/params`.
+                        public var params: Operations.ProjectListMembers.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.ProjectListMembers.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.ProjectListMembers.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/members/GET/responses/404/content/application\/json`.
+                    case json(Operations.ProjectListMembers.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.ProjectListMembers.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ProjectListMembers.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ProjectListMembers.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Project not found
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.ProjectListMembers.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.ProjectListMembers.Output.NotFound {
                 get throws {
                     switch self {
                     case let .notFound(response):
@@ -103246,6 +105587,2311 @@ public enum Operations {
             /// - Throws: An error if `self` is not `.notFound`.
             /// - SeeAlso: `.notFound`.
             public var notFound: Operations.TaskListEvents.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// List the messages linked to a task that the user may read
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)`.
+    public enum TaskLinkedMessagesList {
+        public static let id: Swift.String = "TaskLinkedMessages_list"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/path/slug`.
+                public var slug: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/path/key`.
+                public var key: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/path/taskKey`.
+                public var taskKey: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - slug:
+                ///   - key:
+                ///   - taskKey:
+                public init(
+                    slug: Swift.String,
+                    key: Swift.String,
+                    taskKey: Swift.String
+                ) {
+                    self.slug = slug
+                    self.key = key
+                    self.taskKey = taskKey
+                }
+            }
+            public var path: Operations.TaskLinkedMessagesList.Input.Path
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TaskLinkedMessagesList.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TaskLinkedMessagesList.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.TaskLinkedMessagesList.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.TaskLinkedMessagesList.Input.Path,
+                headers: Operations.TaskLinkedMessagesList.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/JsonPayload`.
+                    public struct JsonPayloadPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/JsonPayload/authorName`.
+                        public var authorName: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/JsonPayload/channelId`.
+                        public var channelId: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/JsonPayload/deleted`.
+                        public var deleted: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/JsonPayload/linkedAt`.
+                        public var linkedAt: Foundation.Date
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/JsonPayload/messageId`.
+                        public var messageId: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/JsonPayload/preview`.
+                        public var preview: Swift.String?
+                        /// Creates a new `JsonPayloadPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - authorName:
+                        ///   - channelId:
+                        ///   - deleted:
+                        ///   - linkedAt:
+                        ///   - messageId:
+                        ///   - preview:
+                        public init(
+                            authorName: Swift.String? = nil,
+                            channelId: Swift.String,
+                            deleted: Swift.Bool,
+                            linkedAt: Foundation.Date,
+                            messageId: Swift.String,
+                            preview: Swift.String? = nil
+                        ) {
+                            self.authorName = authorName
+                            self.channelId = channelId
+                            self.deleted = deleted
+                            self.linkedAt = linkedAt
+                            self.messageId = messageId
+                            self.preview = preview
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case authorName
+                            case channelId
+                            case deleted
+                            case linkedAt
+                            case messageId
+                            case preview
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.authorName = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .authorName
+                            )
+                            self.channelId = try container.decode(
+                                Swift.String.self,
+                                forKey: .channelId
+                            )
+                            self.deleted = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .deleted
+                            )
+                            self.linkedAt = try container.decode(
+                                Foundation.Date.self,
+                                forKey: .linkedAt
+                            )
+                            self.messageId = try container.decode(
+                                Swift.String.self,
+                                forKey: .messageId
+                            )
+                            self.preview = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .preview
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "authorName",
+                                "channelId",
+                                "deleted",
+                                "linkedAt",
+                                "messageId",
+                                "preview"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/json`.
+                    public typealias JsonPayload = [Operations.TaskLinkedMessagesList.Output.Ok.Body.JsonPayloadPayload]
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/200/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesList.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesList.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesList.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesList.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Readable linked messages
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.TaskLinkedMessagesList.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.TaskLinkedMessagesList.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/code`.
+                        public var code: Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/issues`.
+                        public var issues: Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/400/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesList.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesList.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesList.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid workspace slug, project key or task key
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.TaskLinkedMessagesList.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.TaskLinkedMessagesList.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/401/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesList.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesList.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesList.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesList.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.TaskLinkedMessagesList.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.TaskLinkedMessagesList.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json/params`.
+                        public var params: Operations.TaskLinkedMessagesList.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.TaskLinkedMessagesList.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.TaskLinkedMessagesList.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/403/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesList.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesList.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesList.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesList.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Task read forbidden
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.TaskLinkedMessagesList.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.TaskLinkedMessagesList.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json/params`.
+                        public var params: Operations.TaskLinkedMessagesList.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.TaskLinkedMessagesList.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.TaskLinkedMessagesList.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/GET/responses/404/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesList.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesList.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesList.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesList.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Project or task not found
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.TaskLinkedMessagesList.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.TaskLinkedMessagesList.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Link a message to a task (idempotent)
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)`.
+    public enum TaskLinkedMessagesLink {
+        public static let id: Swift.String = "TaskLinkedMessages_link"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/path/slug`.
+                public var slug: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/path/key`.
+                public var key: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/path/taskKey`.
+                public var taskKey: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/path/messageId`.
+                public var messageId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - slug:
+                ///   - key:
+                ///   - taskKey:
+                ///   - messageId:
+                public init(
+                    slug: Swift.String,
+                    key: Swift.String,
+                    taskKey: Swift.String,
+                    messageId: Swift.String
+                ) {
+                    self.slug = slug
+                    self.key = key
+                    self.taskKey = taskKey
+                    self.messageId = messageId
+                }
+            }
+            public var path: Operations.TaskLinkedMessagesLink.Input.Path
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TaskLinkedMessagesLink.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TaskLinkedMessagesLink.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.TaskLinkedMessagesLink.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.TaskLinkedMessagesLink.Input.Path,
+                headers: Operations.TaskLinkedMessagesLink.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/json/authorName`.
+                        public var authorName: Swift.String?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/json/channelId`.
+                        public var channelId: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/json/deleted`.
+                        public var deleted: Swift.Bool
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/json/linkedAt`.
+                        public var linkedAt: Foundation.Date
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/json/messageId`.
+                        public var messageId: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/json/preview`.
+                        public var preview: Swift.String?
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - authorName:
+                        ///   - channelId:
+                        ///   - deleted:
+                        ///   - linkedAt:
+                        ///   - messageId:
+                        ///   - preview:
+                        public init(
+                            authorName: Swift.String? = nil,
+                            channelId: Swift.String,
+                            deleted: Swift.Bool,
+                            linkedAt: Foundation.Date,
+                            messageId: Swift.String,
+                            preview: Swift.String? = nil
+                        ) {
+                            self.authorName = authorName
+                            self.channelId = channelId
+                            self.deleted = deleted
+                            self.linkedAt = linkedAt
+                            self.messageId = messageId
+                            self.preview = preview
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case authorName
+                            case channelId
+                            case deleted
+                            case linkedAt
+                            case messageId
+                            case preview
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.authorName = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .authorName
+                            )
+                            self.channelId = try container.decode(
+                                Swift.String.self,
+                                forKey: .channelId
+                            )
+                            self.deleted = try container.decode(
+                                Swift.Bool.self,
+                                forKey: .deleted
+                            )
+                            self.linkedAt = try container.decode(
+                                Foundation.Date.self,
+                                forKey: .linkedAt
+                            )
+                            self.messageId = try container.decode(
+                                Swift.String.self,
+                                forKey: .messageId
+                            )
+                            self.preview = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .preview
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "authorName",
+                                "channelId",
+                                "deleted",
+                                "linkedAt",
+                                "messageId",
+                                "preview"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/200/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesLink.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesLink.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesLink.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesLink.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// The linked message
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.TaskLinkedMessagesLink.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.TaskLinkedMessagesLink.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/code`.
+                        public var code: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/issues`.
+                        public var issues: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/400/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesLink.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid workspace slug, project key, task key or message id
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.TaskLinkedMessagesLink.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.TaskLinkedMessagesLink.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/401/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesLink.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesLink.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesLink.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesLink.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.TaskLinkedMessagesLink.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.TaskLinkedMessagesLink.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json/params`.
+                        public var params: Operations.TaskLinkedMessagesLink.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.TaskLinkedMessagesLink.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.TaskLinkedMessagesLink.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/403/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesLink.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesLink.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesLink.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesLink.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Task editing or reading the message forbidden
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.TaskLinkedMessagesLink.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.TaskLinkedMessagesLink.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json/params`.
+                        public var params: Operations.TaskLinkedMessagesLink.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.TaskLinkedMessagesLink.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.TaskLinkedMessagesLink.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/PUT/responses/404/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesLink.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesLink.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesLink.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesLink.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Project or task not found
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.TaskLinkedMessagesLink.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.TaskLinkedMessagesLink.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Unlink a message from a task
+    ///
+    /// - Remark: HTTP `DELETE /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)`.
+    public enum TaskLinkedMessagesUnlink {
+        public static let id: Swift.String = "TaskLinkedMessages_unlink"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/path/slug`.
+                public var slug: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/path/key`.
+                public var key: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/path/taskKey`.
+                public var taskKey: Swift.String
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/path/messageId`.
+                public var messageId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - slug:
+                ///   - key:
+                ///   - taskKey:
+                ///   - messageId:
+                public init(
+                    slug: Swift.String,
+                    key: Swift.String,
+                    taskKey: Swift.String,
+                    messageId: Swift.String
+                ) {
+                    self.slug = slug
+                    self.key = key
+                    self.taskKey = taskKey
+                    self.messageId = messageId
+                }
+            }
+            public var path: Operations.TaskLinkedMessagesUnlink.Input.Path
+            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TaskLinkedMessagesUnlink.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.TaskLinkedMessagesUnlink.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.TaskLinkedMessagesUnlink.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.TaskLinkedMessagesUnlink.Input.Path,
+                headers: Operations.TaskLinkedMessagesUnlink.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// The message is not linked to the task
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.TaskLinkedMessagesUnlink.Output.NoContent)
+            /// The message is not linked to the task
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.TaskLinkedMessagesUnlink.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/code`.
+                        public var code: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/issues`.
+                        public var issues: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/400/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesUnlink.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid workspace slug, project key, task key or message id
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.TaskLinkedMessagesUnlink.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.TaskLinkedMessagesUnlink.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/401/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesUnlink.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesUnlink.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesUnlink.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesUnlink.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.TaskLinkedMessagesUnlink.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.TaskLinkedMessagesUnlink.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json/params`.
+                        public var params: Operations.TaskLinkedMessagesUnlink.Output.Forbidden.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.TaskLinkedMessagesUnlink.Output.Forbidden.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.TaskLinkedMessagesUnlink.Output.Forbidden.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/403/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesUnlink.Output.Forbidden.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesUnlink.Output.Forbidden.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesUnlink.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesUnlink.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// Task editing forbidden
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.TaskLinkedMessagesUnlink.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.TaskLinkedMessagesUnlink.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json/error`.
+                        public var error: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json/params`.
+                        public struct ParamsPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json/params/value1`.
+                            public var value1: Components.Schemas.ErrorParams
+                            /// Creates a new `ParamsPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - value1:
+                            public init(value1: Components.Schemas.ErrorParams) {
+                                self.value1 = value1
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                self.value1 = try .init(from: decoder)
+                            }
+                            public func encode(to encoder: any Swift.Encoder) throws {
+                                try self.value1.encode(to: encoder)
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json/params`.
+                        public var params: Operations.TaskLinkedMessagesUnlink.Output.NotFound.Body.JsonPayload.ParamsPayload?
+                        /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - error:
+                        ///   - message:
+                        ///   - params:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            error: Swift.String,
+                            message: Swift.String,
+                            params: Operations.TaskLinkedMessagesUnlink.Output.NotFound.Body.JsonPayload.ParamsPayload? = nil,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.error = error
+                            self.message = message
+                            self.params = params
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case error
+                            case message
+                            case params
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.error = try container.decode(
+                                Swift.String.self,
+                                forKey: .error
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.params = try container.decodeIfPresent(
+                                Operations.TaskLinkedMessagesUnlink.Output.NotFound.Body.JsonPayload.ParamsPayload.self,
+                                forKey: .params
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "error",
+                                "message",
+                                "params",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/DELETE/responses/404/content/application\/json`.
+                    case json(Operations.TaskLinkedMessagesUnlink.Output.NotFound.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.TaskLinkedMessagesUnlink.Output.NotFound.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.TaskLinkedMessagesUnlink.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.TaskLinkedMessagesUnlink.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// Project, task or message not found
+            ///
+            /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.TaskLinkedMessagesUnlink.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.TaskLinkedMessagesUnlink.Output.NotFound {
                 get throws {
                     switch self {
                     case let .notFound(response):

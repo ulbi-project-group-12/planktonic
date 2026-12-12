@@ -481,6 +481,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/users/me/dnd`.
     /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
     func dndClear(_ input: Operations.DndClear.Input) async throws -> Operations.DndClear.Output
+    /// Whether the current user linked Telegram
+    ///
+    /// - Remark: HTTP `GET /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/get(Telegram_status)`.
+    func telegramStatus(_ input: Operations.TelegramStatus.Input) async throws -> Operations.TelegramStatus.Output
+    /// Unlink Telegram
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)`.
+    func telegramUnlink(_ input: Operations.TelegramUnlink.Input) async throws -> Operations.TelegramUnlink.Output
+    /// Create a one-time Telegram link address
+    ///
+    /// - Remark: HTTP `POST /api/users/me/telegram/link`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)`.
+    func telegramStartLink(_ input: Operations.TelegramStartLink.Input) async throws -> Operations.TelegramStartLink.Output
     /// Read the working hours of the current user
     ///
     /// - Remark: HTTP `GET /api/users/me/work-hours`.
@@ -674,6 +689,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
     func decisionGetById(_ input: Operations.DecisionGetById.Input) async throws -> Operations.DecisionGetById.Output
+    /// List project member candidates
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/member-candidates`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)`.
+    func projectListMemberCandidates(_ input: Operations.ProjectListMemberCandidates.Input) async throws -> Operations.ProjectListMemberCandidates.Output
+    /// List project members
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/members`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)`.
+    func projectListMembers(_ input: Operations.ProjectListMembers.Input) async throws -> Operations.ProjectListMembers.Output
     /// Get the standup settings of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
@@ -724,6 +749,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events/get(Task_listEvents)`.
     func taskListEvents(_ input: Operations.TaskListEvents.Input) async throws -> Operations.TaskListEvents.Output
+    /// List the messages linked to a task that the user may read
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)`.
+    func taskLinkedMessagesList(_ input: Operations.TaskLinkedMessagesList.Input) async throws -> Operations.TaskLinkedMessagesList.Output
+    /// Link a message to a task (idempotent)
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)`.
+    func taskLinkedMessagesLink(_ input: Operations.TaskLinkedMessagesLink.Input) async throws -> Operations.TaskLinkedMessagesLink.Output
+    /// Unlink a message from a task
+    ///
+    /// - Remark: HTTP `DELETE /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)`.
+    func taskLinkedMessagesUnlink(_ input: Operations.TaskLinkedMessagesUnlink.Input) async throws -> Operations.TaskLinkedMessagesUnlink.Output
     /// Your saved messages in the workspace, newest first
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/saved-messages`.
@@ -1826,6 +1866,27 @@ extension APIProtocol {
     public func dndClear(headers: Operations.DndClear.Input.Headers = .init()) async throws -> Operations.DndClear.Output {
         try await dndClear(Operations.DndClear.Input(headers: headers))
     }
+    /// Whether the current user linked Telegram
+    ///
+    /// - Remark: HTTP `GET /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/get(Telegram_status)`.
+    public func telegramStatus(headers: Operations.TelegramStatus.Input.Headers = .init()) async throws -> Operations.TelegramStatus.Output {
+        try await telegramStatus(Operations.TelegramStatus.Input(headers: headers))
+    }
+    /// Unlink Telegram
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)`.
+    public func telegramUnlink(headers: Operations.TelegramUnlink.Input.Headers = .init()) async throws -> Operations.TelegramUnlink.Output {
+        try await telegramUnlink(Operations.TelegramUnlink.Input(headers: headers))
+    }
+    /// Create a one-time Telegram link address
+    ///
+    /// - Remark: HTTP `POST /api/users/me/telegram/link`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)`.
+    public func telegramStartLink(headers: Operations.TelegramStartLink.Input.Headers = .init()) async throws -> Operations.TelegramStartLink.Output {
+        try await telegramStartLink(Operations.TelegramStartLink.Input(headers: headers))
+    }
     /// Read the working hours of the current user
     ///
     /// - Remark: HTTP `GET /api/users/me/work-hours`.
@@ -2325,6 +2386,32 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// List project member candidates
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/member-candidates`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)`.
+    public func projectListMemberCandidates(
+        path: Operations.ProjectListMemberCandidates.Input.Path,
+        headers: Operations.ProjectListMemberCandidates.Input.Headers = .init()
+    ) async throws -> Operations.ProjectListMemberCandidates.Output {
+        try await projectListMemberCandidates(Operations.ProjectListMemberCandidates.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List project members
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/members`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)`.
+    public func projectListMembers(
+        path: Operations.ProjectListMembers.Input.Path,
+        headers: Operations.ProjectListMembers.Input.Headers = .init()
+    ) async throws -> Operations.ProjectListMembers.Output {
+        try await projectListMembers(Operations.ProjectListMembers.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// Get the standup settings of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
@@ -2464,6 +2551,45 @@ extension APIProtocol {
         try await taskListEvents(Operations.TaskListEvents.Input(
             path: path,
             query: query,
+            headers: headers
+        ))
+    }
+    /// List the messages linked to a task that the user may read
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/get(TaskLinkedMessages_list)`.
+    public func taskLinkedMessagesList(
+        path: Operations.TaskLinkedMessagesList.Input.Path,
+        headers: Operations.TaskLinkedMessagesList.Input.Headers = .init()
+    ) async throws -> Operations.TaskLinkedMessagesList.Output {
+        try await taskLinkedMessagesList(Operations.TaskLinkedMessagesList.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Link a message to a task (idempotent)
+    ///
+    /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/put(TaskLinkedMessages_link)`.
+    public func taskLinkedMessagesLink(
+        path: Operations.TaskLinkedMessagesLink.Input.Path,
+        headers: Operations.TaskLinkedMessagesLink.Input.Headers = .init()
+    ) async throws -> Operations.TaskLinkedMessagesLink.Output {
+        try await taskLinkedMessagesLink(Operations.TaskLinkedMessagesLink.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// Unlink a message from a task
+    ///
+    /// - Remark: HTTP `DELETE /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId}/delete(TaskLinkedMessages_unlink)`.
+    public func taskLinkedMessagesUnlink(
+        path: Operations.TaskLinkedMessagesUnlink.Input.Path,
+        headers: Operations.TaskLinkedMessagesUnlink.Input.Headers = .init()
+    ) async throws -> Operations.TaskLinkedMessagesUnlink.Output {
+        try await taskLinkedMessagesUnlink(Operations.TaskLinkedMessagesUnlink.Input(
+            path: path,
             headers: headers
         ))
     }

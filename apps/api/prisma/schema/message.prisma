@@ -81,6 +81,8 @@ model Message {
   pins            Pin[]
   /// Users who saved this message for themselves (UL-250).
   savedBy         SavedMessage[]
+  /// Tasks this message is linked to (UL-287).
+  taskLinks       TaskMessageLink[]
 
   // The channel's `seq` uniqueness is the partial index messages_channel_id_seq_key
   // `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` (raw SQL, ADR-0003 R-3): replies have no `seq`.

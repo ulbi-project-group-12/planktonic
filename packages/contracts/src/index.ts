@@ -85,6 +85,10 @@ export {
 export {
   type CreateProjectRequest,
   CreateProjectRequestSchema,
+  type ListProjectMemberCandidatesResponse,
+  ListProjectMemberCandidatesResponseSchema,
+  type ListProjectMembersResponse,
+  ListProjectMembersResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   PROJECT_DESCRIPTION_MAX_LENGTH,
@@ -99,6 +103,7 @@ export {
   ProjectKeyParamsSchema,
   type ProjectResponse,
   ProjectResponseSchema,
+  ProjectRoleSchema,
   type UpdateProjectRequest,
   UpdateProjectRequestSchema,
 } from './project.js';
@@ -109,6 +114,8 @@ export {
   ListBoardColumnsResponseSchema,
   type CreateTaskRequest,
   CreateTaskRequestSchema,
+  type ListTaskLinkedMessagesResponse,
+  ListTaskLinkedMessagesResponseSchema,
   type ListTaskAssigneesResponse,
   ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
@@ -123,6 +130,10 @@ export {
   TaskDueAtSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
+  type TaskLinkedMessage,
+  type TaskLinkedMessageParams,
+  TaskLinkedMessageParamsSchema,
+  TaskLinkedMessageSchema,
   type TaskMention,
   TaskMentionSchema,
   type TaskMentionsQuery,
@@ -481,6 +492,14 @@ export {
   MobilePlatformConfigSchema,
   MobilePlatformSchema,
 } from './mobile.js';
+export {
+  TELEGRAM_LINK_TOKEN_PATTERN,
+  TELEGRAM_LINK_TTL_SECONDS,
+  type TelegramLinkStartResponse,
+  TelegramLinkStartResponseSchema,
+  type TelegramLinkStatus,
+  TelegramLinkStatusSchema,
+} from './telegram.js';
 export {
   PUSH_TOKEN_MAX_LENGTH,
   type PushDevice,

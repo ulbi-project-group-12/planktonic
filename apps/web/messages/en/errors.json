@@ -135,6 +135,9 @@
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."
     },
+    "telegram": {
+      "unavailable": "The Telegram bot is not set up on this server."
+    },
     "workspace": {
       "not_found": "Workspace not found.",
       "slug_invalid": "Use lowercase Latin letters, digits and hyphens.",
@@ -150,6 +153,8 @@
       "key_invalid": "Key: 2–10 Latin capital letters and digits, starting with a letter.",
       "key_taken": "This key is already taken. Choose another one.",
       "create_forbidden": "Only workspace owners and admins can create projects.",
+      "member_list_forbidden": "You don’t have permission to view project members.",
+      "member_add_forbidden": "You don’t have permission to add project members.",
       "update_forbidden": "You cannot edit this project."
     },
     "ticket": {
@@ -234,7 +239,9 @@
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message.",
       "column_not_in_project": "There is no such column in this project. Reload the page.",
-      "assignee_not_member": "Only a project member can be assigned."
+      "assignee_not_member": "Only a project member can be assigned.",
+      "link_message_forbidden": "You cannot link this message to the task.",
+      "linked_message_not_found": "This message is not linked to the task."
     },
     "voice": {
       "unavailable": "Voice rooms are not available on this server.",

@@ -114,6 +114,8 @@ export const ERROR_MESSAGES = {
   'auth.too_many_passkey_requests': 'Too many passkey attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
+  // Telegram (UL-354): linking needs the bot, which a server may not run.
+  'telegram.unavailable': 'Telegram is unavailable on this server',
 
   // "Do not disturb" for a period (UL-351).
   'dnd.until_in_past': 'Must be in the future',
@@ -159,6 +161,8 @@ export const ERROR_MESSAGES = {
   'project.key_invalid': 'Expected a project key like WEB',
   'project.key_taken': 'This key is already taken',
   'project.create_forbidden': 'Project creation forbidden',
+  'project.member_list_forbidden': 'Project member list forbidden',
+  'project.member_add_forbidden': 'Adding project members forbidden',
   'project.update_forbidden': 'Project update forbidden',
 
   'task.not_found': 'Task not found',
@@ -168,6 +172,8 @@ export const ERROR_MESSAGES = {
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
   'task.column_not_in_project': 'The column does not belong to the project of the task',
   'task.assignee_not_member': 'The assignee must be a member of the project',
+  'task.link_message_forbidden': 'Linking this message to the task is forbidden',
+  'task.linked_message_not_found': 'Linked message not found',
 
   'decision.not_found': 'Decision not found',
   'decision.read_forbidden': 'Decision read forbidden',

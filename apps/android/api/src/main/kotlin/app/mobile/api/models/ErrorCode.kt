@@ -292,6 +292,9 @@ enum class ErrorCode(val value: kotlin.String) {
     @SerialName(value = "user.time_zone_invalid")
     USER_PERIOD_TIME_ZONE_INVALID("user.time_zone_invalid"),
 
+    @SerialName(value = "telegram.unavailable")
+    TELEGRAM_PERIOD_UNAVAILABLE("telegram.unavailable"),
+
     @SerialName(value = "dnd.until_in_past")
     DND_PERIOD_UNTIL_IN_PAST("dnd.until_in_past"),
 
@@ -394,6 +397,12 @@ enum class ErrorCode(val value: kotlin.String) {
     @SerialName(value = "project.create_forbidden")
     PROJECT_PERIOD_CREATE_FORBIDDEN("project.create_forbidden"),
 
+    @SerialName(value = "project.member_list_forbidden")
+    PROJECT_PERIOD_MEMBER_LIST_FORBIDDEN("project.member_list_forbidden"),
+
+    @SerialName(value = "project.member_add_forbidden")
+    PROJECT_PERIOD_MEMBER_ADD_FORBIDDEN("project.member_add_forbidden"),
+
     @SerialName(value = "project.update_forbidden")
     PROJECT_PERIOD_UPDATE_FORBIDDEN("project.update_forbidden"),
 
@@ -417,6 +426,12 @@ enum class ErrorCode(val value: kotlin.String) {
 
     @SerialName(value = "task.assignee_not_member")
     TASK_PERIOD_ASSIGNEE_NOT_MEMBER("task.assignee_not_member"),
+
+    @SerialName(value = "task.link_message_forbidden")
+    TASK_PERIOD_LINK_MESSAGE_FORBIDDEN("task.link_message_forbidden"),
+
+    @SerialName(value = "task.linked_message_not_found")
+    TASK_PERIOD_LINKED_MESSAGE_NOT_FOUND("task.linked_message_not_found"),
 
     @SerialName(value = "decision.not_found")
     DECISION_PERIOD_NOT_FOUND("decision.not_found"),

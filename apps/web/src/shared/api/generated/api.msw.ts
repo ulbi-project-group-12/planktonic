@@ -458,6 +458,16 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectListMemberCandidates200Item,
+  ProjectListMemberCandidates400,
+  ProjectListMemberCandidates401,
+  ProjectListMemberCandidates403,
+  ProjectListMemberCandidates404,
+  ProjectListMembers200Item,
+  ProjectListMembers400,
+  ProjectListMembers401,
+  ProjectListMembers403,
+  ProjectListMembers404,
   ProjectUpdate200,
   ProjectUpdate400,
   ProjectUpdate401,
@@ -556,6 +566,20 @@ import type {
   TaskGetByKey401,
   TaskGetByKey403,
   TaskGetByKey404,
+  TaskLinkedMessagesLink200,
+  TaskLinkedMessagesLink400,
+  TaskLinkedMessagesLink401,
+  TaskLinkedMessagesLink403,
+  TaskLinkedMessagesLink404,
+  TaskLinkedMessagesList200Item,
+  TaskLinkedMessagesList400,
+  TaskLinkedMessagesList401,
+  TaskLinkedMessagesList403,
+  TaskLinkedMessagesList404,
+  TaskLinkedMessagesUnlink400,
+  TaskLinkedMessagesUnlink401,
+  TaskLinkedMessagesUnlink403,
+  TaskLinkedMessagesUnlink404,
   TaskList200Item,
   TaskList400,
   TaskList401,
@@ -581,6 +605,12 @@ import type {
   TaskUpdate404,
   TaskUpdate409,
   TaskUpdateBody,
+  TelegramLinkStartResponse,
+  TelegramLinkStatus,
+  TelegramStartLink401,
+  TelegramStartLink503,
+  TelegramStatus401,
+  TelegramUnlink401,
   ThreadsCreate201,
   ThreadsCreate400,
   ThreadsCreate403,
@@ -10012,6 +10042,302 @@ export const getTaskListEventsResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getTaskLinkedMessagesListResponseMock = (): TaskLinkedMessagesList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    messageId: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorName: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    preview: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    deleted: faker.datatype.boolean(),
+    linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  }));
+
+export const getTaskLinkedMessagesListResponseMock200 = (): TaskLinkedMessagesList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    messageId: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorName: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    preview: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    deleted: faker.datatype.boolean(),
+    linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  }));
+
+export const getTaskLinkedMessagesListResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList400, object>> = {},
+): TaskLinkedMessagesList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList401, object>> = {},
+): TaskLinkedMessagesList401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList403, object>> = {},
+): TaskLinkedMessagesList403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList404, object>> = {},
+): TaskLinkedMessagesList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink200, object>> = {},
+): TaskLinkedMessagesLink200 => ({
+  messageId: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorName: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  preview: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  deleted: faker.datatype.boolean(),
+  linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink200, object>> = {},
+): TaskLinkedMessagesLink200 => ({
+  messageId: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorName: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  preview: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  deleted: faker.datatype.boolean(),
+  linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink400, object>> = {},
+): TaskLinkedMessagesLink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink401, object>> = {},
+): TaskLinkedMessagesLink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink403, object>> = {},
+): TaskLinkedMessagesLink403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink404, object>> = {},
+): TaskLinkedMessagesLink404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink400, object>> = {},
+): TaskLinkedMessagesUnlink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink401, object>> = {},
+): TaskLinkedMessagesUnlink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink403, object>> = {},
+): TaskLinkedMessagesUnlink403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink404, object>> = {},
+): TaskLinkedMessagesUnlink404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getDndGetResponseMock = (
   overrideResponse: Partial<Extract<DndGet200, object>> = {},
 ): DndGet200 => ({
@@ -12775,6 +13101,88 @@ export const getSearchMessagesResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getTelegramStatusResponseMock = (
+  overrideResponse: Partial<Extract<TelegramLinkStatus, object>> = {},
+): TelegramLinkStatus => ({
+  available: faker.datatype.boolean(),
+  linked: faker.datatype.boolean(),
+  linkedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getTelegramStatusResponseMock200 = (
+  overrideResponse: Partial<Extract<TelegramLinkStatus, object>> = {},
+): TelegramLinkStatus => ({
+  available: faker.datatype.boolean(),
+  linked: faker.datatype.boolean(),
+  linkedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getTelegramStatusResponseMock401 = (
+  overrideResponse: Partial<Extract<TelegramStatus401, object>> = {},
+): TelegramStatus401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramUnlinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TelegramUnlink401, object>> = {},
+): TelegramUnlink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock = (
+  overrideResponse: Partial<Extract<TelegramLinkStartResponse, object>> = {},
+): TelegramLinkStartResponse => ({
+  url: faker.internet.url(),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock200 = (
+  overrideResponse: Partial<Extract<TelegramLinkStartResponse, object>> = {},
+): TelegramLinkStartResponse => ({
+  url: faker.internet.url(),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TelegramStartLink401, object>> = {},
+): TelegramStartLink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock503 = (
+  overrideResponse: Partial<Extract<TelegramStartLink503, object>> = {},
+): TelegramStartLink503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getDecisionCreateResponseMock = (
   overrideResponse: Partial<Extract<DecisionCreate201, object>> = {},
 ): DecisionCreate201 => ({
@@ -14712,6 +15120,13 @@ export const getProjectGetByKeyResponseMock = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   canCreateChannel: faker.datatype.boolean(),
   canEditProject: faker.datatype.boolean(),
+  memberRole: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+    null,
+  ]),
+  canManageMembers: faker.datatype.boolean(),
+  canReadTasks: faker.datatype.boolean(),
+  canLeaveProject: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -14724,6 +15139,13 @@ export const getProjectGetByKeyResponseMock200 = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   canCreateChannel: faker.datatype.boolean(),
   canEditProject: faker.datatype.boolean(),
+  memberRole: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+    null,
+  ]),
+  canManageMembers: faker.datatype.boolean(),
+  canReadTasks: faker.datatype.boolean(),
+  canLeaveProject: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -14866,6 +15288,194 @@ export const getProjectUpdateResponseMock403 = (
 export const getProjectUpdateResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectUpdate404, object>> = {},
 ): ProjectUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock = (): ProjectListMembers200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    userId: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  }));
+
+export const getProjectListMembersResponseMock200 = (): ProjectListMembers200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    userId: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  }));
+
+export const getProjectListMembersResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectListMembers400, object>> = {},
+): ProjectListMembers400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectListMembers401, object>> = {},
+): ProjectListMembers401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock403 = (
+  overrideResponse: Partial<Extract<ProjectListMembers403, object>> = {},
+): ProjectListMembers403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectListMembers404, object>> = {},
+): ProjectListMembers404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock =
+  (): ProjectListMemberCandidates200Item[] =>
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    }));
+
+export const getProjectListMemberCandidatesResponseMock200 =
+  (): ProjectListMemberCandidates200Item[] =>
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    }));
+
+export const getProjectListMemberCandidatesResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates400, object>> = {},
+): ProjectListMemberCandidates400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates401, object>> = {},
+): ProjectListMemberCandidates401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock403 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates403, object>> = {},
+): ProjectListMemberCandidates403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates404, object>> = {},
+): ProjectListMemberCandidates404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -27243,6 +27853,516 @@ export const getTaskListEventsMockHandler404 = (
   );
 };
 
+export const getTaskLinkedMessagesListMockHandler = (
+  overrideResponse?:
+    | TaskLinkedMessagesList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList200Item[]> | TaskLinkedMessagesList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler200 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList200Item[]> | TaskLinkedMessagesList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList400> | TaskLinkedMessagesList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList401> | TaskLinkedMessagesList401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList403> | TaskLinkedMessagesList403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList404> | TaskLinkedMessagesList404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink200> | TaskLinkedMessagesLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler200 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink200> | TaskLinkedMessagesLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink400> | TaskLinkedMessagesLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink401> | TaskLinkedMessagesLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink403> | TaskLinkedMessagesLink403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink404> | TaskLinkedMessagesLink404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink400> | TaskLinkedMessagesUnlink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink401> | TaskLinkedMessagesUnlink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink403> | TaskLinkedMessagesUnlink403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink404> | TaskLinkedMessagesUnlink404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getDndGetMockHandler = (
   overrideResponse?:
     DndGet200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndGet200> | DndGet200),
@@ -30320,6 +31440,232 @@ export const getSearchMessagesMockHandler404 = (
   );
 };
 
+export const getTelegramStatusMockHandler = (
+  overrideResponse?:
+    | TelegramLinkStatus
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStatus> | TelegramLinkStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStatusResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStatusMockHandler200 = (
+  overrideResponse?:
+    | TelegramLinkStatus
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStatus> | TelegramLinkStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStatusResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStatusMockHandler401 = (
+  overrideResponse?:
+    | TelegramStatus401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramStatus401> | TelegramStatus401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStatusResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler = (
+  overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler204 = (
+  overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler401 = (
+  overrideResponse?:
+    | TelegramUnlink401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramUnlink401> | TelegramUnlink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramUnlinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler = (
+  overrideResponse?:
+    | TelegramLinkStartResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStartResponse> | TelegramLinkStartResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler200 = (
+  overrideResponse?:
+    | TelegramLinkStartResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStartResponse> | TelegramLinkStartResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler401 = (
+  overrideResponse?:
+    | TelegramStartLink401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramStartLink401> | TelegramStartLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler503 = (
+  overrideResponse?:
+    | TelegramStartLink503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramStartLink503> | TelegramStartLink503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
 export const getDecisionCreateMockHandler = (
   overrideResponse?:
     | DecisionCreate201
@@ -33072,6 +34418,294 @@ export const getProjectUpdateMockHandler404 = (
   );
 };
 
+export const getProjectListMembersMockHandler = (
+  overrideResponse?:
+    | ProjectListMembers200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers200Item[]> | ProjectListMembers200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler200 = (
+  overrideResponse?:
+    | ProjectListMembers200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers200Item[]> | ProjectListMembers200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler400 = (
+  overrideResponse?:
+    | ProjectListMembers400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers400> | ProjectListMembers400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler401 = (
+  overrideResponse?:
+    | ProjectListMembers401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers401> | ProjectListMembers401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler403 = (
+  overrideResponse?:
+    | ProjectListMembers403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers403> | ProjectListMembers403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler404 = (
+  overrideResponse?:
+    | ProjectListMembers404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers404> | ProjectListMembers404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler = (
+  overrideResponse?:
+    | ProjectListMemberCandidates200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates200Item[]> | ProjectListMemberCandidates200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler200 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates200Item[]> | ProjectListMemberCandidates200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler400 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates400> | ProjectListMemberCandidates400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler401 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates401> | ProjectListMemberCandidates401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler403 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates403> | ProjectListMemberCandidates403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler404 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates404> | ProjectListMemberCandidates404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getInviteListMockHandler = (
   overrideResponse?:
     | InviteList200Item[]
@@ -33896,6 +35530,9 @@ export const getApiMock = () => [
   getBoardColumnListMockHandler(),
   getTaskListAssigneesMockHandler(),
   getTaskListEventsMockHandler(),
+  getTaskLinkedMessagesListMockHandler(),
+  getTaskLinkedMessagesLinkMockHandler(),
+  getTaskLinkedMessagesUnlinkMockHandler(),
   getDndGetMockHandler(),
   getDndSetMockHandler(),
   getDndClearMockHandler(),
@@ -33925,6 +35562,9 @@ export const getApiMock = () => [
   getStandupListRunsMockHandler(),
   getStandupGetRunMockHandler(),
   getSearchMessagesMockHandler(),
+  getTelegramStatusMockHandler(),
+  getTelegramUnlinkMockHandler(),
+  getTelegramStartLinkMockHandler(),
   getDecisionCreateMockHandler(),
   getDecisionListMockHandler(),
   getDecisionGetByIdMockHandler(),
@@ -33944,6 +35584,8 @@ export const getApiMock = () => [
   getProjectCreateMockHandler(),
   getProjectGetByKeyMockHandler(),
   getProjectUpdateMockHandler(),
+  getProjectListMembersMockHandler(),
+  getProjectListMemberCandidatesMockHandler(),
   getInviteListMockHandler(),
   getInviteCreateMockHandler(),
   getInvitePreviewMockHandler(),
