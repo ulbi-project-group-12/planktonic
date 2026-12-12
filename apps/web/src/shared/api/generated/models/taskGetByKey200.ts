@@ -6,6 +6,7 @@
  */
 import type { TaskGetByKey200Assignee } from './taskGetByKey200Assignee';
 import type { TaskGetByKey200Author } from './taskGetByKey200Author';
+import type { TaskGetByKey200ChecklistItem } from './taskGetByKey200ChecklistItem';
 import type { TaskGetByKey200Column } from './taskGetByKey200Column';
 import type { TaskGetByKey200Priority } from './taskGetByKey200Priority';
 import type { TaskGetByKey200SourceMessage } from './taskGetByKey200SourceMessage';
@@ -44,5 +45,6 @@ export type TaskGetByKey200 = {
   dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskGetByKey200SourceMessage;
+  checklist?: TaskGetByKey200ChecklistItem[];
   thread?: TaskGetByKey200Thread;
 };

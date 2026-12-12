@@ -127,6 +127,8 @@ export {
   type TaskAssigneeEventValue,
   TaskAssigneeEventValueSchema,
   TaskDescriptionSchema,
+  type ChecklistItemParams,
+  ChecklistItemParamsSchema,
   TaskDueAtSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
@@ -160,6 +162,17 @@ export {
   type UpdateTaskRequest,
   UpdateTaskRequestSchema,
 } from './task.js';
+export {
+  CHECKLIST_ITEM_TEXT_MAX_LENGTH,
+  CHECKLIST_MAX_ITEMS,
+  type ChecklistItem,
+  ChecklistItemSchema,
+  ChecklistItemTextSchema,
+  type CreateChecklistItemRequest,
+  CreateChecklistItemRequestSchema,
+  type UpdateChecklistItemRequest,
+  UpdateChecklistItemRequestSchema,
+} from './task-checklist.js';
 export {
   isDaylightSavingRiskTime,
   type ListStandupRunsQuery,

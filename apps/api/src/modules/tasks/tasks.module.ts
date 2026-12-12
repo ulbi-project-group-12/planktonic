@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { AccessModule } from '../../core/access/access.module.js';
 import { RealtimeModule } from '../realtime/realtime.module.js';
+import { ChecklistController } from './checklist.controller.js';
+import { ChecklistRepository } from './checklist.repository.js';
+import { ChecklistService } from './checklist.service.js';
 import { TaskEventsController } from './task-events.controller.js';
 import { TaskEventsRepository } from './task-events.repository.js';
 import { TaskEventsService } from './task-events.service.js';
@@ -13,10 +16,17 @@ import { TasksService } from './tasks.service.js';
 
 @Module({
   imports: [AccessModule, RealtimeModule],
-  controllers: [TasksController, TaskEventsController, TaskLinkedMessagesController],
+  controllers: [
+    TasksController,
+    ChecklistController,
+    TaskEventsController,
+    TaskLinkedMessagesController,
+  ],
   providers: [
     TasksService,
     TasksRepository,
+    ChecklistService,
+    ChecklistRepository,
     TaskEventsService,
     TaskEventsRepository,
     TaskMessageLinksService,

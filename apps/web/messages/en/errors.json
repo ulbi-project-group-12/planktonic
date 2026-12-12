@@ -244,6 +244,8 @@
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message.",
+      "checklist_item_not_found": "This checklist item no longer exists.",
+      "checklist_full": "The checklist is full. Delete an item to add a new one.",
       "column_not_in_project": "There is no such column in this project. Reload the page.",
       "assignee_not_member": "Only a project member can be assigned.",
       "link_message_forbidden": "You cannot link this message to the task.",

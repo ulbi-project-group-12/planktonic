@@ -86,6 +86,7 @@ catalog:
   eslint-plugin-jsx-a11y-x: 0.2.0
   fake-indexeddb: 6.2.8
   file-type: 22.3.0
+  fractional-indexing: 4.0.0
   globals: 17.13.0
   grammy: 1.46.0
   husky: 9.1.7

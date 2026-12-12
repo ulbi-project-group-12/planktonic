@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HttpErrorResponse } from './errors.js';
 import { ProjectKeyParamsSchema } from './project.js';
+import { ChecklistItemSchema } from './task-checklist.js';
 
 export const TASK_TITLE_MAX_LENGTH = 80;
 export const TASK_DESCRIPTION_MAX_LENGTH = 1_000;
@@ -218,6 +219,11 @@ export const TaskResponseSchema = z.object({
    */
   sourceMessage: TaskSourceMessageSchema.nullable().optional(),
   /**
+   * The checklist in its display order (UL-281). Like `sourceMessage`, only the single-task
+   * answers fill it (`Task_getByKey` and `Task_update`); the list leaves it out.
+   */
+  checklist: z.array(ChecklistItemSchema).optional(),
+  /**
    * The task's discussion thread (UL-288), `null` when it has none. Like `sourceMessage`, only the
    * single-task route resolves it for the requesting user.
    */
@@ -255,6 +261,11 @@ export const TaskKeySchema = z.string().regex(TASK_KEY_PATTERN, {
 export const TaskKeyParamsSchema = ProjectKeyParamsSchema.extend({ taskKey: TaskKeySchema });
 
 export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;
+
+/** Path params of one checklist item route (UL-281): the task key plus the item id. */
+export const ChecklistItemParamsSchema = TaskKeyParamsSchema.extend({ itemId: z.uuidv7() });
+
+export type ChecklistItemParams = z.infer<typeof ChecklistItemParamsSchema>;
 
 /**
  * Path params of the linked-message routes (UL-287):

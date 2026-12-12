@@ -570,6 +570,23 @@ import type {
   StandupUpdateSettings403,
   StandupUpdateSettings404,
   StandupUpdateSettingsBody,
+  TaskChecklistAdd201,
+  TaskChecklistAdd400,
+  TaskChecklistAdd401,
+  TaskChecklistAdd403,
+  TaskChecklistAdd404,
+  TaskChecklistAdd409,
+  TaskChecklistAddBody,
+  TaskChecklistDelete400,
+  TaskChecklistDelete401,
+  TaskChecklistDelete403,
+  TaskChecklistDelete404,
+  TaskChecklistUpdate200,
+  TaskChecklistUpdate400,
+  TaskChecklistUpdate401,
+  TaskChecklistUpdate403,
+  TaskChecklistUpdate404,
+  TaskChecklistUpdateBody,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
@@ -9150,6 +9167,15 @@ export const getTaskCreateResponseMock = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -9201,6 +9227,15 @@ export const getTaskCreateResponseMock201 = (
       channelReadable: faker.datatype.boolean(),
     },
     null,
+  ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
   ]),
   thread: faker.helpers.arrayElement([
     {
@@ -9331,6 +9366,15 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
       },
       null,
     ]),
+    checklist: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        done: faker.datatype.boolean(),
+        position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      })),
+      undefined,
+    ]),
     thread: faker.helpers.arrayElement([
       {
         readable: faker.helpers.arrayElement([true] as const),
@@ -9380,6 +9424,15 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
         channelReadable: faker.datatype.boolean(),
       },
       null,
+    ]),
+    checklist: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        done: faker.datatype.boolean(),
+        position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      })),
+      undefined,
     ]),
     thread: faker.helpers.arrayElement([
       {
@@ -9560,6 +9613,15 @@ export const getTaskUpdateResponseMock = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -9611,6 +9673,15 @@ export const getTaskUpdateResponseMock200 = (
       channelReadable: faker.datatype.boolean(),
     },
     null,
+  ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
   ]),
   thread: faker.helpers.arrayElement([
     {
@@ -9775,6 +9846,15 @@ export const getTaskUpdateResponseMock409 = (
       },
       null,
     ]),
+    checklist: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        done: faker.datatype.boolean(),
+        position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      })),
+      undefined,
+    ]),
     thread: faker.helpers.arrayElement([
       {
         readable: faker.helpers.arrayElement([true] as const),
@@ -9828,6 +9908,15 @@ export const getTaskGetByKeyResponseMock = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -9879,6 +9968,15 @@ export const getTaskGetByKeyResponseMock200 = (
       channelReadable: faker.datatype.boolean(),
     },
     null,
+  ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
   ]),
   thread: faker.helpers.arrayElement([
     {
@@ -10134,6 +10232,301 @@ export const getTaskListAssigneesResponseMock403 = (
 export const getTaskListAssigneesResponseMock404 = (
   overrideResponse: Partial<Extract<TaskListAssignees404, object>> = {},
 ): TaskListAssignees404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd201, object>> = {},
+): TaskChecklistAdd201 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock201 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd201, object>> = {},
+): TaskChecklistAdd201 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd400, object>> = {},
+): TaskChecklistAdd400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd401, object>> = {},
+): TaskChecklistAdd401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd403, object>> = {},
+): TaskChecklistAdd403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd404, object>> = {},
+): TaskChecklistAdd404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock409 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd409, object>> = {},
+): TaskChecklistAdd409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate200, object>> = {},
+): TaskChecklistUpdate200 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate200, object>> = {},
+): TaskChecklistUpdate200 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate400, object>> = {},
+): TaskChecklistUpdate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate401, object>> = {},
+): TaskChecklistUpdate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate403, object>> = {},
+): TaskChecklistUpdate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate404, object>> = {},
+): TaskChecklistUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete400, object>> = {},
+): TaskChecklistDelete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete401, object>> = {},
+): TaskChecklistDelete401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete403, object>> = {},
+): TaskChecklistDelete403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete404, object>> = {},
+): TaskChecklistDelete404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -28355,6 +28748,624 @@ export const getTaskListAssigneesMockHandler404 = (
   );
 };
 
+export const getTaskChecklistAddMockHandler = (
+  overrideResponse?:
+    | TaskChecklistAdd201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd201> | TaskChecklistAdd201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler201 = (
+  overrideResponse?:
+    | TaskChecklistAdd201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd201> | TaskChecklistAdd201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler400 = (
+  overrideResponse?:
+    | TaskChecklistAdd400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd400> | TaskChecklistAdd400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler401 = (
+  overrideResponse?:
+    | TaskChecklistAdd401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd401> | TaskChecklistAdd401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler403 = (
+  overrideResponse?:
+    | TaskChecklistAdd403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd403> | TaskChecklistAdd403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler404 = (
+  overrideResponse?:
+    | TaskChecklistAdd404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd404> | TaskChecklistAdd404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler409 = (
+  overrideResponse?:
+    | TaskChecklistAdd409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd409> | TaskChecklistAdd409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler = (
+  overrideResponse?:
+    | TaskChecklistUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate200> | TaskChecklistUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler200 = (
+  overrideResponse?:
+    | TaskChecklistUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate200> | TaskChecklistUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler400 = (
+  overrideResponse?:
+    | TaskChecklistUpdate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate400> | TaskChecklistUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler401 = (
+  overrideResponse?:
+    | TaskChecklistUpdate401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate401> | TaskChecklistUpdate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler403 = (
+  overrideResponse?:
+    | TaskChecklistUpdate403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate403> | TaskChecklistUpdate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler404 = (
+  overrideResponse?:
+    | TaskChecklistUpdate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate404> | TaskChecklistUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler400 = (
+  overrideResponse?:
+    | TaskChecklistDelete400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete400> | TaskChecklistDelete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler401 = (
+  overrideResponse?:
+    | TaskChecklistDelete401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete401> | TaskChecklistDelete401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler403 = (
+  overrideResponse?:
+    | TaskChecklistDelete403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete403> | TaskChecklistDelete403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler404 = (
+  overrideResponse?:
+    | TaskChecklistDelete404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete404> | TaskChecklistDelete404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskListEventsMockHandler = (
   overrideResponse?:
     | TaskListEvents200
@@ -36190,6 +37201,9 @@ export const getApiMock = () => [
   getTaskGetByKeyMockHandler(),
   getBoardColumnListMockHandler(),
   getTaskListAssigneesMockHandler(),
+  getTaskChecklistAddMockHandler(),
+  getTaskChecklistUpdateMockHandler(),
+  getTaskChecklistDeleteMockHandler(),
   getTaskListEventsMockHandler(),
   getTaskLinkedMessagesListMockHandler(),
   getTaskLinkedMessagesLinkMockHandler(),

@@ -6,6 +6,7 @@
  */
 import type { TaskUpdate409TaskAssignee } from './taskUpdate409TaskAssignee';
 import type { TaskUpdate409TaskAuthor } from './taskUpdate409TaskAuthor';
+import type { TaskUpdate409TaskChecklistItem } from './taskUpdate409TaskChecklistItem';
 import type { TaskUpdate409TaskColumn } from './taskUpdate409TaskColumn';
 import type { TaskUpdate409TaskPriority } from './taskUpdate409TaskPriority';
 import type { TaskUpdate409TaskSourceMessage } from './taskUpdate409TaskSourceMessage';
@@ -44,5 +45,6 @@ export type TaskUpdate409Task = {
   dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskUpdate409TaskSourceMessage;
+  checklist?: TaskUpdate409TaskChecklistItem[];
   thread?: TaskUpdate409TaskThread;
 };
