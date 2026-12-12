@@ -1,4 +1,4 @@
-# CI on every pull request and every push to main (D-11, D-12, D-13).
+# CI on every pull request, every merge queue entry and every push to main (D-11, D-12, D-13).
 #
 # The job names lint, typecheck, test, build, steiger, storybook, name-guard and integration
 # are the required status contexts in .github/rulesets/main.json. Renaming one means changing
@@ -6,12 +6,21 @@
 # never add a matrix to them, and never add path filters to this workflow (a skipped workflow
 # leaves required checks pending forever).
 #
+# Merge queue (UL-581): `main` merges through GitHub's merge queue (the `merge_queue` rule in
+# .github/rulesets/main.json). The queue builds each entry on a temporary
+# `gh-readonly-queue/main/pr-<n>-<sha>` branch and fires `merge_group`; the required checks must
+# report on that event too, or every queued PR times out. Never drop the `merge_group` trigger
+# while the ruleset has a `merge_queue` rule. On `merge_group` only the required jobs (and the
+# cheap gates) run: e2e, e2e-multi, ios, android and windows-check-api already ran on the pull
+# request and run again on the push to main, and skipping them keeps runners free for the queue.
+#
 # The root script `pnpm check:all` runs the same steps locally (CONTRIBUTING "Local checks").
 # When a step is added to or removed from a required job here, update that script too.
 name: ci
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -149,7 +158,7 @@ jobs:
   # the header): the workflow always runs, and a skipped job reports success, so this stays safe
   # if e2e becomes a required check. A pull request checks out its merge commit, whose first
   # parent is the base tip: `HEAD^1..HEAD` is the change as it would merge. A push to main always
-  # runs e2e (one run per merge).
+  # runs e2e (one run per merge); a merge queue entry never does (see the header).
   e2e-changes:
     name: e2e-changes
     runs-on: ubuntu-24.04
@@ -168,6 +177,10 @@ jobs:
         # The path rule and its tests live in scripts/e2e-changed.mjs (node built-ins only, so it
         # runs before any install).
         run: |
+          if [ "$EVENT_NAME" = merge_group ]; then
+            echo run=false >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT_NAME" != pull_request ]; then
             echo run=true >> "$GITHUB_OUTPUT"
             exit 0
@@ -338,7 +351,8 @@ jobs:
 
   # Whether the native app jobs have anything to build (UL-490). A job-level gate like
   # e2e-changes, never a workflow path filter (see the header); the rule and its tests live in
-  # scripts/mobile-changed.mjs. A push to main always builds both apps (one run per merge).
+  # scripts/mobile-changed.mjs. A push to main always builds both apps (one run per merge); a merge
+  # queue entry never does (see the header).
   mobile-changes:
     name: mobile-changes
     runs-on: ubuntu-24.04
@@ -356,6 +370,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
+          if [ "$EVENT_NAME" = merge_group ]; then
+            printf 'ios=false\nandroid=false\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT_NAME" != pull_request ]; then
             printf 'ios=true\nandroid=true\n' >> "$GITHUB_OUTPUT"
             exit 0
@@ -505,8 +523,10 @@ jobs:
 
   # UL-228: scripts that spawn pnpm from Node break only on Windows, where pnpm is a `.cmd` shim,
   # and every other job runs on Linux. NOT a required check and not in the ruleset.
+  # Skipped on merge queue entries (see the header).
   windows-check-api:
     name: windows-check-api
+    if: github.event_name != 'merge_group'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

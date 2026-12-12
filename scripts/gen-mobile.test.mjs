@@ -2,7 +2,7 @@
 // The generators themselves run in the ios and android CI jobs (`pnpm check:mobile`).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { normalizeSpec } from './gen-mobile.mjs';
+import { dropEnumValuesLine, normalizeSpec } from './gen-mobile.mjs';
 
 describe('normalizeSpec', () => {
   it('drops servers and keeps only the title and version of info', () => {
@@ -47,6 +47,25 @@ describe('normalizeSpec', () => {
     assert.deepEqual(out.map.additionalProperties, { type: 'string' });
   });
 
+  it('gives a free-form map JsonValue values, and only then adds the JsonValue schema', () => {
+    const input = {
+      components: { schemas: { Other: { type: 'string' } } },
+      a: { type: 'object', additionalProperties: {} },
+      b: { type: 'object', additionalProperties: true },
+      c: { type: 'object', additionalProperties: { type: 'string' } },
+      d: { type: 'object', properties: {}, additionalProperties: {} },
+    };
+    const out = /** @type {any} */ (normalizeSpec(input));
+    const ref = { $ref: '#/components/schemas/JsonValue' };
+    assert.deepEqual(out.a.additionalProperties, ref);
+    assert.deepEqual(out.b.additionalProperties, ref);
+    assert.deepEqual(out.c.additionalProperties, { type: 'string' });
+    assert.equal('additionalProperties' in out.d, false);
+    assert.deepEqual(Object.keys(out.components.schemas), ['JsonValue', 'Other']);
+    assert.equal(JSON.stringify(normalizeSpec(out)), JSON.stringify(out));
+    assert.equal('components' in /** @type {any} */ (normalizeSpec({ paths: {} })), false);
+  });
+
   it('sorts object keys, keeps array order, is idempotent and does not mutate its input', () => {
     const input = { z: 1, a: { y: [3, 1, 2], b: true } };
     const snapshot = structuredClone(input);
@@ -59,5 +78,41 @@ describe('normalizeSpec', () => {
 
   it('rejects a document that is not an object', () => {
     assert.throws(() => normalizeSpec([]), /JSON object/);
+  });
+});
+
+describe('dropEnumValuesLine', () => {
+  const generated = [
+    '/**',
+    ' * Stable machine code of an error.',
+    ' *',
+    ' * Values: A_PERIOD_B,C_PERIOD_D',
+    ' */',
+    '@Serializable',
+    'enum class ErrorCode(val value: kotlin.String) {',
+  ].join('\n');
+
+  it('drops the Values line and the empty line before it', () => {
+    assert.equal(
+      dropEnumValuesLine(generated),
+      [
+        '/**',
+        ' * Stable machine code of an error.',
+        ' */',
+        '@Serializable',
+        'enum class ErrorCode(val value: kotlin.String) {',
+      ].join('\n'),
+    );
+  });
+
+  it('drops a Values line that has no description above it', () => {
+    assert.equal(dropEnumValuesLine('/**\n * Values: X,Y\n */'), '/**\n */');
+  });
+
+  it('is idempotent and leaves other files alone', () => {
+    const once = dropEnumValuesLine(generated);
+    assert.equal(dropEnumValuesLine(once), once);
+    const plain = '/**\n * A model.\n */\ndata class A(val b: Int)';
+    assert.equal(dropEnumValuesLine(plain), plain);
   });
 });

@@ -106,6 +106,12 @@ export const ERROR_MESSAGES = {
   'auth.two_factor_not_enabled': 'Two-factor authentication is not enabled',
   'auth.two_factor_setup_not_started': 'Two-factor setup has not been started',
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
+  'auth.passkey_invalid': 'The passkey could not be verified',
+  'auth.recent_sign_in_required': 'Sign in again to continue',
+  'auth.passkey_not_found': 'Passkey not found',
+  'auth.passkey_limit_reached': 'Too many passkeys on this account',
+  'auth.passkeys_unavailable': 'Passkeys are unavailable',
+  'auth.too_many_passkey_requests': 'Too many passkey attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
@@ -174,6 +180,7 @@ export const ERROR_MESSAGES = {
   'standup.channel_invalid': 'Pick an active public channel of this project',
   'standup.local_time_invalid': 'Expected a time like 09:30',
   'standup.days_duplicate': 'Days must not repeat',
+  'standup.run_not_found': 'Standup day not found',
 
   'channel.not_found': 'Channel not found',
   'channel.dm_self': 'You cannot open a direct message with yourself',

@@ -429,6 +429,11 @@ export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
  * still read the channel. A person who cannot see the channel gets neither a row nor the event,
  * and the send is not refused for it.
  *
+ * `<!here>` (UL-235) does the same for every other reader of the channel, with `kind: 'HERE'`;
+ * someone also named with `<@userId>` gets one event, `kind: 'USER'`. An edit re-syncs the rows
+ * and sends this event only to the people the new text mentions for the first time; a delete
+ * removes the message's rows, so the mention counter drops without an event.
+ *
  * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
  * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
  * this event only says that it names them, so the client can bump the channel's mention badge.
