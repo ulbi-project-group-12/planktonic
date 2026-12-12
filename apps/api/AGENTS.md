@@ -18,7 +18,7 @@ other replica needs. Shared state lives in Postgres or Redis.
 | Path                                                                           | What it is                                                                               |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `src/modules/<feature>/`                                                       | a feature: `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.module.ts`, specs    |
-| `src/core/access`                                                              | `AccessService`, `@RequireAccess`, `@Public`, the guards                                 |
+| `src/core/access`                                                              | `AccessService`, `@RequireAccess`, the guards                                            |
 | `src/core/realtime`                                                            | `RealtimePublisher`, rooms, the Redis Streams adapter                                    |
 | `src/core/outbox`                                                              | reliable side effects: outbox rows moved to queues by the worker                         |
 | `src/core/queue`                                                               | BullMQ setup, queue names, the processor base class                                      |
@@ -36,7 +36,7 @@ shape instead of inventing a new one.
    declare an API type in the api.
 2. **Controller** only adapts HTTP: validate with the zod schema in `@Body`, `@Query` or `@Param`,
    call one service method, describe the answer with `@ApiZodResponse`. No Prisma, no rules.
-   Declare access with exactly one of `@RequireAccess(...)` or `@Public()`.
+   Declare access with exactly one of `@RequireAccess(...)` or `@Public()` (`@Public` lives in `src/modules/auth/decorators`).
    `core/access/route-access.spec.ts` fails the build for a route with neither or both.
 3. **Service** holds the rules and calls repositories and other services.
 4. **Repository** is the only file that touches Prisma or raw SQL.
@@ -65,7 +65,7 @@ permissions and never for roles.
 - Idempotent client actions carry a client id (`clientMsgId`); a retry returns the stored result
   and changes nothing.
 - **Publish to sockets after the commit, never inside the transaction.** Use
-  `RealtimePublisher` (`publishToChannel`, `publishToUsers`), never the gateway. Delivery is at
+  `RealtimePublisher` (`publishToChannel`, `publishToUsers`, and `publishToTaskReaders` for task events), never the gateway. Delivery is at
   most once; the client heals gaps from `seq`, so an event must never be the only way to learn
   a fact. Do not let a publish failure fail the request.
 - A **side effect that must happen** (a notification, a file preview, a Telegram message) goes
@@ -77,7 +77,7 @@ permissions and never for roles.
 ## Background jobs
 
 Add a processor to `WorkerModule`, not to `AppModule`. `src/worker.module.spec.ts` checks the
-split. A job keeps BullMQ's single attempt unless its `add()` says otherwise, so decide
+split. A job keeps BullMQ's single attempt unless its `add()` options (for an outbox event, the `options` of its `OUTBOX_EVENTS` entry) say otherwise, so decide
 retries on purpose. Do not read request-scoped state in a job.
 
 ## Files
@@ -117,5 +117,5 @@ check access on every link request, because a link cannot be revoked.
 - Put business rules in a controller or a gateway.
 - Query Prisma outside `*.repository.ts`.
 - Emit a socket event before the commit, or from inside a transaction.
-- Add a route without an access declaration, or an error code at the throw site.
+- Add a route without an access declaration, or an error code at the throw site that is not in `ERROR_MESSAGES`.
 - Hold per-process state that another replica would not see.

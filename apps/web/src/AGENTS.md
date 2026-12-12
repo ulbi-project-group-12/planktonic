@@ -68,8 +68,10 @@ Examples to follow: `features/save-decision`, `entities/message`, `_pages/projec
 
 - Vitest with jsdom and Testing Library, `*.test.ts(x)` next to the code. Import `describe`, `it`,
   `expect` from `vitest` (no globals).
-- Render with `renderWithApi(<Screen />)` from `@/shared/lib/testing`. Mock the api with
-  `@/shared/api-mocks` handlers (tests and stories only); ESLint rejects these imports elsewhere.
+- Render with `renderWithApi(<Screen />)` from `@/shared/lib/testing`. Override responses with
+  `server.use(...)`: `server` comes from `@/shared/api-mocks-node` and the handlers from
+  `@/shared/api-mocks`. ESLint allows `@/shared/lib/testing` and `@/shared/api-mocks-node` only in
+  `*.test.ts(x)` files. Stories use `@/shared/api-mocks`.
 - Test what a person sees and does, not implementation details. A bug fix comes with a test that
   fails without the fix.
 - A flow that crosses two users or two tabs belongs in `e2e/` (Playwright), not here.
