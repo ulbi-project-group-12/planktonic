@@ -118,7 +118,13 @@
       "two_factor_already_enabled": "Two-factor authentication is already enabled.",
       "two_factor_password_required": "Set a password before enabling two-factor authentication.",
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
-      "two_factor_setup_not_started": "Start two-factor setup first."
+      "two_factor_setup_not_started": "Start two-factor setup first.",
+      "reauth_required": "Confirm it’s you to continue.",
+      "reauth_invalid": "Incorrect password or code.",
+      "reauth_method_unavailable": "Your account confirms it’s you another way. Reload the page and try again.",
+      "reauth_code_unavailable": "Confirmation codes by email are unavailable right now. Try again later.",
+      "too_many_reauth_attempts": "Too many failed attempts. Try again later.",
+      "too_many_reauth_codes": "A code was sent a moment ago. Wait a minute before asking for another."
     },
     "push_device": {
       "not_found": "This device is no longer registered for notifications."
@@ -135,6 +141,9 @@
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."
     },
+    "telegram": {
+      "unavailable": "The Telegram bot is not set up on this server."
+    },
     "workspace": {
       "not_found": "Workspace not found.",
       "slug_invalid": "Use lowercase Latin letters, digits and hyphens.",
@@ -150,6 +159,8 @@
       "key_invalid": "Key: 2–10 Latin capital letters and digits, starting with a letter.",
       "key_taken": "This key is already taken. Choose another one.",
       "create_forbidden": "Only workspace owners and admins can create projects.",
+      "member_list_forbidden": "You don’t have permission to view project members.",
+      "member_add_forbidden": "You don’t have permission to add project members.",
       "update_forbidden": "You cannot edit this project."
     },
     "ticket": {

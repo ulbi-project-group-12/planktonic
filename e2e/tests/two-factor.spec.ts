@@ -45,7 +45,7 @@ async function signOut(page: Page, name: string): Promise<void> {
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
 }
 
-test('enables TOTP, signs in with backup codes and rejects their reuse', async ({
+test('confirms the password, enables TOTP, signs in with backup codes and rejects their reuse', async ({
   page,
   request,
 }) => {
@@ -67,6 +67,26 @@ test('enables TOTP, signs in with backup codes and rejects their reuse', async (
   await page
     .getByRole('button', { name: t('account.security.wizard.haveApp'), exact: true })
     .click();
+
+  // UL-484: the secret is issued only after the session confirms its owner. A wrong password is
+  // refused in the modal; the right one closes it and the setup goes on by itself.
+  const reauth = page.getByRole('dialog', { name: t('account.security.reauth.title') });
+  await expect(reauth).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: t('account.security.setup.qrAlt'), exact: true }),
+  ).toBeHidden();
+  const reauthPassword = reauth.getByLabel(t('account.security.reauth.password'), { exact: true });
+  const reauthSubmit = reauth.getByRole('button', {
+    name: t('account.security.reauth.submit'),
+    exact: true,
+  });
+  await reauthPassword.fill(`${user.password}-wrong`);
+  await reauthSubmit.click();
+  await expect(reauth.getByRole('alert')).toContainText(t('errors.api.auth.reauth_invalid'));
+  await reauthPassword.fill(user.password);
+  await reauthSubmit.click();
+  await expect(reauth).toBeHidden();
+
   await expect(
     page.getByRole('img', { name: t('account.security.setup.qrAlt'), exact: true }),
   ).toBeVisible();

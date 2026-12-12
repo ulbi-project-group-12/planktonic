@@ -27,6 +27,7 @@ src/main/kotlin/app/mobile/api/apis/PushApi.kt
 src/main/kotlin/app/mobile/api/apis/PushDevicesApi.kt
 src/main/kotlin/app/mobile/api/apis/ReactionsApi.kt
 src/main/kotlin/app/mobile/api/apis/ReadStateApi.kt
+src/main/kotlin/app/mobile/api/apis/ReauthApi.kt
 src/main/kotlin/app/mobile/api/apis/RefreshApi.kt
 src/main/kotlin/app/mobile/api/apis/RegisterApi.kt
 src/main/kotlin/app/mobile/api/apis/SavedMessagesApi.kt
@@ -36,6 +37,7 @@ src/main/kotlin/app/mobile/api/apis/StandupsApi.kt
 src/main/kotlin/app/mobile/api/apis/TaskEventsApi.kt
 src/main/kotlin/app/mobile/api/apis/TaskLinkedMessagesApi.kt
 src/main/kotlin/app/mobile/api/apis/TasksApi.kt
+src/main/kotlin/app/mobile/api/apis/TelegramSettingsApi.kt
 src/main/kotlin/app/mobile/api/apis/ThreadsApi.kt
 src/main/kotlin/app/mobile/api/apis/TwoFactorApi.kt
 src/main/kotlin/app/mobile/api/apis/UsersApi.kt
@@ -130,6 +132,11 @@ src/main/kotlin/app/mobile/api/models/AuthPasskeyRegisterRequestCredentialRespon
 src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptions200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptions429Response.kt
 src/main/kotlin/app/mobile/api/models/AuthPasskeyRegistrationOptionsRequest.kt
+src/main/kotlin/app/mobile/api/models/AuthReauth200Response.kt
+src/main/kotlin/app/mobile/api/models/AuthReauth429Response.kt
+src/main/kotlin/app/mobile/api/models/AuthReauthRequest.kt
+src/main/kotlin/app/mobile/api/models/AuthReauthSendCode200Response.kt
+src/main/kotlin/app/mobile/api/models/AuthReauthStatus200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthRefresh200Response.kt
 src/main/kotlin/app/mobile/api/models/AuthRefresh401Response.kt
 src/main/kotlin/app/mobile/api/models/AuthRefresh503Response.kt
@@ -245,6 +252,8 @@ src/main/kotlin/app/mobile/api/models/ProjectCreate409ResponseIssuesInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ProjectGetByKey200Response.kt
 src/main/kotlin/app/mobile/api/models/ProjectList200ResponseInner.kt
+src/main/kotlin/app/mobile/api/models/ProjectListMemberCandidates200ResponseInner.kt
+src/main/kotlin/app/mobile/api/models/ProjectListMembers200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/ProjectUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/PushConfigResponse.kt
 src/main/kotlin/app/mobile/api/models/PushDevice.kt
@@ -255,6 +264,7 @@ src/main/kotlin/app/mobile/api/models/PushTestResponse.kt
 src/main/kotlin/app/mobile/api/models/PushUnsubscribeRequest.kt
 src/main/kotlin/app/mobile/api/models/RateLimitedResponse.kt
 src/main/kotlin/app/mobile/api/models/ReactionsAdd200Response.kt
+src/main/kotlin/app/mobile/api/models/ReauthMethod.kt
 src/main/kotlin/app/mobile/api/models/RegisterPushDeviceRequest.kt
 src/main/kotlin/app/mobile/api/models/SavedMessageList200Response.kt
 src/main/kotlin/app/mobile/api/models/SavedMessageList200ResponseItemsInner.kt
@@ -288,6 +298,8 @@ src/main/kotlin/app/mobile/api/models/TaskListEvents200ResponseEventsInner.kt
 src/main/kotlin/app/mobile/api/models/TaskMentions200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdate409Response.kt
 src/main/kotlin/app/mobile/api/models/TaskUpdateRequest.kt
+src/main/kotlin/app/mobile/api/models/TelegramLinkStartResponse.kt
+src/main/kotlin/app/mobile/api/models/TelegramLinkStatus.kt
 src/main/kotlin/app/mobile/api/models/ThreadsList200Response.kt
 src/main/kotlin/app/mobile/api/models/ThreadsList200ResponseRepliesInner.kt
 src/main/kotlin/app/mobile/api/models/UsersUpdateMeRequest.kt

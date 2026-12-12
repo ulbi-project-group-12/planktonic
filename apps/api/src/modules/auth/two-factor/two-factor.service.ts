@@ -13,6 +13,7 @@ import {
   type TwoFactorStatusResponse,
 } from '@app/contracts';
 import { verify } from 'argon2';
+import { AuditService } from '../../../core/audit/audit.service.js';
 import {
   appPublicUrl,
   twoFactorKeyRingFromEnv,
@@ -51,6 +52,13 @@ import { TwoFactorRepository, type TwoFactorUser } from './two-factor.repository
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/** The request facts an audit row keeps (ADR-0007 §6): never a body or a code. */
+export interface TwoFactorRequestFacts {
+  requestId?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+}
 
 /**
  * Authenticated factor checks are attacks on a six-digit code too, not only the public login's
@@ -123,6 +131,8 @@ export class TwoFactorService {
     private readonly settings: SettingsService,
     // From the global RealtimeModule; absent only in auth tests that build AuthModule alone.
     @Optional() private readonly sockets?: SessionSockets,
+    // From the global AuditModule; absent only in auth tests that build AuthModule alone.
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   private async consumeAttemptBudget(
@@ -152,14 +162,23 @@ export class TwoFactorService {
     return this.repository.status(user.id);
   }
 
-  /** Starts setup. The clear secret leaves the api only in this answer, for the QR/manual key. */
-  async startSetup(user: AuthenticatedUser): Promise<TwoFactorSetupStartResponse> {
-    const keyRing = this.keyRing();
-    const row = await this.requireUser(user.id);
+  /** 409 when this account cannot start setup: 2FA is already on, or it has no password. */
+  async assertSetupAllowed(userId: string): Promise<TwoFactorUser> {
+    const row = await this.requireUser(userId);
     if (!row.passwordHash.startsWith('$argon2id$')) {
       throw apiError(409, 'auth.two_factor_password_required');
     }
     if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
+    return row;
+  }
+
+  /**
+   * Starts setup. The clear secret leaves the api only in this answer, for the QR/manual key. The
+   * route needs a recent re-authentication of the session (UL-484), checked before this runs.
+   */
+  async startSetup(user: AuthenticatedUser): Promise<TwoFactorSetupStartResponse> {
+    const keyRing = this.keyRing();
+    const row = await this.assertSetupAllowed(user.id);
 
     const secret = generateTotpSecret();
     const saved = await this.repository.savePendingSecret(
@@ -180,6 +199,7 @@ export class TwoFactorService {
     code: string,
     currentSessionId: string,
     acceptLanguage?: string,
+    request: TwoFactorRequestFacts = {},
   ): Promise<TwoFactorSetupConfirmResponse> {
     const keyRing = this.keyRing();
     const row = await this.requireUser(user.id);
@@ -201,6 +221,18 @@ export class TwoFactorService {
       step,
       hashes,
       currentSessionId,
+      // Journaled in the enabling transaction (UL-484): no 2FA turns on without its audit row.
+      (tx, revoked) =>
+        this.requireAudit().record(tx, {
+          actor: { kind: 'user', userId: user.id, sessionId: currentSessionId },
+          action: 'two_factor.enable',
+          target: { type: 'user', id: user.id },
+          subjectUserId: user.id,
+          before: { enabled: false },
+          after: { enabled: true },
+          meta: { revokedSessions: revoked.length },
+          request,
+        }),
     );
     if (!revokedSessionIds) {
       // The verified pending secret is gone: either another request enabled 2FA, or setup was
@@ -475,6 +507,12 @@ export class TwoFactorService {
         store.finish(challenge.user.email, ip, admission.id, outcome),
       );
     }
+  }
+
+  private requireAudit(): AuditService {
+    // Fail closed: 2FA does not turn on unjournaled.
+    if (!this.audit) throw apiError(503, 'service.unavailable');
+    return this.audit;
   }
 
   private async requireUser(userId: string): Promise<TwoFactorUser> {

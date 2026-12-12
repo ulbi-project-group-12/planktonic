@@ -60,6 +60,7 @@
     "bullmq": "catalog:",
     "file-type": "catalog:",
     "fractional-indexing": "catalog:",
+    "grammy": "catalog:",
     "ioredis": "catalog:",
     "jose": "catalog:",
     "livekit-server-sdk": "catalog:",

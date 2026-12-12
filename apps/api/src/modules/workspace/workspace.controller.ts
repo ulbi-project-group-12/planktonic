@@ -14,6 +14,10 @@ import {
   HttpErrorResponse,
   type ListInvitesResponse,
   ListInvitesResponseSchema,
+  type ListProjectMemberCandidatesResponse,
+  ListProjectMemberCandidatesResponseSchema,
+  type ListProjectMembersResponse,
+  ListProjectMembersResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   type ListWorkspaceMembersResponse,
@@ -211,6 +215,47 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ProjectDetailsResponse> {
     return this.workspaceService.getProject(slug, key, user.id);
+  }
+
+  @Get(':slug/projects/:key/members')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List project members', operationId: 'Project_listMembers' })
+  @ApiZodResponse(200, 'List project members', ListProjectMembersResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Permission denied', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listProjectMembers(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListProjectMembersResponse> {
+    return this.workspaceService.listProjectMembers(slug, key, user.id);
+  }
+
+  @Get(':slug/projects/:key/member-candidates')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List project member candidates',
+    operationId: 'Project_listMemberCandidates',
+  })
+  @ApiZodResponse(200, 'List project member candidates', ListProjectMemberCandidatesResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Permission denied', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listProjectMemberCandidates(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListProjectMemberCandidatesResponse> {
+    return this.workspaceService.listProjectMemberCandidates(slug, key, user.id);
   }
 
   @Patch(':slug/projects/:key')

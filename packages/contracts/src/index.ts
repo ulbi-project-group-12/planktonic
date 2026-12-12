@@ -85,6 +85,10 @@ export {
 export {
   type CreateProjectRequest,
   CreateProjectRequestSchema,
+  type ListProjectMemberCandidatesResponse,
+  ListProjectMemberCandidatesResponseSchema,
+  type ListProjectMembersResponse,
+  ListProjectMembersResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   PROJECT_DESCRIPTION_MAX_LENGTH,
@@ -99,6 +103,7 @@ export {
   ProjectKeyParamsSchema,
   type ProjectResponse,
   ProjectResponseSchema,
+  ProjectRoleSchema,
   type UpdateProjectRequest,
   UpdateProjectRequestSchema,
 } from './project.js';
@@ -487,6 +492,14 @@ export {
   MobilePlatformSchema,
 } from './mobile.js';
 export {
+  TELEGRAM_LINK_TOKEN_PATTERN,
+  TELEGRAM_LINK_TTL_SECONDS,
+  type TelegramLinkStartResponse,
+  TelegramLinkStartResponseSchema,
+  type TelegramLinkStatus,
+  TelegramLinkStatusSchema,
+} from './telegram.js';
+export {
   PUSH_TOKEN_MAX_LENGTH,
   type PushDevice,
   type PushDeviceNotFoundResponse,
@@ -545,6 +558,22 @@ export {
   type TwoFactorStatusResponse,
   TwoFactorStatusResponseSchema,
 } from './auth/two-factor.js';
+export {
+  REAUTH_CODE_TTL_MINUTES,
+  REAUTH_WINDOW_MINUTES,
+  type ReauthCodeResponse,
+  ReauthCodeResponseSchema,
+  type ReauthMethod,
+  ReauthMethodSchema,
+  type ReauthRateLimitResponse,
+  ReauthRateLimitResponseSchema,
+  type ReauthRequest,
+  ReauthRequestSchema,
+  type ReauthResponse,
+  ReauthResponseSchema,
+  type ReauthStatusResponse,
+  ReauthStatusResponseSchema,
+} from './auth/reauth.js';
 export {
   PASSKEY_LIMIT,
   PASSKEY_NAME_MAX_LENGTH,

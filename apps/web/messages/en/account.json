@@ -58,6 +58,23 @@
       "testSent": "Test notification sent to {count, plural, one {# device} other {# devices}}",
       "testNoDevices": "No device is subscribed to push notifications",
       "failed": "Could not change push notifications"
+    },
+    "telegram": {
+      "name": "Telegram",
+      "loading": "Loading Telegram status",
+      "loadFailed": "Couldn’t load the Telegram status",
+      "notLinked": "Not linked: notifications stay in {product}",
+      "linkedAt": "Linked {date}",
+      "unavailable": "Telegram isn’t set up on this server",
+      "link": "Link Telegram",
+      "relink": "Link another account",
+      "linkFailed": "Couldn’t create a link",
+      "openTitle": "Open the bot and press Start",
+      "openHint": "The link works once, until {time}. This page updates as soon as Telegram is linked.",
+      "open": "Open Telegram",
+      "linkedNow": "Telegram is linked",
+      "unlink": "Unlink",
+      "unlinkFailed": "Couldn’t unlink Telegram"
     }
   },
   "profile": {
@@ -237,6 +254,19 @@
         "recovery": "Recovery"
       },
       "progress": "Step {step} of 4"
+    },
+    "reauth": {
+      "title": "Confirm it’s you",
+      "failed": "Could not confirm",
+      "submit": "Confirm",
+      "passwordBody": "Enter your password to change your security settings. You won’t be asked again for 10 minutes.",
+      "password": "Password",
+      "emailBody": "Your account has no password, so we’ll email you a 6-digit code to confirm it’s you.",
+      "codeSentBody": "We emailed you a 6-digit code. It works once, for 10 minutes.",
+      "code": "Code from the email",
+      "codeHint": "Didn’t get it? Check spam, or send a new code in a minute.",
+      "sendCode": "Email me a code",
+      "resendCode": "Send a new code"
     },
     "passkeys": {
       "title": "Passkeys",

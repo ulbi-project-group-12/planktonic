@@ -177,6 +177,20 @@ import type {
   AuthPasskeyRegistrationOptions429,
   AuthPasskeyRegistrationOptions503,
   AuthPasskeyRegistrationOptionsBody,
+  AuthReauth200,
+  AuthReauth400,
+  AuthReauth401,
+  AuthReauth403,
+  AuthReauth409,
+  AuthReauth429,
+  AuthReauthBody,
+  AuthReauthSendCode200,
+  AuthReauthSendCode401,
+  AuthReauthSendCode409,
+  AuthReauthSendCode429,
+  AuthReauthSendCode503,
+  AuthReauthStatus200,
+  AuthReauthStatus401,
   AuthRefresh200,
   AuthRefresh400,
   AuthRefresh401,
@@ -241,6 +255,7 @@ import type {
   AuthTwoFactorSetupConfirmBody,
   AuthTwoFactorSetupStart200,
   AuthTwoFactorSetupStart401,
+  AuthTwoFactorSetupStart403,
   AuthTwoFactorSetupStart409,
   AuthTwoFactorStatus200,
   AuthTwoFactorStatus401,
@@ -471,6 +486,16 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectListMemberCandidates200Item,
+  ProjectListMemberCandidates400,
+  ProjectListMemberCandidates401,
+  ProjectListMemberCandidates403,
+  ProjectListMemberCandidates404,
+  ProjectListMembers200Item,
+  ProjectListMembers400,
+  ProjectListMembers401,
+  ProjectListMembers403,
+  ProjectListMembers404,
   ProjectUpdate200,
   ProjectUpdate400,
   ProjectUpdate401,
@@ -609,6 +634,12 @@ import type {
   TaskUpdate404,
   TaskUpdate409,
   TaskUpdateBody,
+  TelegramLinkStartResponse,
+  TelegramLinkStatus,
+  TelegramStartLink401,
+  TelegramStartLink503,
+  TelegramStatus401,
+  TelegramUnlink401,
   ThreadsCreate201,
   ThreadsCreate400,
   ThreadsCreate403,
@@ -2229,7 +2260,9 @@ export const authTwoFactorSetupStart = async (
 export const getAuthTwoFactorSetupStartMutationKey = () => ['authTwoFactorSetupStart'] as const;
 
 export const getAuthTwoFactorSetupStartMutationOptions = <
-  TError = ErrorType<AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart409>,
+  TError = ErrorType<
+    AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart403 | AuthTwoFactorSetupStart409
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2267,12 +2300,14 @@ export type AuthTwoFactorSetupStartMutationResult = NonNullable<
 >;
 
 export type AuthTwoFactorSetupStartMutationError = ErrorType<
-  AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart409
+  AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart403 | AuthTwoFactorSetupStart409
 >;
 
 /** @summary Start TOTP setup */
 export const useAuthTwoFactorSetupStart = <
-  TError = ErrorType<AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart409>,
+  TError = ErrorType<
+    AuthTwoFactorSetupStart401 | AuthTwoFactorSetupStart403 | AuthTwoFactorSetupStart409
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -2777,6 +2812,301 @@ export const useAuthTwoFactorLogin = <
   TContext
 > => {
   return useMutation(getAuthTwoFactorLoginMutationOptions(options), queryClient);
+};
+
+export const getAuthReauthStatusUrl = () => {
+  return `/api/auth/reauth`;
+};
+
+/**
+ * @summary How the account re-authenticates, and the current session window
+ */
+export const authReauthStatus = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthReauthStatus200> => {
+  return apiFetch<AuthReauthStatus200>(getAuthReauthStatusUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthReauthStatusQueryKey = () => {
+  return [`/api/auth/reauth`] as const;
+};
+
+export const getAuthReauthStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthReauthStatusQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authReauthStatus>>> = ({ signal }) =>
+    authReauthStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authReauthStatus>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthReauthStatusQueryResult = NonNullable<Awaited<ReturnType<typeof authReauthStatus>>>;
+export type AuthReauthStatusQueryError = ErrorType<AuthReauthStatus401>;
+
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authReauthStatus>>,
+          TError,
+          Awaited<ReturnType<typeof authReauthStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authReauthStatus>>,
+          TError,
+          Awaited<ReturnType<typeof authReauthStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How the account re-authenticates, and the current session window */
+export function useAuthReauthStatus<
+  TData = Awaited<ReturnType<typeof authReauthStatus>>,
+  TError = ErrorType<AuthReauthStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authReauthStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthReauthStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthReauthUrl = () => {
+  return `/api/auth/reauth`;
+};
+
+/**
+ * @summary Re-authenticate the current session with the password or an emailed code
+ */
+export const authReauth = async (
+  authReauthBody: AuthReauthBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthReauth200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthReauth200>(getAuthReauthUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authReauthBody),
+  });
+};
+
+export const getAuthReauthMutationKey = () => ['authReauth'] as const;
+
+export const getAuthReauthMutationOptions = <
+  TError = ErrorType<AuthReauth400 | AuthReauth401 | AuthReauth403 | AuthReauth409 | AuthReauth429>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authReauth>>,
+    TError,
+    AuthReauthMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authReauth>>,
+  TError,
+  AuthReauthMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthReauthMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authReauth>>,
+    AuthReauthMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authReauth(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthReauthMutationResult = NonNullable<Awaited<ReturnType<typeof authReauth>>>;
+export type AuthReauthMutationBody = AuthReauthBody;
+export type AuthReauthMutationError = ErrorType<
+  AuthReauth400 | AuthReauth401 | AuthReauth403 | AuthReauth409 | AuthReauth429
+>;
+export type AuthReauthMutationVariables = { data: AuthReauthBody };
+
+/** @summary Re-authenticate the current session with the password or an emailed code */
+export const useAuthReauth = <
+  TError = ErrorType<AuthReauth400 | AuthReauth401 | AuthReauth403 | AuthReauth409 | AuthReauth429>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authReauth>>,
+      TError,
+      AuthReauthMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authReauth>>,
+  TError,
+  AuthReauthMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthReauthMutationOptions(options), queryClient);
+};
+
+export const getAuthReauthSendCodeUrl = () => {
+  return `/api/auth/reauth/code`;
+};
+
+/**
+ * @summary Email a re-authentication code to a passwordless account
+ */
+export const authReauthSendCode = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthReauthSendCode200> => {
+  return apiFetch<AuthReauthSendCode200>(getAuthReauthSendCodeUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthReauthSendCodeMutationKey = () => ['authReauthSendCode'] as const;
+
+export const getAuthReauthSendCodeMutationOptions = <
+  TError = ErrorType<
+    AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429 | AuthReauthSendCode503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authReauthSendCode>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof authReauthSendCode>>, TError, void, TContext> => {
+  const mutationKey = getAuthReauthSendCodeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof authReauthSendCode>>, void> = () => {
+    return authReauthSendCode(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthReauthSendCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authReauthSendCode>>
+>;
+
+export type AuthReauthSendCodeMutationError = ErrorType<
+  AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429 | AuthReauthSendCode503
+>;
+
+/** @summary Email a re-authentication code to a passwordless account */
+export const useAuthReauthSendCode = <
+  TError = ErrorType<
+    AuthReauthSendCode401 | AuthReauthSendCode409 | AuthReauthSendCode429 | AuthReauthSendCode503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authReauthSendCode>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof authReauthSendCode>>, TError, void, TContext> => {
+  return useMutation(getAuthReauthSendCodeMutationOptions(options), queryClient);
 };
 
 export const getAuthPasskeyListUrl = () => {
@@ -14523,6 +14853,245 @@ export function useSearchMessages<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getTelegramStatusUrl = () => {
+  return `/api/users/me/telegram`;
+};
+
+/**
+ * @summary Whether the current user linked Telegram
+ */
+export const telegramStatus = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TelegramLinkStatus> => {
+  return apiFetch<TelegramLinkStatus>(getTelegramStatusUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTelegramStatusQueryKey = () => {
+  return [`/api/users/me/telegram`] as const;
+};
+
+export const getTelegramStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTelegramStatusQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof telegramStatus>>> = ({ signal }) =>
+    telegramStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof telegramStatus>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type TelegramStatusQueryResult = NonNullable<Awaited<ReturnType<typeof telegramStatus>>>;
+export type TelegramStatusQueryError = ErrorType<TelegramStatus401>;
+
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof telegramStatus>>,
+          TError,
+          Awaited<ReturnType<typeof telegramStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof telegramStatus>>,
+          TError,
+          Awaited<ReturnType<typeof telegramStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTelegramStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTelegramUnlinkUrl = () => {
+  return `/api/users/me/telegram`;
+};
+
+/**
+ * @summary Unlink Telegram
+ */
+export const telegramUnlink = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+  return apiFetch<void>(getTelegramUnlinkUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTelegramUnlinkMutationKey = () => ['telegramUnlink'] as const;
+
+export const getTelegramUnlinkMutationOptions = <
+  TError = ErrorType<TelegramUnlink401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  const mutationKey = getTelegramUnlinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof telegramUnlink>>, void> = () => {
+    return telegramUnlink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TelegramUnlinkMutationResult = NonNullable<Awaited<ReturnType<typeof telegramUnlink>>>;
+
+export type TelegramUnlinkMutationError = ErrorType<TelegramUnlink401>;
+
+/** @summary Unlink Telegram */
+export const useTelegramUnlink = <TError = ErrorType<TelegramUnlink401>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof telegramUnlink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  return useMutation(getTelegramUnlinkMutationOptions(options), queryClient);
+};
+
+export const getTelegramStartLinkUrl = () => {
+  return `/api/users/me/telegram/link`;
+};
+
+/**
+ * @summary Create a one-time Telegram link address
+ */
+export const telegramStartLink = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TelegramLinkStartResponse> => {
+  return apiFetch<TelegramLinkStartResponse>(getTelegramStartLinkUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getTelegramStartLinkMutationKey = () => ['telegramStartLink'] as const;
+
+export const getTelegramStartLinkMutationOptions = <
+  TError = ErrorType<TelegramStartLink401 | TelegramStartLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof telegramStartLink>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof telegramStartLink>>, TError, void, TContext> => {
+  const mutationKey = getTelegramStartLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof telegramStartLink>>, void> = () => {
+    return telegramStartLink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TelegramStartLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof telegramStartLink>>
+>;
+
+export type TelegramStartLinkMutationError = ErrorType<TelegramStartLink401 | TelegramStartLink503>;
+
+/** @summary Create a one-time Telegram link address */
+export const useTelegramStartLink = <
+  TError = ErrorType<TelegramStartLink401 | TelegramStartLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof telegramStartLink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof telegramStartLink>>, TError, void, TContext> => {
+  return useMutation(getTelegramStartLinkMutationOptions(options), queryClient);
+};
+
 export const getDecisionCreateUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions`;
 };
@@ -16876,6 +17445,328 @@ export const useProjectUpdate = <
 > => {
   return useMutation(getProjectUpdateMutationOptions(options), queryClient);
 };
+
+export const getProjectListMembersUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members`;
+};
+
+/**
+ * @summary List project members
+ */
+export const projectListMembers = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectListMembers200Item[]> => {
+  return apiFetch<ProjectListMembers200Item[]>(getProjectListMembersUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getProjectListMembersQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/members`] as const;
+};
+
+export const getProjectListMembersQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectListMembersQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectListMembers>>> = ({ signal }) =>
+    projectListMembers(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectListMembersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectListMembers>>
+>;
+export type ProjectListMembersQueryError = ErrorType<
+  ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+>;
+
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectListMembersQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getProjectListMemberCandidatesUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/member-candidates`;
+};
+
+/**
+ * @summary List project member candidates
+ */
+export const projectListMemberCandidates = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectListMemberCandidates200Item[]> => {
+  return apiFetch<ProjectListMemberCandidates200Item[]>(
+    getProjectListMemberCandidatesUrl(slug, key),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+};
+
+export const getProjectListMemberCandidatesQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/member-candidates`] as const;
+};
+
+export const getProjectListMemberCandidatesQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectListMemberCandidatesQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectListMemberCandidates>>> = ({
+    signal,
+  }) => projectListMemberCandidates(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectListMemberCandidatesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectListMemberCandidates>>
+>;
+export type ProjectListMemberCandidatesQueryError = ErrorType<
+  | ProjectListMemberCandidates400
+  | ProjectListMemberCandidates401
+  | ProjectListMemberCandidates403
+  | ProjectListMemberCandidates404
+>;
+
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMemberCandidates>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMemberCandidates>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMemberCandidates>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMemberCandidates>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectListMemberCandidatesQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getInviteListUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;

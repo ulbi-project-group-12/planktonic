@@ -22,6 +22,7 @@ import { GoogleAccountRepository } from '../../src/modules/auth/google/google.re
 import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasskeyRepository } from '../../src/modules/auth/passkey/passkey.repository.js';
+import { ReauthRepository } from '../../src/modules/auth/reauth/reauth.repository.js';
 import { SettingsTestingModule } from '../../src/core/settings/settings.testing.js';
 
 const accessSecret = 'test-only-access-token-signing-secret';
@@ -74,6 +75,8 @@ beforeAll(async () => {
     .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
+    .useValue({})
+    .overrideProvider(ReauthRepository)
     .useValue({})
     .overrideProvider(PasskeyRepository)
     .useValue({})

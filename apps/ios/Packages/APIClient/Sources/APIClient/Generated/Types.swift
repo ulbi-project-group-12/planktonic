@@ -244,6 +244,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/passkeys/{id}/delete`.
     /// - Remark: Generated from `#/paths//api/auth/passkeys/{id}/delete/post(Auth_passkeyDelete)`.
     func authPasskeyDelete(_ input: Operations.AuthPasskeyDelete.Input) async throws -> Operations.AuthPasskeyDelete.Output
+    /// How the account re-authenticates, and the current session window
+    ///
+    /// - Remark: HTTP `GET /api/auth/reauth`.
+    /// - Remark: Generated from `#/paths//api/auth/reauth/get(Auth_reauthStatus)`.
+    func authReauthStatus(_ input: Operations.AuthReauthStatus.Input) async throws -> Operations.AuthReauthStatus.Output
+    /// Re-authenticate the current session with the password or an emailed code
+    ///
+    /// - Remark: HTTP `POST /api/auth/reauth`.
+    /// - Remark: Generated from `#/paths//api/auth/reauth/post(Auth_reauth)`.
+    func authReauth(_ input: Operations.AuthReauth.Input) async throws -> Operations.AuthReauth.Output
+    /// Email a re-authentication code to a passwordless account
+    ///
+    /// - Remark: HTTP `POST /api/auth/reauth/code`.
+    /// - Remark: Generated from `#/paths//api/auth/reauth/code/post(Auth_reauthSendCode)`.
+    func authReauthSendCode(_ input: Operations.AuthReauthSendCode.Input) async throws -> Operations.AuthReauthSendCode.Output
     /// Refresh the access token
     ///
     /// Rotates the refresh token: the one sent stops working. The web sends it as the httpOnly cookie; a native app (`X-Client: ios|android`) sends it as `refreshToken` and gets the new one in the body. Reusing a replaced token ends the session, except that a native app may repeat a refresh whose response it lost within a few seconds.
@@ -466,6 +481,21 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/users/me/dnd`.
     /// - Remark: Generated from `#/paths//api/users/me/dnd/delete(Dnd_clear)`.
     func dndClear(_ input: Operations.DndClear.Input) async throws -> Operations.DndClear.Output
+    /// Whether the current user linked Telegram
+    ///
+    /// - Remark: HTTP `GET /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/get(Telegram_status)`.
+    func telegramStatus(_ input: Operations.TelegramStatus.Input) async throws -> Operations.TelegramStatus.Output
+    /// Unlink Telegram
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)`.
+    func telegramUnlink(_ input: Operations.TelegramUnlink.Input) async throws -> Operations.TelegramUnlink.Output
+    /// Create a one-time Telegram link address
+    ///
+    /// - Remark: HTTP `POST /api/users/me/telegram/link`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)`.
+    func telegramStartLink(_ input: Operations.TelegramStartLink.Input) async throws -> Operations.TelegramStartLink.Output
     /// Read the working hours of the current user
     ///
     /// - Remark: HTTP `GET /api/users/me/work-hours`.
@@ -659,6 +689,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/get(Decision_getById)`.
     func decisionGetById(_ input: Operations.DecisionGetById.Input) async throws -> Operations.DecisionGetById.Output
+    /// List project member candidates
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/member-candidates`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)`.
+    func projectListMemberCandidates(_ input: Operations.ProjectListMemberCandidates.Input) async throws -> Operations.ProjectListMemberCandidates.Output
+    /// List project members
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/members`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)`.
+    func projectListMembers(_ input: Operations.ProjectListMembers.Input) async throws -> Operations.ProjectListMembers.Output
     /// Get the standup settings of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup`.
@@ -1213,6 +1253,33 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// How the account re-authenticates, and the current session window
+    ///
+    /// - Remark: HTTP `GET /api/auth/reauth`.
+    /// - Remark: Generated from `#/paths//api/auth/reauth/get(Auth_reauthStatus)`.
+    public func authReauthStatus(headers: Operations.AuthReauthStatus.Input.Headers = .init()) async throws -> Operations.AuthReauthStatus.Output {
+        try await authReauthStatus(Operations.AuthReauthStatus.Input(headers: headers))
+    }
+    /// Re-authenticate the current session with the password or an emailed code
+    ///
+    /// - Remark: HTTP `POST /api/auth/reauth`.
+    /// - Remark: Generated from `#/paths//api/auth/reauth/post(Auth_reauth)`.
+    public func authReauth(
+        headers: Operations.AuthReauth.Input.Headers = .init(),
+        body: Operations.AuthReauth.Input.Body
+    ) async throws -> Operations.AuthReauth.Output {
+        try await authReauth(Operations.AuthReauth.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Email a re-authentication code to a passwordless account
+    ///
+    /// - Remark: HTTP `POST /api/auth/reauth/code`.
+    /// - Remark: Generated from `#/paths//api/auth/reauth/code/post(Auth_reauthSendCode)`.
+    public func authReauthSendCode(headers: Operations.AuthReauthSendCode.Input.Headers = .init()) async throws -> Operations.AuthReauthSendCode.Output {
+        try await authReauthSendCode(Operations.AuthReauthSendCode.Input(headers: headers))
     }
     /// Refresh the access token
     ///
@@ -1782,6 +1849,27 @@ extension APIProtocol {
     public func dndClear(headers: Operations.DndClear.Input.Headers = .init()) async throws -> Operations.DndClear.Output {
         try await dndClear(Operations.DndClear.Input(headers: headers))
     }
+    /// Whether the current user linked Telegram
+    ///
+    /// - Remark: HTTP `GET /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/get(Telegram_status)`.
+    public func telegramStatus(headers: Operations.TelegramStatus.Input.Headers = .init()) async throws -> Operations.TelegramStatus.Output {
+        try await telegramStatus(Operations.TelegramStatus.Input(headers: headers))
+    }
+    /// Unlink Telegram
+    ///
+    /// - Remark: HTTP `DELETE /api/users/me/telegram`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/delete(Telegram_unlink)`.
+    public func telegramUnlink(headers: Operations.TelegramUnlink.Input.Headers = .init()) async throws -> Operations.TelegramUnlink.Output {
+        try await telegramUnlink(Operations.TelegramUnlink.Input(headers: headers))
+    }
+    /// Create a one-time Telegram link address
+    ///
+    /// - Remark: HTTP `POST /api/users/me/telegram/link`.
+    /// - Remark: Generated from `#/paths//api/users/me/telegram/link/post(Telegram_startLink)`.
+    public func telegramStartLink(headers: Operations.TelegramStartLink.Input.Headers = .init()) async throws -> Operations.TelegramStartLink.Output {
+        try await telegramStartLink(Operations.TelegramStartLink.Input(headers: headers))
+    }
     /// Read the working hours of the current user
     ///
     /// - Remark: HTTP `GET /api/users/me/work-hours`.
@@ -2277,6 +2365,32 @@ extension APIProtocol {
         headers: Operations.DecisionGetById.Input.Headers = .init()
     ) async throws -> Operations.DecisionGetById.Output {
         try await decisionGetById(Operations.DecisionGetById.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List project member candidates
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/member-candidates`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/member-candidates/get(Project_listMemberCandidates)`.
+    public func projectListMemberCandidates(
+        path: Operations.ProjectListMemberCandidates.Input.Path,
+        headers: Operations.ProjectListMemberCandidates.Input.Headers = .init()
+    ) async throws -> Operations.ProjectListMemberCandidates.Output {
+        try await projectListMemberCandidates(Operations.ProjectListMemberCandidates.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// List project members
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/members`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/members/get(Project_listMembers)`.
+    public func projectListMembers(
+        path: Operations.ProjectListMembers.Input.Path,
+        headers: Operations.ProjectListMembers.Input.Headers = .init()
+    ) async throws -> Operations.ProjectListMembers.Output {
+        try await projectListMembers(Operations.ProjectListMembers.Input(
             path: path,
             headers: headers
         ))
