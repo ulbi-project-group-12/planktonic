@@ -552,7 +552,7 @@ describe('mail settings (UL-458)', () => {
       'https://app.example.com',
     );
     expect(appPublicUrl({})).toBe('http://localhost:3000');
-    // ConfigService falls back to the raw '' compose passes for an unset variable.
+    // Blank still means unset (defence in depth; ConfigService reads only the validated env).
     expect(appPublicUrl({ APP_PUBLIC_URL: '' })).toBe('http://localhost:3000');
     expect(appPublicUrl({ APP_PUBLIC_URL: '  ' })).toBe('http://localhost:3000');
   });

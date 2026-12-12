@@ -17,6 +17,17 @@ const configSelect = {
 
 export type StandupConfigRow = Prisma.StandupConfigGetPayload<{ select: typeof configSelect }>;
 
+const runSelect = {
+  id: true,
+  localDate: true,
+  questions: true,
+  threadRootId: true,
+  createdAt: true,
+  threadRoot: { select: { channelId: true } },
+} as const;
+
+export type StandupRunRow = Prisma.StandupRunGetPayload<{ select: typeof runSelect }>;
+
 export type SaveStandupConfigResult =
   | { status: 'saved'; config: StandupConfigRow }
   | { status: 'not_found' }
@@ -165,5 +176,44 @@ export class StandupsRepository {
       });
       return { status: 'saved' as const, config };
     });
+  }
+
+  /**
+   * The project's standup days strictly before `before` (all when absent), newest first (UL-375).
+   * One configuration per project and the unique `(config_id, local_date)` make `localDate` a
+   * total order, so it is the page cursor.
+   */
+  listRuns(projectId: string, before: string | undefined, take: number): Promise<StandupRunRow[]> {
+    return this.prisma.standupRun.findMany({
+      where: {
+        config: { projectId },
+        ...(before === undefined ? {} : { localDate: { lt: before } }),
+      },
+      orderBy: { localDate: 'desc' },
+      take,
+      select: runSelect,
+    });
+  }
+
+  findRun(projectId: string, localDate: string): Promise<StandupRunRow | null> {
+    return this.prisma.standupRun.findFirst({
+      where: { config: { projectId }, localDate },
+      select: runSelect,
+    });
+  }
+
+  /** Replies under each thread root, deleted ones left out; a root without replies is absent. */
+  async countReplies(rootIds: readonly string[]): Promise<Map<string, number>> {
+    if (rootIds.length === 0) return new Map();
+    const groups = await this.prisma.message.groupBy({
+      by: ['parentId'],
+      where: { parentId: { in: [...rootIds] }, deletedAt: null },
+      _count: { _all: true },
+    });
+    return new Map(
+      groups.flatMap(({ parentId, _count }) =>
+        parentId === null ? [] : [[parentId, _count._all] as const],
+      ),
+    );
   }
 }

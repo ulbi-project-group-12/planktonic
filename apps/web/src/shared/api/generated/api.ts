@@ -521,10 +521,19 @@ import type {
   SearchMessages401,
   SearchMessages404,
   SearchMessagesParams,
+  StandupGetRun400,
+  StandupGetRun401,
+  StandupGetRun404,
   StandupGetSettings200,
   StandupGetSettings400,
   StandupGetSettings401,
   StandupGetSettings404,
+  StandupListRuns200,
+  StandupListRuns400,
+  StandupListRuns401,
+  StandupListRuns404,
+  StandupListRunsParams,
+  StandupRun,
   StandupUpdateSettings200,
   StandupUpdateSettings400,
   StandupUpdateSettings401,
@@ -13228,6 +13237,311 @@ export const useStandupUpdateSettings = <
 > => {
   return useMutation(getStandupUpdateSettingsMutationOptions(options), queryClient);
 };
+
+export const getStandupListRunsUrl = (
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs`;
+};
+
+/**
+ * @summary List the standup days of a project, newest first
+ */
+export const standupListRuns = async (
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupListRuns200> => {
+  return apiFetch<StandupListRuns200>(getStandupListRunsUrl(slug, key, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getStandupListRunsQueryKey = (
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/standup/runs`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getStandupListRunsQueryOptions = <
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getStandupListRunsQueryKey(slug, key, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof standupListRuns>>> = ({ signal }) =>
+    standupListRuns(slug, key, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type StandupListRunsQueryResult = NonNullable<Awaited<ReturnType<typeof standupListRuns>>>;
+export type StandupListRunsQueryError = ErrorType<
+  StandupListRuns400 | StandupListRuns401 | StandupListRuns404
+>;
+
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params: undefined | StandupListRunsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupListRuns>>,
+          TError,
+          Awaited<ReturnType<typeof standupListRuns>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupListRuns>>,
+          TError,
+          Awaited<ReturnType<typeof standupListRuns>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getStandupListRunsQueryOptions(slug, key, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getStandupGetRunUrl = (slug: string, key: string, localDate: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs/${encodeURIComponent(String(localDate))}`;
+};
+
+/**
+ * @summary Get one standup day of a project
+ */
+export const standupGetRun = async (
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupRun> => {
+  return apiFetch<StandupRun>(getStandupGetRunUrl(slug, key, localDate), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getStandupGetRunQueryKey = (slug: string, key: string, localDate: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/standup/runs/${localDate}`] as const;
+};
+
+export const getStandupGetRunQueryOptions = <
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getStandupGetRunQueryKey(slug, key, localDate);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof standupGetRun>>> = ({ signal }) =>
+    standupGetRun(slug, key, localDate, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      localDate !== null &&
+      localDate !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type StandupGetRunQueryResult = NonNullable<Awaited<ReturnType<typeof standupGetRun>>>;
+export type StandupGetRunQueryError = ErrorType<
+  StandupGetRun400 | StandupGetRun401 | StandupGetRun404
+>;
+
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetRun>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetRun>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetRun>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetRun>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getStandupGetRunQueryOptions(slug, key, localDate, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getSearchMessagesUrl = (slug: string, params: SearchMessagesParams) => {
   const normalizedParams = new URLSearchParams();

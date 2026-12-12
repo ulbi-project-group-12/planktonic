@@ -148,6 +148,7 @@ export const ErrorCode = {
   standupchannel_invalid: 'standup.channel_invalid',
   standuplocal_time_invalid: 'standup.local_time_invalid',
   standupdays_duplicate: 'standup.days_duplicate',
+  standuprun_not_found: 'standup.run_not_found',
   channelnot_found: 'channel.not_found',
   channeldm_self: 'channel.dm_self',
   channelname_taken: 'channel.name_taken',

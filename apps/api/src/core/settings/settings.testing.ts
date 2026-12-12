@@ -20,7 +20,7 @@ const DEFAULT_ENV = {
 export function settingsStub(values: SettingValues = {}, env: Env = DEFAULT_ENV): SettingsService {
   const describe = (key: SettingKey): ResolvedSetting =>
     Object.hasOwn(values, key)
-      ? { value: values[key], source: 'db', lockedByEnv: false, override: null }
+      ? { value: values[key], source: 'db', lockedByEnv: false, isSet: true, override: null }
       : resolveSetting(key, env, {}, undefined);
   const stub = {
     get: <K extends SettingKey>(key: K) => describe(key).value as SettingValue<K>,
