@@ -12,4 +12,5 @@ export const ScheduledMessagesList200ScheduledMessagesItemStatus = {
   pending: 'pending',
   sending: 'sending',
   failed: 'failed',
+  sent: 'sent',
 } as const;

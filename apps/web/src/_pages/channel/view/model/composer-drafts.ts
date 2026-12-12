@@ -242,6 +242,21 @@ export function setChannelDraft(channelId: string, value: string): void {
   }));
 }
 
+/**
+ * Clears one channel's draft and its mentions, but only while the draft is still `sent`: text typed
+ * while the request was in flight is not in what the server stored, so it stays (UL-201).
+ */
+export function clearChannelDraftIf(channelId: string, sent: string): void {
+  composerDraftsStore.setState((state) =>
+    (state.drafts[channelId] ?? '') === sent
+      ? {
+          drafts: { ...state.drafts, [channelId]: '' },
+          mentions: { ...state.mentions, [channelId]: [] },
+        }
+      : state,
+  );
+}
+
 const NO_MENTIONS: readonly MentionPick[] = [];
 
 /** Mentions picked in one channel's draft. */

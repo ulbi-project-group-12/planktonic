@@ -43,7 +43,10 @@ function setup(
     can: vi.fn().mockResolvedValue(canSend),
   };
   const service = new ScheduledMessagesService(
-    repository as unknown as ScheduledMessagesRepository,
+    {
+      findByKey: vi.fn().mockResolvedValue(null),
+      ...repository,
+    } as unknown as ScheduledMessagesRepository,
     queue as unknown as ScheduledMessageQueue,
     sender as unknown as ScheduledMessageSender,
     access as unknown as AccessService,
@@ -125,6 +128,29 @@ describe('ScheduledMessagesService.create', () => {
     expect(sender.notify).not.toHaveBeenCalled();
   });
 
+  it('answers a retry with the stored one even once its time has passed', async () => {
+    const create = vi.fn();
+    const { service, queue } = setup({ create, findByKey: vi.fn().mockResolvedValue(row) });
+    const later = new Date('2026-12-11T07:00:00.000Z');
+
+    await expect(service.create(CHANNEL, AUTHOR, input, later)).resolves.toMatchObject({
+      id: row.id,
+      status: 'pending',
+    });
+    expect(create).not.toHaveBeenCalled();
+    expect(queue.enqueueOrLeaveToSweep).toHaveBeenCalledWith(row);
+  });
+
+  it('tells a retry of one already sent that it is sent, and queues nothing', async () => {
+    const sent = { ...row, status: 'SENT' as const, messageId: 'm-1' };
+    const { service, queue } = setup({ findByKey: vi.fn().mockResolvedValue(sent) });
+
+    await expect(service.create(CHANNEL, AUTHOR, input, NOW)).resolves.toMatchObject({
+      status: 'sent',
+    });
+    expect(queue.enqueueOrLeaveToSweep).not.toHaveBeenCalled();
+  });
+
   it('refuses a key the author already used in another channel', async () => {
     const elsewhere = { ...row, channelId: '00000000-0000-7000-8000-0000000000ff' };
     const { service } = setup({
@@ -191,12 +217,13 @@ describe('ScheduledMessagesService changes', () => {
 
   it('sends now through the sender and answers with the message', async () => {
     const claimed = { ...row, status: 'SENDING' as const, version: 2 };
-    const { service, sender, queue } = setup({
-      claimForSendNow: vi.fn().mockResolvedValue({ row: claimed, previous: row }),
-    });
+    const claimForSendNow = vi.fn().mockResolvedValue({ row: claimed, previous: row });
+    const { service, sender, queue } = setup({ claimForSendNow });
     sender.send.mockResolvedValue({ outcome: 'sent', message: { id: 'm-1' } });
 
-    await expect(service.sendNow(row.id, AUTHOR)).resolves.toEqual({ id: 'm-1' });
+    await expect(service.sendNow(row.id, AUTHOR, NOW)).resolves.toEqual({ id: 'm-1' });
+    // Claimed as due now, so an abandoned send is taken back as due now.
+    expect(claimForSendNow).toHaveBeenCalledWith(row.id, AUTHOR, NOW);
     expect(queue.discard).toHaveBeenCalledWith(row.id, 1);
     expect(sender.send).toHaveBeenCalledWith(claimed, { enforceLateness: false });
   });
@@ -227,6 +254,8 @@ describe('ScheduledMessagesService changes', () => {
 
     expect(await codeOf(service.sendNow(row.id, AUTHOR))).toEqual([429, 'request.too_many']);
     expect(unclaimSendNow).toHaveBeenCalledWith(claimed, row);
+    // Other tabs may have seen it "sending": they are told it is back.
+    expect(sender.notify).toHaveBeenCalledWith(claimed);
     expect(sender.giveUp).not.toHaveBeenCalled();
     expect(queue.discard).not.toHaveBeenCalled();
   });

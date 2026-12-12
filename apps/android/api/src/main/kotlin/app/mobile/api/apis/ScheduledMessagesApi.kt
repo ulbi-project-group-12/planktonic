@@ -11,6 +11,7 @@ import app.mobile.api.models.AdminAudit400Response
 import app.mobile.api.models.AdminAudit403Response
 import app.mobile.api.models.MessagesList200ResponseMessagesInner
 import app.mobile.api.models.ScheduledMessagesCreate201Response
+import app.mobile.api.models.ScheduledMessagesCreate400Response
 import app.mobile.api.models.ScheduledMessagesCreateRequest
 import app.mobile.api.models.ScheduledMessagesList200Response
 import app.mobile.api.models.ScheduledMessagesUpdateRequest
@@ -22,7 +23,7 @@ interface ScheduledMessagesApi {
      * 
      * Responses:
      *  - 201: The stored scheduled message, new or retried
-     *  - 400: The channel id or the body failed its contract, or sendAt is not in the next year
+     *  - 400: The channel id or the body failed its contract (validation.failed), or sendAt is not in the next year (scheduled_message.send_at_invalid)
      *  - 403: Sending to this channel is forbidden
      *  - 404: No such channel
      *  - 409: clientMsgId was already used in another channel
@@ -87,7 +88,7 @@ interface ScheduledMessagesApi {
      * 
      * Responses:
      *  - 200: The changed scheduled message
-     *  - 400: The id or the body failed its contract, or sendAt is not in the next year
+     *  - 400: The id or the body failed its contract (validation.failed), or sendAt is not in the next year (scheduled_message.send_at_invalid)
      *  - 404: No such scheduled message of the caller
      *  - 409: It is being sent right now
      *

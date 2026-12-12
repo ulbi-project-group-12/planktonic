@@ -74,13 +74,14 @@ data class ScheduledMessagesCreate201Response (
 ) {
 
     /**
-     * Values: PENDING,SENDING,FAILED
+     * Values: PENDING,SENDING,FAILED,SENT
      */
     @Serializable
     enum class Status(val value: kotlin.String) {
         @SerialName(value = "pending") PENDING("pending"),
         @SerialName(value = "sending") SENDING("sending"),
-        @SerialName(value = "failed") FAILED("failed");
+        @SerialName(value = "failed") FAILED("failed"),
+        @SerialName(value = "sent") SENT("sent");
     }
 
 }

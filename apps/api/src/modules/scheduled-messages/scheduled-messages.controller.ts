@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiResponse } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
   ChannelScheduledMessagesParams,
   CreateScheduledMessageBody,
@@ -30,8 +31,8 @@ export class ScheduledMessagesController {
   @ApiZodResponse(201, 'The stored scheduled message, new or retried', ScheduledMessageResponse)
   @ApiZodResponse(
     400,
-    'The channel id or the body failed its contract, or sendAt is not in the next year',
-    ValidationErrorResponse,
+    'The channel id or the body failed its contract (validation.failed), or sendAt is not in the next year (scheduled_message.send_at_invalid)',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
@@ -61,8 +62,8 @@ export class ScheduledMessagesController {
   @ApiZodResponse(200, 'The changed scheduled message', ScheduledMessageResponse)
   @ApiZodResponse(
     400,
-    'The id or the body failed its contract, or sendAt is not in the next year',
-    ValidationErrorResponse,
+    'The id or the body failed its contract (validation.failed), or sendAt is not in the next year (scheduled_message.send_at_invalid)',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(404, 'No such scheduled message of the caller', HttpErrorResponse)
   @ApiZodResponse(409, 'It is being sent right now', HttpErrorResponse)

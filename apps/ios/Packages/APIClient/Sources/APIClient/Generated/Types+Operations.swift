@@ -49810,6 +49810,7 @@ public enum Operations {
                             case pending = "pending"
                             case sending = "sending"
                             case failed = "failed"
+                            case sent = "sent"
                         }
                         /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/201/content/json/status`.
                         public var status: Operations.ScheduledMessagesCreate.Output.Created.Body.JsonPayload.StatusPayload
@@ -49952,21 +49953,163 @@ public enum Operations {
                 @frozen public enum Body: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json`.
                     public struct JsonPayload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/code`.
-                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                            case validation_failed = "validation.failed"
-                        }
-                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/code`.
-                        public var code: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.CodePayload
-                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/IssuesPayload`.
-                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
-                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/IssuesPayload/code`.
-                            public var code: Components.Schemas.ErrorCode
-                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/IssuesPayload/message`.
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1`.
+                        public struct Value1Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/code`.
+                            @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case validation_failed = "validation.failed"
+                            }
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/code`.
+                            public var code: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.CodePayload
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/IssuesPayload`.
+                            public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/IssuesPayload/code`.
+                                public var code: Components.Schemas.ErrorCode
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/IssuesPayload/message`.
+                                public var message: Swift.String
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/IssuesPayload/params`.
+                                public struct ParamsPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/IssuesPayload/params/value1`.
+                                    public var value1: Components.Schemas.ErrorParams
+                                    /// Creates a new `ParamsPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - value1:
+                                    public init(value1: Components.Schemas.ErrorParams) {
+                                        self.value1 = value1
+                                    }
+                                    public init(from decoder: any Swift.Decoder) throws {
+                                        self.value1 = try .init(from: decoder)
+                                    }
+                                    public func encode(to encoder: any Swift.Encoder) throws {
+                                        try self.value1.encode(to: encoder)
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/IssuesPayload/params`.
+                                public var params: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload.ParamsPayload?
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/IssuesPayload/path`.
+                                public var path: Swift.String
+                                /// Creates a new `IssuesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - code:
+                                ///   - message:
+                                ///   - params:
+                                ///   - path:
+                                public init(
+                                    code: Components.Schemas.ErrorCode,
+                                    message: Swift.String,
+                                    params: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                    path: Swift.String
+                                ) {
+                                    self.code = code
+                                    self.message = message
+                                    self.params = params
+                                    self.path = path
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case code
+                                    case message
+                                    case params
+                                    case path
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.code = try container.decode(
+                                        Components.Schemas.ErrorCode.self,
+                                        forKey: .code
+                                    )
+                                    self.message = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .message
+                                    )
+                                    self.params = try container.decodeIfPresent(
+                                        Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload.ParamsPayload.self,
+                                        forKey: .params
+                                    )
+                                    self.path = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .path
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "code",
+                                        "message",
+                                        "params",
+                                        "path"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/issues`.
+                            public typealias IssuesPayload = [Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/issues`.
+                            public var issues: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayload
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/message`.
                             public var message: Swift.String
-                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/IssuesPayload/params`.
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value1Payload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - issues:
+                            ///   - message:
+                            ///   - statusCode:
+                            public init(
+                                code: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.CodePayload,
+                                issues: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayload,
+                                message: Swift.String,
+                                statusCode: Swift.Int
+                            ) {
+                                self.code = code
+                                self.issues = issues
+                                self.message = message
+                                self.statusCode = statusCode
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case issues
+                                case message
+                                case statusCode
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.CodePayload.self,
+                                    forKey: .code
+                                )
+                                self.issues = try container.decode(
+                                    Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayload.self,
+                                    forKey: .issues
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "issues",
+                                    "message",
+                                    "statusCode"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value1`.
+                        public var value1: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload?
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2`.
+                        public struct Value2Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2/error`.
+                            public var error: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2/params`.
                             public struct ParamsPayload: Codable, Hashable, Sendable {
-                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/IssuesPayload/params/value1`.
+                                /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2/params/value1`.
                                 public var value1: Components.Schemas.ErrorParams
                                 /// Creates a new `ParamsPayload`.
                                 ///
@@ -49982,33 +50125,37 @@ public enum Operations {
                                     try self.value1.encode(to: encoder)
                                 }
                             }
-                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/IssuesPayload/params`.
-                            public var params: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
-                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/IssuesPayload/path`.
-                            public var path: Swift.String
-                            /// Creates a new `IssuesPayloadPayload`.
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2/params`.
+                            public var params: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value2Payload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value2Payload`.
                             ///
                             /// - Parameters:
                             ///   - code:
+                            ///   - error:
                             ///   - message:
                             ///   - params:
-                            ///   - path:
+                            ///   - statusCode:
                             public init(
                                 code: Components.Schemas.ErrorCode,
+                                error: Swift.String,
                                 message: Swift.String,
-                                params: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
-                                path: Swift.String
+                                params: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value2Payload.ParamsPayload? = nil,
+                                statusCode: Swift.Int
                             ) {
                                 self.code = code
+                                self.error = error
                                 self.message = message
                                 self.params = params
-                                self.path = path
+                                self.statusCode = statusCode
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case code
+                                case error
                                 case message
                                 case params
-                                case path
+                                case statusCode
                             }
                             public init(from decoder: any Swift.Decoder) throws {
                                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -50016,82 +50163,70 @@ public enum Operations {
                                     Components.Schemas.ErrorCode.self,
                                     forKey: .code
                                 )
+                                self.error = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .error
+                                )
                                 self.message = try container.decode(
                                     Swift.String.self,
                                     forKey: .message
                                 )
                                 self.params = try container.decodeIfPresent(
-                                    Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value2Payload.ParamsPayload.self,
                                     forKey: .params
                                 )
-                                self.path = try container.decode(
-                                    Swift.String.self,
-                                    forKey: .path
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
                                 )
                                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                                     "code",
+                                    "error",
                                     "message",
                                     "params",
-                                    "path"
+                                    "statusCode"
                                 ])
                             }
                         }
-                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/issues`.
-                        public typealias IssuesPayload = [Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
-                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/issues`.
-                        public var issues: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.IssuesPayload
-                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/message`.
-                        public var message: Swift.String
-                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/statusCode`.
-                        public var statusCode: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/json/value2`.
+                        public var value2: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value2Payload?
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
-                        ///   - code:
-                        ///   - issues:
-                        ///   - message:
-                        ///   - statusCode:
+                        ///   - value1:
+                        ///   - value2:
                         public init(
-                            code: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.CodePayload,
-                            issues: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.IssuesPayload,
-                            message: Swift.String,
-                            statusCode: Swift.Int
+                            value1: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value1Payload? = nil,
+                            value2: Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.Value2Payload? = nil
                         ) {
-                            self.code = code
-                            self.issues = issues
-                            self.message = message
-                            self.statusCode = statusCode
-                        }
-                        public enum CodingKeys: String, CodingKey {
-                            case code
-                            case issues
-                            case message
-                            case statusCode
+                            self.value1 = value1
+                            self.value2 = value2
                         }
                         public init(from decoder: any Swift.Decoder) throws {
-                            let container = try decoder.container(keyedBy: CodingKeys.self)
-                            self.code = try container.decode(
-                                Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.CodePayload.self,
-                                forKey: .code
+                            var errors: [any Swift.Error] = []
+                            do {
+                                self.value1 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            do {
+                                self.value2 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                                [
+                                    self.value1,
+                                    self.value2
+                                ],
+                                type: Self.self,
+                                codingPath: decoder.codingPath,
+                                errors: errors
                             )
-                            self.issues = try container.decode(
-                                Operations.ScheduledMessagesCreate.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
-                                forKey: .issues
-                            )
-                            self.message = try container.decode(
-                                Swift.String.self,
-                                forKey: .message
-                            )
-                            self.statusCode = try container.decode(
-                                Swift.Int.self,
-                                forKey: .statusCode
-                            )
-                            try decoder.ensureNoAdditionalProperties(knownKeys: [
-                                "code",
-                                "issues",
-                                "message",
-                                "statusCode"
-                            ])
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try self.value1?.encode(to: encoder)
+                            try self.value2?.encode(to: encoder)
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/channels/{channelId}/scheduled-messages/POST/responses/400/content/application\/json`.
@@ -50119,7 +50254,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// The channel id or the body failed its contract, or sendAt is not in the next year
+            /// The channel id or the body failed its contract (validation.failed), or sendAt is not in the next year (scheduled_message.send_at_invalid)
             ///
             /// - Remark: Generated from `#/paths//api/channels/{channelId}/scheduled-messages/post(ScheduledMessages_create)/responses/400`.
             ///
@@ -59937,6 +60072,7 @@ public enum Operations {
                                 case pending = "pending"
                                 case sending = "sending"
                                 case failed = "failed"
+                                case sent = "sent"
                             }
                             /// - Remark: Generated from `#/paths/api/scheduled-messages/GET/responses/200/content/json/ScheduledMessagesPayload/status`.
                             public var status: Operations.ScheduledMessagesList.Output.Ok.Body.JsonPayload.ScheduledMessagesPayloadPayload.StatusPayload
@@ -60443,6 +60579,7 @@ public enum Operations {
                             case pending = "pending"
                             case sending = "sending"
                             case failed = "failed"
+                            case sent = "sent"
                         }
                         /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/200/content/json/status`.
                         public var status: Operations.ScheduledMessagesUpdate.Output.Ok.Body.JsonPayload.StatusPayload
@@ -60585,21 +60722,163 @@ public enum Operations {
                 @frozen public enum Body: Sendable, Hashable {
                     /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json`.
                     public struct JsonPayload: Codable, Hashable, Sendable {
-                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/code`.
-                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                            case validation_failed = "validation.failed"
-                        }
-                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/code`.
-                        public var code: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.CodePayload
-                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/IssuesPayload`.
-                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
-                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/IssuesPayload/code`.
-                            public var code: Components.Schemas.ErrorCode
-                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/IssuesPayload/message`.
+                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1`.
+                        public struct Value1Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/code`.
+                            @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                case validation_failed = "validation.failed"
+                            }
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/code`.
+                            public var code: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.CodePayload
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/IssuesPayload`.
+                            public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/IssuesPayload/code`.
+                                public var code: Components.Schemas.ErrorCode
+                                /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/IssuesPayload/message`.
+                                public var message: Swift.String
+                                /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/IssuesPayload/params`.
+                                public struct ParamsPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/IssuesPayload/params/value1`.
+                                    public var value1: Components.Schemas.ErrorParams
+                                    /// Creates a new `ParamsPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - value1:
+                                    public init(value1: Components.Schemas.ErrorParams) {
+                                        self.value1 = value1
+                                    }
+                                    public init(from decoder: any Swift.Decoder) throws {
+                                        self.value1 = try .init(from: decoder)
+                                    }
+                                    public func encode(to encoder: any Swift.Encoder) throws {
+                                        try self.value1.encode(to: encoder)
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/IssuesPayload/params`.
+                                public var params: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload.ParamsPayload?
+                                /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/IssuesPayload/path`.
+                                public var path: Swift.String
+                                /// Creates a new `IssuesPayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - code:
+                                ///   - message:
+                                ///   - params:
+                                ///   - path:
+                                public init(
+                                    code: Components.Schemas.ErrorCode,
+                                    message: Swift.String,
+                                    params: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                    path: Swift.String
+                                ) {
+                                    self.code = code
+                                    self.message = message
+                                    self.params = params
+                                    self.path = path
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case code
+                                    case message
+                                    case params
+                                    case path
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.code = try container.decode(
+                                        Components.Schemas.ErrorCode.self,
+                                        forKey: .code
+                                    )
+                                    self.message = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .message
+                                    )
+                                    self.params = try container.decodeIfPresent(
+                                        Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload.ParamsPayload.self,
+                                        forKey: .params
+                                    )
+                                    self.path = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .path
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "code",
+                                        "message",
+                                        "params",
+                                        "path"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/issues`.
+                            public typealias IssuesPayload = [Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayloadPayload]
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/issues`.
+                            public var issues: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayload
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/message`.
                             public var message: Swift.String
-                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/IssuesPayload/params`.
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value1Payload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - issues:
+                            ///   - message:
+                            ///   - statusCode:
+                            public init(
+                                code: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.CodePayload,
+                                issues: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayload,
+                                message: Swift.String,
+                                statusCode: Swift.Int
+                            ) {
+                                self.code = code
+                                self.issues = issues
+                                self.message = message
+                                self.statusCode = statusCode
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case issues
+                                case message
+                                case statusCode
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.CodePayload.self,
+                                    forKey: .code
+                                )
+                                self.issues = try container.decode(
+                                    Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload.IssuesPayload.self,
+                                    forKey: .issues
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "issues",
+                                    "message",
+                                    "statusCode"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value1`.
+                        public var value1: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload?
+                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2`.
+                        public struct Value2Payload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2/error`.
+                            public var error: Swift.String
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2/params`.
                             public struct ParamsPayload: Codable, Hashable, Sendable {
-                                /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/IssuesPayload/params/value1`.
+                                /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2/params/value1`.
                                 public var value1: Components.Schemas.ErrorParams
                                 /// Creates a new `ParamsPayload`.
                                 ///
@@ -60615,33 +60894,37 @@ public enum Operations {
                                     try self.value1.encode(to: encoder)
                                 }
                             }
-                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/IssuesPayload/params`.
-                            public var params: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
-                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/IssuesPayload/path`.
-                            public var path: Swift.String
-                            /// Creates a new `IssuesPayloadPayload`.
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2/params`.
+                            public var params: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value2Payload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2/statusCode`.
+                            public var statusCode: Swift.Int
+                            /// Creates a new `Value2Payload`.
                             ///
                             /// - Parameters:
                             ///   - code:
+                            ///   - error:
                             ///   - message:
                             ///   - params:
-                            ///   - path:
+                            ///   - statusCode:
                             public init(
                                 code: Components.Schemas.ErrorCode,
+                                error: Swift.String,
                                 message: Swift.String,
-                                params: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
-                                path: Swift.String
+                                params: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value2Payload.ParamsPayload? = nil,
+                                statusCode: Swift.Int
                             ) {
                                 self.code = code
+                                self.error = error
                                 self.message = message
                                 self.params = params
-                                self.path = path
+                                self.statusCode = statusCode
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case code
+                                case error
                                 case message
                                 case params
-                                case path
+                                case statusCode
                             }
                             public init(from decoder: any Swift.Decoder) throws {
                                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -60649,82 +60932,70 @@ public enum Operations {
                                     Components.Schemas.ErrorCode.self,
                                     forKey: .code
                                 )
+                                self.error = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .error
+                                )
                                 self.message = try container.decode(
                                     Swift.String.self,
                                     forKey: .message
                                 )
                                 self.params = try container.decodeIfPresent(
-                                    Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value2Payload.ParamsPayload.self,
                                     forKey: .params
                                 )
-                                self.path = try container.decode(
-                                    Swift.String.self,
-                                    forKey: .path
+                                self.statusCode = try container.decode(
+                                    Swift.Int.self,
+                                    forKey: .statusCode
                                 )
                                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                                     "code",
+                                    "error",
                                     "message",
                                     "params",
-                                    "path"
+                                    "statusCode"
                                 ])
                             }
                         }
-                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/issues`.
-                        public typealias IssuesPayload = [Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
-                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/issues`.
-                        public var issues: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.IssuesPayload
-                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/message`.
-                        public var message: Swift.String
-                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/statusCode`.
-                        public var statusCode: Swift.Int
+                        /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/json/value2`.
+                        public var value2: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value2Payload?
                         /// Creates a new `JsonPayload`.
                         ///
                         /// - Parameters:
-                        ///   - code:
-                        ///   - issues:
-                        ///   - message:
-                        ///   - statusCode:
+                        ///   - value1:
+                        ///   - value2:
                         public init(
-                            code: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.CodePayload,
-                            issues: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.IssuesPayload,
-                            message: Swift.String,
-                            statusCode: Swift.Int
+                            value1: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value1Payload? = nil,
+                            value2: Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.Value2Payload? = nil
                         ) {
-                            self.code = code
-                            self.issues = issues
-                            self.message = message
-                            self.statusCode = statusCode
-                        }
-                        public enum CodingKeys: String, CodingKey {
-                            case code
-                            case issues
-                            case message
-                            case statusCode
+                            self.value1 = value1
+                            self.value2 = value2
                         }
                         public init(from decoder: any Swift.Decoder) throws {
-                            let container = try decoder.container(keyedBy: CodingKeys.self)
-                            self.code = try container.decode(
-                                Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.CodePayload.self,
-                                forKey: .code
+                            var errors: [any Swift.Error] = []
+                            do {
+                                self.value1 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            do {
+                                self.value2 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                                [
+                                    self.value1,
+                                    self.value2
+                                ],
+                                type: Self.self,
+                                codingPath: decoder.codingPath,
+                                errors: errors
                             )
-                            self.issues = try container.decode(
-                                Operations.ScheduledMessagesUpdate.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
-                                forKey: .issues
-                            )
-                            self.message = try container.decode(
-                                Swift.String.self,
-                                forKey: .message
-                            )
-                            self.statusCode = try container.decode(
-                                Swift.Int.self,
-                                forKey: .statusCode
-                            )
-                            try decoder.ensureNoAdditionalProperties(knownKeys: [
-                                "code",
-                                "issues",
-                                "message",
-                                "statusCode"
-                            ])
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try self.value1?.encode(to: encoder)
+                            try self.value2?.encode(to: encoder)
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/scheduled-messages/{scheduledMessageId}/PATCH/responses/400/content/application\/json`.
@@ -60752,7 +61023,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// The id or the body failed its contract, or sendAt is not in the next year
+            /// The id or the body failed its contract (validation.failed), or sendAt is not in the next year (scheduled_message.send_at_invalid)
             ///
             /// - Remark: Generated from `#/paths//api/scheduled-messages/{scheduledMessageId}/patch(ScheduledMessages_update)/responses/400`.
             ///

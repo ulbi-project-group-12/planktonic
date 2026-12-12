@@ -167,4 +167,23 @@ describe('ScheduledMessageSender', () => {
       }),
     ).resolves.toMatchObject({ outcome: 'sent' });
   });
+
+  it('gives up by failing it when nothing was sent', async () => {
+    const { sender, repository, publish } = setup(() => Promise.reject(new Error('unused')));
+
+    await sender.giveUp(scheduled);
+
+    expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 'server.internal');
+    expect(repository.markSent).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalled();
+  });
+
+  it('gives up by marking it sent when only recording the send failed', async () => {
+    const { sender, repository } = setup(() => Promise.reject(new Error('unused')), stored);
+
+    await sender.giveUp(scheduled);
+
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
+    expect(repository.markFailed).not.toHaveBeenCalled();
+  });
 });

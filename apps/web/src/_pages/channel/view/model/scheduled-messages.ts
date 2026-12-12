@@ -8,6 +8,7 @@ import {
 import {
   getScheduledMessagesListQueryKey,
   getSocket,
+  registerCatchUp,
   useScheduledMessagesCreate,
   useScheduledMessagesDelete,
   useScheduledMessagesList,
@@ -34,7 +35,18 @@ export function useChannelScheduledMessages(channelId: string) {
       });
     };
     socket.on(SCHEDULED_MESSAGES_CHANGED_EVENT, onChanged);
+    // Events are not replayed after a reconnect: a send the worker finished meanwhile would stay
+    // "pending" here. Read the list again on every reconnect; not awaited, so a slow list does not
+    // hold up "syncing".
+    const unregisterCatchUp = registerCatchUp(() => {
+      void queryClient.invalidateQueries(
+        { queryKey: getScheduledMessagesListQueryKey({ channelId }) },
+        { cancelRefetch: false },
+      );
+      return Promise.resolve();
+    });
     return () => {
+      unregisterCatchUp();
       socket.off(SCHEDULED_MESSAGES_CHANGED_EVENT, onChanged);
     };
   }, [channelId, queryClient]);
@@ -68,6 +80,14 @@ export function useSendScheduledMessageNow(channelId: string) {
 export function useDeleteScheduledMessage(channelId: string) {
   const invalidate = useInvalidateScheduled(channelId);
   return useScheduledMessagesDelete({ mutation: { onSettled: invalidate } });
+}
+
+/**
+ * The zone to show a send time in: the browser's, the one the presets and the date input work in.
+ * next-intl would otherwise format in the zone the server rendered the provider with (UTC).
+ */
+export function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 export type SchedulePreset = 'in1Hour' | 'tomorrowMorning' | 'mondayMorning';

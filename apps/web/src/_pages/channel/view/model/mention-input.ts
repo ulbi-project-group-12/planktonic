@@ -178,8 +178,9 @@ const WORD_CHAR = /^[\p{L}\p{N}_]$/u;
  * `nameOf` knows becomes `@Label` and `<!here>` becomes `@here`, with the picks that encode them
  * back on save. Labels are unique (`withMentionLabels`), so two people with one name stay apart.
  * Tokens in code stay as written, and so do a token glued to a letter or digit (`<@id>s`, `x<@id>`,
- * where `@Label` would not encode back) and the token of someone `nameOf` does not know: either
- * way decoding would lose the mention on save.
+ * where `@Label` would not encode back), the token of someone `nameOf` does not know, and one whose
+ * `@Label` is already in the body as plain text or is `@here`: decoding would lose the mention on
+ * save, or make the plain text one.
  */
 export function decodeMentions(
   body: string,
@@ -203,11 +204,22 @@ export function decodeMentions(
       return name === undefined ? [] : [{ userId, name }];
     }),
   );
-  const labelOf = new Map(candidates.map(({ userId, label }) => [userId, label ?? userId]));
+  // A label `encodeMentions` would also find in text that is not a mention would turn that text into
+  // one on save: `@Ann` typed by hand next to a mention of Ann, or a person named `here` next to
+  // `<!here>`. Such a label is not used; its tokens stay as written.
+  const takenAsText = (label: string) =>
+    [...body.matchAll(mentionPattern([label]))].some((match) => !inRanges(match.index, code));
+  const hereFree = !takenAsText(HERE_PICK_ID);
+  const labelOf = new Map(
+    candidates.flatMap(({ userId, label = userId }) =>
+      label === HERE_PICK_ID || takenAsText(label) ? [] : [[userId, label] as const],
+    ),
+  );
   const picks = new Map<string, MentionPick>();
   const text = body.replace(pattern, (token, id: string | undefined, offset: number) => {
     if (!decodable(token, offset)) return token;
     if (id === undefined) {
+      if (!hereFree) return token;
       picks.set(HERE_PICK_ID, { label: HERE_PICK_ID, userId: HERE_PICK_ID });
       return '@here';
     }

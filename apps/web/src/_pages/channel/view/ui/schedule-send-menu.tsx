@@ -13,7 +13,11 @@ import {
   DropdownTrigger,
   Tooltip,
 } from '@/shared/ui';
-import { type SchedulePreset, schedulePresetTime } from '../model/scheduled-messages';
+import {
+  browserTimeZone,
+  type SchedulePreset,
+  schedulePresetTime,
+} from '../model/scheduled-messages';
 import { ScheduleTimeDialog } from './schedule-time-dialog';
 
 const PRESETS: SchedulePreset[] = ['in1Hour', 'tomorrowMorning', 'mondayMorning'];
@@ -97,7 +101,9 @@ export function ScheduleSendMenu({
               >
                 <span>{t(`presets.${preset}`)}</span>
                 <span className="ml-auto pl-4 text-fg-muted">
-                  {format.dateTime(at, preset === 'in1Hour' ? 'time' : 'dateTime')}
+                  {format.dateTime(at, preset === 'in1Hour' ? 'time' : 'dateTime', {
+                    timeZone: browserTimeZone(),
+                  })}
                 </span>
               </DropdownItem>
             );

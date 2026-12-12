@@ -4,13 +4,29 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { ScheduledMessagesUpdate400Code } from './scheduledMessagesUpdate400Code';
-import type { ScheduledMessagesUpdate400IssuesItem } from './scheduledMessagesUpdate400IssuesItem';
-import type { ScheduledMessagesUpdate400StatusCode } from './scheduledMessagesUpdate400StatusCode';
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
-export type ScheduledMessagesUpdate400 = {
-  statusCode: ScheduledMessagesUpdate400StatusCode;
-  code: ScheduledMessagesUpdate400Code;
-  message: string;
-  issues: ScheduledMessagesUpdate400IssuesItem[];
-};
+export type ScheduledMessagesUpdate400 =
+  | {
+      statusCode: 400;
+      code: 'validation.failed';
+      message: string;
+      issues: {
+        path: string;
+        code: ErrorCode;
+        params?: ErrorParams;
+        message: string;
+      }[];
+    }
+  | {
+      /**
+       * @minimum -9007199254740991
+       * @maximum 9007199254740991
+       */
+      statusCode: number;
+      code: ErrorCode;
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    };

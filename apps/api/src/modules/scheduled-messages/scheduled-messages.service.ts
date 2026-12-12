@@ -29,7 +29,14 @@ export function toScheduledResponse(row: ScheduledMessageRow): ScheduledMessageR
     clientMsgId: row.clientMsgId,
     body: row.body,
     sendAt: row.sendAt.toISOString(),
-    status: row.status === 'FAILED' ? 'failed' : row.status === 'SENDING' ? 'sending' : 'pending',
+    status:
+      row.status === 'FAILED'
+        ? 'failed'
+        : row.status === 'SENDING'
+          ? 'sending'
+          : row.status === 'SENT'
+            ? 'sent'
+            : 'pending',
     failureCode: row.status === 'FAILED' ? failureCode : null,
     createdAt: row.createdAt.toISOString(),
   };
@@ -65,12 +72,16 @@ export class ScheduledMessagesService {
     input: CreateScheduledMessageBody,
     now = new Date(),
   ): Promise<ScheduledMessageResponse> {
-    const sendAt = this.validSendAt(input.sendAt, now);
     const user = { id: authorId };
     const channel = await this.access.assertCanRead(user, channelId);
     if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
+    // A retry gets what the first request stored, even once its time has passed: the time is
+    // checked only for a new one.
+    const stored = await this.repository.findByKey(authorId, input.clientMsgId);
+    if (stored !== null) return this.retried(stored, channelId);
+    const sendAt = this.validSendAt(input.sendAt, now);
     const { row, created } = await this.repository.create({
       channelId,
       authorId,
@@ -78,14 +89,23 @@ export class ScheduledMessagesService {
       body: input.body,
       sendAt,
     });
+    if (!created) return this.retried(row, channelId);
+    await this.queue.enqueueOrLeaveToSweep(row);
+    this.sender.notify(row);
+    return toScheduledResponse(row);
+  }
+
+  /** A create retried under a stored key: that row, queued again in case Redis lost its job. */
+  private async retried(
+    row: ScheduledMessageRow,
+    channelId: string,
+  ): Promise<ScheduledMessageResponse> {
     if (row.channelId !== channelId.toLowerCase()) {
       throw apiError(409, 'message.client_msg_id_reused');
     }
-    // A retry queues again too: the first request may have stored the row and lost Redis.
     if (row.status === 'PENDING') {
       await this.queue.enqueueOrLeaveToSweep(row);
     }
-    if (created) this.sender.notify(row);
     return toScheduledResponse(row);
   }
 
@@ -122,8 +142,8 @@ export class ScheduledMessagesService {
    * Over the send limit (429) it is left as it was, its job included, and the 429 says when to
    * try again.
    */
-  async sendNow(id: string, authorId: string): Promise<MessageResponse> {
-    const claimed = await this.repository.claimForSendNow(id, authorId);
+  async sendNow(id: string, authorId: string, now = new Date()): Promise<MessageResponse> {
+    const claimed = await this.repository.claimForSendNow(id, authorId, now);
     if (typeof claimed === 'string') refused(claimed);
     const { row, previous } = claimed;
     let outcome;
@@ -131,7 +151,8 @@ export class ScheduledMessagesService {
       outcome = await this.sender.send(row, { enforceLateness: false });
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
-        await this.repository.unclaimSendNow(row, previous);
+        // Other tabs may have read it as "sending" meanwhile: tell them it is back.
+        if (await this.repository.unclaimSendNow(row, previous)) this.sender.notify(row);
         throw error;
       }
       // Not a refusal: leave it failed rather than SENDING forever, so the author can retry.

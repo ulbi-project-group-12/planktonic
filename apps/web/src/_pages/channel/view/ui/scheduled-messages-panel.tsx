@@ -17,6 +17,7 @@ import {
 } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import {
+  browserTimeZone,
   useChannelScheduledMessages,
   useDeleteScheduledMessage,
   useSendScheduledMessageNow,
@@ -123,6 +124,11 @@ function ScheduledMessageItem({
   // The mentions of the text being edited, so `@Name` goes back as `<@userId>` on save.
   const [picks, setPicks] = useState<MentionPick[]>([]);
   const [moving, setMoving] = useState(false);
+  const tComposer = useTranslations('chat.composer');
+  // What Save sends: the decoded `@Name` turns back into the longer `<@userId>`, so the limit is
+  // checked on that, not on the text in the box.
+  const encoded = editing === null ? '' : encodeMentions(editing, keepPresentPicks(editing, picks));
+  const overLimit = encoded.length > MESSAGE_BODY_MAX_LENGTH;
   const busy =
     item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
 
@@ -135,7 +141,11 @@ function ScheduledMessageItem({
     <li className="flex flex-col gap-2 py-3" aria-busy={busy || undefined}>
       <div className="flex flex-wrap items-center gap-2">
         <Typography size="caption" color="text-secondary">
-          {t('sendAt', { time: format.dateTime(new Date(item.sendAt), 'dateTime') })}
+          {t('sendAt', {
+            time: format.dateTime(new Date(item.sendAt), 'dateTime', {
+              timeZone: browserTimeZone(),
+            }),
+          })}
         </Typography>
         {item.status === 'sending' ? (
           <Typography size="caption" color="text-secondary">
@@ -157,6 +167,9 @@ function ScheduledMessageItem({
             aria-label={t('editLabel')}
             value={editing}
             maxLength={MESSAGE_BODY_MAX_LENGTH}
+            // Locked while saving: what is typed now would not be in the request it waits for.
+            disabled={update.isPending}
+            aria-invalid={overLimit || undefined}
             onChange={(event) => {
               setEditing(event.target.value);
             }}
@@ -165,13 +178,10 @@ function ScheduledMessageItem({
             <Button
               type="button"
               size="s"
-              disabled={busy || editing.trim() === ''}
+              disabled={busy || overLimit || editing.trim() === ''}
               onClick={() => {
                 update.mutate(
-                  {
-                    ...id,
-                    data: { body: encodeMentions(editing, keepPresentPicks(editing, picks)) },
-                  },
+                  { ...id, data: { body: encoded } },
                   {
                     onSuccess: () => {
                       setEditing(null);
@@ -187,6 +197,7 @@ function ScheduledMessageItem({
               type="button"
               size="s"
               variant="subtle"
+              disabled={update.isPending}
               onClick={() => {
                 setEditing(null);
               }}
@@ -194,6 +205,11 @@ function ScheduledMessageItem({
               {t('cancel')}
             </Button>
           </div>
+          {overLimit ? (
+            <p className="text-caption text-danger">
+              {tComposer('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}
+            </p>
+          ) : null}
         </div>
       )}
       {editing === null ? (

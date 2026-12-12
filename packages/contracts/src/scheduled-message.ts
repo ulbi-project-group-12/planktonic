@@ -24,9 +24,10 @@ export const SCHEDULED_MESSAGE_MAX_LATENESS_HOURS = 24;
 /**
  * `pending`: waits for `sendAt`. `sending`: being sent right now (no edit or delete).
  * `failed`: could not be sent, `failureCode` says why; the author may move it or delete it.
- * A sent message leaves the list: it is an ordinary message of the channel from then on.
+ * `sent`: already sent. A sent message leaves the list (it is an ordinary message of the channel from
+ * then on); only a retried create finds one, and is told so rather than that it still waits.
  */
-export const ScheduledMessageStatus = z.enum(['pending', 'sending', 'failed']);
+export const ScheduledMessageStatus = z.enum(['pending', 'sending', 'failed', 'sent']);
 
 export type ScheduledMessageStatus = z.infer<typeof ScheduledMessageStatus>;
 

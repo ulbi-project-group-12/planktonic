@@ -81,9 +81,23 @@ export class ScheduledMessageSender {
     }
   }
 
-  /** Marks it failed after the last attempt of a transient error, so the author is not left waiting. */
-  async giveUp(row: { id: string; authorId: string; channelId: string }): Promise<void> {
-    await this.repository.markFailed(row.id, 'server.internal');
+  /**
+   * Marks it failed after the last attempt of a transient error, so the author is not left waiting.
+   * Unless the message was in fact sent and only marking it failed (`markSent` threw): then it is
+   * marked sent. If even that lookup fails, it stays SENDING and the sweep takes it back later.
+   */
+  async giveUp(row: {
+    id: string;
+    authorId: string;
+    channelId: string;
+    clientMsgId: string;
+  }): Promise<void> {
+    const sent = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
+    if (sent !== null && sent.channelId === row.channelId && sent.parentId === null) {
+      await this.repository.markSent(row.id, sent.id);
+    } else {
+      await this.repository.markFailed(row.id, 'server.internal');
+    }
     this.notify(row);
   }
 

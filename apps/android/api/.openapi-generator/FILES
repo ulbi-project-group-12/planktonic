@@ -162,7 +162,6 @@ src/main/kotlin/app/mobile/api/models/AuthVerifyEmailLinkRequest.kt
 src/main/kotlin/app/mobile/api/models/AuthVerifyEmailLinkRequestAnyOf.kt
 src/main/kotlin/app/mobile/api/models/AuthVerifyEmailLinkRequestAnyOf1.kt
 src/main/kotlin/app/mobile/api/models/BoardColumnList200ResponseInner.kt
-src/main/kotlin/app/mobile/api/models/ChannelCreateGroupConversation400Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelCreateGroupConversationRequest.kt
 src/main/kotlin/app/mobile/api/models/ChannelCreateInvite201Response.kt
 src/main/kotlin/app/mobile/api/models/ChannelCreateInviteRequest.kt
@@ -260,6 +259,7 @@ src/main/kotlin/app/mobile/api/models/SavedMessageList200ResponseItemsInner.kt
 src/main/kotlin/app/mobile/api/models/SavedMessageList200ResponseItemsInnerChannel.kt
 src/main/kotlin/app/mobile/api/models/SavedMessageListInChannel200Response.kt
 src/main/kotlin/app/mobile/api/models/ScheduledMessagesCreate201Response.kt
+src/main/kotlin/app/mobile/api/models/ScheduledMessagesCreate400Response.kt
 src/main/kotlin/app/mobile/api/models/ScheduledMessagesCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/ScheduledMessagesList200Response.kt
 src/main/kotlin/app/mobile/api/models/ScheduledMessagesUpdateRequest.kt

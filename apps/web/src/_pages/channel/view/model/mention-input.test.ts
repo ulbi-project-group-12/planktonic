@@ -167,6 +167,7 @@ describe('decodeMentions (UL-201)', () => {
   const ANN_1 = '019a8f00-0000-7000-8000-0000000000a1';
   const ANN_2 = '019a8f00-0000-7000-8000-0000000000a2';
   const GONE = '019a8f00-0000-7000-8000-0000000000ff';
+  const ANN_3 = '019a8f00-0000-7000-8000-0000000000a3';
   const names = new Map([
     [ANN_1, 'Ann'],
     [ANN_2, 'Ann'],
@@ -178,6 +179,24 @@ describe('decodeMentions (UL-201)', () => {
     const { text, picks } = decodeMentions(body, nameOf);
 
     expect(text).toBe('hi @Ann (1), @Ann (2) and @here; again @Ann (1)');
+    expect(encodeMentions(text, picks)).toBe(body);
+  });
+
+  it('keeps tokens whose label is already plain text, so the text stays text', () => {
+    const body = `literal @Ann plus <@${ANN_3}> and @here <!here>`;
+    const { text, picks } = decodeMentions(body, (id) => (id === ANN_3 ? 'Ann' : undefined));
+
+    expect(text).toBe(body);
+    expect(picks).toEqual([]);
+    expect(encodeMentions(text, picks)).toBe(body);
+  });
+
+  it('never gives a person the label of @here', () => {
+    const HERE_USER = '019a8f00-0000-7000-8000-0000000000e1';
+    const body = `<@${HERE_USER}> <!here>`;
+    const { text, picks } = decodeMentions(body, (id) => (id === HERE_USER ? 'here' : undefined));
+
+    expect(text).toBe(`<@${HERE_USER}> @here`);
     expect(encodeMentions(text, picks)).toBe(body);
   });
 

@@ -74,6 +74,13 @@ export class ScheduledMessagesRepository {
     }
   }
 
+  /** The author's scheduled message stored under `clientMsgId`, for a retried create. */
+  findByKey(authorId: string, clientMsgId: string): Promise<ScheduledMessageRow | null> {
+    return this.prisma.scheduledMessage.findUnique({
+      where: { authorId_clientMsgId: { authorId, clientMsgId } },
+    });
+  }
+
   findOwn(id: string, authorId: string): Promise<ScheduledMessageRow | null> {
     return this.prisma.scheduledMessage.findFirst({ where: { id, authorId } });
   }
@@ -156,17 +163,20 @@ export class ScheduledMessagesRepository {
 
   /**
    * Claims the author's own pending or failed message for "send now". The version goes up, so the
-   * job still queued for it does nothing when it fires.
+   * job still queued for it does nothing when it fires. `sendAt` becomes `now`: the author asked
+   * for it now, so if this send is abandoned the sweep takes it back as due now (not at the old
+   * time, and not as expired because the old time is long past).
    */
   async claimForSendNow(
     id: string,
     authorId: string,
+    now: Date,
   ): Promise<{ row: ScheduledMessageRow; previous: ScheduledMessageRow } | ScheduledChangeRefusal> {
     const current = await this.findOwn(id, authorId);
     if (current === null) return 'not_found';
     const { count } = await this.prisma.scheduledMessage.updateMany({
       where: { id, authorId, version: current.version, status: { in: EDITABLE } },
-      data: { status: ScheduledMessageStatus.SENDING, version: { increment: 1 } },
+      data: { status: ScheduledMessageStatus.SENDING, sendAt: now, version: { increment: 1 } },
     });
     if (count === 0) return this.refusal(id, authorId);
     const row = await this.findById(id);
@@ -176,18 +186,24 @@ export class ScheduledMessagesRepository {
 
   /**
    * Undoes a "send now" claim that did not send (the author is over the send limit): the status,
-   * failure and version it had before, so its queued job, if it still has one, stays valid. Only
+   * failure, time and version it had before, so its queued job, if it still has one, stays valid. Only
    * while it is still that claim; false when something else changed it meanwhile.
    */
   async unclaimSendNow(
     claimed: { id: string; version: number },
-    previous: { version: number; status: ScheduledMessageStatus; failureCode: string | null },
+    previous: {
+      version: number;
+      status: ScheduledMessageStatus;
+      failureCode: string | null;
+      sendAt: Date;
+    },
   ): Promise<boolean> {
     const { count } = await this.prisma.scheduledMessage.updateMany({
       where: { id: claimed.id, version: claimed.version, status: ScheduledMessageStatus.SENDING },
       data: {
         status: previous.status,
         failureCode: previous.failureCode,
+        sendAt: previous.sendAt,
         version: previous.version,
       },
     });
@@ -234,7 +250,9 @@ export class ScheduledMessagesRepository {
    * Puts an abandoned SENDING message back to PENDING under a new version, so the job that
    * abandoned it (if it ever runs again) does nothing and the new one sends it. Sending it twice
    * is still harmless: the message's `clientMsgId` finds the one already created. Null when it is
-   * no longer that stale version (it moved on meanwhile).
+   * no longer that stale version (it moved on meanwhile), and also when it was changed again right
+   * after the release (an edit or move wrote a newer version): that version is queued by the
+   * change itself, for its own time, and is not this release's to send.
    */
   async releaseStale(
     id: string,
@@ -245,7 +263,10 @@ export class ScheduledMessagesRepository {
       where: { id, version, status: ScheduledMessageStatus.SENDING, updatedAt: { lt: before } },
       data: { status: ScheduledMessageStatus.PENDING, version: { increment: 1 } },
     });
-    return count === 0 ? null : this.findById(id);
+    if (count === 0) return null;
+    return this.prisma.scheduledMessage.findFirst({
+      where: { id, version: version + 1, status: ScheduledMessageStatus.PENDING },
+    });
   }
 
   /** After a refused conditional change: gone, or claimed by a send meanwhile. */

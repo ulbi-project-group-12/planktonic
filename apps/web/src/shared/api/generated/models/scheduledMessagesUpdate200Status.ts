@@ -12,4 +12,5 @@ export const ScheduledMessagesUpdate200Status = {
   pending: 'pending',
   sending: 'sending',
   failed: 'failed',
+  sent: 'sent',
 } as const;

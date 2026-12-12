@@ -22,6 +22,7 @@ import { Button, Tooltip } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import {
   addPendingChannelSend,
+  clearChannelDraftIf,
   setChannelDraft,
   setChannelMentions,
   useComposerDraft,
@@ -40,7 +41,7 @@ import {
   withMentionLabels,
 } from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
-import { useScheduleMessage } from '../model/scheduled-messages';
+import { browserTimeZone, useScheduleMessage } from '../model/scheduled-messages';
 import { isTypingChange, useTypingSender } from '../model/typing';
 import { ComposerToolbar } from './composer-toolbar';
 import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
@@ -112,6 +113,10 @@ export function MessageComposer({
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  // The last scheduling that did not succeed, to retry it under the same key.
+  const scheduleAttemptRef = useRef<{ draftKey: string; body: string; clientMsgId: string } | null>(
+    null,
+  );
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
@@ -281,21 +286,36 @@ export function MessageComposer({
    */
   const handleSchedule = async (sendAt: Date): Promise<boolean> => {
     if (scheduleDisabled || schedule.isPending) return false;
+    // Scheduling the same text again after a failure is a retry: the same key, so a request the
+    // server stored but whose answer was lost gives that one back instead of a second message.
+    const last = scheduleAttemptRef.current;
+    const clientMsgId =
+      last !== null && last.draftKey === draftKey && last.body === body
+        ? last.clientMsgId
+        : uuidv7();
+    scheduleAttemptRef.current = { draftKey, body, clientMsgId };
+    const sentDraft = draft;
+    let stored;
     try {
-      await schedule.mutateAsync({
+      stored = await schedule.mutateAsync({
         channelId,
-        data: { clientMsgId: uuidv7(), body, sendAt: sendAt.toISOString() },
+        data: { clientMsgId, body, sendAt: sendAt.toISOString() },
       });
     } catch (error) {
       toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
       return false;
     }
-    setChannelDraft(draftKey, '');
-    setChannelMentions(draftKey, []);
+    scheduleAttemptRef.current = null;
+    clearChannelDraftIf(draftKey, sentDraft);
     typing.sent();
     toast({
       palette: 'success',
-      title: tSchedule('scheduled', { time: format.dateTime(sendAt, 'dateTime') }),
+      // The stored time: a retry gets the first request's.
+      title: tSchedule('scheduled', {
+        time: format.dateTime(new Date(stored.sendAt), 'dateTime', {
+          timeZone: browserTimeZone(),
+        }),
+      }),
     });
     return true;
   };
