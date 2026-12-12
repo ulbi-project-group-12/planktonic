@@ -1,0 +1,279 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { Prisma, ScheduledMessageStatus } from '../../generated/prisma/client.js';
+
+export interface ScheduledMessageRow {
+  id: string;
+  channelId: string;
+  authorId: string;
+  clientMsgId: string;
+  body: string;
+  sendAt: Date;
+  status: ScheduledMessageStatus;
+  failureCode: string | null;
+  messageId: string | null;
+  version: number;
+  createdAt: Date;
+}
+
+/** Statuses the author may still edit, move, send now or delete. */
+const EDITABLE: ScheduledMessageStatus[] = [
+  ScheduledMessageStatus.PENDING,
+  ScheduledMessageStatus.FAILED,
+];
+
+/** Statuses the author sees in the list: a sent one is an ordinary message by then. */
+const LISTED: ScheduledMessageStatus[] = [
+  ScheduledMessageStatus.PENDING,
+  ScheduledMessageStatus.SENDING,
+  ScheduledMessageStatus.FAILED,
+];
+
+/** Why a change to the author's own scheduled message did not apply. */
+export type ScheduledChangeRefusal = 'not_found' | 'sending';
+
+/** Prisma's error code for a unique-constraint violation. */
+const UNIQUE_VIOLATION = 'P2002';
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === UNIQUE_VIOLATION;
+}
+
+/**
+ * Storage of scheduled messages (UL-201). Every change is a conditional update on the status (and,
+ * for a queued job, on the version it was queued for), so a concurrent edit, a "send now" and the
+ * worker never both act on one row: whichever commits first wins and the others see it.
+ */
+@Injectable()
+export class ScheduledMessagesRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Stores a new scheduled message, idempotently on `(authorId, clientMsgId)`: a retry returns the
+   * row the first request stored (`created: false`), whatever it says now.
+   */
+  async create(data: {
+    channelId: string;
+    authorId: string;
+    clientMsgId: string;
+    body: string;
+    sendAt: Date;
+  }): Promise<{ row: ScheduledMessageRow; created: boolean }> {
+    try {
+      return { row: await this.prisma.scheduledMessage.create({ data }), created: true };
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const row = await this.prisma.scheduledMessage.findUnique({
+        where: {
+          authorId_clientMsgId: { authorId: data.authorId, clientMsgId: data.clientMsgId },
+        },
+      });
+      // Deleted between the two statements: the key is free again, so this was not a retry.
+      if (row === null) throw error;
+      return { row, created: false };
+    }
+  }
+
+  /** The author's scheduled message stored under `clientMsgId`, for a retried create. */
+  findByKey(authorId: string, clientMsgId: string): Promise<ScheduledMessageRow | null> {
+    return this.prisma.scheduledMessage.findUnique({
+      where: { authorId_clientMsgId: { authorId, clientMsgId } },
+    });
+  }
+
+  findOwn(id: string, authorId: string): Promise<ScheduledMessageRow | null> {
+    return this.prisma.scheduledMessage.findFirst({ where: { id, authorId } });
+  }
+
+  findById(id: string): Promise<ScheduledMessageRow | null> {
+    return this.prisma.scheduledMessage.findUnique({ where: { id } });
+  }
+
+  /** The author's unsent scheduled messages, soonest first. */
+  listOwn(authorId: string, channelId?: string): Promise<ScheduledMessageRow[]> {
+    return this.prisma.scheduledMessage.findMany({
+      where: {
+        authorId,
+        status: { in: LISTED },
+        ...(channelId === undefined ? {} : { channelId }),
+      },
+      orderBy: [{ sendAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /**
+   * Edits the text and/or moves the time of the author's own pending or failed message. A move
+   * puts a failed one back in the queue; a text-only edit leaves a failed one failed. The version
+   * goes up either way, so the job queued for the old one does nothing.
+   */
+  async update(
+    id: string,
+    authorId: string,
+    change: { body?: string; sendAt?: Date },
+  ): Promise<{ row: ScheduledMessageRow; previousVersion: number } | ScheduledChangeRefusal> {
+    const current = await this.findOwn(id, authorId);
+    if (current === null) return 'not_found';
+    const reschedule = change.sendAt !== undefined;
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id, authorId, version: current.version, status: { in: EDITABLE } },
+      data: {
+        ...(change.body === undefined ? {} : { body: change.body }),
+        ...(reschedule
+          ? { sendAt: change.sendAt, status: ScheduledMessageStatus.PENDING, failureCode: null }
+          : {}),
+        version: { increment: 1 },
+      },
+    });
+    if (count === 0) return this.refusal(id, authorId);
+    const row = await this.findOwn(id, authorId);
+    if (row === null) return 'not_found';
+    return { row, previousVersion: current.version };
+  }
+
+  /** Deletes the author's own pending or failed message. */
+  async delete(
+    id: string,
+    authorId: string,
+  ): Promise<ScheduledMessageRow | ScheduledChangeRefusal> {
+    const current = await this.findOwn(id, authorId);
+    if (current === null) return 'not_found';
+    const { count } = await this.prisma.scheduledMessage.deleteMany({
+      where: { id, authorId, status: { in: EDITABLE } },
+    });
+    if (count === 0) return this.refusal(id, authorId);
+    return current;
+  }
+
+  /**
+   * Claims a due message for the job queued for `version`. A retry of the same job, after a crash
+   * mid-send or a transient error, finds it SENDING and claims it again: the send itself is
+   * idempotent on `clientMsgId`. Null when the job is stale (edited, moved, deleted, sent).
+   */
+  async claimForJob(id: string, version: number): Promise<ScheduledMessageRow | null> {
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: {
+        id,
+        version,
+        status: { in: [ScheduledMessageStatus.PENDING, ScheduledMessageStatus.SENDING] },
+      },
+      data: { status: ScheduledMessageStatus.SENDING },
+    });
+    return count === 0 ? null : this.findById(id);
+  }
+
+  /**
+   * Claims the author's own pending or failed message for "send now". The version goes up, so the
+   * job still queued for it does nothing when it fires. `sendAt` becomes `now`: the author asked
+   * for it now, so if this send is abandoned the sweep takes it back as due now (not at the old
+   * time, and not as expired because the old time is long past).
+   */
+  async claimForSendNow(
+    id: string,
+    authorId: string,
+    now: Date,
+  ): Promise<{ row: ScheduledMessageRow; previous: ScheduledMessageRow } | ScheduledChangeRefusal> {
+    const current = await this.findOwn(id, authorId);
+    if (current === null) return 'not_found';
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id, authorId, version: current.version, status: { in: EDITABLE } },
+      data: { status: ScheduledMessageStatus.SENDING, sendAt: now, version: { increment: 1 } },
+    });
+    if (count === 0) return this.refusal(id, authorId);
+    const row = await this.findById(id);
+    if (row === null) return 'not_found';
+    return { row, previous: current };
+  }
+
+  /**
+   * Undoes a "send now" claim that did not send (the author is over the send limit): the status,
+   * failure, time and version it had before, so its queued job, if it still has one, stays valid. Only
+   * while it is still that claim; false when something else changed it meanwhile.
+   */
+  async unclaimSendNow(
+    claimed: { id: string; version: number },
+    previous: {
+      version: number;
+      status: ScheduledMessageStatus;
+      failureCode: string | null;
+      sendAt: Date;
+    },
+  ): Promise<boolean> {
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id: claimed.id, version: claimed.version, status: ScheduledMessageStatus.SENDING },
+      data: {
+        status: previous.status,
+        failureCode: previous.failureCode,
+        sendAt: previous.sendAt,
+        version: previous.version,
+      },
+    });
+    return count === 1;
+  }
+
+  async markSent(id: string, messageId: string): Promise<void> {
+    await this.prisma.scheduledMessage.updateMany({
+      where: { id, status: ScheduledMessageStatus.SENDING },
+      data: { status: ScheduledMessageStatus.SENT, messageId, failureCode: null },
+    });
+  }
+
+  async markFailed(id: string, failureCode: string): Promise<void> {
+    await this.prisma.scheduledMessage.updateMany({
+      where: { id, status: ScheduledMessageStatus.SENDING },
+      data: { status: ScheduledMessageStatus.FAILED, failureCode },
+    });
+  }
+
+  /** Pending messages already due: the sweep queues them again in case their job was lost. */
+  findDue(now: Date, take: number): Promise<ScheduledMessageRow[]> {
+    return this.prisma.scheduledMessage.findMany({
+      where: { status: ScheduledMessageStatus.PENDING, sendAt: { lte: now } },
+      orderBy: [{ sendAt: 'asc' }, { id: 'asc' }],
+      take,
+    });
+  }
+
+  /**
+   * Messages stuck in SENDING since before `before`: the process that claimed them died, or
+   * marking the outcome failed too. A live send keeps `updatedAt` fresh (every retry claims again),
+   * so only an abandoned one gets this old.
+   */
+  findStaleSending(before: Date, take: number): Promise<ScheduledMessageRow[]> {
+    return this.prisma.scheduledMessage.findMany({
+      where: { status: ScheduledMessageStatus.SENDING, updatedAt: { lt: before } },
+      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+      take,
+    });
+  }
+
+  /**
+   * Puts an abandoned SENDING message back to PENDING under a new version, so the job that
+   * abandoned it (if it ever runs again) does nothing and the new one sends it. Sending it twice
+   * is still harmless: the message's `clientMsgId` finds the one already created. Null when it is
+   * no longer that stale version (it moved on meanwhile), and also when it was changed again right
+   * after the release (an edit or move wrote a newer version): that version is queued by the
+   * change itself, for its own time, and is not this release's to send.
+   */
+  async releaseStale(
+    id: string,
+    version: number,
+    before: Date,
+  ): Promise<ScheduledMessageRow | null> {
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id, version, status: ScheduledMessageStatus.SENDING, updatedAt: { lt: before } },
+      data: { status: ScheduledMessageStatus.PENDING, version: { increment: 1 } },
+    });
+    if (count === 0) return null;
+    return this.prisma.scheduledMessage.findFirst({
+      where: { id, version: version + 1, status: ScheduledMessageStatus.PENDING },
+    });
+  }
+
+  /** After a refused conditional change: gone, or claimed by a send meanwhile. */
+  private async refusal(id: string, authorId: string): Promise<ScheduledChangeRefusal> {
+    const row = await this.findOwn(id, authorId);
+    if (row === null || row.status === ScheduledMessageStatus.SENT) return 'not_found';
+    // FAILED or PENDING again: edited concurrently. The author sees it as "being changed".
+    return 'sending';
+  }
+}

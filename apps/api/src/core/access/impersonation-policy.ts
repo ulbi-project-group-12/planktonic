@@ -84,6 +84,9 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',
   'GET /api/workspaces/{slug}/channels/{channelId}/invites',
+  // Scheduled messages (UL-201): unsent drafts of every channel, DMs included, listed by author
+  // without the channel access rules that hide closed channels from support.
+  'GET /api/scheduled-messages',
   // Candidate selection requires the right to add project members.
   'GET /api/workspaces/{slug}/projects/{key}/member-candidates',
   // Decisions (UL-377): title and body are free-text copies of messages, PRIVATE channels

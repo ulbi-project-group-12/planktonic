@@ -1,5 +1,5 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import { HERE_MENTION, userMentionToken } from '@/shared/lib';
+import { HERE_MENTION, USER_MENTION_PATTERN, userMentionToken } from '@/shared/lib';
 
 /**
  * The composer side of mentions (UL-253). The textarea shows `@Name`; next to the draft the
@@ -168,4 +168,65 @@ export function encodeMentions(text: string, picks: readonly MentionPick[]): str
       return userId === HERE_PICK_ID ? HERE_MENTION : userMentionToken(userId);
     },
   );
+}
+
+/** A character that makes `@Label` next to it part of a word (`mentionPattern`'s lookarounds). */
+const WORD_CHAR = /^[\p{L}\p{N}_]$/u;
+
+/**
+ * The reverse of `encodeMentions`, for editing a stored body (UL-201): every `<@userId>` of a person
+ * `nameOf` knows becomes `@Label` and `<!here>` becomes `@here`, with the picks that encode them
+ * back on save. Labels are unique (`withMentionLabels`), so two people with one name stay apart.
+ * Tokens in code stay as written, and so do a token glued to a letter or digit (`<@id>s`, `x<@id>`,
+ * where `@Label` would not encode back), the token of someone `nameOf` does not know, and one whose
+ * `@Label` is already in the body as plain text or is `@here`: decoding would lose the mention on
+ * save, or make the plain text one.
+ */
+export function decodeMentions(
+  body: string,
+  nameOf: (userId: string) => string | undefined,
+): { text: string; picks: MentionPick[] } {
+  const code = codeRanges(body);
+  const pattern = new RegExp(`${USER_MENTION_PATTERN.source}|${escapeRegExp(HERE_MENTION)}`, 'g');
+  const decodable = (token: string, offset: number) =>
+    !inRanges(offset, code) &&
+    !WORD_CHAR.test(body.slice(Math.max(0, offset - 1), offset)) &&
+    !WORD_CHAR.test(body.slice(offset + token.length, offset + token.length + 1));
+
+  const ids: string[] = [];
+  for (const match of body.matchAll(pattern)) {
+    const id = match[1]?.toLowerCase();
+    if (id !== undefined && !ids.includes(id) && decodable(match[0], match.index)) ids.push(id);
+  }
+  const candidates = withMentionLabels(
+    ids.flatMap((userId) => {
+      const name = nameOf(userId);
+      return name === undefined ? [] : [{ userId, name }];
+    }),
+  );
+  // A label `encodeMentions` would also find in text that is not a mention would turn that text into
+  // one on save: `@Ann` typed by hand next to a mention of Ann, or a person named `here` next to
+  // `<!here>`. Such a label is not used; its tokens stay as written.
+  const takenAsText = (label: string) =>
+    [...body.matchAll(mentionPattern([label]))].some((match) => !inRanges(match.index, code));
+  const hereFree = !takenAsText(HERE_PICK_ID);
+  const labelOf = new Map(
+    candidates.flatMap(({ userId, label = userId }) =>
+      label === HERE_PICK_ID || takenAsText(label) ? [] : [[userId, label] as const],
+    ),
+  );
+  const picks = new Map<string, MentionPick>();
+  const text = body.replace(pattern, (token, id: string | undefined, offset: number) => {
+    if (!decodable(token, offset)) return token;
+    if (id === undefined) {
+      if (!hereFree) return token;
+      picks.set(HERE_PICK_ID, { label: HERE_PICK_ID, userId: HERE_PICK_ID });
+      return '@here';
+    }
+    const label = labelOf.get(id.toLowerCase());
+    if (label === undefined) return token;
+    picks.set(id.toLowerCase(), { label, userId: id.toLowerCase() });
+    return `@${label}`;
+  });
+  return { text, picks: [...picks.values()] };
 }

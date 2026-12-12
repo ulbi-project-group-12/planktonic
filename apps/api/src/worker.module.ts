@@ -22,6 +22,7 @@ import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { PushWorkerModule } from './modules/push/push.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
+import { ScheduledMessagesWorkerModule } from './modules/scheduled-messages/scheduled-messages.worker-module.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
 import { StandupScheduleRepository } from './modules/standups/standup-schedule.repository.js';
@@ -58,6 +59,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // Every queue: QueueMetrics counts each one (UL-258), and the outbox relay writes to its
     // targets (UL-256), processed here or not.
     QueueModule.forFeature(...Object.values(QUEUES)),
+    ScheduledMessagesWorkerModule,
     GithubWorkerModule,
     // Push notifications (UL-497).
     PushWorkerModule,

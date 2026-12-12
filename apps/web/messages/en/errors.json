@@ -198,6 +198,12 @@
       "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel.",
       "react_forbidden": "You cannot react to messages in this channel."
     },
+    "scheduled_message": {
+      "not_found": "Scheduled message not found: it may have been sent or deleted already.",
+      "send_at_invalid": "Pick a time in the future, at most a year ahead.",
+      "sending": "The message is being sent right now. Refresh the list.",
+      "expired": "The server could not send the message in time. Reschedule it or delete it."
+    },
     "file": {
       "not_found": "File not found.",
       "too_large": "The file is larger than 25 MB.",

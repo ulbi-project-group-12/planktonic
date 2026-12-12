@@ -138,6 +138,39 @@
       "here": "Everyone in this channel"
     }
   },
+  "schedule": {
+    "title": "Send later",
+    "menu": "Schedule message",
+    "presets": {
+      "in1Hour": "In 1 hour",
+      "tomorrowMorning": "Tomorrow at 9:00",
+      "mondayMorning": "Monday at 9:00"
+    },
+    "custom": "Custom time…",
+    "customTitle": "Schedule message",
+    "moveTitle": "Reschedule message",
+    "timeLabel": "Send date and time",
+    "timeZoneHint": "In your device's time",
+    "invalidTime": "Pick a time in the future, at most a year ahead.",
+    "confirm": "Schedule",
+    "scheduling": "Scheduling…",
+    "scheduled": "The message will be sent {time}",
+    "failed": "Could not schedule the message",
+    "listButton": "{count, plural, one {# scheduled} other {# scheduled}}",
+    "failedCount": "{count, plural, one {# not sent} other {# not sent}}",
+    "listTitle": "Scheduled",
+    "sendAt": "Sends {time}",
+    "sending": "Sending…",
+    "sendNow": "Send now",
+    "move": "Reschedule",
+    "edit": "Edit",
+    "editLabel": "Scheduled message text",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "actionFailed": "That did not work",
+    "noFiles": "Files cannot be scheduled: send them now or remove them first."
+  },
   "typing": {
     "one": "{name} is typing…",
     "two": "{first} and {second} are typing…",

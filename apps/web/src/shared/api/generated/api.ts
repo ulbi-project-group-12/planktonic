@@ -541,6 +541,28 @@ import type {
   SavedMessageRemove400,
   SavedMessageSave400,
   SavedMessageSave404,
+  ScheduledMessagesCreate201,
+  ScheduledMessagesCreate400,
+  ScheduledMessagesCreate403,
+  ScheduledMessagesCreate404,
+  ScheduledMessagesCreate409,
+  ScheduledMessagesCreateBody,
+  ScheduledMessagesDelete400,
+  ScheduledMessagesDelete404,
+  ScheduledMessagesDelete409,
+  ScheduledMessagesList200,
+  ScheduledMessagesList400,
+  ScheduledMessagesListParams,
+  ScheduledMessagesSendNow201,
+  ScheduledMessagesSendNow400,
+  ScheduledMessagesSendNow403,
+  ScheduledMessagesSendNow404,
+  ScheduledMessagesSendNow409,
+  ScheduledMessagesUpdate200,
+  ScheduledMessagesUpdate400,
+  ScheduledMessagesUpdate404,
+  ScheduledMessagesUpdate409,
+  ScheduledMessagesUpdateBody,
   SearchMessages200,
   SearchMessages400,
   SearchMessages401,
@@ -13734,6 +13756,564 @@ export const useChannelMarkRead = <
   TContext
 > => {
   return useMutation(getChannelMarkReadMutationOptions(options), queryClient);
+};
+
+export const getScheduledMessagesCreateUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/scheduled-messages`;
+};
+
+export const scheduledMessagesCreate = async (
+  channelId: string,
+  scheduledMessagesCreateBody: ScheduledMessagesCreateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ScheduledMessagesCreate201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ScheduledMessagesCreate201>(getScheduledMessagesCreateUrl(channelId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(scheduledMessagesCreateBody),
+  });
+};
+
+export const getScheduledMessagesCreateMutationKey = () => ['scheduledMessagesCreate'] as const;
+
+export const getScheduledMessagesCreateMutationOptions = <
+  TError = ErrorType<
+    | ScheduledMessagesCreate400
+    | ScheduledMessagesCreate403
+    | ScheduledMessagesCreate404
+    | ScheduledMessagesCreate409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof scheduledMessagesCreate>>,
+    TError,
+    ScheduledMessagesCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof scheduledMessagesCreate>>,
+  TError,
+  ScheduledMessagesCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getScheduledMessagesCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof scheduledMessagesCreate>>,
+    ScheduledMessagesCreateMutationVariables
+  > = (props) => {
+    const { channelId, data } = props ?? {};
+
+    return scheduledMessagesCreate(channelId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ScheduledMessagesCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof scheduledMessagesCreate>>
+>;
+export type ScheduledMessagesCreateMutationBody = ScheduledMessagesCreateBody;
+export type ScheduledMessagesCreateMutationError = ErrorType<
+  | ScheduledMessagesCreate400
+  | ScheduledMessagesCreate403
+  | ScheduledMessagesCreate404
+  | ScheduledMessagesCreate409
+>;
+export type ScheduledMessagesCreateMutationVariables = {
+  channelId: string;
+  data: ScheduledMessagesCreateBody;
+};
+
+export const useScheduledMessagesCreate = <
+  TError = ErrorType<
+    | ScheduledMessagesCreate400
+    | ScheduledMessagesCreate403
+    | ScheduledMessagesCreate404
+    | ScheduledMessagesCreate409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof scheduledMessagesCreate>>,
+      TError,
+      ScheduledMessagesCreateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof scheduledMessagesCreate>>,
+  TError,
+  ScheduledMessagesCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(getScheduledMessagesCreateMutationOptions(options), queryClient);
+};
+
+export const getScheduledMessagesListUrl = (params?: ScheduledMessagesListParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/scheduled-messages?${stringifiedParams}`
+    : `/api/scheduled-messages`;
+};
+
+export const scheduledMessagesList = async (
+  params?: ScheduledMessagesListParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ScheduledMessagesList200> => {
+  return apiFetch<ScheduledMessagesList200>(getScheduledMessagesListUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getScheduledMessagesListQueryKey = (params?: ScheduledMessagesListParams) => {
+  return [`/api/scheduled-messages`, ...(params ? [params] : [])] as const;
+};
+
+export const getScheduledMessagesListQueryOptions = <
+  TData = Awaited<ReturnType<typeof scheduledMessagesList>>,
+  TError = ErrorType<ScheduledMessagesList400>,
+>(
+  params?: ScheduledMessagesListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof scheduledMessagesList>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getScheduledMessagesListQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof scheduledMessagesList>>> = ({ signal }) =>
+    scheduledMessagesList(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof scheduledMessagesList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ScheduledMessagesListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof scheduledMessagesList>>
+>;
+export type ScheduledMessagesListQueryError = ErrorType<ScheduledMessagesList400>;
+
+export function useScheduledMessagesList<
+  TData = Awaited<ReturnType<typeof scheduledMessagesList>>,
+  TError = ErrorType<ScheduledMessagesList400>,
+>(
+  params: undefined | ScheduledMessagesListParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof scheduledMessagesList>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof scheduledMessagesList>>,
+          TError,
+          Awaited<ReturnType<typeof scheduledMessagesList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useScheduledMessagesList<
+  TData = Awaited<ReturnType<typeof scheduledMessagesList>>,
+  TError = ErrorType<ScheduledMessagesList400>,
+>(
+  params?: ScheduledMessagesListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof scheduledMessagesList>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof scheduledMessagesList>>,
+          TError,
+          Awaited<ReturnType<typeof scheduledMessagesList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useScheduledMessagesList<
+  TData = Awaited<ReturnType<typeof scheduledMessagesList>>,
+  TError = ErrorType<ScheduledMessagesList400>,
+>(
+  params?: ScheduledMessagesListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof scheduledMessagesList>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useScheduledMessagesList<
+  TData = Awaited<ReturnType<typeof scheduledMessagesList>>,
+  TError = ErrorType<ScheduledMessagesList400>,
+>(
+  params?: ScheduledMessagesListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof scheduledMessagesList>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getScheduledMessagesListQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getScheduledMessagesUpdateUrl = (scheduledMessageId: string) => {
+  return `/api/scheduled-messages/${encodeURIComponent(String(scheduledMessageId))}`;
+};
+
+export const scheduledMessagesUpdate = async (
+  scheduledMessageId: string,
+  scheduledMessagesUpdateBody: ScheduledMessagesUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ScheduledMessagesUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ScheduledMessagesUpdate200>(getScheduledMessagesUpdateUrl(scheduledMessageId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(scheduledMessagesUpdateBody),
+  });
+};
+
+export const getScheduledMessagesUpdateMutationKey = () => ['scheduledMessagesUpdate'] as const;
+
+export const getScheduledMessagesUpdateMutationOptions = <
+  TError = ErrorType<
+    ScheduledMessagesUpdate400 | ScheduledMessagesUpdate404 | ScheduledMessagesUpdate409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof scheduledMessagesUpdate>>,
+    TError,
+    ScheduledMessagesUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof scheduledMessagesUpdate>>,
+  TError,
+  ScheduledMessagesUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getScheduledMessagesUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof scheduledMessagesUpdate>>,
+    ScheduledMessagesUpdateMutationVariables
+  > = (props) => {
+    const { scheduledMessageId, data } = props ?? {};
+
+    return scheduledMessagesUpdate(scheduledMessageId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ScheduledMessagesUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof scheduledMessagesUpdate>>
+>;
+export type ScheduledMessagesUpdateMutationBody = ScheduledMessagesUpdateBody;
+export type ScheduledMessagesUpdateMutationError = ErrorType<
+  ScheduledMessagesUpdate400 | ScheduledMessagesUpdate404 | ScheduledMessagesUpdate409
+>;
+export type ScheduledMessagesUpdateMutationVariables = {
+  scheduledMessageId: string;
+  data: ScheduledMessagesUpdateBody;
+};
+
+export const useScheduledMessagesUpdate = <
+  TError = ErrorType<
+    ScheduledMessagesUpdate400 | ScheduledMessagesUpdate404 | ScheduledMessagesUpdate409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof scheduledMessagesUpdate>>,
+      TError,
+      ScheduledMessagesUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof scheduledMessagesUpdate>>,
+  TError,
+  ScheduledMessagesUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getScheduledMessagesUpdateMutationOptions(options), queryClient);
+};
+
+export const getScheduledMessagesDeleteUrl = (scheduledMessageId: string) => {
+  return `/api/scheduled-messages/${encodeURIComponent(String(scheduledMessageId))}`;
+};
+
+export const scheduledMessagesDelete = async (
+  scheduledMessageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getScheduledMessagesDeleteUrl(scheduledMessageId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getScheduledMessagesDeleteMutationKey = () => ['scheduledMessagesDelete'] as const;
+
+export const getScheduledMessagesDeleteMutationOptions = <
+  TError = ErrorType<
+    ScheduledMessagesDelete400 | ScheduledMessagesDelete404 | ScheduledMessagesDelete409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof scheduledMessagesDelete>>,
+    TError,
+    ScheduledMessagesDeleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof scheduledMessagesDelete>>,
+  TError,
+  ScheduledMessagesDeleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getScheduledMessagesDeleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof scheduledMessagesDelete>>,
+    ScheduledMessagesDeleteMutationVariables
+  > = (props) => {
+    const { scheduledMessageId } = props ?? {};
+
+    return scheduledMessagesDelete(scheduledMessageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ScheduledMessagesDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof scheduledMessagesDelete>>
+>;
+
+export type ScheduledMessagesDeleteMutationError = ErrorType<
+  ScheduledMessagesDelete400 | ScheduledMessagesDelete404 | ScheduledMessagesDelete409
+>;
+export type ScheduledMessagesDeleteMutationVariables = { scheduledMessageId: string };
+
+export const useScheduledMessagesDelete = <
+  TError = ErrorType<
+    ScheduledMessagesDelete400 | ScheduledMessagesDelete404 | ScheduledMessagesDelete409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof scheduledMessagesDelete>>,
+      TError,
+      ScheduledMessagesDeleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof scheduledMessagesDelete>>,
+  TError,
+  ScheduledMessagesDeleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getScheduledMessagesDeleteMutationOptions(options), queryClient);
+};
+
+export const getScheduledMessagesSendNowUrl = (scheduledMessageId: string) => {
+  return `/api/scheduled-messages/${encodeURIComponent(String(scheduledMessageId))}/send`;
+};
+
+export const scheduledMessagesSendNow = async (
+  scheduledMessageId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ScheduledMessagesSendNow201> => {
+  return apiFetch<ScheduledMessagesSendNow201>(getScheduledMessagesSendNowUrl(scheduledMessageId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getScheduledMessagesSendNowMutationKey = () => ['scheduledMessagesSendNow'] as const;
+
+export const getScheduledMessagesSendNowMutationOptions = <
+  TError = ErrorType<
+    | ScheduledMessagesSendNow400
+    | ScheduledMessagesSendNow403
+    | ScheduledMessagesSendNow404
+    | ScheduledMessagesSendNow409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof scheduledMessagesSendNow>>,
+    TError,
+    ScheduledMessagesSendNowMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof scheduledMessagesSendNow>>,
+  TError,
+  ScheduledMessagesSendNowMutationVariables,
+  TContext
+> => {
+  const mutationKey = getScheduledMessagesSendNowMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof scheduledMessagesSendNow>>,
+    ScheduledMessagesSendNowMutationVariables
+  > = (props) => {
+    const { scheduledMessageId } = props ?? {};
+
+    return scheduledMessagesSendNow(scheduledMessageId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ScheduledMessagesSendNowMutationResult = NonNullable<
+  Awaited<ReturnType<typeof scheduledMessagesSendNow>>
+>;
+
+export type ScheduledMessagesSendNowMutationError = ErrorType<
+  | ScheduledMessagesSendNow400
+  | ScheduledMessagesSendNow403
+  | ScheduledMessagesSendNow404
+  | ScheduledMessagesSendNow409
+>;
+export type ScheduledMessagesSendNowMutationVariables = { scheduledMessageId: string };
+
+export const useScheduledMessagesSendNow = <
+  TError = ErrorType<
+    | ScheduledMessagesSendNow400
+    | ScheduledMessagesSendNow403
+    | ScheduledMessagesSendNow404
+    | ScheduledMessagesSendNow409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof scheduledMessagesSendNow>>,
+      TError,
+      ScheduledMessagesSendNowMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof scheduledMessagesSendNow>>,
+  TError,
+  ScheduledMessagesSendNowMutationVariables,
+  TContext
+> => {
+  return useMutation(getScheduledMessagesSendNowMutationOptions(options), queryClient);
 };
 
 export const getStandupGetSettingsUrl = (slug: string, key: string) => {
