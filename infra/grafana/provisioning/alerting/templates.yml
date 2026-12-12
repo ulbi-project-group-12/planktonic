@@ -2,7 +2,8 @@
 # Runbook: docs/prod-compose.md, "Alerts".
 #
 # Grafana's default Telegram message lists every label and every query value; this one keeps a
-# line per alert: what, how bad, where to look. Telegram parses it as HTML: no `<`, `>` or `&`
+# line per alert: what, how bad, where to look. No silence link (lead, 2026-12-12): silences are
+# made in Grafana, Alerting > Silences. Telegram parses it as HTML: no `<`, `>` or `&`
 # in the text or in an annotation. The labels `instance` and `queue`, when a rule has them, are
 # printed in RESOLVED messages too: with one alert per instance or per queue, they say which one
 # recovered (the description, which names them, is for firing alerts only).
@@ -26,9 +27,6 @@ templates:
       {{- end }}
       {{- if .Annotations.runbook_url }}
       Runbook: {{ .Annotations.runbook_url }}
-      {{- end }}
-      {{- if and (eq .Status "firing") .SilenceURL }}
-      Silence: {{ .SilenceURL }}
       {{- end }}
       {{ end -}}
       {{- end }}

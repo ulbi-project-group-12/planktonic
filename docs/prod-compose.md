@@ -604,7 +604,7 @@ on every start; a rule, the contact point or the policy cannot be edited in the 
 | `rules-app.yml`      | Folder `Alerts`, group `app` (evaluated every minute): the rules, with conventions |
 | `contact-points.yml` | Contact point `team`: a Telegram bot posting to one topic, resolves included       |
 | `policies.yml`       | Every alert goes to `team`, one message per rule; repeated every 4 h while firing  |
-| `templates.yml`      | The message: FIRING or RESOLVED, summary, value, dashboard, runbook, silence link  |
+| `templates.yml`      | The message: FIRING or RESOLVED, summary, value, dashboard, runbook                |
 
 | Rule (uid)             | Fires when                                                                                                               | No data  |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------- |
@@ -783,7 +783,7 @@ HTTP keeps answering. Its query is covered by the promtool tests.
 ### Silencing
 
 During planned work (a migration, a database restart) silence the alert instead of ignoring
-it: the "Silence" link of the message, or Alerting > Silences > New silence with the matcher
+it: Alerting > Silences > New silence in Grafana, with the matcher
 `alertname = API 5xx share above 2%` (or `service = api`) and a duration. A silence ends by
 itself; nothing is sent while it lasts, and the alert is sent once more if it is still firing
 when the silence ends. Provisioned rules cannot be paused in the UI; to switch a rule off for
