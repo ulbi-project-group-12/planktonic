@@ -15,17 +15,17 @@ other replica needs. Shared state lives in Postgres or Redis.
 
 ## Where things live
 
-| Path                                                                           | What it is                                                                               |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `src/modules/<feature>/`                                                       | a feature: `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.module.ts`, specs    |
-| `src/core/access`                                                              | `AccessService`, `@RequireAccess`, the guards                                            |
-| `src/core/realtime`                                                            | `RealtimePublisher`, rooms, the Redis Streams adapter                                    |
-| `src/core/outbox`                                                              | reliable side effects: outbox rows moved to queues by the worker                         |
-| `src/core/queue`                                                               | BullMQ setup, queue names, the processor base class                                      |
-| `src/core/storage`                                                             | the only S3 client (`StorageService`)                                                    |
-| `src/core/audit`, `src/core/errors`, `src/core/logging`, `src/core/rate-limit` | audit log, `apiError`, redacting logs, per-user limits                                   |
-| `prisma/`                                                                      | `schema.prisma` and `migrations/`                                                        |
-| `test/`                                                                        | `*.e2e-spec.ts` (whole app, no database) and `integration/*.int-spec.ts` (real services) |
+| Path                                                                           | What it is                                                                                |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `src/modules/<feature>/`                                                       | a feature: `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.module.ts`, specs     |
+| `src/core/access`                                                              | `AccessService`, `@RequireAccess`, the guards                                             |
+| `src/core/realtime`                                                            | `RealtimePublisher`, rooms, the Redis Streams adapter                                     |
+| `src/core/outbox`                                                              | reliable side effects: outbox rows moved to queues by the worker                          |
+| `src/core/queue`                                                               | BullMQ setup, queue names, the processor base class                                       |
+| `src/core/storage`                                                             | the only S3 client (`StorageService`)                                                     |
+| `src/core/audit`, `src/core/errors`, `src/core/logging`, `src/core/rate-limit` | audit log, `apiError`, redacting logs, per-user limits                                    |
+| `prisma/`                                                                      | the models in `schema/*.prisma` and `migrations/`                                         |
+| `test/`                                                                        | `*.e2e-spec.ts` (HTTP-level, no database) and `integration/*.int-spec.ts` (real services) |
 
 The closest finished examples are named in the root guide ("Examples to follow"). Copy their
 shape instead of inventing a new one.
@@ -102,7 +102,8 @@ check access on every link request, because a link cannot be revoked.
 
 - Unit: `*.spec.ts` next to the code (Vitest, `unplugin-swc`). Import `describe`, `it`, `expect`
   from `vitest`.
-- `test/*.e2e-spec.ts` boots the whole `AppModule` with no database; `pnpm test` never needs
+- `test/*.e2e-spec.ts` are HTTP-level specs with no database; some boot the whole `AppModule`,
+  others a partial test module; `pnpm test` never needs
   services.
 - Anything that depends on SQL, locks, ordering or access rules needs an
   `test/integration/*.int-spec.ts` against real Postgres, Redis and S3. Include the case where
