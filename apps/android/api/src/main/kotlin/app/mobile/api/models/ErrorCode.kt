@@ -271,6 +271,24 @@ enum class ErrorCode(val value: kotlin.String) {
     @SerialName(value = "auth.too_many_two_factor_attempts")
     AUTH_PERIOD_TOO_MANY_TWO_FACTOR_ATTEMPTS("auth.too_many_two_factor_attempts"),
 
+    @SerialName(value = "auth.passkey_invalid")
+    AUTH_PERIOD_PASSKEY_INVALID("auth.passkey_invalid"),
+
+    @SerialName(value = "auth.recent_sign_in_required")
+    AUTH_PERIOD_RECENT_SIGN_IN_REQUIRED("auth.recent_sign_in_required"),
+
+    @SerialName(value = "auth.passkey_not_found")
+    AUTH_PERIOD_PASSKEY_NOT_FOUND("auth.passkey_not_found"),
+
+    @SerialName(value = "auth.passkey_limit_reached")
+    AUTH_PERIOD_PASSKEY_LIMIT_REACHED("auth.passkey_limit_reached"),
+
+    @SerialName(value = "auth.passkeys_unavailable")
+    AUTH_PERIOD_PASSKEYS_UNAVAILABLE("auth.passkeys_unavailable"),
+
+    @SerialName(value = "auth.too_many_passkey_requests")
+    AUTH_PERIOD_TOO_MANY_PASSKEY_REQUESTS("auth.too_many_passkey_requests"),
+
     @SerialName(value = "user.time_zone_invalid")
     USER_PERIOD_TIME_ZONE_INVALID("user.time_zone_invalid"),
 
