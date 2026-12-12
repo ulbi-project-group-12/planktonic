@@ -1,6 +1,7 @@
 # Contributing
 
-How we work on this project. Setup and the release process are in the [README](README.md).
+How we work on this project. Setup and the release process are in the [README](README.md). The code
+rules, for people and AI assistants alike, are in [AGENTS.md](AGENTS.md).
 
 ## Workflow
 
