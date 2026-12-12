@@ -51,6 +51,11 @@ services:
           - ${COMPOSE_PROJECT_NAME}-traefik
 
   web:
+    environment:
+      # The root of APP_HOST opens the app (the login for a guest); the landing is the root of
+      # LANDING_HOST only. Read per request.
+      APP_HOST: ${APP_HOST:?set APP_HOST}
+      LANDING_HOST: ${LANDING_HOST:-}
     labels:
       - traefik.http.routers.web.rule=Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)
 

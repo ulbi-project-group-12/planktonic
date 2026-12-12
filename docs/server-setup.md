@@ -243,6 +243,10 @@ drop or edit a key once users have enrolled: change keys only by rotation, as de
 | `S3_ALLOWED_ORIGINS`    | `https://staging.<domain>`                                   | `https://app.<domain>`          |
 | `CLOUDFLARE_IPS`        | the same line as in the edge `.env` (UL-476)                 | the same                        |
 
+The root of `APP_HOST` opens the app: `/` redirects to `/workspaces`, which sends a guest to the
+login. The landing is at the root of `LANDING_HOST` only; a stack with an empty `LANDING_HOST` has no
+landing page.
+
 The `.well-known` app-link files (UL-494) are served on `LANDING_HOST` by whichever stack owns it:
 while the apex is in the staging stack it publishes staging's `APPLE_TEAM_ID`,
 `ANDROID_CERT_SHA256` and the `.staging`/`.dev` builds, so staging lists the Play App Signing key
