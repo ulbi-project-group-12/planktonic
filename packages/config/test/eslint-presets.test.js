@@ -265,6 +265,8 @@ test('apps/api keeps every nest() layering entry; restrictedImports merges', asy
     new ESLint({ cwd, overrideConfigFile: true, overrideConfig: config });
   const preset = eslintFor(nest({ tsconfigRootDir: cwd }));
   const merged = eslintFor(nest({ tsconfigRootDir: cwd, restrictedImports: [extra] }));
+  // apps/api/eslint.config.js infers rule entries as plain arrays, not ESLint's tuples.
+  const api = /** @type {import('eslint').Linter.Config[]} */ (/** @type {unknown} */ (apiConfig));
 
   /** @param {ESLint} eslint @param {string} file @param {string} id */
   const entries = async (eslint, file, id) => {
@@ -278,7 +280,7 @@ test('apps/api keeps every nest() layering entry; restrictedImports merges', asy
   for (const file of ['src/x/x.controller.ts', 'src/x/x.service.ts', 'src/x/x.repository.ts']) {
     for (const id of ['no-restricted-imports', 'no-restricted-syntax']) {
       const want = await entries(preset, file, id);
-      for (const eslint of [eslintFor(apiConfig), merged]) {
+      for (const eslint of [eslintFor(api), merged]) {
         const got = await entries(eslint, file, id);
         for (const entry of want) {
           assert.ok(
