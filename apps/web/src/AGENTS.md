@@ -1,6 +1,6 @@
 # Guide for coding agents: `apps/web`
 
-<!-- This file lives in src/, not next to package.json: `next dev` writes (and git-ignores) apps/web/AGENTS.md. -->
+<!-- This file lives in src/, not next to package.json: the repository git-ignores apps/web/AGENTS.md, because `next dev` writes that file. -->
 
 Read the root [AGENTS.md](../../../AGENTS.md) first. This file adds what is specific to the Next.js
 web app. Details are in the [web README](../README.md) and [docs/i18n.md](../../../docs/i18n.md); do not

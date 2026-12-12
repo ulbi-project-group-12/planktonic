@@ -30,7 +30,7 @@ Working in one of these folders? Read its own `AGENTS.md` too. It holds the rule
 "where does this go" answers for that part, and points to the README for details.
 
 - [apps/api/AGENTS.md](apps/api/AGENTS.md): layers, access checks, transactions, realtime, outbox, tests.
-- [apps/web/src/AGENTS.md](apps/web/src/AGENTS.md): FSD layers, data, sockets, UI kit, text, tests.
+- [apps/web/src/AGENTS.md](apps/web/src/AGENTS.md) (covers all of `apps/web`): FSD layers, data, sockets, UI kit, text, tests.
 - [packages/contracts/AGENTS.md](packages/contracts/AGENTS.md): schemas, error codes, generated clients.
 
 ## A feature, end to end
@@ -44,7 +44,8 @@ inside the ticket:
 3. `pnpm gen:api` and `pnpm gen:mobile` (say so if you cannot run the second); commit the output.
 4. Web: generated hooks, a feature or entity slice, text in `messages/en` and `messages/ru`.
 5. Tests: unit next to the code, an api integration test with the access-denied case, and an
-   `e2e/` test only if two users or two tabs are involved.
+   `e2e/` test for a user-visible flow that unit and integration tests cannot cover (required
+   when two users or two tabs are involved). Keep e2e tests few: see the e2e README.
 6. Run the checks below, read your own diff, then open the PR.
 
 When unsure which way to go, find the closest module in "Examples to follow" and copy its shape.

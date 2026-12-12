@@ -15,17 +15,17 @@ other replica needs. Shared state lives in Postgres or Redis.
 
 ## Where things live
 
-| Path                                                                           | What it is                                                                                |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `src/modules/<feature>/`                                                       | a feature: `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.module.ts`, specs     |
-| `src/core/access`                                                              | `AccessService`, `@RequireAccess`, the guards                                             |
-| `src/core/realtime`                                                            | `RealtimePublisher`, rooms, the Redis Streams adapter                                     |
-| `src/core/outbox`                                                              | reliable side effects: outbox rows moved to queues by the worker                          |
-| `src/core/queue`                                                               | BullMQ setup, queue names, the processor base class                                       |
-| `src/core/storage`                                                             | the only S3 client (`StorageService`)                                                     |
-| `src/core/audit`, `src/core/errors`, `src/core/logging`, `src/core/rate-limit` | audit log, `apiError`, redacting logs, per-user limits                                    |
-| `prisma/`                                                                      | the models in `schema/*.prisma` and `migrations/`                                         |
-| `test/`                                                                        | `*.e2e-spec.ts` (HTTP-level, no database) and `integration/*.int-spec.ts` (real services) |
+| Path                                                                           | What it is                                                                                      |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `src/modules/<feature>/`                                                       | a feature: `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.module.ts`, specs           |
+| `src/core/access`                                                              | `AccessService`, `@RequireAccess`, the guards                                                   |
+| `src/core/realtime`                                                            | `RealtimePublisher`, rooms, the Redis Streams adapter                                           |
+| `src/core/outbox`                                                              | reliable side effects: outbox rows moved to queues by the worker                                |
+| `src/core/queue`                                                               | BullMQ setup, queue names, the processor base class                                             |
+| `src/core/storage`                                                             | the only S3 client (`StorageService`)                                                           |
+| `src/core/audit`, `src/core/errors`, `src/core/logging`, `src/core/rate-limit` | audit log, `apiError`, redacting logs, per-user limits                                          |
+| `prisma/`                                                                      | the models in `schema/*.prisma` and `migrations/`                                               |
+| `test/`                                                                        | `**/*.e2e-spec.ts` (HTTP-level, no database) and `integration/**/*.int-spec.ts` (real services) |
 
 The closest finished examples are named in the root guide ("Examples to follow"). Copy their
 shape instead of inventing a new one.
@@ -60,8 +60,10 @@ permissions and never for roles.
 
 ## Writing data and telling clients
 
-- Do the change in one transaction (`prisma.$transaction`). Repositories receive the transaction
-  client.
+- A write is one repository method that opens `this.prisma.$transaction` itself. Services never
+  touch Prisma (ESLint enforces it). When a service must add an outbox or audit row in the same
+  transaction, it passes the repository a callback that receives `tx`: see `completeImage` called
+  from `files.service.ts`, or `tasks.repository.ts`, which writes its own outbox row.
 - Idempotent client actions carry a client id (`clientMsgId`); a retry returns the stored result
   and changes nothing.
 - **Publish to sockets after the commit, never inside the transaction.** Use
@@ -69,7 +71,7 @@ permissions and never for roles.
   most once; the client heals gaps from `seq`, so an event must never be the only way to learn
   a fact. Do not let a publish failure fail the request.
 - A **side effect that must happen** (a notification, a file preview, a Telegram message) goes
-  through the outbox: `OutboxService.add(tx, type, payload)` inside the same transaction. Declare
+  through the outbox: `OutboxService.add(tx, type, payload)` inside that same transaction. Declare
   the event type and its payload schema in `core/outbox/outbox-events.ts`. Delivery is at least
   once, so a processor must be idempotent (deduplicate on the job id, which is the outbox id).
 - Message numbers (`seq`) come from the channel row under its lock. Never compute one yourself.
@@ -88,7 +90,7 @@ check access on every link request, because a link cannot be revoked.
 ## Database
 
 - Create a migration with `pnpm db:new <name>` and **never** edit one already on `main` or
-  pick a timestamp by hand. CI checks the order (`pnpm check:migrations`).
+  pick a timestamp by hand. CI checks the migration order; locally run `pnpm check:migrations`.
 - Prisma is pinned; do not bump it. The generated client is git-ignored.
 
 ## Logs, errors and privacy
@@ -102,11 +104,11 @@ check access on every link request, because a link cannot be revoked.
 
 - Unit: `*.spec.ts` next to the code (Vitest, `unplugin-swc`). Import `describe`, `it`, `expect`
   from `vitest`.
-- `test/*.e2e-spec.ts` are HTTP-level specs with no database; some boot the whole `AppModule`,
+- `test/**/*.e2e-spec.ts` are HTTP-level specs with no database; some boot the whole `AppModule`,
   others a partial test module; `pnpm test` never needs
   services.
 - Anything that depends on SQL, locks, ordering or access rules needs an
-  `test/integration/*.int-spec.ts` against real Postgres, Redis and S3. Include the case where
+  `test/integration/**/*.int-spec.ts` against real Postgres, Redis and S3. Include the case where
   access is denied and a repeated or concurrent request. The stand only accepts a database whose
   name ends in `_test` and a Redis database other than 0; the commands are in the README
   ("Integration tests").

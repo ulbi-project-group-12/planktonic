@@ -9,8 +9,8 @@ slowly and in small steps.
 - zod schemas for REST bodies and responses, one file per area (`message.ts`, `task.ts`, …).
 - The Socket.IO event types (`realtime.ts`, `ServerToClientEvents`).
 - Every api error code with its English fallback text (`errors.ts`, `ERROR_MESSAGES`).
-- Branded identifiers (`ChannelId`, `ProjectKey`, `TicketKey`) so that ids of different kinds
-  cannot be swapped by mistake.
+- A few branded values (`ChannelId`, `ProjectKey`, `TicketKey`, `WorkspaceSlug`) so that they
+  cannot be swapped with a plain string by mistake.
 
 ## Rules
 
@@ -18,9 +18,10 @@ slowly and in small steps.
   removal needs a plan for every client, including the native apps, which may be older than the
   server. Prefer a new optional field.
 - **Error codes** are added to `ERROR_MESSAGES` first, then thrown from the api, then added to the
-  web dictionaries (`messages/en`, `messages/ru`) in the same PR.
-- **Brand new ids.** Give a new kind of id a brand (`z.uuid().brand<'…'>()`) instead of a plain
-  string.
+  web dictionaries (`messages/en`, `messages/ru`) in the same PR
+  (`apps/web/src/shared/api/api-error-text.test.tsx` checks that the catalogue covers them).
+- **Ids** are `z.uuid()` (or `z.uuidv7()` where the existing field already uses it), never a bare
+  `z.string()`.
 - **Validate at the edge, trust inside.** The api validates input with these schemas; web uses
   the same schemas for forms. Do not write a second, slightly different validator.
 - Keep schemas free of business rules that need the database. Those belong in the api service.
