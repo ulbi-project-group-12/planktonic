@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ChecklistItem, TaskResponse } from '@app/contracts';
 import { taskKeys } from '@/entities/task';
@@ -74,6 +74,13 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
   const queryClient = useQueryClient();
   const detailKey = taskKeys.detail(workspaceSlug, projectKey, taskKey);
   const [failure, setFailure] = useState<ChecklistFailure | null>(null);
+  // The last mark asked for each item. The scope runs the requests one at a time, but every
+  // `onMutate` runs at the click: an answer to an earlier mark must not undo a later one.
+  const latestMarksRef = useRef(new Map<string, ChecklistAction>());
+
+  /** Whether a later mark of the same item has been asked for since this one. */
+  const isSuperseded = (action: ChecklistAction) =>
+    action.kind === 'mark' && latestMarksRef.current.get(action.item.id) !== action;
 
   const updateItems = (update: (items: ChecklistItem[]) => ChecklistItem[]) => {
     queryClient.setQueryData<TaskResponse>(
@@ -118,6 +125,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
           { id: action.clientId, text: action.text, done: false, position: action.clientId },
         ]);
       } else if (action.kind === 'mark') {
+        latestMarksRef.current.set(action.item.id, action);
         updateItems((items) =>
           items.map((item) => (item.id === action.item.id ? { ...item, done: action.done } : item)),
         );
@@ -125,7 +133,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
         updateItems((items) => items.filter((item) => item.id !== action.item.id));
       }
     },
-    onSuccess: (item, action) => {
+    onSuccess: async (item, action) => {
       if (action.kind === 'add' && item) {
         // A refetch that landed meanwhile may already carry the item, or may have dropped the
         // optimistic row with a snapshot from before the insert: keep exactly one copy either way.
@@ -136,7 +144,18 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
           ]),
         );
       } else if (action.kind === 'mark' && item) {
+        // A later mark of this item is queued: its own answer settles the row.
+        if (isSuperseded(action)) return;
         updateItems((items) => items.map((row) => (row.id === item.id ? item : row)));
+      } else if (action.kind === 'delete') {
+        // A read that started before the server deleted the row (the refetch after another
+        // change failed) may have put it back, or still be on its way: drop it again and read
+        // the task once more after the deletion.
+        if (queryClient.isFetching({ queryKey: detailKey }) > 0) {
+          await queryClient.cancelQueries({ queryKey: detailKey });
+          void queryClient.invalidateQueries({ queryKey: detailKey });
+        }
+        updateItems((items) => items.filter((row) => row.id !== action.item.id));
       }
     },
     onError: (error, action) => {
@@ -144,13 +163,16 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
       if (action.kind === 'add') {
         updateItems((items) => items.filter((item) => item.id !== action.clientId));
       } else if (action.kind === 'mark') {
-        updateItems((items) =>
-          items.map((item) =>
-            item.id === action.item.id && item.done === action.done
-              ? { ...item, done: !action.done }
-              : item,
-          ),
-        );
+        // A later mark of this item already shows what the user wants now.
+        if (!isSuperseded(action)) {
+          updateItems((items) =>
+            items.map((item) =>
+              item.id === action.item.id && item.done === action.done
+                ? { ...item, done: !action.done }
+                : item,
+            ),
+          );
+        }
       } else {
         updateItems((items) =>
           items.some((item) => item.id === action.item.id)
@@ -160,6 +182,11 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
       }
       setFailure({ action, error, retryable: isRetryable(error) });
       void queryClient.invalidateQueries({ queryKey: detailKey });
+    },
+    onSettled: (_item, _error, action) => {
+      if (action.kind === 'mark' && !isSuperseded(action)) {
+        latestMarksRef.current.delete(action.item.id);
+      }
     },
   });
 

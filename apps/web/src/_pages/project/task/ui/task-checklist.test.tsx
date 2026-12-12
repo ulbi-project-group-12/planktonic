@@ -212,6 +212,80 @@ describe('TaskChecklist', () => {
     });
   });
 
+  it('keeps a quick unmark when the answer to the earlier mark arrives first', async () => {
+    const api = useChecklistApi();
+    const answered: boolean[] = [];
+    server.use(
+      http.patch(`${CHECKLIST_PATH}/:itemId`, async ({ params, request }) => {
+        const body = (await request.json()) as { done: boolean };
+        // The second answer takes long enough for the card to be seen between the two.
+        await new Promise((resolve) => setTimeout(resolve, answered.length === 0 ? 20 : 300));
+        const item = { ...api.items.find(({ id }) => id === params.itemId)!, ...body };
+        api.items = api.items.map((row) => (row.id === item.id ? item : row));
+        answered.push(body.done);
+        return HttpResponse.json(item);
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    await user.click(checklist.getAllByRole('checkbox')[1]!);
+    await user.click(checklist.getAllByRole('checkbox')[1]!);
+    await waitFor(() => {
+      expect(answered).toEqual([true]);
+    });
+    // The answer «done» belongs to the first click; the card keeps the user's last word.
+    expect(checklist.getAllByRole('checkbox')[1]).toHaveAttribute('aria-checked', 'false');
+    await waitFor(() => {
+      expect(answered).toEqual([true, false]);
+    });
+    expect(checklist.getAllByRole('checkbox')[1]).toHaveAttribute('aria-checked', 'false');
+    expect(checklist.getByText('1 / 2')).toBeInTheDocument();
+  });
+
+  it('keeps a deleted item off the card when a refetch read it before the deletion', async () => {
+    const api = useChecklistApi();
+    let deleted = false;
+    server.use(
+      // The mark fails only after the deletion is queued behind it, so the deletion's optimistic
+      // change is already made when the failure reads the task again.
+      http.patch(`${CHECKLIST_PATH}/:itemId`, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return HttpResponse.json(
+          { statusCode: 500, code: 'server.internal', message: 'boom', error: 'boom' },
+          { status: 500 },
+        );
+      }),
+      http.delete(`${CHECKLIST_PATH}/:itemId`, async ({ params }) => {
+        // That read answers while this deletion is still running.
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        api.items = api.items.filter(({ id }) => id !== params.itemId);
+        deleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+
+    await user.click(checklist.getAllByRole('checkbox')[0]!);
+    await user.click(checklist.getByRole('button', { name: 'Удалить пункт «Добавить эндпоинты»' }));
+    await screen.findByRole('alert');
+    // The refetch answered before the deletion, so it put the row back for a moment.
+    expect(await checklist.findByText('Добавить эндпоинты')).toBeInTheDocument();
+    expect(deleted).toBe(false);
+    await waitFor(() => {
+      expect(deleted).toBe(true);
+    });
+    await waitFor(() => {
+      expect(checklist.queryByText('Добавить эндпоинты')).not.toBeInTheDocument();
+    });
+    // Nothing brings it back once the deletion has been answered.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(checklist.queryByText('Добавить эндпоинты')).not.toBeInTheDocument();
+  });
+
   it('rolls a failed mark back and offers «Повторить», which repeats it', async () => {
     useChecklistApi();
     let fail = true;
