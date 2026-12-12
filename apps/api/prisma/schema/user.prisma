@@ -80,6 +80,7 @@ model User {
   twoFactorBackupCodes      TwoFactorBackupCode[]
   twoFactorLoginChallenges  TwoFactorLoginChallenge[]
   telegramLinkTokens        TelegramLinkToken[]
+  passkeys                  Passkey[]
   reactions                 Reaction[]
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
   pushSubscriptions         PushSubscription[]

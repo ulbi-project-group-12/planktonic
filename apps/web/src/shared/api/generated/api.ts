@@ -145,6 +145,38 @@ import type {
   AuthLogoutBody,
   AuthMe200,
   AuthMe401,
+  AuthPasskeyDelete200,
+  AuthPasskeyDelete400,
+  AuthPasskeyDelete401,
+  AuthPasskeyDelete403,
+  AuthPasskeyDelete404,
+  AuthPasskeyDelete429,
+  AuthPasskeyDeleteBody,
+  AuthPasskeyList200,
+  AuthPasskeyList401,
+  AuthPasskeyLogin200,
+  AuthPasskeyLogin400,
+  AuthPasskeyLogin401,
+  AuthPasskeyLogin429,
+  AuthPasskeyLogin503,
+  AuthPasskeyLoginBody,
+  AuthPasskeyLoginOptions200,
+  AuthPasskeyLoginOptions429,
+  AuthPasskeyLoginOptions503,
+  AuthPasskeyRegister400,
+  AuthPasskeyRegister401,
+  AuthPasskeyRegister403,
+  AuthPasskeyRegister409,
+  AuthPasskeyRegister503,
+  AuthPasskeyRegisterBody,
+  AuthPasskeyRegistrationOptions200,
+  AuthPasskeyRegistrationOptions400,
+  AuthPasskeyRegistrationOptions401,
+  AuthPasskeyRegistrationOptions403,
+  AuthPasskeyRegistrationOptions409,
+  AuthPasskeyRegistrationOptions429,
+  AuthPasskeyRegistrationOptions503,
+  AuthPasskeyRegistrationOptionsBody,
   AuthRefresh200,
   AuthRefresh400,
   AuthRefresh401,
@@ -413,6 +445,7 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  Passkey,
   PinsList200,
   PinsList400,
   PinsList404,
@@ -488,10 +521,19 @@ import type {
   SearchMessages401,
   SearchMessages404,
   SearchMessagesParams,
+  StandupGetRun400,
+  StandupGetRun401,
+  StandupGetRun404,
   StandupGetSettings200,
   StandupGetSettings400,
   StandupGetSettings401,
   StandupGetSettings404,
+  StandupListRuns200,
+  StandupListRuns400,
+  StandupListRuns401,
+  StandupListRuns404,
+  StandupListRunsParams,
+  StandupRun,
   StandupUpdateSettings200,
   StandupUpdateSettings400,
   StandupUpdateSettings401,
@@ -2710,6 +2752,714 @@ export const useAuthTwoFactorLogin = <
   TContext
 > => {
   return useMutation(getAuthTwoFactorLoginMutationOptions(options), queryClient);
+};
+
+export const getAuthPasskeyListUrl = () => {
+  return `/api/auth/passkeys`;
+};
+
+/**
+ * @summary List the account’s passkeys
+ */
+export const authPasskeyList = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthPasskeyList200> => {
+  return apiFetch<AuthPasskeyList200>(getAuthPasskeyListUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthPasskeyListQueryKey = () => {
+  return [`/api/auth/passkeys`] as const;
+};
+
+export const getAuthPasskeyListQueryOptions = <
+  TData = Awaited<ReturnType<typeof authPasskeyList>>,
+  TError = ErrorType<AuthPasskeyList401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authPasskeyList>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthPasskeyListQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authPasskeyList>>> = ({ signal }) =>
+    authPasskeyList({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authPasskeyList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthPasskeyListQueryResult = NonNullable<Awaited<ReturnType<typeof authPasskeyList>>>;
+export type AuthPasskeyListQueryError = ErrorType<AuthPasskeyList401>;
+
+/** @summary List the account’s passkeys */
+export function useAuthPasskeyList<
+  TData = Awaited<ReturnType<typeof authPasskeyList>>,
+  TError = ErrorType<AuthPasskeyList401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authPasskeyList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authPasskeyList>>,
+          TError,
+          Awaited<ReturnType<typeof authPasskeyList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the account’s passkeys */
+export function useAuthPasskeyList<
+  TData = Awaited<ReturnType<typeof authPasskeyList>>,
+  TError = ErrorType<AuthPasskeyList401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authPasskeyList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authPasskeyList>>,
+          TError,
+          Awaited<ReturnType<typeof authPasskeyList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the account’s passkeys */
+export function useAuthPasskeyList<
+  TData = Awaited<ReturnType<typeof authPasskeyList>>,
+  TError = ErrorType<AuthPasskeyList401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authPasskeyList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the account’s passkeys */
+export function useAuthPasskeyList<
+  TData = Awaited<ReturnType<typeof authPasskeyList>>,
+  TError = ErrorType<AuthPasskeyList401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authPasskeyList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthPasskeyListQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAuthPasskeyRegisterUrl = () => {
+  return `/api/auth/passkeys`;
+};
+
+/**
+ * @summary Add a passkey
+ */
+export const authPasskeyRegister = async (
+  authPasskeyRegisterBody: AuthPasskeyRegisterBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<Passkey> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<Passkey>(getAuthPasskeyRegisterUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authPasskeyRegisterBody),
+  });
+};
+
+export const getAuthPasskeyRegisterMutationKey = () => ['authPasskeyRegister'] as const;
+
+export const getAuthPasskeyRegisterMutationOptions = <
+  TError = ErrorType<
+    | AuthPasskeyRegister400
+    | AuthPasskeyRegister401
+    | AuthPasskeyRegister403
+    | AuthPasskeyRegister409
+    | AuthPasskeyRegister503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authPasskeyRegister>>,
+    TError,
+    AuthPasskeyRegisterMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authPasskeyRegister>>,
+  TError,
+  AuthPasskeyRegisterMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthPasskeyRegisterMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authPasskeyRegister>>,
+    AuthPasskeyRegisterMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authPasskeyRegister(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthPasskeyRegisterMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authPasskeyRegister>>
+>;
+export type AuthPasskeyRegisterMutationBody = AuthPasskeyRegisterBody;
+export type AuthPasskeyRegisterMutationError = ErrorType<
+  | AuthPasskeyRegister400
+  | AuthPasskeyRegister401
+  | AuthPasskeyRegister403
+  | AuthPasskeyRegister409
+  | AuthPasskeyRegister503
+>;
+export type AuthPasskeyRegisterMutationVariables = { data: AuthPasskeyRegisterBody };
+
+/** @summary Add a passkey */
+export const useAuthPasskeyRegister = <
+  TError = ErrorType<
+    | AuthPasskeyRegister400
+    | AuthPasskeyRegister401
+    | AuthPasskeyRegister403
+    | AuthPasskeyRegister409
+    | AuthPasskeyRegister503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authPasskeyRegister>>,
+      TError,
+      AuthPasskeyRegisterMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authPasskeyRegister>>,
+  TError,
+  AuthPasskeyRegisterMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthPasskeyRegisterMutationOptions(options), queryClient);
+};
+
+export const getAuthPasskeyRegistrationOptionsUrl = () => {
+  return `/api/auth/passkeys/registration-options`;
+};
+
+/**
+ * Re-authenticates (the password if the account has one, the code if two-factor is on) and returns WebAuthn creation options; finish with `POST /auth/passkeys` within five minutes.
+ * @summary Start adding a passkey
+ */
+export const authPasskeyRegistrationOptions = async (
+  authPasskeyRegistrationOptionsBody: AuthPasskeyRegistrationOptionsBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthPasskeyRegistrationOptions200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthPasskeyRegistrationOptions200>(getAuthPasskeyRegistrationOptionsUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authPasskeyRegistrationOptionsBody),
+  });
+};
+
+export const getAuthPasskeyRegistrationOptionsMutationKey = () =>
+  ['authPasskeyRegistrationOptions'] as const;
+
+export const getAuthPasskeyRegistrationOptionsMutationOptions = <
+  TError = ErrorType<
+    | AuthPasskeyRegistrationOptions400
+    | AuthPasskeyRegistrationOptions401
+    | AuthPasskeyRegistrationOptions403
+    | AuthPasskeyRegistrationOptions409
+    | AuthPasskeyRegistrationOptions429
+    | AuthPasskeyRegistrationOptions503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authPasskeyRegistrationOptions>>,
+    TError,
+    AuthPasskeyRegistrationOptionsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authPasskeyRegistrationOptions>>,
+  TError,
+  AuthPasskeyRegistrationOptionsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthPasskeyRegistrationOptionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authPasskeyRegistrationOptions>>,
+    AuthPasskeyRegistrationOptionsMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authPasskeyRegistrationOptions(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthPasskeyRegistrationOptionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authPasskeyRegistrationOptions>>
+>;
+export type AuthPasskeyRegistrationOptionsMutationBody = AuthPasskeyRegistrationOptionsBody;
+export type AuthPasskeyRegistrationOptionsMutationError = ErrorType<
+  | AuthPasskeyRegistrationOptions400
+  | AuthPasskeyRegistrationOptions401
+  | AuthPasskeyRegistrationOptions403
+  | AuthPasskeyRegistrationOptions409
+  | AuthPasskeyRegistrationOptions429
+  | AuthPasskeyRegistrationOptions503
+>;
+export type AuthPasskeyRegistrationOptionsMutationVariables = {
+  data: AuthPasskeyRegistrationOptionsBody;
+};
+
+/**
+ * Re-authenticates (the password if the account has one, the code if two-factor is on) and returns WebAuthn creation options; finish with `POST /auth/passkeys` within five minutes.
+ * @summary Start adding a passkey
+ */
+export const useAuthPasskeyRegistrationOptions = <
+  TError = ErrorType<
+    | AuthPasskeyRegistrationOptions400
+    | AuthPasskeyRegistrationOptions401
+    | AuthPasskeyRegistrationOptions403
+    | AuthPasskeyRegistrationOptions409
+    | AuthPasskeyRegistrationOptions429
+    | AuthPasskeyRegistrationOptions503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authPasskeyRegistrationOptions>>,
+      TError,
+      AuthPasskeyRegistrationOptionsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authPasskeyRegistrationOptions>>,
+  TError,
+  AuthPasskeyRegistrationOptionsMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthPasskeyRegistrationOptionsMutationOptions(options), queryClient);
+};
+
+export const getAuthPasskeyDeleteUrl = (id: string) => {
+  return `/api/auth/passkeys/${encodeURIComponent(String(id))}/delete`;
+};
+
+/**
+ * Re-authenticates like `POST /auth/passkeys/registration-options`.
+ * @summary Remove a passkey
+ */
+export const authPasskeyDelete = async (
+  id: string,
+  authPasskeyDeleteBody: AuthPasskeyDeleteBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthPasskeyDelete200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthPasskeyDelete200>(getAuthPasskeyDeleteUrl(id), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authPasskeyDeleteBody),
+  });
+};
+
+export const getAuthPasskeyDeleteMutationKey = () => ['authPasskeyDelete'] as const;
+
+export const getAuthPasskeyDeleteMutationOptions = <
+  TError = ErrorType<
+    | AuthPasskeyDelete400
+    | AuthPasskeyDelete401
+    | AuthPasskeyDelete403
+    | AuthPasskeyDelete404
+    | AuthPasskeyDelete429
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authPasskeyDelete>>,
+    TError,
+    AuthPasskeyDeleteMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authPasskeyDelete>>,
+  TError,
+  AuthPasskeyDeleteMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthPasskeyDeleteMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authPasskeyDelete>>,
+    AuthPasskeyDeleteMutationVariables
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return authPasskeyDelete(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthPasskeyDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authPasskeyDelete>>
+>;
+export type AuthPasskeyDeleteMutationBody = AuthPasskeyDeleteBody;
+export type AuthPasskeyDeleteMutationError = ErrorType<
+  | AuthPasskeyDelete400
+  | AuthPasskeyDelete401
+  | AuthPasskeyDelete403
+  | AuthPasskeyDelete404
+  | AuthPasskeyDelete429
+>;
+export type AuthPasskeyDeleteMutationVariables = { id: string; data: AuthPasskeyDeleteBody };
+
+/**
+ * Re-authenticates like `POST /auth/passkeys/registration-options`.
+ * @summary Remove a passkey
+ */
+export const useAuthPasskeyDelete = <
+  TError = ErrorType<
+    | AuthPasskeyDelete400
+    | AuthPasskeyDelete401
+    | AuthPasskeyDelete403
+    | AuthPasskeyDelete404
+    | AuthPasskeyDelete429
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authPasskeyDelete>>,
+      TError,
+      AuthPasskeyDeleteMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authPasskeyDelete>>,
+  TError,
+  AuthPasskeyDeleteMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthPasskeyDeleteMutationOptions(options), queryClient);
+};
+
+export const getAuthPasskeyLoginOptionsUrl = () => {
+  return `/api/auth/login/passkey/options`;
+};
+
+/**
+ * WebAuthn request options for a discoverable passkey; no account is named.
+ * @summary Start a passkey sign-in
+ */
+export const authPasskeyLoginOptions = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthPasskeyLoginOptions200> => {
+  return apiFetch<AuthPasskeyLoginOptions200>(getAuthPasskeyLoginOptionsUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAuthPasskeyLoginOptionsMutationKey = () => ['authPasskeyLoginOptions'] as const;
+
+export const getAuthPasskeyLoginOptionsMutationOptions = <
+  TError = ErrorType<AuthPasskeyLoginOptions429 | AuthPasskeyLoginOptions503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authPasskeyLoginOptions>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authPasskeyLoginOptions>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getAuthPasskeyLoginOptionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authPasskeyLoginOptions>>,
+    void
+  > = () => {
+    return authPasskeyLoginOptions(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthPasskeyLoginOptionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authPasskeyLoginOptions>>
+>;
+
+export type AuthPasskeyLoginOptionsMutationError = ErrorType<
+  AuthPasskeyLoginOptions429 | AuthPasskeyLoginOptions503
+>;
+
+/**
+ * WebAuthn request options for a discoverable passkey; no account is named.
+ * @summary Start a passkey sign-in
+ */
+export const useAuthPasskeyLoginOptions = <
+  TError = ErrorType<AuthPasskeyLoginOptions429 | AuthPasskeyLoginOptions503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authPasskeyLoginOptions>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authPasskeyLoginOptions>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getAuthPasskeyLoginOptionsMutationOptions(options), queryClient);
+};
+
+export const getAuthPasskeyLoginUrl = () => {
+  return `/api/auth/login/passkey`;
+};
+
+/**
+ * The passkey with user verification counts as both factors: the session is issued without the two-factor step.
+ * @summary Sign in with a passkey
+ */
+export const authPasskeyLogin = async (
+  authPasskeyLoginBody: AuthPasskeyLoginBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthPasskeyLogin200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthPasskeyLogin200>(getAuthPasskeyLoginUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authPasskeyLoginBody),
+  });
+};
+
+export const getAuthPasskeyLoginMutationKey = () => ['authPasskeyLogin'] as const;
+
+export const getAuthPasskeyLoginMutationOptions = <
+  TError = ErrorType<
+    AuthPasskeyLogin400 | AuthPasskeyLogin401 | AuthPasskeyLogin429 | AuthPasskeyLogin503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authPasskeyLogin>>,
+    TError,
+    AuthPasskeyLoginMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authPasskeyLogin>>,
+  TError,
+  AuthPasskeyLoginMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthPasskeyLoginMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authPasskeyLogin>>,
+    AuthPasskeyLoginMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authPasskeyLogin(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthPasskeyLoginMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authPasskeyLogin>>
+>;
+export type AuthPasskeyLoginMutationBody = AuthPasskeyLoginBody;
+export type AuthPasskeyLoginMutationError = ErrorType<
+  AuthPasskeyLogin400 | AuthPasskeyLogin401 | AuthPasskeyLogin429 | AuthPasskeyLogin503
+>;
+export type AuthPasskeyLoginMutationVariables = { data: AuthPasskeyLoginBody };
+
+/**
+ * The passkey with user verification counts as both factors: the session is issued without the two-factor step.
+ * @summary Sign in with a passkey
+ */
+export const useAuthPasskeyLogin = <
+  TError = ErrorType<
+    AuthPasskeyLogin400 | AuthPasskeyLogin401 | AuthPasskeyLogin429 | AuthPasskeyLogin503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authPasskeyLogin>>,
+      TError,
+      AuthPasskeyLoginMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authPasskeyLogin>>,
+  TError,
+  AuthPasskeyLoginMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthPasskeyLoginMutationOptions(options), queryClient);
 };
 
 export const getAuthStartGithubUrl = () => {
@@ -12493,6 +13243,311 @@ export const useStandupUpdateSettings = <
 > => {
   return useMutation(getStandupUpdateSettingsMutationOptions(options), queryClient);
 };
+
+export const getStandupListRunsUrl = (
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs`;
+};
+
+/**
+ * @summary List the standup days of a project, newest first
+ */
+export const standupListRuns = async (
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupListRuns200> => {
+  return apiFetch<StandupListRuns200>(getStandupListRunsUrl(slug, key, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getStandupListRunsQueryKey = (
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+) => {
+  return [
+    `/api/workspaces/${slug}/projects/${key}/standup/runs`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getStandupListRunsQueryOptions = <
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getStandupListRunsQueryKey(slug, key, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof standupListRuns>>> = ({ signal }) =>
+    standupListRuns(slug, key, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type StandupListRunsQueryResult = NonNullable<Awaited<ReturnType<typeof standupListRuns>>>;
+export type StandupListRunsQueryError = ErrorType<
+  StandupListRuns400 | StandupListRuns401 | StandupListRuns404
+>;
+
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params: undefined | StandupListRunsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupListRuns>>,
+          TError,
+          Awaited<ReturnType<typeof standupListRuns>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupListRuns>>,
+          TError,
+          Awaited<ReturnType<typeof standupListRuns>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List the standup days of a project, newest first */
+export function useStandupListRuns<
+  TData = Awaited<ReturnType<typeof standupListRuns>>,
+  TError = ErrorType<StandupListRuns400 | StandupListRuns401 | StandupListRuns404>,
+>(
+  slug: string,
+  key: string,
+  params?: StandupListRunsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupListRuns>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getStandupListRunsQueryOptions(slug, key, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getStandupGetRunUrl = (slug: string, key: string, localDate: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/standup/runs/${encodeURIComponent(String(localDate))}`;
+};
+
+/**
+ * @summary Get one standup day of a project
+ */
+export const standupGetRun = async (
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<StandupRun> => {
+  return apiFetch<StandupRun>(getStandupGetRunUrl(slug, key, localDate), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getStandupGetRunQueryKey = (slug: string, key: string, localDate: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/standup/runs/${localDate}`] as const;
+};
+
+export const getStandupGetRunQueryOptions = <
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getStandupGetRunQueryKey(slug, key, localDate);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof standupGetRun>>> = ({ signal }) =>
+    standupGetRun(slug, key, localDate, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      slug !== null &&
+      slug !== undefined &&
+      key !== null &&
+      key !== undefined &&
+      localDate !== null &&
+      localDate !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type StandupGetRunQueryResult = NonNullable<Awaited<ReturnType<typeof standupGetRun>>>;
+export type StandupGetRunQueryError = ErrorType<
+  StandupGetRun400 | StandupGetRun401 | StandupGetRun404
+>;
+
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetRun>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetRun>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof standupGetRun>>,
+          TError,
+          Awaited<ReturnType<typeof standupGetRun>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get one standup day of a project */
+export function useStandupGetRun<
+  TData = Awaited<ReturnType<typeof standupGetRun>>,
+  TError = ErrorType<StandupGetRun400 | StandupGetRun401 | StandupGetRun404>,
+>(
+  slug: string,
+  key: string,
+  localDate: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof standupGetRun>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getStandupGetRunQueryOptions(slug, key, localDate, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getSearchMessagesUrl = (slug: string, params: SearchMessagesParams) => {
   const normalizedParams = new URLSearchParams();
