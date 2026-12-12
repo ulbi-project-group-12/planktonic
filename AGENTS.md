@@ -24,6 +24,31 @@ path** (HTTP, sockets, search, files, background jobs).
 | `packages/config`    | ESLint, TypeScript and Prettier presets, product name ([README](packages/config/README.md)) |
 | `e2e`                | Playwright tests ([README](e2e/README.md))                                                  |
 
+## Nested guides
+
+Working in one of these folders? Read its own `AGENTS.md` too. It holds the rules and the
+"where does this go" answers for that part, and points to the README for details.
+
+- [apps/api/AGENTS.md](apps/api/AGENTS.md): layers, access checks, transactions, realtime, outbox, tests.
+- [apps/web/src/AGENTS.md](apps/web/src/AGENTS.md): FSD layers, data, sockets, UI kit, text, tests.
+- [packages/contracts/AGENTS.md](packages/contracts/AGENTS.md): schemas, error codes, generated clients.
+
+## A feature, end to end
+
+Most features touch the same places in the same order. Do them in this order and keep each step
+inside the ticket:
+
+1. Contract: schemas, error codes and socket events in `packages/contracts`, with tests.
+2. Api: migration (`pnpm db:new`), repository, service, controller with its access declaration.
+   Check access before and inside the transaction; publish to sockets after the commit.
+3. `pnpm gen:api` and `pnpm gen:mobile` (say so if you cannot run the second); commit the output.
+4. Web: generated hooks, a feature or entity slice, text in `messages/en` and `messages/ru`.
+5. Tests: unit next to the code, an api integration test with the access-denied case, and an
+   `e2e/` test only if two users or two tabs are involved.
+6. Run the checks below, read your own diff, then open the PR.
+
+When unsure which way to go, find the closest module in "Examples to follow" and copy its shape.
+
 ## Read before you change
 
 | You change                                | Read first                                                                                             |

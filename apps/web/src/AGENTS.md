@@ -1,0 +1,83 @@
+# Guide for coding agents: `apps/web`
+
+<!-- This file lives in src/, not next to package.json: `next dev` writes (and git-ignores) apps/web/AGENTS.md. -->
+
+Read the root [AGENTS.md](../../../AGENTS.md) first. This file adds what is specific to the Next.js
+web app. Details are in the [web README](../README.md) and [docs/i18n.md](../../../docs/i18n.md); do not
+copy them here.
+
+## Structure: Feature-Sliced Design
+
+Layers, from top to bottom: `_app` → `_pages` → `widgets` → `features` → `entities` → `shared`.
+
+- A layer imports only from layers below it, and other slices only through their `index.ts`.
+- Slices of one layer never import each other (an entity's `@x` public API is the one exception).
+- `app/` is routing only: a route file re-exports or thinly wraps code from `src/`. No logic.
+- Steiger (`pnpm --filter @app/web lint:fsd`) enforces this and is a required CI check.
+
+Where does new code go?
+
+| It is…                                                           | Put it in                  |
+| ---------------------------------------------------------------- | -------------------------- |
+| a whole screen                                                   | `src/_pages/<page>`        |
+| a block that combines several features (sidebar, header)         | `src/widgets/<name>`       |
+| one user action with its own UI (react, pin, save a decision)    | `src/features/<verb-noun>` |
+| a business object and how it looks (message, task, channel)      | `src/entities/<name>`      |
+| used everywhere and knows no business (kit, api client, helpers) | `src/shared/<segment>`     |
+
+Examples to follow: `features/save-decision`, `entities/message`, `_pages/project`.
+
+## Data and the server
+
+- Use the generated hooks and query keys from `@/shared/api`. After a contract change run
+  `pnpm gen:api` and commit `src/shared/api/generated/` in the same PR. Never write `fetch` by hand.
+- Validation schemas for forms come from `@app/contracts`; do not copy them.
+- Hooks work in client components only.
+- Create a client only with `createQueryClient()`; ESLint rejects `new QueryClient`.
+- Handle errors with `hasApiStatus`, `getApiIssues`, `getApiErrorCode` and `useApiErrorText`.
+  Show each validation issue next to its field and a general message for everything else.
+  `message` in an error body is only an English fallback.
+
+## Realtime
+
+- One Socket.IO client per tab, owned by the session. Components never call `connect()` or
+  `disconnect()`. They add listeners on `getSocket()` and remove them on unmount.
+- Read connection state with `useConnectionStore`. Only the transport writes it.
+- Validate every event payload and ignore events for other channels.
+- Socket delivery is **at most once**. A feed must still heal itself: merge by `seq`, refetch on a
+  gap or after a reconnect. Do not treat an event as the only source of truth.
+- Apply an edit or delete to the cached row by `id`; a tombstone is final.
+
+## UI
+
+- Take components from `@/shared/ui`. Style with Tailwind utilities and the design tokens only:
+  no CSS modules, no raw colours, no new one-off selects or dialogs when the kit has one.
+- Check **both themes** and the **mobile width** before you say a screen is done.
+- A new kit component needs a story (`*.stories.tsx`, CSF 3) and a test. The required `storybook`
+  check builds all stories.
+- Make the screen usable with a keyboard: focus order, labels, and visible focus.
+
+## Text
+
+- Every string a person reads goes through message keys, in `messages/en` **and** `messages/ru` in
+  the same PR. Code, comments, logs and commits stay in English (`pnpm check:cyrillic`).
+- Never write the product name; import it from `@app/config/product`.
+- Api errors are shown by code through the `errors.api.*` catalogue.
+
+## Tests
+
+- Vitest with jsdom and Testing Library, `*.test.ts(x)` next to the code. Import `describe`, `it`,
+  `expect` from `vitest` (no globals).
+- Render with `renderWithApi(<Screen />)` from `@/shared/lib/testing`. Mock the api with
+  `@/shared/api-mocks` handlers (tests and stories only); ESLint rejects these imports elsewhere.
+- Test what a person sees and does, not implementation details. A bug fix comes with a test that
+  fails without the fix.
+- A flow that crosses two users or two tabs belongs in `e2e/` (Playwright), not here.
+
+## Do not
+
+- Put logic in `app/`, or import a slice's internals instead of its `index.ts`.
+- Hand-edit generated files, or redeclare an api type.
+- Call the socket's `connect()` from a component.
+- Hard-code colours, English text or the product name.
+- Weaken a lint rule or skip a test to get green CI.
