@@ -71,6 +71,93 @@ describe('SecuritySettingsPage', () => {
     });
   });
 
+  it('asks for the password when setup needs a fresh re-authentication, then repeats the setup (UL-484)', async () => {
+    let reauthenticated = false;
+    let reauthBody: unknown;
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.get('*/api/auth/reauth', () =>
+        HttpResponse.json({ method: 'password', expiresAt: null }),
+      ),
+      http.post('*/api/auth/reauth', async ({ request }) => {
+        reauthBody = await request.json();
+        reauthenticated = true;
+        return HttpResponse.json({ method: 'password', expiresAt: '2026-12-11T12:10:00.000Z' });
+      }),
+      http.post('*/api/auth/two-factor/setup', () =>
+        reauthenticated
+          ? HttpResponse.json({ secret, otpauthUrl })
+          : HttpResponse.json(
+              {
+                statusCode: 403,
+                code: 'auth.reauth_required',
+                message: 'Confirm it is you to continue',
+                error: 'Forbidden',
+              },
+              { status: 403 },
+            ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Confirm it’s you' })).toBeVisible();
+    await user.type(await screen.findByLabelText('Password'), 'my-passphrase');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(reauthBody).toEqual({ password: 'my-passphrase' });
+    expect(
+      await screen.findByRole('img', { name: 'QR code for an authenticator app' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Confirm it’s you' })).not.toBeInTheDocument();
+  });
+
+  it('tells a passwordless account to set a password without asking it to re-authenticate (UL-484)', async () => {
+    let reauthCalls = 0;
+    server.use(
+      http.get('*/api/auth/two-factor', () =>
+        HttpResponse.json({ enabled: false, recoveryCodesRemaining: 0 }),
+      ),
+      http.get('*/api/auth/reauth', () => {
+        reauthCalls += 1;
+        return HttpResponse.json({ method: 'email_code', expiresAt: null });
+      }),
+      // The api checks the setup preconditions before the re-authentication guard, so an account
+      // without a password gets this 409 at once, never `auth.reauth_required`.
+      http.post('*/api/auth/two-factor/setup', () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'auth.two_factor_password_required',
+            message: 'Set a password before enabling two-factor authentication',
+            error: 'Conflict',
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<SecuritySettingsPage />, { locale: 'en' });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable two-factor authentication' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'I have an app' }));
+
+    expect(
+      await screen.findByText('Set a password before enabling two-factor authentication.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Confirm it’s you' })).not.toBeInTheDocument();
+    expect(reauthCalls).toBe(0);
+  });
+
   it('keeps the wizard open while the confirmation is pending so the recovery codes are not lost', async () => {
     let answer: (() => void) | undefined;
     server.use(

@@ -17,16 +17,23 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { toCanvas } from 'qrcode';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { getApiErrorCode, isApiError, useApiErrorText } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Typography } from '@/shared/ui';
 import { useConfirmTwoFactorSetup, useStartTwoFactorSetup } from '../api/two-factor';
+import { ReauthModal } from './reauth-modal';
 
 interface PendingSetup {
   secret: string;
   otpauthUrl: string;
 }
 type SetupStep = 'intro' | 'connect' | 'verify' | 'recovery';
+/** The request an `auth.reauth_required` answer refused, repeated once the session re-authenticates. */
+type ReauthRetry = 'start' | 'confirm';
+
+function needsReauth(cause: unknown): boolean {
+  return isApiError(cause) && getApiErrorCode(cause)?.code === 'auth.reauth_required';
+}
 
 const stepOrder: readonly SetupStep[] = ['intro', 'connect', 'verify', 'recovery'];
 const stepIcons: Record<SetupStep, LucideIcon> = {
@@ -105,6 +112,7 @@ export function TwoFactorSetupWizard({
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [openAppHint, setOpenAppHint] = useState(false);
   const [closeWarning, setCloseWarning] = useState(false);
+  const [reauthRetry, setReauthRetry] = useState<ReauthRetry>();
 
   const finish = () => {
     onDone?.();
@@ -132,6 +140,11 @@ export function TwoFactorSetupWizard({
       setSetup(started);
       setStep('connect');
     } catch (cause) {
+      // UL-484: the secret is issued only to a session that confirmed its owner just now.
+      if (needsReauth(cause)) {
+        setReauthRetry('start');
+        return;
+      }
       setError(apiText(cause, 'auth.two_factor_already_enabled'));
     }
   };
@@ -145,6 +158,11 @@ export function TwoFactorSetupWizard({
       setSetup(undefined);
       setStep('recovery');
     } catch (cause) {
+      // The 10-minute window does not slide: a slow setup confirms the owner again, keeping the code.
+      if (needsReauth(cause)) {
+        setReauthRetry('confirm');
+        return;
+      }
       setError(apiText(cause, 'auth.two_factor_invalid'));
     }
   };
@@ -176,6 +194,18 @@ export function TwoFactorSetupWizard({
       size="l"
       className="max-desktop-s:h-dvh max-desktop-s:max-h-dvh max-desktop-s:rounded-none"
     >
+      {/* A nested dialog: radix portals it and stacks it over the wizard. */}
+      <ReauthModal
+        isShown={reauthRetry !== undefined}
+        onClose={() => {
+          setReauthRetry(undefined);
+        }}
+        onConfirmed={() => {
+          const retry = reauthRetry;
+          setReauthRetry(undefined);
+          void (retry === 'confirm' ? confirmConnection() : beginConnection());
+        }}
+      />
       <div className="mb-5 flex flex-col gap-3">
         <ol className="grid grid-cols-4">
           {stepOrder.map((item, index) => {
