@@ -44,7 +44,10 @@ x-node-healthcheck: &node-healthcheck
   start_interval: 2s
   timeout: 5s
   retries: 3
-  start_period: 30s
+  # Failed probes do not count for this long. On a busy server the api needed more than 50 s to
+  # start (2026-12-12), and with 30 s the deploy rolled a good version back. A healthy container
+  # still gets traffic at once. Keep it below HEALTH_TIMEOUT of scripts/deploy.sh (180 s).
+  start_period: 90s
 
 services:
   traefik:
