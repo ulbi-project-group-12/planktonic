@@ -150,6 +150,8 @@
       "key_invalid": "Key: 2–10 Latin capital letters and digits, starting with a letter.",
       "key_taken": "This key is already taken. Choose another one.",
       "create_forbidden": "Only workspace owners and admins can create projects.",
+      "member_list_forbidden": "You don’t have permission to view project members.",
+      "member_add_forbidden": "You don’t have permission to add project members.",
       "update_forbidden": "You cannot edit this project."
     },
     "ticket": {

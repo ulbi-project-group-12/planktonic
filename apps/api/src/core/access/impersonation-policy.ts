@@ -43,6 +43,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/presence',
   'GET /api/workspaces/{slug}/projects',
   'GET /api/workspaces/{slug}/projects/{key}',
+  'GET /api/workspaces/{slug}/projects/{key}/members',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
   'GET /api/workspaces/{slug}/projects/{key}/standup',
@@ -79,6 +80,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',
   'GET /api/workspaces/{slug}/channels/{channelId}/invites',
+  // Candidate selection requires the right to add project members.
+  'GET /api/workspaces/{slug}/projects/{key}/member-candidates',
   // Decisions (UL-377): title and body are free-text copies of messages, PRIVATE channels
   // included, and the list has no channel filter; the session reads PUBLIC content only.
   'GET /api/workspaces/{slug}/projects/{key}/decisions',

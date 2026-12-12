@@ -4,6 +4,7 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
+import type { ProjectGetByKey200MemberRole } from './projectGetByKey200MemberRole';
 
 export type ProjectGetByKey200 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -14,4 +15,9 @@ export type ProjectGetByKey200 = {
   description: string;
   canCreateChannel: boolean;
   canEditProject: boolean;
+  /** @nullable */
+  memberRole: ProjectGetByKey200MemberRole;
+  canManageMembers: boolean;
+  canReadTasks: boolean;
+  canLeaveProject: boolean;
 };

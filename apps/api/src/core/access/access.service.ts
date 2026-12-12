@@ -20,6 +20,7 @@ const IMPERSONATION_READS: ReadonlySet<string> = new Set([
   'workspace.read',
   'workspace.member.list',
   'project.read',
+  'project.member.list',
   'project.task.read',
   'channel.read',
 ]);
@@ -59,6 +60,11 @@ export type Permission =
   | 'workspace.invite.accept'
   | 'project.read'
   | 'project.update'
+  | 'project.member.list'
+  | 'project.member.add'
+  | 'project.member.remove'
+  | 'project.member.role.change'
+  | 'project.leave'
   | 'project.standup.manage'
   | 'project.task.read'
   | 'project.task.write'
@@ -144,6 +150,43 @@ export class AccessService {
     return until !== null && until.getTime() > Date.now() ? 'granted' : 'admin_mode_required';
   }
 
+  /**
+   * The caller's project role, or `null` without an active workspace membership: a
+   * `project_members` row left behind does not outlive the workspace membership (ADR-0002 §1).
+   */
+  async getProjectRole(
+    user: { id: string },
+    workspaceId: string,
+    projectId: string,
+  ): Promise<ProjectRole | null> {
+    if ((await this.getWorkspaceRole(user, workspaceId)) === null) return null;
+    return this.repository.findProjectRole(user.id, workspaceId, projectId);
+  }
+
+  /**
+   * What the project page shows the caller (UL-569), from the two roles read once: the same
+   * answers as `can` gives for `project.update`, `channel.create`, `project.member.add`,
+   * `project.task.read` and `project.leave`, including the read-only impersonation rule.
+   */
+  async projectCapabilities(user: { id: string }, workspaceId: string, projectId: string) {
+    const workspaceRole = await this.getWorkspaceRole(user, workspaceId);
+    const memberRole =
+      workspaceRole === null
+        ? null
+        : await this.repository.findProjectRole(user.id, workspaceId, projectId);
+    const writable = !ActorContext.isImpersonating();
+    const isMember = workspaceRole !== null && memberRole !== null;
+    const canManage = workspaceRole !== null && this.canUpdateProject(workspaceRole, memberRole);
+    return {
+      memberRole,
+      canEditProject: writable && canManage,
+      canManageMembers: writable && canManage,
+      canCreateChannel: writable && isMember,
+      canLeaveProject: writable && isMember,
+      canReadTasks: this.canReadTaskFacts(workspaceRole, memberRole),
+    };
+  }
+
   async projectReadScope(
     user: { id: string },
     workspaceId: string,
@@ -157,22 +200,31 @@ export class AccessService {
     // ADR-0007 §7.7: an impersonation session inherits no right beyond reading, whatever the
     // user's role (a WS OWNER's admin actions included), so no GET can expose one either.
     if (ActorContext.isImpersonating() && !IMPERSONATION_READS.has(permission)) return false;
-    if (
-      permission === 'project.read' ||
-      permission === 'project.update' ||
-      permission === 'project.standup.manage'
-    ) {
-      const { workspaceId, projectId } = scope;
-      if (!workspaceId || !projectId) return false;
-      const role = await this.getWorkspaceRole(user, workspaceId);
-      if (!role) return false;
-      if (role === OWNER || role === ADMIN) return true;
-      const projectRole = await this.repository.findProjectRole(user.id, workspaceId, projectId);
-      if (permission === 'project.update') return this.canUpdateProject(role, projectRole);
-      if (permission === 'project.standup.manage') {
-        return this.canManageStandup(role, projectRole);
+    switch (permission) {
+      case 'project.read':
+      case 'project.member.list':
+      case 'project.update':
+      case 'project.standup.manage':
+      case 'project.member.add':
+      case 'project.member.remove':
+      case 'project.member.role.change': {
+        const { workspaceId, projectId } = scope;
+        if (!workspaceId || !projectId) return false;
+        const role = await this.getWorkspaceRole(user, workspaceId);
+        if (!role) return false;
+        if (role === OWNER || role === ADMIN) return true;
+        const projectRole = await this.repository.findProjectRole(user.id, workspaceId, projectId);
+        if (permission === 'project.read' || permission === 'project.member.list') {
+          return projectRole !== null;
+        }
+        return permission === 'project.standup.manage'
+          ? this.canManageStandup(role, projectRole)
+          : this.canUpdateProject(role, projectRole);
       }
-      return projectRole !== null;
+      case 'project.leave': {
+        const { workspaceId, projectId } = scope;
+        return !!workspaceId && !!projectId && this.isProjectMember(user, workspaceId, projectId);
+      }
     }
 
     if (permission === 'workspace.create') {

@@ -471,6 +471,16 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectListMemberCandidates200Item,
+  ProjectListMemberCandidates400,
+  ProjectListMemberCandidates401,
+  ProjectListMemberCandidates403,
+  ProjectListMemberCandidates404,
+  ProjectListMembers200Item,
+  ProjectListMembers400,
+  ProjectListMembers401,
+  ProjectListMembers403,
+  ProjectListMembers404,
   ProjectUpdate200,
   ProjectUpdate400,
   ProjectUpdate401,
@@ -16481,6 +16491,328 @@ export const useProjectUpdate = <
 > => {
   return useMutation(getProjectUpdateMutationOptions(options), queryClient);
 };
+
+export const getProjectListMembersUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members`;
+};
+
+/**
+ * @summary List project members
+ */
+export const projectListMembers = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectListMembers200Item[]> => {
+  return apiFetch<ProjectListMembers200Item[]>(getProjectListMembersUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getProjectListMembersQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/members`] as const;
+};
+
+export const getProjectListMembersQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectListMembersQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectListMembers>>> = ({ signal }) =>
+    projectListMembers(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectListMembersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectListMembers>>
+>;
+export type ProjectListMembersQueryError = ErrorType<
+  ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+>;
+
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMembers>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMembers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project members */
+export function useProjectListMembers<
+  TData = Awaited<ReturnType<typeof projectListMembers>>,
+  TError = ErrorType<
+    ProjectListMembers400 | ProjectListMembers401 | ProjectListMembers403 | ProjectListMembers404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof projectListMembers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectListMembersQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getProjectListMemberCandidatesUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/member-candidates`;
+};
+
+/**
+ * @summary List project member candidates
+ */
+export const projectListMemberCandidates = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectListMemberCandidates200Item[]> => {
+  return apiFetch<ProjectListMemberCandidates200Item[]>(
+    getProjectListMemberCandidatesUrl(slug, key),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+};
+
+export const getProjectListMemberCandidatesQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/member-candidates`] as const;
+};
+
+export const getProjectListMemberCandidatesQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectListMemberCandidatesQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectListMemberCandidates>>> = ({
+    signal,
+  }) => projectListMemberCandidates(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectListMemberCandidatesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectListMemberCandidates>>
+>;
+export type ProjectListMemberCandidatesQueryError = ErrorType<
+  | ProjectListMemberCandidates400
+  | ProjectListMemberCandidates401
+  | ProjectListMemberCandidates403
+  | ProjectListMemberCandidates404
+>;
+
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMemberCandidates>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMemberCandidates>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectListMemberCandidates>>,
+          TError,
+          Awaited<ReturnType<typeof projectListMemberCandidates>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List project member candidates */
+export function useProjectListMemberCandidates<
+  TData = Awaited<ReturnType<typeof projectListMemberCandidates>>,
+  TError = ErrorType<
+    | ProjectListMemberCandidates400
+    | ProjectListMemberCandidates401
+    | ProjectListMemberCandidates403
+    | ProjectListMemberCandidates404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectListMemberCandidates>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectListMemberCandidatesQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getInviteListUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;

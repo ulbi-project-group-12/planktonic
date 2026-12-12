@@ -291,6 +291,28 @@ export class WorkspaceRepository {
     });
   }
 
+  listProjectMembers(workspaceId: string, projectId: string) {
+    return this.prisma.projectMember.findMany({
+      where: {
+        projectId,
+        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+      },
+      select: { userId: true, role: true, user: { select: { name: true } } },
+      orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
+    });
+  }
+
+  listProjectMemberCandidates(workspaceId: string, projectId: string) {
+    return this.prisma.workspaceMember.findMany({
+      where: {
+        workspaceId,
+        user: { deactivatedAt: null, projectMemberships: { none: { projectId } } },
+      },
+      select: { userId: true, user: { select: { name: true } } },
+      orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
+    });
+  }
+
   findProjectByKey(workspaceId: string, key: string) {
     return this.prisma.project.findUnique({
       where: { workspaceId_key: { workspaceId, key } },

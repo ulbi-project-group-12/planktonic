@@ -85,6 +85,10 @@ export {
 export {
   type CreateProjectRequest,
   CreateProjectRequestSchema,
+  type ListProjectMemberCandidatesResponse,
+  ListProjectMemberCandidatesResponseSchema,
+  type ListProjectMembersResponse,
+  ListProjectMembersResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   PROJECT_DESCRIPTION_MAX_LENGTH,
@@ -99,6 +103,7 @@ export {
   ProjectKeyParamsSchema,
   type ProjectResponse,
   ProjectResponseSchema,
+  ProjectRoleSchema,
   type UpdateProjectRequest,
   UpdateProjectRequestSchema,
 } from './project.js';
