@@ -4,6 +4,7 @@ import webPush from 'web-push';
 import {
   appPublicUrl,
   isNativeRedirectUri,
+  parsePasskeyOrigins,
   parseTwoFactorKeyRing,
   twoFactorKeyRingFromEnv,
   resolveMailTransport,
@@ -767,6 +768,43 @@ describe('native app settings (UL-493)', () => {
       expect(message).toContain('APNS_PRIVATE_KEY: must be a PEM private key');
       expect(message).not.toContain('not-a-key');
     });
+  });
+});
+
+describe('passkey settings', () => {
+  const APK = `android:apk-key-hash:${'A'.repeat(42)}w`;
+
+  it('lowercases the relying-party id', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: 'Example.COM' }).PASSKEY_RP_ID,
+    ).toBe('example.com');
+  });
+
+  it.each(['https://example.com/', 'localhost:3000', 'a b.app'])(
+    'refuses %s as a relying-party id',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: value })).toContain('PASSKEY_RP_ID');
+    },
+  );
+
+  it('accepts https origins and an APK signing hash', () => {
+    const value = `https://www.example.com, ${APK}`;
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toMatchObject({
+      PASSKEY_EXTRA_ORIGINS: value,
+    });
+    expect(parsePasskeyOrigins(value)).toEqual(['https://www.example.com', APK]);
+    expect(parsePasskeyOrigins(undefined)).toEqual([]);
+  });
+
+  it.each([
+    'http://example.com',
+    'https://example.com/login',
+    'android:apk-key-hash:short',
+    'example.com',
+  ])('refuses the extra origin %s', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toContain(
+      'PASSKEY_EXTRA_ORIGINS',
+    );
   });
 });
 

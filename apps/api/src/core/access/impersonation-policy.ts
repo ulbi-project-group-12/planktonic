@@ -5,8 +5,8 @@
  * this file does not classify.
  *
  * - Anything but GET, HEAD and OPTIONS answers 403 `impersonation.read_only`, except stopping.
- * - A GET in FORBIDDEN_GET (sensitive data or side effects: password, mail, 2FA, sessions and
- *   devices, linked accounts, profile, invites, AI, the whole admin) answers 403
+ * - A GET in FORBIDDEN_GET (sensitive data or side effects: password, mail, 2FA, passkeys,
+ *   sessions and devices, linked accounts, profile, invites, AI, the whole admin) answers 403
  *   `impersonation.forbidden`.
  * - A GET in READABLE_GET is served, with PRIVATE, DM and GROUP hidden by the access rules.
  * - Any other GET is refused as forbidden too (fail closed); the spec makes sure none exists.
@@ -67,6 +67,7 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/me',
   'GET /api/auth/sessions',
   'GET /api/auth/two-factor',
+  'GET /api/auth/passkeys',
   'GET /api/auth/linked-accounts',
   'GET /api/auth/github',
   'GET /api/auth/github/*',
