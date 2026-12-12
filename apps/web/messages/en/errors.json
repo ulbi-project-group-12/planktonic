@@ -105,6 +105,12 @@
       "too_many_external_requests": "Too many sign-in attempts. Try again later.",
       "too_many_login_attempts": "Too many sign-in attempts. Try again a little later.",
       "too_many_two_factor_attempts": "Too many authentication code attempts. Try again later.",
+      "passkey_invalid": "The passkey couldn’t be verified. Try again or use another way to sign in.",
+      "recent_sign_in_required": "For your security, sign in again, then try once more.",
+      "passkey_not_found": "This passkey no longer exists.",
+      "passkey_limit_reached": "This account already has the maximum number of passkeys. Remove one first.",
+      "passkeys_unavailable": "Passkeys are unavailable right now.",
+      "too_many_passkey_requests": "Too many passkey attempts. Try again later.",
       "unauthorized": "Sign in to continue.",
       "two_factor_required": "Enter your authentication code to finish signing in.",
       "two_factor_invalid": "The authentication code is wrong or was already used.",
@@ -159,7 +165,8 @@
       "manage_forbidden": "Only project and workspace admins can change the standup settings.",
       "channel_invalid": "Pick an active public channel of this project.",
       "local_time_invalid": "Enter a time like 09:30.",
-      "days_duplicate": "Days must not repeat."
+      "days_duplicate": "Days must not repeat.",
+      "run_not_found": "No standup on this day."
     },
     "channel": {
       "dm_self": "You cannot open a direct message with yourself.",

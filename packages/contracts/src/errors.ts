@@ -113,6 +113,12 @@ export const ERROR_MESSAGES = {
   'auth.reauth_code_unavailable': 'Confirmation codes by email are unavailable',
   'auth.too_many_reauth_attempts': 'Too many confirmation attempts',
   'auth.too_many_reauth_codes': 'Too many confirmation codes requested',
+  'auth.passkey_invalid': 'The passkey could not be verified',
+  'auth.recent_sign_in_required': 'Sign in again to continue',
+  'auth.passkey_not_found': 'Passkey not found',
+  'auth.passkey_limit_reached': 'Too many passkeys on this account',
+  'auth.passkeys_unavailable': 'Passkeys are unavailable',
+  'auth.too_many_passkey_requests': 'Too many passkey attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
 
@@ -181,6 +187,7 @@ export const ERROR_MESSAGES = {
   'standup.channel_invalid': 'Pick an active public channel of this project',
   'standup.local_time_invalid': 'Expected a time like 09:30',
   'standup.days_duplicate': 'Days must not repeat',
+  'standup.run_not_found': 'Standup day not found',
 
   'channel.not_found': 'Channel not found',
   'channel.dm_self': 'You cannot open a direct message with yourself',

@@ -30,8 +30,6 @@ import kotlinx.serialization.Serializable
 
 /**
  * `password` for an account with a password; `email_code` for a passwordless account (email link, GitHub, Google, Apple), which gets a 6-digit code at its profile address.
- *
- * Values: PASSWORD,EMAIL_CODE
  */
 @Serializable
 enum class ReauthMethod(val value: kotlin.String) {

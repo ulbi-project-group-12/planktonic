@@ -474,6 +474,31 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  // Passkeys (UL-530, docs/passkeys.md). The relying-party id is the registrable domain the keys
+  // belong to, e.g. example.com, shared by the web app and the native apps; unset means the host
+  // of APP_PUBLIC_URL (localhost in development).
+  PASSKEY_RP_ID: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)*$/, { message: 'must be a domain name' })
+      .optional(),
+  ),
+  // Origins besides APP_PUBLIC_URL that may finish a passkey ceremony, comma-separated: other https
+  // origins under the rp id and the Android app as `android:apk-key-hash:<base64url sha256 of the
+  // signing certificate>` (Credential Manager). The iOS app signs in as the web origin.
+  PASSKEY_EXTRA_ORIGINS: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .refine((value) => parsePasskeyOrigins(value) !== null, {
+        message: 'must list https origins or android:apk-key-hash:<base64url sha256>, by commas',
+      })
+      .optional(),
+  ),
   // Error reporting (UL-176, docs/prod-compose.md "Errors"): the DSN of the GlitchTip `api`
   // project. Empty means off. instrument.ts reads both before this schema runs; listing them here
   // makes a DSN the SDK cannot parse (no public key, no project id) stop the api at startup
@@ -751,10 +776,31 @@ function mailRules(env: Env): { path: string; message: string }[] {
 
 const LOCAL_WEB_ORIGIN = 'http://localhost:3000';
 
+const ANDROID_ORIGIN = /^android:apk-key-hash:[A-Za-z0-9_-]{43}$/;
+
+/** PASSKEY_EXTRA_ORIGINS as a list; null when an entry is neither an https origin nor an APK hash. */
+export function parsePasskeyOrigins(value: string | undefined): string[] | null {
+  const entries = (value ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  for (const entry of entries) {
+    if (ANDROID_ORIGIN.test(entry)) continue;
+    try {
+      const url = new URL(entry);
+      if (url.protocol !== 'https:' || url.origin !== entry) return null;
+    } catch {
+      return null;
+    }
+  }
+  return entries;
+}
+
 /** The origin letters link to, without a trailing slash. */
 export function appPublicUrl(env: Pick<Env, 'APP_PUBLIC_URL'>): string {
-  // `ConfigService.get` falls back to the raw process.env value, so an unset variable passed by
-  // compose as `''` can arrive here even though the schema maps it to unset: blank means unset.
+  // Blank still means unset (defence in depth): the schema already maps compose's `''` to unset,
+  // and ConfigService reads only the validated env since UL-585, but other callers may pass any
+  // `Env`-shaped object.
   const configured = env.APP_PUBLIC_URL?.trim();
   if (!configured) return LOCAL_WEB_ORIGIN;
   return configured.replace(/\/+$/, '');

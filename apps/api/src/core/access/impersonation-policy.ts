@@ -5,8 +5,8 @@
  * this file does not classify.
  *
  * - Anything but GET, HEAD and OPTIONS answers 403 `impersonation.read_only`, except stopping.
- * - A GET in FORBIDDEN_GET (sensitive data or side effects: password, mail, 2FA, sessions and
- *   devices, linked accounts, profile, invites, AI, the whole admin) answers 403
+ * - A GET in FORBIDDEN_GET (sensitive data or side effects: password, mail, 2FA, passkeys,
+ *   sessions and devices, linked accounts, profile, invites, AI, the whole admin) answers 403
  *   `impersonation.forbidden`.
  * - A GET in READABLE_GET is served, with PRIVATE, DM and GROUP hidden by the access rules.
  * - Any other GET is refused as forbidden too (fail closed); the spec makes sure none exists.
@@ -46,6 +46,10 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}/channels',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
   'GET /api/workspaces/{slug}/projects/{key}/standup',
+  // Standup history (UL-375): the thread id and answer count of a day come only after the
+  // channel.read check, which hides PRIVATE channels from an impersonation session.
+  'GET /api/workspaces/{slug}/projects/{key}/standup/runs',
+  'GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}',
   'GET /api/workspaces/{slug}/projects/{key}/assignees',
   'GET /api/workspaces/{slug}/projects/{key}/tasks',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/mentions',
@@ -63,6 +67,7 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/me',
   'GET /api/auth/sessions',
   'GET /api/auth/two-factor',
+  'GET /api/auth/passkeys',
   // Re-authentication status (UL-484): which proof the account uses, and the session's window.
   'GET /api/auth/reauth',
   'GET /api/auth/linked-accounts',

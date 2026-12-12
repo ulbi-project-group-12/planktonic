@@ -45,6 +45,10 @@ import { ReauthRepository } from './reauth/reauth.repository.js';
 import { ReauthService } from './reauth/reauth.service.js';
 import { RecentAuthGuard } from './reauth/recent-auth.guard.js';
 import { TwoFactorSetupAllowedGuard } from './two-factor/two-factor-setup-allowed.guard.js';
+import { PasskeyChallengeConnection } from './passkey/passkey.connection.js';
+import { PasskeyController } from './passkey/passkey.controller.js';
+import { PasskeyRepository } from './passkey/passkey.repository.js';
+import { PasskeyService } from './passkey/passkey.service.js';
 import { TwoFactorController } from './two-factor/two-factor.controller.js';
 import { TwoFactorRepository } from './two-factor/two-factor.repository.js';
 import { TwoFactorService } from './two-factor/two-factor.service.js';
@@ -67,6 +71,7 @@ import { RegisterService } from './register/register.service.js';
     SessionsController,
     TwoFactorController,
     ReauthController,
+    PasskeyController,
     GithubController,
     GoogleController,
     AppleController,
@@ -92,6 +97,9 @@ import { RegisterService } from './register/register.service.js';
     ReauthService,
     ReauthRepository,
     RecentAuthGuard,
+    PasskeyChallengeConnection,
+    PasskeyRepository,
+    PasskeyService,
     EmailLinkService,
     EmailLinkRepository,
     EmailVerificationService,

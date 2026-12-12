@@ -94,8 +94,8 @@ export interface TrustedProxyConfig {
  * one Docker-network proxy (the local compose stacks).
  */
 export function trustProxyFor(config: TrustedProxyConfig): TrustProxyFn | undefined {
-  // Blank counts as unset here too: ConfigService.get can hand back the raw '' from process.env
-  // instead of the validated undefined.
+  // Blank still counts as unset (defence in depth; ConfigService reads only the validated env
+  // since UL-585, where the schema already maps '' to undefined).
   const list = config.API_TRUSTED_PROXIES?.trim() ? config.API_TRUSTED_PROXIES : undefined;
   const value =
     list ?? (config.API_BEHIND_TRAEFIK === 'true' ? DEFAULT_TRUSTED_PROXIES : undefined);

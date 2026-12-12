@@ -1,9 +1,17 @@
-import { Body, Controller, Get, Param, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   HttpErrorResponse,
+  type ListStandupRunsQuery,
+  ListStandupRunsQuerySchema,
+  type ListStandupRunsResponse,
+  ListStandupRunsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type StandupRun,
+  type StandupRunParams,
+  StandupRunParamsSchema,
+  StandupRunSchema,
   type StandupSettingsResponse,
   StandupSettingsResponseSchema,
   type UpdateStandupConfigRequest,
@@ -66,5 +74,37 @@ export class StandupsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StandupSettingsResponse> {
     return this.standupsService.updateSettings(slug, key, body, user.id);
+  }
+
+  @Get('projects/:key/standup/runs')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List the standup days of a project, newest first',
+    operationId: 'Standup_listRuns',
+  })
+  @ApiZodResponse(200, 'One page of standup days', ListStandupRunsResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or query', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorized)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listRuns(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Query({ schema: ListStandupRunsQuerySchema }) query: ListStandupRunsQuery,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListStandupRunsResponse> {
+    return this.standupsService.listRuns(slug, key, query, user.id);
+  }
+
+  @Get('projects/:key/standup/runs/:localDate')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Get one standup day of a project', operationId: 'Standup_getRun' })
+  @ApiZodResponse(200, 'The standup day', StandupRunSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or date', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorized)
+  @ApiZodResponse(404, 'Project or standup day not found', HttpErrorResponse)
+  getRun(
+    @Param({ schema: StandupRunParamsSchema }) { slug, key, localDate }: StandupRunParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StandupRun> {
+    return this.standupsService.getRun(slug, key, localDate, user.id);
   }
 }

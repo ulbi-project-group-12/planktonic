@@ -95,6 +95,17 @@ function attemptBuckets(
  */
 const WRONG_FACTOR_STATUS = 403;
 
+/** How fresh a session must be to stand in for the factors an account does not have (UL-530). */
+export const RECENT_SIGN_IN_MS = 10 * MINUTE_MS;
+
+/** The proof `verifyAccountOwner` asks of an account. */
+export interface AccountOwnerProof {
+  password: boolean;
+  code: boolean;
+  /** Neither factor exists: a sign-in within the last ten minutes is the proof. */
+  recentSignIn: boolean;
+}
+
 function tooManyTwoFactorAttempts(retryAfterMs: number): HttpException {
   const body: TwoFactorRateLimitResponse = {
     statusCode: 429,
@@ -292,6 +303,49 @@ export class TwoFactorService {
     if (!replaced) throw apiError(409, 'auth.two_factor_not_enabled');
     this.notify('recovery-codes-reissued', user.id, currentSessionId, acceptLanguage);
     return { recoveryCodes };
+  }
+
+  /** What `verifyAccountOwner` will ask this account for, so clients show the right fields. */
+  async accountOwnerProof(userId: string): Promise<AccountOwnerProof> {
+    const row = await this.requireUser(userId);
+    const password = row.passwordHash.startsWith('$argon2id$');
+    const code = Boolean(row.totpEnabledAt && row.totpSecretEncrypted);
+    return { password, code, recentSignIn: !password && !code };
+  }
+
+  /**
+   * Re-authentication before a sensitive account change outside two-factor itself (UL-530 adds and
+   * removes passkeys with it): the password when the account has one, and the authenticator or
+   * recovery code when two-factor is on. An account with neither (GitHub, Google, Apple or
+   * email-link only) proves itself by a recent sign-in instead: the calling session must be at
+   * most RECENT_SIGN_IN_MS old, so a stolen access token or refresh token of an older session
+   * cannot plant a credential. `scope` names the attempt budget.
+   */
+  async verifyAccountOwner(
+    userId: string,
+    sessionId: string,
+    proof: { password?: string | undefined; code?: string | undefined },
+    scope = 'two-factor:manage:user',
+  ): Promise<void> {
+    const row = await this.requireUser(userId);
+    const hasPassword = row.passwordHash.startsWith('$argon2id$');
+    const hasSecondFactor = Boolean(row.totpEnabledAt && row.totpSecretEncrypted);
+    if (!hasPassword && !hasSecondFactor) {
+      const startedAt = await this.repository.sessionStartedAt(userId, sessionId);
+      if (!startedAt || Date.now() - startedAt.getTime() > RECENT_SIGN_IN_MS) {
+        throw apiError(WRONG_FACTOR_STATUS, 'auth.recent_sign_in_required');
+      }
+      return;
+    }
+    await this.consumeAttemptBudget(scope, userId, MANAGE_ATTEMPT_LIMITS);
+    if (hasPassword) {
+      if (!proof.password) throw apiError(WRONG_FACTOR_STATUS, 'auth.invalid_credentials');
+      await this.requirePassword(row, proof.password);
+    }
+    if (hasSecondFactor) {
+      if (!proof.code) throw apiError(WRONG_FACTOR_STATUS, 'auth.two_factor_invalid');
+      await this.requireSecondFactor(row, proof.code);
+    }
   }
 
   /**

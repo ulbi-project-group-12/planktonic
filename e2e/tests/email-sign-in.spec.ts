@@ -71,10 +71,14 @@ async function enableTwoFactor(
 /** Requests the letter through the real form, starting from the password sign-in page. */
 async function requestSignInLetter(page: Page, email: string): Promise<void> {
   await page.goto('/login');
-  await page.getByRole('link', { name: t('auth.login.emailLink'), exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: t('auth.emailLink.request.title'), level: 1 }),
-  ).toBeVisible();
+  // A click that lands while the login page is still hydrating (it loads the passkey sign-in,
+  // UL-531) can be dropped: click again until the email-link page opens.
+  const heading = page.getByRole('heading', { name: t('auth.emailLink.request.title'), level: 1 });
+  await expect(async () => {
+    if (await heading.isVisible()) return;
+    await page.getByRole('link', { name: t('auth.login.emailLink'), exact: true }).click();
+    await expect(heading).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await page.getByLabel(t('auth.fields.email'), { exact: true }).fill(email);
   await page.getByRole('button', { name: t('auth.emailLink.request.submit'), exact: true }).click();
   await expect(
