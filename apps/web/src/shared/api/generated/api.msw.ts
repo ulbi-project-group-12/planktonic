@@ -535,6 +535,20 @@ import type {
   TaskGetByKey401,
   TaskGetByKey403,
   TaskGetByKey404,
+  TaskLinkedMessagesLink200,
+  TaskLinkedMessagesLink400,
+  TaskLinkedMessagesLink401,
+  TaskLinkedMessagesLink403,
+  TaskLinkedMessagesLink404,
+  TaskLinkedMessagesList200Item,
+  TaskLinkedMessagesList400,
+  TaskLinkedMessagesList401,
+  TaskLinkedMessagesList403,
+  TaskLinkedMessagesList404,
+  TaskLinkedMessagesUnlink400,
+  TaskLinkedMessagesUnlink401,
+  TaskLinkedMessagesUnlink403,
+  TaskLinkedMessagesUnlink404,
   TaskList200Item,
   TaskList400,
   TaskList401,
@@ -9973,6 +9987,302 @@ export const getTaskListEventsResponseMock403 = (
 export const getTaskListEventsResponseMock404 = (
   overrideResponse: Partial<Extract<TaskListEvents404, object>> = {},
 ): TaskListEvents404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock = (): TaskLinkedMessagesList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    messageId: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorName: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    preview: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    deleted: faker.datatype.boolean(),
+    linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  }));
+
+export const getTaskLinkedMessagesListResponseMock200 = (): TaskLinkedMessagesList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    messageId: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorName: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    preview: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    deleted: faker.datatype.boolean(),
+    linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  }));
+
+export const getTaskLinkedMessagesListResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList400, object>> = {},
+): TaskLinkedMessagesList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList401, object>> = {},
+): TaskLinkedMessagesList401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList403, object>> = {},
+): TaskLinkedMessagesList403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList404, object>> = {},
+): TaskLinkedMessagesList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink200, object>> = {},
+): TaskLinkedMessagesLink200 => ({
+  messageId: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorName: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  preview: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  deleted: faker.datatype.boolean(),
+  linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink200, object>> = {},
+): TaskLinkedMessagesLink200 => ({
+  messageId: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorName: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  preview: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  deleted: faker.datatype.boolean(),
+  linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink400, object>> = {},
+): TaskLinkedMessagesLink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink401, object>> = {},
+): TaskLinkedMessagesLink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink403, object>> = {},
+): TaskLinkedMessagesLink403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink404, object>> = {},
+): TaskLinkedMessagesLink404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink400, object>> = {},
+): TaskLinkedMessagesUnlink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink401, object>> = {},
+): TaskLinkedMessagesUnlink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink403, object>> = {},
+): TaskLinkedMessagesUnlink403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink404, object>> = {},
+): TaskLinkedMessagesUnlink404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -26587,6 +26897,516 @@ export const getTaskListEventsMockHandler404 = (
   );
 };
 
+export const getTaskLinkedMessagesListMockHandler = (
+  overrideResponse?:
+    | TaskLinkedMessagesList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList200Item[]> | TaskLinkedMessagesList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler200 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList200Item[]> | TaskLinkedMessagesList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList400> | TaskLinkedMessagesList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList401> | TaskLinkedMessagesList401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList403> | TaskLinkedMessagesList403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList404> | TaskLinkedMessagesList404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink200> | TaskLinkedMessagesLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler200 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink200> | TaskLinkedMessagesLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink400> | TaskLinkedMessagesLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink401> | TaskLinkedMessagesLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink403> | TaskLinkedMessagesLink403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink404> | TaskLinkedMessagesLink404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink400> | TaskLinkedMessagesUnlink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink401> | TaskLinkedMessagesUnlink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink403> | TaskLinkedMessagesUnlink403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink404> | TaskLinkedMessagesUnlink404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getDndGetMockHandler = (
   overrideResponse?:
     DndGet200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndGet200> | DndGet200),
@@ -32592,6 +33412,9 @@ export const getApiMock = () => [
   getBoardColumnListMockHandler(),
   getTaskListAssigneesMockHandler(),
   getTaskListEventsMockHandler(),
+  getTaskLinkedMessagesListMockHandler(),
+  getTaskLinkedMessagesLinkMockHandler(),
+  getTaskLinkedMessagesUnlinkMockHandler(),
   getDndGetMockHandler(),
   getDndSetMockHandler(),
   getDndClearMockHandler(),

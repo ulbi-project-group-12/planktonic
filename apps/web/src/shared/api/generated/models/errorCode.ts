@@ -139,6 +139,8 @@ export const ErrorCode = {
   tasksource_message_forbidden: 'task.source_message_forbidden',
   taskcolumn_not_in_project: 'task.column_not_in_project',
   taskassignee_not_member: 'task.assignee_not_member',
+  tasklink_message_forbidden: 'task.link_message_forbidden',
+  tasklinked_message_not_found: 'task.linked_message_not_found',
   decisionnot_found: 'decision.not_found',
   decisionread_forbidden: 'decision.read_forbidden',
   decisionwrite_forbidden: 'decision.write_forbidden',

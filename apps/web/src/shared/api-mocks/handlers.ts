@@ -23,6 +23,7 @@ import {
   ProjectKeyParamsSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   TaskKeyParamsSchema,
+  type TaskLinkedMessage,
   TaskMentionsQuerySchema,
   type TaskResponse,
   type TaskStatus,
@@ -2548,6 +2549,7 @@ export function createApiHandlers() {
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
     ...createTaskHandlers(workspaces, projects, user),
+    ...createTaskLinkHandlers(user),
     ...createChannelHandlers(workspaces, projects, channels, channelRosters, readState),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
     ...createMessageHandlers(channels, channelRosters, readState),
@@ -2556,6 +2558,66 @@ export function createApiHandlers() {
     ...createEmailVerificationHandlers(),
     ...createEmailLinkHandlers(),
     ...createUserHandlers(user),
+  ];
+}
+
+/**
+ * Messages linked to a task (UL-287), in memory. The message is looked up in the persisted mock
+ * feed at link time; an unknown id is the api's undistinguishable 403. The mock has one reader
+ * who reads every channel, so the list needs no channel filter.
+ */
+function createTaskLinkHandlers(user: { id: string; name: string }) {
+  const links = new Map<string, TaskLinkedMessage[]>();
+  const linksPath = '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages';
+  interface Params {
+    slug: string;
+    key: string;
+    taskKey: string;
+    messageId: string;
+  }
+  const linkKey = ({ slug, key, taskKey }: Omit<Params, 'messageId'>) =>
+    `${slug}/${key}/${taskKey}`;
+  return [
+    http.get<Omit<Params, 'messageId'>>(linksPath, ({ params }) =>
+      HttpResponse.json(links.get(linkKey(params)) ?? []),
+    ),
+    http.put<Params>(`${linksPath}/:messageId`, ({ params }) => {
+      const list = links.get(linkKey(params)) ?? [];
+      const existing = list.find((link) => link.messageId === params.messageId);
+      if (existing) return HttpResponse.json(existing);
+      const message = [...loadMap<MockMessage[]>(MESSAGES_KEY).values()]
+        .flat()
+        .find((item) => item.id === params.messageId && item.deletedAt == null);
+      if (!message) {
+        return HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'task.link_message_forbidden',
+            message: 'Linking this message to the task is forbidden',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        );
+      }
+      const link: TaskLinkedMessage = {
+        messageId: message.id,
+        channelId: message.channelId,
+        authorName: message.authorId === user.id ? user.name : 'Teammate',
+        preview: Array.from(message.body).slice(0, 200).join(''),
+        deleted: false,
+        linkedAt: new Date().toISOString(),
+      };
+      links.set(linkKey(params), [...list, link]);
+      return HttpResponse.json(link);
+    }),
+    http.delete<Params>(`${linksPath}/:messageId`, ({ params }) => {
+      const list = links.get(linkKey(params)) ?? [];
+      links.set(
+        linkKey(params),
+        list.filter((link) => link.messageId !== params.messageId),
+      );
+      return new HttpResponse(null, { status: 204 });
+    }),
   ];
 }
 

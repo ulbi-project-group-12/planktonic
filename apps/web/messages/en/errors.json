@@ -228,7 +228,9 @@
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message.",
       "column_not_in_project": "There is no such column in this project. Reload the page.",
-      "assignee_not_member": "Only a project member can be assigned."
+      "assignee_not_member": "Only a project member can be assigned.",
+      "link_message_forbidden": "You cannot link this message to the task.",
+      "linked_message_not_found": "This message is not linked to the task."
     },
     "voice": {
       "unavailable": "Voice rooms are not available on this server.",

@@ -54,6 +54,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/workspaces/{slug}/channels/{channelId}/invites/{inviteId} Channel_revokeInvite',
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
+      'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_unlink',
       'get /api/admin/audit Admin_audit',
       'get /api/admin/mode Admin_mode',
       'get /api/admin/settings Admin_settings',
@@ -100,6 +101,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/tasks/mentions Task_mentions',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages TaskLinkedMessages_list',
       'get /api/workspaces/{slug}/saved-messages SavedMessage_list',
       'get /api/workspaces/{slug}/search/messages Search_messages',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
@@ -177,6 +179,7 @@ describe('pnpm openapi:export', () => {
       'put /api/users/me/dnd Dnd_set',
       'put /api/users/me/work-hours WorkHours_set',
       'put /api/workspaces/{slug}/projects/{key}/standup Standup_updateSettings',
+      'put /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_link',
     ]);
   });
 
