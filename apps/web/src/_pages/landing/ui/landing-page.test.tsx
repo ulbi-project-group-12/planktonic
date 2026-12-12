@@ -125,3 +125,21 @@ describe('LandingPage in Russian', () => {
     expect(screen.getByRole('link', { name: 'Русский' })).toHaveAttribute('aria-current', 'true');
   });
 });
+
+describe('LandingPage on its own host', () => {
+  it('links every entry point to the app host and does not ask for a session', () => {
+    const refresh = vi.spyOn(globalThis, 'fetch');
+    const login = 'https://app.example.com/workspaces';
+    const register = 'https://app.example.com/register';
+    renderWithIntl(<LandingPage links={{ login, register, external: true }} />);
+
+    const hrefs = (name: string) =>
+      screen.getAllByRole('link', { name }).map((link) => link.getAttribute('href'));
+    // The header, the hero and the footer; the sign-up is also in the closing section.
+    expect(hrefs('Log in')).toEqual([login, login, login]);
+    expect(hrefs('Sign up')).toEqual([register, register, register, register]);
+    expect(screen.queryByRole('button', { name: 'Sign up' })).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    refresh.mockRestore();
+  });
+});

@@ -9,6 +9,7 @@ import { restoreSession, sessionStore } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, buttonClassName, type ButtonProps } from '@/shared/ui/button';
 import { toast } from '@/shared/ui/toast';
+import type { LandingLinks } from '../model/links';
 
 /** Waits until the silent refresh in flight settles (the token is remembered per tab). */
 function waitForRestore(): Promise<void> {
@@ -27,6 +28,7 @@ function waitForRestore(): Promise<void> {
 }
 
 interface LandingCtaProps {
+  links: LandingLinks;
   size?: ButtonProps['size'];
   variant?: ButtonProps['variant'];
   fullWidth?: boolean;
@@ -34,13 +36,32 @@ interface LandingCtaProps {
 }
 
 /**
- * The "Sign up" button (UL-153). The session lives in the tab's memory plus a refresh
- * cookie neither the server nor a proxy can read, so the choice "the app or the
- * registration" is made here, on the client: a signed-in visitor goes to the workspace
- * list, a guest — to the registration. The restore starts on mount, so by the click
- * the answer is usually already known; otherwise the button waits for it.
+ * "Sign up". When the app lives on another host, its session is out of reach from here, so this is
+ * a plain link to the registration there.
  */
-export function LandingCta({
+export function LandingCta(props: LandingCtaProps) {
+  const t = useTranslations('landing.cta');
+  const { links, size = 'l', variant, fullWidth, className } = props;
+  if (!links.external) return <SameHostCta {...props} />;
+  return (
+    <Link
+      href={links.register}
+      className={buttonClassName({ size, variant, fullWidth, className })}
+    >
+      {t('signUp')}
+    </Link>
+  );
+}
+
+/**
+ * The "Sign up" button next to the app on one host (UL-153). The session lives in the tab's
+ * memory plus a refresh cookie neither the server nor a proxy can read, so the choice "the app
+ * or the registration" is made here, on the client: a signed-in visitor goes to the workspace
+ * list, a guest — to the registration. The restore starts on mount, so by the click the answer
+ * is usually already known; otherwise the button waits for it.
+ */
+function SameHostCta({
+  links,
   size = 'l',
   variant = 'solid',
   fullWidth = false,
@@ -80,7 +101,7 @@ export function LandingCta({
           });
           return;
         }
-        router.push(state.accessToken !== undefined ? routes.workspaces() : routes.register());
+        router.push(state.accessToken !== undefined ? routes.workspaces() : links.register);
       } finally {
         setDeciding(false);
       }
@@ -111,15 +132,13 @@ export function LandingCta({
 /** "Sign in" — a link to the login in the button look, for the header and the hero: a real
  *  anchor, so the context menu, «open in a new tab» and screen readers all work natively. */
 export function LandingLoginButton({
+  links,
   size = 'l',
   className,
-}: Pick<LandingCtaProps, 'size' | 'className'>) {
+}: Pick<LandingCtaProps, 'links' | 'size' | 'className'>) {
   const t = useTranslations('landing.cta');
   return (
-    <Link
-      href={routes.login()}
-      className={buttonClassName({ variant: 'secondary', size, className })}
-    >
+    <Link href={links.login} className={buttonClassName({ variant: 'secondary', size, className })}>
       {t('logIn')}
     </Link>
   );

@@ -1,3 +1,4 @@
+import { type LandingLinks, SAME_HOST_LINKS } from '../model/links';
 import { CtaSection } from './cta-section';
 import { FeaturesSection } from './features-section';
 import { HeroSection } from './hero-section';
@@ -13,18 +14,18 @@ import { StepsSection } from './steps-section';
  * decides between the app and the registration — the session is invisible to the server by
  * design.
  */
-export function LandingPage() {
+export function LandingPage({ links = SAME_HOST_LINKS }: Readonly<{ links?: LandingLinks }>) {
   return (
     <div className="flex min-h-svh flex-col bg-app">
       <LandingSystemTheme />
-      <LandingHeader />
+      <LandingHeader links={links} />
       <main className="flex-1">
-        <HeroSection />
+        <HeroSection links={links} />
         <StepsSection />
         <FeaturesSection />
-        <CtaSection />
+        <CtaSection links={links} />
       </main>
-      <LandingFooter />
+      <LandingFooter links={links} />
     </div>
   );
 }

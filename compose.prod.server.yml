@@ -67,8 +67,8 @@ services:
       API_TRUSTED_PROXIES: loopback,uniquelocal,${CLOUDFLARE_IPS:-}
       API_TRUSTED_PROXY_HOPS: '3'
     labels:
-      # Until web serves only the landing on LANDING_HOST (and sends the CTA to APP_HOST), the
-      # landing host is a full copy of the app, so /api and /socket.io answer there too.
+      # The landing's buttons lead to APP_HOST, but LANDING_HOST still serves every page of the app
+      # (old links, sessions opened there), so /api and /socket.io answer there too.
       - traefik.http.routers.api.rule=(Host(`${APP_HOST:?set APP_HOST}`) || Host(`${LANDING_HOST:-${APP_HOST}}`)) && (Path(`/api`) || PathPrefix(`/api/`) || PathPrefix(`/socket.io/`))
 
 networks:

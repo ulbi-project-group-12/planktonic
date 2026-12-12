@@ -8,6 +8,7 @@ import { server } from '@/shared/api-mocks-node';
 import { routes } from '@/shared/config';
 import { Toaster } from '@/shared/ui/toast';
 import { renderWithIntl } from '@/shared/lib/testing';
+import { SAME_HOST_LINKS } from '../model/links';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
 const render = (ui: ReactElement) => renderWithIntl(ui, { locale: 'ru' });
@@ -43,7 +44,7 @@ describe('LandingCta', () => {
   it('sends a guest to the registration', async () => {
     server.use(refreshRejected());
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta links={SAME_HOST_LINKS} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -55,7 +56,7 @@ describe('LandingCta', () => {
   it('sends a signed-in visitor to the app', async () => {
     // The default mock answers the refresh with a token, so the restore on mount signs in.
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta links={SAME_HOST_LINKS} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -67,7 +68,7 @@ describe('LandingCta', () => {
   it('goes straight to the app when the session is already in memory', async () => {
     sessionStore.setState({ accessToken: 'test-token', restoreStatus: 'done' });
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta links={SAME_HOST_LINKS} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
 
@@ -80,7 +81,7 @@ describe('LandingCta', () => {
     const user = userEvent.setup();
     render(
       <>
-        <LandingCta />
+        <LandingCta links={SAME_HOST_LINKS} />
         <Toaster />
       </>,
     );
@@ -95,7 +96,7 @@ describe('LandingCta', () => {
   it('retries the restore on the next click after a network error', async () => {
     server.use(http.post('*/api/auth/refresh', () => HttpResponse.error()));
     const user = userEvent.setup();
-    render(<LandingCta />);
+    render(<LandingCta links={SAME_HOST_LINKS} />);
 
     await user.click(screen.getByRole('button', { name: /Зарегистрироваться/ }));
     await waitFor(() => {
@@ -127,7 +128,7 @@ describe('LandingCta in English (the default)', () => {
     const user = userEvent.setup();
     renderWithIntl(
       <>
-        <LandingCta />
+        <LandingCta links={SAME_HOST_LINKS} />
         <Toaster />
       </>,
     );
@@ -141,7 +142,7 @@ describe('LandingCta in English (the default)', () => {
 
 describe('LandingLoginButton', () => {
   it('is a real link to the login page', () => {
-    render(<LandingLoginButton />);
+    render(<LandingLoginButton links={SAME_HOST_LINKS} />);
 
     const link = screen.getByRole('link', { name: 'Войти' });
     expect(link).toHaveAttribute('href', routes.login());
