@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -10,6 +9,7 @@ import { routes } from '@/shared/config';
 import { Button, buttonClassName, type ButtonProps } from '@/shared/ui/button';
 import { toast } from '@/shared/ui/toast';
 import type { LandingLinks } from '../model/links';
+import { AppHostLink } from './app-host-link';
 
 /** Waits until the silent refresh in flight settles (the token is remembered per tab). */
 function waitForRestore(): Promise<void> {
@@ -44,12 +44,13 @@ export function LandingCta(props: LandingCtaProps) {
   const { links, size = 'l', variant, fullWidth, className } = props;
   if (!links.external) return <SameHostCta {...props} />;
   return (
-    <Link
+    <AppHostLink
       href={links.register}
+      external
       className={buttonClassName({ size, variant, fullWidth, className })}
     >
       {t('signUp')}
-    </Link>
+    </AppHostLink>
   );
 }
 
@@ -129,8 +130,8 @@ function SameHostCta({
   );
 }
 
-/** "Sign in" — a link to the login in the button look, for the header and the hero: a real
- *  anchor, so the context menu, «open in a new tab» and screen readers all work natively. */
+/** "Log in" in the button look, for the header and the hero: the login here, or the app on its
+ *  own host. A real anchor, so the context menu, «open in a new tab» and screen readers work. */
 export function LandingLoginButton({
   links,
   size = 'l',
@@ -138,8 +139,12 @@ export function LandingLoginButton({
 }: Pick<LandingCtaProps, 'links' | 'size' | 'className'>) {
   const t = useTranslations('landing.cta');
   return (
-    <Link href={links.login} className={buttonClassName({ variant: 'secondary', size, className })}>
+    <AppHostLink
+      href={links.login}
+      external={links.external}
+      className={buttonClassName({ variant: 'secondary', size, className })}
+    >
       {t('logIn')}
-    </Link>
+    </AppHostLink>
   );
 }

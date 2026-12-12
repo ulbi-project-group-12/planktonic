@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { LandingPage } from './landing-page';
 
@@ -127,8 +127,17 @@ describe('LandingPage in Russian', () => {
 });
 
 describe('LandingPage on its own host', () => {
+  const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+  afterEach(() => {
+    fetchSpy.mockClear();
+  });
+
+  afterAll(() => {
+    fetchSpy.mockRestore();
+  });
+
   it('links every entry point to the app host and does not ask for a session', () => {
-    const refresh = vi.spyOn(globalThis, 'fetch');
     const login = 'https://app.example.com/workspaces';
     const register = 'https://app.example.com/register';
     renderWithIntl(<LandingPage links={{ login, register, external: true }} />);
@@ -139,7 +148,6 @@ describe('LandingPage on its own host', () => {
     expect(hrefs('Log in')).toEqual([login, login, login]);
     expect(hrefs('Sign up')).toEqual([register, register, register, register]);
     expect(screen.queryByRole('button', { name: 'Sign up' })).not.toBeInTheDocument();
-    expect(refresh).not.toHaveBeenCalled();
-    refresh.mockRestore();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

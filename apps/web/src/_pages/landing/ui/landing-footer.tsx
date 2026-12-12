@@ -1,8 +1,8 @@
-import Link from 'next/link';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { BrandMark, Typography } from '@/shared/ui';
 import { useTranslations } from 'next-intl';
 import type { LandingLinks } from '../model/links';
+import { AppHostLink } from './app-host-link';
 
 // The look of the shared nav link on the router's <Link>: the shared one renders a plain <a>,
 // which reloads the whole document for an in-app address.
@@ -22,12 +22,16 @@ export function LandingFooter({ links }: Readonly<{ links: LandingLinks }>) {
           </Typography>
         </div>
         <nav aria-label={t('navLabel')} className="flex items-center gap-1">
-          <Link href={links.login} className={footerLinkClassName}>
+          <AppHostLink href={links.login} external={links.external} className={footerLinkClassName}>
             {t('logIn')}
-          </Link>
-          <Link href={links.register} className={footerLinkClassName}>
+          </AppHostLink>
+          <AppHostLink
+            href={links.register}
+            external={links.external}
+            className={footerLinkClassName}
+          >
             {t('register')}
-          </Link>
+          </AppHostLink>
         </nav>
       </div>
     </footer>

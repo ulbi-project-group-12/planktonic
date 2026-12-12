@@ -2,14 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getLandingLinks } from './get-landing-links';
 import { SAME_HOST_LINKS } from './links';
 
-const request = vi.hoisted(() => ({ host: '', locale: undefined as string | undefined }));
+const request = vi.hoisted(() => ({ host: '' }));
 
 vi.mock('next/headers', () => ({
-  cookies: () =>
-    Promise.resolve({
-      get: (name: string) =>
-        name === 'locale' && request.locale !== undefined ? { value: request.locale } : undefined,
-    }),
   headers: () => Promise.resolve(new Headers({ host: request.host, 'x-forwarded-proto': 'https' })),
 }));
 
@@ -21,7 +16,6 @@ function stubHosts(appHost: string, landingHost: string) {
 describe('getLandingLinks', () => {
   beforeEach(() => {
     request.host = 'example.com';
-    request.locale = undefined;
   });
 
   afterEach(() => {
@@ -36,25 +30,6 @@ describe('getLandingLinks', () => {
       register: 'https://app.example.com/register',
       external: true,
     });
-  });
-
-  it('carries a language chosen on the landing', async () => {
-    stubHosts('app.example.com', 'example.com');
-    request.locale = 'ru';
-
-    const links = await getLandingLinks();
-
-    expect(links.login).toBe('https://app.example.com/set-locale?locale=ru&returnTo=%2Fworkspaces');
-    expect(links.register).toBe(
-      'https://app.example.com/set-locale?locale=ru&returnTo=%2Fregister',
-    );
-  });
-
-  it('ignores an unknown language', async () => {
-    stubHosts('app.example.com', 'example.com');
-    request.locale = 'de';
-
-    expect((await getLandingLinks()).login).toBe('https://app.example.com/workspaces');
   });
 
   it.each([
