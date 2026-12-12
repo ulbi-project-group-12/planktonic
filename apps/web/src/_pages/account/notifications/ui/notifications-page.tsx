@@ -4,9 +4,10 @@ import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useTranslations } from 'next-intl';
 import { PushSettingsSection } from './push-settings-section';
 import { Typography } from '@/shared/ui/typography';
+import { TelegramSection } from './telegram-section';
 import { WorkHoursSection } from './work-hours-section';
 
-/** Notification settings: web push (UL-361) and working hours. */
+/** Notification settings: web push (UL-361), working hours and Telegram (UL-354). */
 export function NotificationSettingsPage() {
   const t = useTranslations('account.notifications');
   return (
@@ -21,6 +22,7 @@ export function NotificationSettingsPage() {
       </div>
       <WorkHoursSection />
       <PushSettingsSection />
+      <TelegramSection />
     </main>
   );
 }

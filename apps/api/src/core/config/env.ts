@@ -546,6 +546,30 @@ export const envSchema = z.object({
   // open them. Unset until the app is listed: the app then shows its own update text.
   MOBILE_STORE_URL_IOS: storeUrl(),
   MOBILE_STORE_URL_ANDROID: storeUrl(),
+  // Telegram bot (UL-353, docs/telegram.md). The token BotFather gives (`<bot id>:<secret>`) and the
+  // secret Telegram sends back in `X-Telegram-Bot-Api-Secret-Token` on every webhook call, as
+  // registered with `setWebhook`. Both or neither (checked below); unset disables the bot and
+  // `POST /api/telegram/webhook` answers 404. The secret is limited to Telegram's own alphabet,
+  // and to at least 32 characters here so a guessable one never ships
+  // (generate with: openssl rand -hex 32).
+  TELEGRAM_BOT_TOKEN: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^\d+:[A-Za-z0-9_-]{30,}$/, { message: 'must be a BotFather token like 123:ABC…' })
+      .optional(),
+  ),
+  TELEGRAM_WEBHOOK_SECRET: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_-]{32,256}$/, {
+        message: '32–256 of A-Z a-z 0-9 _ - (generate with: openssl rand -hex 32)',
+      })
+      .optional(),
+  ),
   // Voice rooms (UL-441, phase 15): the LiveKit server the clients connect to (`wss://…`, `ws://…`
   // locally), the API key pair that signs their join tokens and the room prefix. All four or none
   // (checked below);
@@ -1021,9 +1045,27 @@ const pushConfigured = vapidComplete.superRefine((env, context) => {
   }
 });
 
+// Half a bot is a startup error: a token without a secret would accept forged updates, and a
+// secret without a token cannot answer anything.
+const telegramPaired = pushConfigured
+  .refine(
+    (env) => env.TELEGRAM_BOT_TOKEN === undefined || env.TELEGRAM_WEBHOOK_SECRET !== undefined,
+    {
+      path: ['TELEGRAM_WEBHOOK_SECRET'],
+      message: 'is required together with TELEGRAM_BOT_TOKEN',
+    },
+  )
+  .refine(
+    (env) => env.TELEGRAM_WEBHOOK_SECRET === undefined || env.TELEGRAM_BOT_TOKEN !== undefined,
+    {
+      path: ['TELEGRAM_BOT_TOKEN'],
+      message: 'is required together with TELEGRAM_WEBHOOK_SECRET',
+    },
+  );
+
 /** ConfigModule `validate` hook: returns the typed config or throws a value-free message. */
 export function validateEnv(raw: Record<string, unknown>): Env {
-  const result = pushConfigured.safeParse(raw);
+  const result = telegramPaired.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,

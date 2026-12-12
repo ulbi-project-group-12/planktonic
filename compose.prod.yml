@@ -225,6 +225,10 @@ services:
       MOBILE_MIN_VERSION_ANDROID: ${MOBILE_MIN_VERSION_ANDROID:-}
       MOBILE_STORE_URL_IOS: ${MOBILE_STORE_URL_IOS:-}
       MOBILE_STORE_URL_ANDROID: ${MOBILE_STORE_URL_ANDROID:-}
+      # Telegram bot (UL-353, docs/telegram.md). Both empty means no bot (the webhook answers 404);
+      # the api refuses to start with only one of them.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       # Web push (UL-361): the VAPID pair (npx web-push generate-vapid-keys) and a contact,
       # mailto: or https. All three or none; empty turns web push off. Never rotate the pair once
       # browsers subscribed: every subscription is bound to the public key.

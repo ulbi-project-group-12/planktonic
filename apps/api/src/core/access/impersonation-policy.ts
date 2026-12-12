@@ -73,6 +73,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/linked-accounts',
   'GET /api/auth/github',
   'GET /api/auth/github/*',
+  // The linked Telegram chat (UL-354): a notification channel of the user's own.
+  'GET /api/users/me/telegram',
   // The user's own notification settings: do-not-disturb and working hours (UL-351, UL-352).
   'GET /api/users/me/dnd',
   'GET /api/users/me/work-hours',

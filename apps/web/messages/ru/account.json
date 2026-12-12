@@ -58,6 +58,23 @@
       "testSent": "Тестовое уведомление отправлено на {count, plural, one {# устройство} few {# устройства} other {# устройств}}",
       "testNoDevices": "Ни одно устройство не подписано на push-уведомления",
       "failed": "Не удалось изменить push-уведомления"
+    },
+    "telegram": {
+      "name": "Telegram",
+      "loading": "Загружаем статус Telegram",
+      "loadFailed": "Не удалось загрузить статус Telegram",
+      "notLinked": "Не привязан: уведомления остаются в {product}",
+      "linkedAt": "Привязан {date}",
+      "unavailable": "Telegram на этом сервере не настроен",
+      "link": "Привязать Telegram",
+      "relink": "Привязать другой аккаунт",
+      "linkFailed": "Не удалось создать ссылку",
+      "openTitle": "Откройте бота и нажмите «Start»",
+      "openHint": "Ссылка срабатывает один раз и действует до {time}. Страница обновится, как только Telegram будет привязан.",
+      "open": "Открыть Telegram",
+      "linkedNow": "Telegram привязан",
+      "unlink": "Отвязать",
+      "unlinkFailed": "Не удалось отвязать Telegram"
     }
   },
   "profile": {

@@ -602,6 +602,12 @@ import type {
   TaskUpdate404,
   TaskUpdate409,
   TaskUpdateBody,
+  TelegramLinkStartResponse,
+  TelegramLinkStatus,
+  TelegramStartLink401,
+  TelegramStartLink503,
+  TelegramStatus401,
+  TelegramUnlink401,
   ThreadsCreate201,
   ThreadsCreate400,
   ThreadsCreate403,
@@ -14137,6 +14143,245 @@ export function useSearchMessages<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getTelegramStatusUrl = () => {
+  return `/api/users/me/telegram`;
+};
+
+/**
+ * @summary Whether the current user linked Telegram
+ */
+export const telegramStatus = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TelegramLinkStatus> => {
+  return apiFetch<TelegramLinkStatus>(getTelegramStatusUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTelegramStatusQueryKey = () => {
+  return [`/api/users/me/telegram`] as const;
+};
+
+export const getTelegramStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTelegramStatusQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof telegramStatus>>> = ({ signal }) =>
+    telegramStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof telegramStatus>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type TelegramStatusQueryResult = NonNullable<Awaited<ReturnType<typeof telegramStatus>>>;
+export type TelegramStatusQueryError = ErrorType<TelegramStatus401>;
+
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof telegramStatus>>,
+          TError,
+          Awaited<ReturnType<typeof telegramStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof telegramStatus>>,
+          TError,
+          Awaited<ReturnType<typeof telegramStatus>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Whether the current user linked Telegram */
+export function useTelegramStatus<
+  TData = Awaited<ReturnType<typeof telegramStatus>>,
+  TError = ErrorType<TelegramStatus401>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof telegramStatus>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTelegramStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTelegramUnlinkUrl = () => {
+  return `/api/users/me/telegram`;
+};
+
+/**
+ * @summary Unlink Telegram
+ */
+export const telegramUnlink = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+  return apiFetch<void>(getTelegramUnlinkUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTelegramUnlinkMutationKey = () => ['telegramUnlink'] as const;
+
+export const getTelegramUnlinkMutationOptions = <
+  TError = ErrorType<TelegramUnlink401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  const mutationKey = getTelegramUnlinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof telegramUnlink>>, void> = () => {
+    return telegramUnlink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TelegramUnlinkMutationResult = NonNullable<Awaited<ReturnType<typeof telegramUnlink>>>;
+
+export type TelegramUnlinkMutationError = ErrorType<TelegramUnlink401>;
+
+/** @summary Unlink Telegram */
+export const useTelegramUnlink = <TError = ErrorType<TelegramUnlink401>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof telegramUnlink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof telegramUnlink>>, TError, void, TContext> => {
+  return useMutation(getTelegramUnlinkMutationOptions(options), queryClient);
+};
+
+export const getTelegramStartLinkUrl = () => {
+  return `/api/users/me/telegram/link`;
+};
+
+/**
+ * @summary Create a one-time Telegram link address
+ */
+export const telegramStartLink = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TelegramLinkStartResponse> => {
+  return apiFetch<TelegramLinkStartResponse>(getTelegramStartLinkUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getTelegramStartLinkMutationKey = () => ['telegramStartLink'] as const;
+
+export const getTelegramStartLinkMutationOptions = <
+  TError = ErrorType<TelegramStartLink401 | TelegramStartLink503>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof telegramStartLink>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof telegramStartLink>>, TError, void, TContext> => {
+  const mutationKey = getTelegramStartLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof telegramStartLink>>, void> = () => {
+    return telegramStartLink(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TelegramStartLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof telegramStartLink>>
+>;
+
+export type TelegramStartLinkMutationError = ErrorType<TelegramStartLink401 | TelegramStartLink503>;
+
+/** @summary Create a one-time Telegram link address */
+export const useTelegramStartLink = <
+  TError = ErrorType<TelegramStartLink401 | TelegramStartLink503>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof telegramStartLink>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof telegramStartLink>>, TError, void, TContext> => {
+  return useMutation(getTelegramStartLinkMutationOptions(options), queryClient);
+};
 
 export const getDecisionCreateUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions`;

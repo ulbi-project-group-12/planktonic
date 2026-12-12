@@ -59,6 +59,7 @@
     "argon2": "catalog:",
     "bullmq": "catalog:",
     "file-type": "catalog:",
+    "grammy": "catalog:",
     "ioredis": "catalog:",
     "jose": "catalog:",
     "livekit-server-sdk": "catalog:",

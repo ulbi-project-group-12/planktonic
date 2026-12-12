@@ -97,6 +97,7 @@ export const ErrorCode = {
   authpasskeys_unavailable: 'auth.passkeys_unavailable',
   authtoo_many_passkey_requests: 'auth.too_many_passkey_requests',
   usertime_zone_invalid: 'user.time_zone_invalid',
+  telegramunavailable: 'telegram.unavailable',
   dnduntil_in_past: 'dnd.until_in_past',
   dnduntil_too_far: 'dnd.until_too_far',
   dnduntil_not_allowed: 'dnd.until_not_allowed',

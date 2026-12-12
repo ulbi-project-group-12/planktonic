@@ -114,6 +114,8 @@ export const ERROR_MESSAGES = {
   'auth.too_many_passkey_requests': 'Too many passkey attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
+  // Telegram (UL-354): linking needs the bot, which a server may not run.
+  'telegram.unavailable': 'Telegram is unavailable on this server',
 
   // "Do not disturb" for a period (UL-351).
   'dnd.until_in_past': 'Must be in the future',
