@@ -13,6 +13,13 @@
 #      did for minutes during the 2026-12-02 Actions outage), so it is polled for about 5 minutes
 #      with backoff.
 # The issue is opened only when both fail.
+#
+# Merge queue (UL-581): the queue squashes each PR onto a `gh-readonly-queue/main/...` branch,
+# runs CI on it, then fast-forwards main to it, so the commit on main is the one CI tested and it
+# is the PR's merge_commit_sha. Both proofs above hold for it. A group of several PRs lands as one
+# push of several commits; only the head (github.sha) is checked, which is enough: it is a merge
+# commit GitHub created, and its parents are the group's other merge commits and the previous main.
+# The queue's own branches never trigger this workflow (it listens to main only).
 name: main-push-guard
 
 on:

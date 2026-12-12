@@ -94,6 +94,15 @@
       "questionTooLong": "A question can be at most {max} characters",
       "questionsRequired": "Add at least one question",
       "questionsTooMany": "At most {max} questions"
+    },
+    "history": {
+      "title": "History",
+      "loading": "Loading the standup history",
+      "loadFailed": "Couldn’t load the standup history",
+      "empty": "No standup days yet: the first one appears after the scheduled time.",
+      "answers": "{count, plural, =0 {No answers} one {# answer} other {# answers}}",
+      "answersHidden": "The standup channel is closed to you",
+      "loadMore": "Show earlier days"
     }
   },
   "decisions": {
@@ -136,5 +145,19 @@
         "bodyTooLong": "The description must be {max} characters or fewer"
       }
     }
+  },
+  "standupDay": {
+    "loading": "Loading the standup day",
+    "notFound": "No standup on this day",
+    "loadFailed": "Couldn’t load the standup day",
+    "backToStandup": "Back to the standup",
+    "questions": "Questions",
+    "answers": "Answers",
+    "noAnswers": "Nobody has answered yet.",
+    "answersHidden": "The standup channel is closed to you, so its answers are hidden.",
+    "answersFailed": "Couldn’t load the answers",
+    "moreInThread": "More answers are in the thread",
+    "openThread": "Open the thread in the channel",
+    "unknownAuthor": "Unknown member"
   }
 }

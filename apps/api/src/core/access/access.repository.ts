@@ -232,6 +232,21 @@ export class AccessRepository {
   }
 
   /**
+   * Every active workspace member who may read the channel, by the same SQL rule as the channel
+   * lists and event recipients: the people `<!here>` mentions (UL-235). `client` is a
+   * transaction's, to decide inside it.
+   */
+  async listChannelReaders(channelId: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.$queryRaw<{ id: string }[]>`
+      SELECT wm.user_id AS id FROM channels c
+      JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE c.id = ${channelId}::uuid
+        AND ${this.readableBy(Prisma.raw('wm.user_id'))}
+    `;
+  }
+
+  /**
    * Which of `userIds` may read the channel: active workspace members, by the same SQL rule as
    * the channel lists and event recipients. `client` is a transaction's, to decide inside it.
    */

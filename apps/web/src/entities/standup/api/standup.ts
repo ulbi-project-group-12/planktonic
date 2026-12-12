@@ -1,8 +1,11 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getStandupGetSettingsQueryKey,
+  getStandupListRunsQueryKey,
   hasApiStatus,
   type StandupGetSettings200,
+  standupListRuns,
+  useStandupGetRun,
   useStandupGetSettings,
   useStandupUpdateSettings,
 } from '@/shared/api';
@@ -40,4 +43,35 @@ export function useUpdateStandupSettings(slug: string, key: string) {
       },
     },
   });
+}
+
+/** Days of the history one request asks for (the api's maximum is 30). */
+export const STANDUP_HISTORY_PAGE_SIZE = 20;
+
+/**
+ * The standup history of a project, newest day first (UL-375). Pages go back in time through the
+ * `nextBefore` cursor of the page before.
+ */
+export function useStandupHistory(slug: string, key: string) {
+  return useInfiniteQuery({
+    queryKey: [...getStandupListRunsQueryKey(slug, key), 'infinite'],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      standupListRuns(
+        slug,
+        key,
+        {
+          limit: String(STANDUP_HISTORY_PAGE_SIZE),
+          ...(pageParam === undefined ? {} : { before: pageParam }),
+        },
+        { signal },
+      ),
+    getNextPageParam: (page) => page.nextBefore ?? undefined,
+    refetchOnMount: 'always',
+  });
+}
+
+/** One standup day of a project: its questions and, if the caller may read it, its thread. */
+export function useStandupRun(slug: string, key: string, localDate: string) {
+  return useStandupGetRun(slug, key, localDate);
 }

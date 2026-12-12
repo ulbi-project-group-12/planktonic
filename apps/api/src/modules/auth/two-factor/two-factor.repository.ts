@@ -93,6 +93,15 @@ export async function refusePlatformAdmin(tx: Tx, userId: string): Promise<boole
 export class TwoFactorRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** When the caller's live session began: the sign-in it proves (null when revoked or foreign). */
+  async sessionStartedAt(userId: string, sessionId: string): Promise<Date | null> {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, userId, revokedAt: null },
+      select: { createdAt: true },
+    });
+    return session?.createdAt ?? null;
+  }
+
   findUser(userId: string): Promise<TwoFactorUser | null> {
     return this.prisma.user.findUnique({
       where: { id: userId },
