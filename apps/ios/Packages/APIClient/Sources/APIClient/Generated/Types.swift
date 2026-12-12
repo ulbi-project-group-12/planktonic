@@ -191,6 +191,20 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/auth/login`.
     /// - Remark: Generated from `#/paths//api/auth/login/post(Auth_login)`.
     func authLogin(_ input: Operations.AuthLogin.Input) async throws -> Operations.AuthLogin.Output
+    /// Sign in with a passkey
+    ///
+    /// The passkey with user verification counts as both factors: the session is issued without the two-factor step.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/post(Auth_passkeyLogin)`.
+    func authPasskeyLogin(_ input: Operations.AuthPasskeyLogin.Input) async throws -> Operations.AuthPasskeyLogin.Output
+    /// Start a passkey sign-in
+    ///
+    /// WebAuthn request options for a discoverable passkey; no account is named.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey/options`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/options/post(Auth_passkeyLoginOptions)`.
+    func authPasskeyLoginOptions(_ input: Operations.AuthPasskeyLoginOptions.Input) async throws -> Operations.AuthPasskeyLoginOptions.Output
     /// Complete sign-in with a second factor
     ///
     /// - Remark: HTTP `POST /api/auth/login/two-factor`.
@@ -206,6 +220,30 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/auth/me`.
     /// - Remark: Generated from `#/paths//api/auth/me/get(Auth_me)`.
     func authMe(_ input: Operations.AuthMe.Input) async throws -> Operations.AuthMe.Output
+    /// List the account’s passkeys
+    ///
+    /// - Remark: HTTP `GET /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/get(Auth_passkeyList)`.
+    func authPasskeyList(_ input: Operations.AuthPasskeyList.Input) async throws -> Operations.AuthPasskeyList.Output
+    /// Add a passkey
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/post(Auth_passkeyRegister)`.
+    func authPasskeyRegister(_ input: Operations.AuthPasskeyRegister.Input) async throws -> Operations.AuthPasskeyRegister.Output
+    /// Start adding a passkey
+    ///
+    /// Re-authenticates (the password if the account has one, the code if two-factor is on) and returns WebAuthn creation options; finish with `POST /auth/passkeys` within five minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/registration-options`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/registration-options/post(Auth_passkeyRegistrationOptions)`.
+    func authPasskeyRegistrationOptions(_ input: Operations.AuthPasskeyRegistrationOptions.Input) async throws -> Operations.AuthPasskeyRegistrationOptions.Output
+    /// Remove a passkey
+    ///
+    /// Re-authenticates like `POST /auth/passkeys/registration-options`.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/{id}/delete`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/{id}/delete/post(Auth_passkeyDelete)`.
+    func authPasskeyDelete(_ input: Operations.AuthPasskeyDelete.Input) async throws -> Operations.AuthPasskeyDelete.Output
     /// Refresh the access token
     ///
     /// Rotates the refresh token: the one sent stops working. The web sends it as the httpOnly cookie; a native app (`X-Client: ios|android`) sends it as `refreshToken` and gets the new one in the body. Reusing a replaced token ends the session, except that a native app may repeat a refresh whose response it lost within a few seconds.
@@ -641,6 +679,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PUT /api/workspaces/{slug}/projects/{key}/standup`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/put(Standup_updateSettings)`.
     func standupUpdateSettings(_ input: Operations.StandupUpdateSettings.Input) async throws -> Operations.StandupUpdateSettings.Output
+    /// List the standup days of a project, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/get(Standup_listRuns)`.
+    func standupListRuns(_ input: Operations.StandupListRuns.Input) async throws -> Operations.StandupListRuns.Output
+    /// Get one standup day of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/get(Standup_getRun)`.
+    func standupGetRun(_ input: Operations.StandupGetRun.Input) async throws -> Operations.StandupGetRun.Output
     /// List the tasks of a project
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/tasks`.
@@ -1037,6 +1085,30 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// Sign in with a passkey
+    ///
+    /// The passkey with user verification counts as both factors: the session is issued without the two-factor step.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/post(Auth_passkeyLogin)`.
+    public func authPasskeyLogin(
+        headers: Operations.AuthPasskeyLogin.Input.Headers = .init(),
+        body: Operations.AuthPasskeyLogin.Input.Body
+    ) async throws -> Operations.AuthPasskeyLogin.Output {
+        try await authPasskeyLogin(Operations.AuthPasskeyLogin.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start a passkey sign-in
+    ///
+    /// WebAuthn request options for a discoverable passkey; no account is named.
+    ///
+    /// - Remark: HTTP `POST /api/auth/login/passkey/options`.
+    /// - Remark: Generated from `#/paths//api/auth/login/passkey/options/post(Auth_passkeyLoginOptions)`.
+    public func authPasskeyLoginOptions(headers: Operations.AuthPasskeyLoginOptions.Input.Headers = .init()) async throws -> Operations.AuthPasskeyLoginOptions.Output {
+        try await authPasskeyLoginOptions(Operations.AuthPasskeyLoginOptions.Input(headers: headers))
+    }
     /// Complete sign-in with a second factor
     ///
     /// - Remark: HTTP `POST /api/auth/login/two-factor`.
@@ -1069,6 +1141,58 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//api/auth/me/get(Auth_me)`.
     public func authMe(headers: Operations.AuthMe.Input.Headers = .init()) async throws -> Operations.AuthMe.Output {
         try await authMe(Operations.AuthMe.Input(headers: headers))
+    }
+    /// List the account’s passkeys
+    ///
+    /// - Remark: HTTP `GET /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/get(Auth_passkeyList)`.
+    public func authPasskeyList(headers: Operations.AuthPasskeyList.Input.Headers = .init()) async throws -> Operations.AuthPasskeyList.Output {
+        try await authPasskeyList(Operations.AuthPasskeyList.Input(headers: headers))
+    }
+    /// Add a passkey
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/post(Auth_passkeyRegister)`.
+    public func authPasskeyRegister(
+        headers: Operations.AuthPasskeyRegister.Input.Headers = .init(),
+        body: Operations.AuthPasskeyRegister.Input.Body
+    ) async throws -> Operations.AuthPasskeyRegister.Output {
+        try await authPasskeyRegister(Operations.AuthPasskeyRegister.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Start adding a passkey
+    ///
+    /// Re-authenticates (the password if the account has one, the code if two-factor is on) and returns WebAuthn creation options; finish with `POST /auth/passkeys` within five minutes.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/registration-options`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/registration-options/post(Auth_passkeyRegistrationOptions)`.
+    public func authPasskeyRegistrationOptions(
+        headers: Operations.AuthPasskeyRegistrationOptions.Input.Headers = .init(),
+        body: Operations.AuthPasskeyRegistrationOptions.Input.Body
+    ) async throws -> Operations.AuthPasskeyRegistrationOptions.Output {
+        try await authPasskeyRegistrationOptions(Operations.AuthPasskeyRegistrationOptions.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Remove a passkey
+    ///
+    /// Re-authenticates like `POST /auth/passkeys/registration-options`.
+    ///
+    /// - Remark: HTTP `POST /api/auth/passkeys/{id}/delete`.
+    /// - Remark: Generated from `#/paths//api/auth/passkeys/{id}/delete/post(Auth_passkeyDelete)`.
+    public func authPasskeyDelete(
+        path: Operations.AuthPasskeyDelete.Input.Path,
+        headers: Operations.AuthPasskeyDelete.Input.Headers = .init(),
+        body: Operations.AuthPasskeyDelete.Input.Body
+    ) async throws -> Operations.AuthPasskeyDelete.Output {
+        try await authPasskeyDelete(Operations.AuthPasskeyDelete.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
     }
     /// Refresh the access token
     ///
@@ -2189,6 +2313,34 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// List the standup days of a project, newest first
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/get(Standup_listRuns)`.
+    public func standupListRuns(
+        path: Operations.StandupListRuns.Input.Path,
+        query: Operations.StandupListRuns.Input.Query = .init(),
+        headers: Operations.StandupListRuns.Input.Headers = .init()
+    ) async throws -> Operations.StandupListRuns.Output {
+        try await standupListRuns(Operations.StandupListRuns.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// Get one standup day of a project
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/get(Standup_getRun)`.
+    public func standupGetRun(
+        path: Operations.StandupGetRun.Input.Path,
+        headers: Operations.StandupGetRun.Input.Headers = .init()
+    ) async throws -> Operations.StandupGetRun.Output {
+        try await standupGetRun(Operations.StandupGetRun.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// List the tasks of a project

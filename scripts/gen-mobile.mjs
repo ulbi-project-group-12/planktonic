@@ -20,10 +20,13 @@
 // - `--check` (CI jobs ios and android): after generating, fail when the generated directories
 //   differ from what git has (modified or new files), i.e. the spec changed and nobody regenerated.
 //   It compares the working tree with the index, so commit or stage the generated code first.
+// - Kotlin enums lose the generator's one-line `Values: A,B,C` KDoc line (dropEnumValuesLine).
+//   Every new error code rewrote that single ~5k-character line of ErrorCode.kt, so any two
+//   branches that added a code conflicted there; the enum body lists each value on its own lines.
 //
 // Zero dependencies: `node:` built-ins only.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -52,7 +55,12 @@ const KOTLIN_GENERATOR_IMAGE =
  * 4. On an object that declares `properties`, `additionalProperties` (other than `false`) is
  *    dropped. openapi-generator turns such an object into a data class that also extends HashMap,
  *    which does not compile. Both clients ignore unknown keys, so nothing that decodes today is lost.
- * 5. Object keys are sorted, so the same API always produces byte-identical generator input,
+ * 5. A free-form map (no `properties`, `additionalProperties` of `{}` or `true`) gets the value
+ *    schema `JsonValue`, added to `components.schemas` as any JSON. openapi-generator makes such a
+ *    map `Map<String, Any>`, which the kotlinx.serialization compiler plugin cannot build; the
+ *    Kotlin client maps `JsonValue` to `JsonElement` (`--schema-mappings` in generateKotlin). The
+ *    WebAuthn extension objects (UL-530) are the maps this is for.
+ * 6. Object keys are sorted, so the same API always produces byte-identical generator input,
  *    whatever order the exporter emitted them in. Arrays keep their order (it is meaningful).
  *
  * @param {unknown} spec
@@ -65,16 +73,32 @@ export function normalizeSpec(spec) {
   const { info, ...rest } = /** @type {Record<string, unknown>} */ (spec);
   delete rest.servers;
   const { title, version } = /** @type {{ title?: unknown, version?: unknown }} */ (info ?? {});
-  return sortKeys(fixSchemas({ ...rest, info: { title, version } }));
+  const state = { jsonValue: false };
+  const fixed = /** @type {Record<string, any>} */ (
+    fixSchemas({ ...rest, info: { title, version } }, state)
+  );
+  if (state.jsonValue) {
+    fixed.components = {
+      ...fixed.components,
+      schemas: { ...fixed.components?.schemas, [JSON_VALUE]: { description: 'Any JSON value.' } },
+    };
+  }
+  return sortKeys(fixed);
 }
 
-/** Rules 3 and 4, on every node of the document. @param {unknown} node @returns {unknown} */
-function fixSchemas(node) {
-  if (Array.isArray(node)) return node.map(fixSchemas);
+/** The schema name rule 5 gives a free-form map's values. */
+const JSON_VALUE = 'JsonValue';
+
+/**
+ * Rules 3 to 5, on every node of the document. `state.jsonValue` records that rule 5 applied.
+ * @param {unknown} node @param {{ jsonValue: boolean }} state @returns {unknown}
+ */
+function fixSchemas(node, state) {
+  if (Array.isArray(node)) return node.map((item) => fixSchemas(item, state));
   if (node === null || typeof node !== 'object') return node;
   /** @type {Record<string, unknown>} */
   const out = Object.fromEntries(
-    Object.entries(node).map(([key, value]) => [key, fixSchemas(value)]),
+    Object.entries(node).map(([key, value]) => [key, fixSchemas(value, state)]),
   );
   if ((out.type === 'number' || out.type === 'integer') && Array.isArray(out.enum)) {
     if (out.enum.every((value) => Number.isInteger(value))) out.type = 'integer';
@@ -88,7 +112,45 @@ function fixSchemas(node) {
   ) {
     delete out.additionalProperties;
   }
+  const values = out.additionalProperties;
+  if (
+    out.type === 'object' &&
+    !('properties' in out) &&
+    (values === true ||
+      (values !== null &&
+        typeof values === 'object' &&
+        !Array.isArray(values) &&
+        Object.keys(values).length === 0))
+  ) {
+    out.additionalProperties = { $ref: `#/components/schemas/${JSON_VALUE}` };
+    state.jsonValue = true;
+  }
   return out;
+}
+
+/**
+ * Drops the `Values: A,B,C` line the Kotlin generator writes into an enum's KDoc, with the empty
+ * ` *` line before it. The line repeats the enum body on one line, so every added value rewrote it
+ * and parallel branches always conflicted there (UL-583). Idempotent; other text is untouched.
+ *
+ * @param {string} source a generated Kotlin file
+ * @returns {string}
+ */
+export function dropEnumValuesLine(source) {
+  return source.replace(/(?:\n \*)?\n \* Values: [^\n]*/g, '');
+}
+
+/** Applies dropEnumValuesLine to every generated Kotlin model. */
+function postProcessKotlin() {
+  const packageDir = join(root, KOTLIN_MODULE, 'src/main/kotlin', ...KOTLIN_PACKAGE.split('.'));
+  const models = join(packageDir, 'models');
+  for (const name of readdirSync(models)) {
+    if (!name.endsWith('.kt')) continue;
+    const path = join(models, name);
+    const source = readFileSync(path, 'utf8');
+    const out = dropEnumValuesLine(source);
+    if (out !== source) writeFileSync(path, out);
+  }
 }
 
 /** @param {unknown} value @returns {unknown} */
@@ -169,8 +231,9 @@ function generateKotlin(spec) {
     // `ErrorParams` values are `string | number`. Swift decodes the union; the Kotlin generator
     // makes it a class with fields and fails on every error that has `params` (UL-493 found it on
     // the 426). kotlinx's JsonPrimitive holds either kind, so the inline schema maps to it.
+    // Rule 5's JsonValue (any JSON) is a JsonElement, not `Any`.
     '--schema-mappings',
-    'ErrorParams_value=kotlinx.serialization.json.JsonPrimitive',
+    `ErrorParams_value=kotlinx.serialization.json.JsonPrimitive,${JSON_VALUE}=kotlinx.serialization.json.JsonElement`,
     '--global-property',
     'apis,models,supportingFiles,modelTests=false,apiTests=false,modelDocs=false,apiDocs=false',
   ]);
@@ -211,6 +274,7 @@ function main() {
   }
   if (platform !== 'ios') {
     generateKotlin(normalized);
+    postProcessKotlin();
     outputs.push(KOTLIN_MODULE);
   }
 

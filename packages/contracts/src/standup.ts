@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ChannelId } from './channel.js';
+import { ProjectKeyParamsSchema } from './project.js';
 import { TimeZone } from './user.js';
 
 /** Most questions one standup asks (UL-370). */
@@ -172,3 +173,80 @@ export function isDaylightSavingRiskTime(localTime: string): boolean {
   const hour = Number(localTime.slice(0, 2));
   return hour >= 1 && hour < 3;
 }
+
+/** Most standup days one history `GET` returns, and its default page size (UL-375). */
+export const STANDUP_RUNS_PAGE_LIMIT = 30;
+
+/**
+ * A standup day, `YYYY-MM-DD`, counted in the standup's own time zone (UL-371): a 09:00 standup
+ * in Vladivostok belongs to its local day, not to the previous UTC one.
+ */
+export const StandupLocalDate = z
+  .string()
+  .regex(/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/, 'Expected a date like 2026-12-10')
+  // The pattern lets 2026-02-30 through: only a day the calendar has survives the round trip.
+  .refine((date) => {
+    const parsed = new Date(`${date}T00:00:00.000Z`);
+    // An unparseable string is already rejected by the pattern; `toISOString` would throw on it.
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  }, 'Expected a date that exists in the calendar')
+  .meta({ description: 'Local date of the standup day, `YYYY-MM-DD`.', example: '2026-12-10' });
+
+/**
+ * One standup day of the project history (UL-375). `channelId`, `threadRootId` and `answerCount`
+ * are `null` when the caller cannot read the standup channel (ADR-0002 §0: no peek into a channel
+ * through the standup) or the day has no thread. The answers themselves are the thread replies,
+ * read through the thread `GET` of the channel with its own access check.
+ */
+export const StandupRunSchema = z
+  .object({
+    id: z.uuid(),
+    localDate: StandupLocalDate,
+    /** The questions in force when the day was opened; later edits of the settings do not change them. */
+    questions: z.array(StandupQuestionSchema),
+    channelId: ChannelId.nullable(),
+    threadRootId: z.uuid().nullable(),
+    /** Replies in the day's thread, deleted ones left out. */
+    answerCount: z.int().min(0).nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: 'StandupRun' });
+
+export type StandupRun = z.infer<typeof StandupRunSchema>;
+
+/**
+ * Query of the history `GET`, newest day first. As in the other list queries, fields are strings
+ * checked as written, never coerced.
+ *
+ * - `before`: only days strictly before this local date; absent for the newest page. The client
+ *   passes the `nextBefore` of the previous page.
+ * - `limit`: page size, `1..STANDUP_RUNS_PAGE_LIMIT`, default `STANDUP_RUNS_PAGE_LIMIT`.
+ */
+export const ListStandupRunsQuerySchema = z.object({
+  before: StandupLocalDate.optional(),
+  limit: z
+    .string()
+    .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
+    .max(3)
+    .transform(Number)
+    .pipe(z.number().max(STANDUP_RUNS_PAGE_LIMIT))
+    .default(STANDUP_RUNS_PAGE_LIMIT),
+});
+
+export type ListStandupRunsQueryInput = z.input<typeof ListStandupRunsQuerySchema>;
+export type ListStandupRunsQuery = z.output<typeof ListStandupRunsQuerySchema>;
+
+/** One page of the history; `nextBefore` is the cursor of the next (older) page, or `null` at the end. */
+export const ListStandupRunsResponseSchema = z.object({
+  runs: z.array(StandupRunSchema),
+  nextBefore: StandupLocalDate.nullable(),
+});
+
+export type ListStandupRunsResponse = z.infer<typeof ListStandupRunsResponseSchema>;
+
+/** Path params of one standup day: `/workspaces/:slug/projects/:key/standup/runs/:localDate`. */
+export const StandupRunParamsSchema = ProjectKeyParamsSchema.extend({
+  localDate: StandupLocalDate,
+});
+
+export type StandupRunParams = z.infer<typeof StandupRunParamsSchema>;
