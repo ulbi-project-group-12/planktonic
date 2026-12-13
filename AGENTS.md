@@ -14,10 +14,11 @@ tasks created from messages, decisions, standups, GitHub integration and native 
 matter most: **no message is lost, duplicated or reordered**, and **access is checked on every
 path** (HTTP, sockets, search, files, background jobs).
 
-Stack in one glance (exact versions are in the `catalog:` of `pnpm-workspace.yaml`, so check there
-before you rely on an API):
+Stack in one glance. Exact package versions are in the `catalog:` of `pnpm-workspace.yaml`, and
+the versions of services (Postgres, Redis, Traefik, SeaweedFS) are in the `compose*.yml` files;
+check them before you rely on an API:
 
-- **Monorepo:** pnpm and Turborepo, Node 26, TypeScript 6 (strict), Prettier and ESLint 10.
+- **Monorepo:** pnpm and Turborepo, Node 26, TypeScript 6 (strict), Prettier 3 and ESLint 10.
 - **Web:** Next.js 16 (App Router) with React 19, Tailwind CSS 4, shadcn-style kit in
   `shared/ui`, TanStack Query with Orval-generated hooks, Socket.IO client, Storybook 10.
 - **Api:** NestJS 12 (ESM), zod 4 contracts, Prisma 7 on Postgres 18 (pgvector), Redis 8,
