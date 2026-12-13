@@ -54,6 +54,20 @@ import type {
   AdminUpdateSetting404,
   AdminUpdateSetting409,
   AdminUpdateSettingBody,
+  AiQuotaExhaustedResponse,
+  AiRequest,
+  AiRequestCancel400,
+  AiRequestCancel401,
+  AiRequestCancel404,
+  AiRequestCancel409,
+  AiRequestCreate400,
+  AiRequestCreate401,
+  AiRequestCreate403,
+  AiRequestCreate404,
+  AiRequestCreateBody,
+  AiRequestGet400,
+  AiRequestGet401,
+  AiRequestGet404,
   AuthAppleAndroidComplete200,
   AuthAppleAndroidComplete400,
   AuthAppleAndroidComplete401,
@@ -14305,6 +14319,923 @@ export const getDecisionGetByIdResponseMock403 = (
 export const getDecisionGetByIdResponseMock404 = (
   overrideResponse: Partial<Extract<DecisionGetById404, object>> = {},
 ): DecisionGetById404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock201 = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock400 = (
+  overrideResponse: Partial<Extract<AiRequestCreate400, object>> = {},
+): AiRequestCreate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock401 = (
+  overrideResponse: Partial<Extract<AiRequestCreate401, object>> = {},
+): AiRequestCreate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock403 = (
+  overrideResponse: Partial<Extract<AiRequestCreate403, object>> = {},
+): AiRequestCreate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock404 = (
+  overrideResponse: Partial<Extract<AiRequestCreate404, object>> = {},
+): AiRequestCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock429 = ():
+  RateLimitedResponse | AiQuotaExhaustedResponse =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement(['ai.quota_exhausted'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+      resetAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+  ]);
+
+export const getAiRequestGetResponseMock = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock200 = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock400 = (
+  overrideResponse: Partial<Extract<AiRequestGet400, object>> = {},
+): AiRequestGet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock401 = (
+  overrideResponse: Partial<Extract<AiRequestGet401, object>> = {},
+): AiRequestGet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock404 = (
+  overrideResponse: Partial<Extract<AiRequestGet404, object>> = {},
+): AiRequestGet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock200 = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock400 = (
+  overrideResponse: Partial<Extract<AiRequestCancel400, object>> = {},
+): AiRequestCancel400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock401 = (
+  overrideResponse: Partial<Extract<AiRequestCancel401, object>> = {},
+): AiRequestCancel401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock404 = (
+  overrideResponse: Partial<Extract<AiRequestCancel404, object>> = {},
+): AiRequestCancel404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock409 = (
+  overrideResponse: Partial<Extract<AiRequestCancel409, object>> = {},
+): AiRequestCancel409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -34036,6 +34967,442 @@ export const getDecisionGetByIdMockHandler404 = (
   );
 };
 
+export const getAiRequestCreateMockHandler = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler201 = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler400 = (
+  overrideResponse?:
+    | AiRequestCreate400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate400> | AiRequestCreate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler401 = (
+  overrideResponse?:
+    | AiRequestCreate401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate401> | AiRequestCreate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler403 = (
+  overrideResponse?:
+    | AiRequestCreate403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate403> | AiRequestCreate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler404 = (
+  overrideResponse?:
+    | AiRequestCreate404
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate404> | AiRequestCreate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) =>
+        | Promise<RateLimitedResponse | AiQuotaExhaustedResponse>
+        | RateLimitedResponse
+        | AiQuotaExhaustedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler200 = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler400 = (
+  overrideResponse?:
+    | AiRequestGet400
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestGet400> | AiRequestGet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler401 = (
+  overrideResponse?:
+    | AiRequestGet401
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestGet401> | AiRequestGet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler404 = (
+  overrideResponse?:
+    | AiRequestGet404
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestGet404> | AiRequestGet404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler200 = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler400 = (
+  overrideResponse?:
+    | AiRequestCancel400
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel400> | AiRequestCancel400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler401 = (
+  overrideResponse?:
+    | AiRequestCancel401
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel401> | AiRequestCancel401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler404 = (
+  overrideResponse?:
+    | AiRequestCancel404
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel404> | AiRequestCancel404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler409 = (
+  overrideResponse?:
+    | AiRequestCancel409
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel409> | AiRequestCancel409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getThreadsCreateMockHandler = (
   overrideResponse?:
     | ThreadsCreate201
@@ -37465,6 +38832,9 @@ export const getApiMock = () => [
   getDecisionCreateMockHandler(),
   getDecisionListMockHandler(),
   getDecisionGetByIdMockHandler(),
+  getAiRequestCreateMockHandler(),
+  getAiRequestGetMockHandler(),
+  getAiRequestCancelMockHandler(),
   getThreadsCreateMockHandler(),
   getThreadsListMockHandler(),
   getThreadsUpdateMockHandler(),

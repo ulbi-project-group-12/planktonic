@@ -407,6 +407,10 @@ export {
   CHANNEL_CHANGED_EVENT,
   ACCOUNT_IMPERSONATION_EVENT,
   AccountImpersonationEvent,
+  AI_DELTA_EVENT,
+  AI_STATUS_EVENT,
+  AiDeltaEvent,
+  AiStatusEvent,
   CHANNEL_REMOVED_EVENT,
   CHANNEL_UPDATED_EVENT,
   READ_UPDATED_EVENT,
@@ -486,6 +490,31 @@ export {
   RateLimitedResponse,
   retryAfterSeconds,
 } from './rate-limit.js';
+export {
+  AI_QUESTION_MAX_LENGTH,
+  AI_QUOTA_EXHAUSTED_CODE,
+  AI_REQUEST_ERROR_CODES,
+  AI_TERMINAL_STATUSES,
+  AiCitation,
+  type AiCitationState,
+  AiEtaMs,
+  AiKind,
+  AiQueuePosition,
+  AiQuestionSchema,
+  AiQuotaExhaustedResponse,
+  AiRequest,
+  AiRequestError,
+  type AiRequestErrorCode,
+  type AiRequestIdParams,
+  AiRequestIdParamsSchema,
+  AiResult,
+  AiScope,
+  AiSourceType,
+  AiStatus,
+  type CreateAiRequest,
+  CreateAiRequestSchema,
+  isAiTerminalStatus,
+} from './ai.js';
 export { toValidationIssue, zodIssueCode, type ZodIssueWithInput } from './validation-issue.js';
 export { HealthResponse } from './health.js';
 export {

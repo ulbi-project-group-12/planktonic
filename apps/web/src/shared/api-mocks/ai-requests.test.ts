@@ -1,0 +1,106 @@
+import {
+  AiQuotaExhaustedResponse,
+  AiRequest,
+  type CreateAiRequest,
+  HttpErrorResponse,
+} from '@app/contracts';
+import { describe, expect, it } from 'vitest';
+import { server } from '../api-mocks-node';
+import {
+  AI_REQUEST_MOCK_ID,
+  AI_REQUEST_MOCK_SCENARIOS,
+  aiRequestHandlers,
+  aiRequestMock,
+} from './ai-requests';
+
+const API = 'http://api.example.invalid/api/ai/requests';
+
+const body: CreateAiRequest = {
+  kind: 'QA',
+  scope: { type: 'WORKSPACE', workspaceSlug: 'alpha-team' } as CreateAiRequest['scope'],
+  question: 'Когда запуск?',
+  clientRequestId: '019a8f00-0000-4000-8000-000000000a09',
+};
+
+function post(path = '') {
+  return fetch(`${API}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('aiRequestMock', () => {
+  it.each(['queued', 'running', 'done', 'error', 'cancelled'] as const)(
+    'gives a %s request that matches the contract',
+    (state) => {
+      expect(AiRequest.parse(aiRequestMock(state)).status).toBe(state.toUpperCase());
+    },
+  );
+
+  it('puts a queued request third in line with a wait', () => {
+    expect(aiRequestMock('queued')).toMatchObject({ position: 3, etaMs: 45_000 });
+  });
+
+  it('cites an available, a forbidden and a deleted source', () => {
+    expect(aiRequestMock('done').result?.citations.map(({ state }) => state)).toEqual([
+      'AVAILABLE',
+      'NO_ACCESS',
+      'DELETED',
+    ]);
+  });
+});
+
+describe('aiRequestHandlers', () => {
+  it.each(AI_REQUEST_MOCK_SCENARIOS.filter((scenario) => scenario !== 'quota-exhausted'))(
+    '%s: creates a queued request from the body and reads the scenario state',
+    async (scenario) => {
+      server.use(...aiRequestHandlers(scenario));
+
+      const created = await post();
+      expect(created.status).toBe(201);
+      expect(AiRequest.parse(await created.json())).toMatchObject({
+        status: 'QUEUED',
+        kind: 'QA',
+        scope: body.scope,
+        question: body.question,
+      });
+
+      const read = await fetch(`${API}/${AI_REQUEST_MOCK_ID}`);
+      expect(read.status).toBe(200);
+      expect(AiRequest.parse(await read.json())).toMatchObject({
+        id: AI_REQUEST_MOCK_ID,
+        status: scenario.toUpperCase(),
+      });
+    },
+  );
+
+  it.each(['queued', 'running'] as const)('%s: cancels the request', async (scenario) => {
+    server.use(...aiRequestHandlers(scenario));
+    const response = await post(`/${AI_REQUEST_MOCK_ID}/cancel`);
+    expect(response.status).toBe(200);
+    expect(AiRequest.parse(await response.json()).status).toBe('CANCELLED');
+  });
+
+  it.each(['done', 'error', 'cancelled'] as const)(
+    '%s: refuses to cancel a finished request',
+    async (scenario) => {
+      server.use(...aiRequestHandlers(scenario));
+      const response = await post(`/${AI_REQUEST_MOCK_ID}/cancel`);
+      expect(response.status).toBe(409);
+      expect(HttpErrorResponse.parse(await response.json()).code).toBe(
+        'ai.request_already_finished',
+      );
+    },
+  );
+
+  it('quota-exhausted: refuses to create with the shared quota body', async () => {
+    server.use(...aiRequestHandlers('quota-exhausted'));
+    const response = await post();
+    expect(response.status).toBe(429);
+    expect(AiQuotaExhaustedResponse.parse(await response.json())).toMatchObject({
+      code: 'ai.quota_exhausted',
+      resetAt: '2026-12-10T00:00:00.000Z',
+    });
+  });
+});

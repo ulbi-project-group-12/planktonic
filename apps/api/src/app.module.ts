@@ -12,6 +12,7 @@ import { SettingsModule } from './core/settings/settings.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
+import { AiModule } from './modules/ai/ai.module.js';
 import { ImpersonationModule } from './modules/impersonation/impersonation.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
@@ -87,6 +88,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     TasksModule,
     TelegramModule,
     DecisionsModule,
+    AiModule,
     ThreadsModule,
     UsersModule,
     VoiceModule,
