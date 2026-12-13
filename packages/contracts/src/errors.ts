@@ -251,6 +251,21 @@ export const ERROR_MESSAGES = {
 
   'voice.unavailable': 'Voice rooms are unavailable',
   'voice.channel_archived': 'The channel is archived: its voice room is closed',
+
+  // The AI assistant (UL-383). `ai.queue.timeout`, `ai.generation.failed` and `ai.provider.*` end
+  // a request in ERROR (`AiRequest.error`); the others are answers of the `/ai/requests` routes.
+  'ai.request.not_found': 'AI request not found',
+  'ai.request.already_finished': 'The AI request has already finished',
+  // The shared daily quota of the server (body: `AiQuotaExhaustedResponse`), not the per-user
+  // limit `request.rate_limited`: clients show the two with different texts.
+  'ai.quota.exhausted': 'The daily AI limit is reached',
+  'ai.queue.timeout': 'The AI request waited too long in the queue',
+  'ai.generation.failed': 'The AI could not prepare an answer',
+  // The workspace's own provider (UL-537).
+  'ai.provider.unauthorized': 'The AI provider rejected the access key',
+  'ai.provider.unreachable': 'The AI provider is unreachable',
+  'ai.provider.model_not_found': 'The AI provider has no such model',
+  'ai.provider.timeout': 'The AI provider did not answer in time',
 } as const satisfies Record<string, string>;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;
