@@ -23,24 +23,21 @@
 
 package app.mobile.api.models
 
+import app.mobile.api.models.BoardGet200ResponseColumnsInner
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
 /**
- * @param id
- * @param name
+ * @param columns
  */
 @Serializable
 
-data class TaskList200ResponseInnerAssignee (
+data class BoardGet200Response (
 
-    @Contextual @SerialName(value = "id")
-    val id: java.util.UUID,
-
-    @SerialName(value = "name")
-    val name: kotlin.String
+    @SerialName(value = "columns")
+    val columns: kotlin.collections.List<BoardGet200ResponseColumnsInner>
 
 ) {
 

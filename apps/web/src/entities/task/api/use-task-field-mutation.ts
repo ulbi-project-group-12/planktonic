@@ -197,6 +197,10 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       void queryClient.invalidateQueries({
         queryKey: taskKeys.list(workspaceSlug, projectKey),
       });
+      // Title, status, assignee, priority and deadline are on the board card (UL-293).
+      void queryClient.invalidateQueries({
+        queryKey: taskKeys.board(workspaceSlug, projectKey),
+      });
     },
     onError: async (error, { value }, context) => {
       if (context) overlays.delete(context.token);

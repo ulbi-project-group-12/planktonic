@@ -110,6 +110,13 @@ export {
 export {
   type BoardColumn,
   BoardColumnSchema,
+  type BoardColumnWithTasks,
+  BoardColumnWithTasksSchema,
+  BoardPositionSchema,
+  type BoardResponse,
+  BoardResponseSchema,
+  type BoardTask,
+  BoardTaskSchema,
   type ListBoardColumnsResponse,
   ListBoardColumnsResponseSchema,
   type CreateTaskRequest,

@@ -297,9 +297,21 @@ describe('project section', () => {
     await screen.findByRole('link', { name: 'Альфа' });
     const links = within(screen.getByRole('navigation', { name: 'Проекты' }))
       .getAllByRole('link')
-      // The "Создать канал" links sit next to project rows — they are not project links.
-      .filter((link) => !link.getAttribute('href')?.endsWith('/channels/create'));
+      // The "Создать канал" and board links sit next to project rows — they are not project links.
+      .filter((link) => !/\/(channels\/create|board)$/.test(link.getAttribute('href') ?? ''));
     expect(links.map((link) => link.textContent)).toEqual(['Альфа', 'Яблоко', 'beta']);
+  });
+
+  it('links each project to its board (UL-293)', async () => {
+    await postWorkspace({ name: 'Board Team', slug: 'board-team' });
+    await postProject('board-team', { name: 'Сайт', key: 'WEB' });
+    params = { workspaceSlug: 'board-team' };
+    renderRu(<AppSidebar />);
+
+    expect(await screen.findByRole('link', { name: 'Доска проекта Сайт' })).toHaveAttribute(
+      'href',
+      '/workspaces/board-team/projects/WEB/board',
+    );
   });
 
   it('shows the error and retries the request', async () => {
