@@ -15,6 +15,7 @@ import {
   DropdownSeparator,
   DropdownTrigger,
   Skeleton,
+  Spinner,
   Typography,
 } from '@/shared/ui';
 
@@ -31,7 +32,10 @@ export function NotificationCenter({ className }: { className?: string }) {
 
   const onOpenChange = (next: boolean) => {
     setOpen(next);
-    if (next) setOpened(true);
+    if (!next) return;
+    // No live updates yet (UL-342): opening the center again is how a user checks for new ones.
+    if (opened) void notifications.refetch();
+    else setOpened(true);
   };
 
   const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
@@ -52,14 +56,16 @@ export function NotificationCenter({ className }: { className?: string }) {
           <Typography size="body-s" color="text-secondary">
             {t('loadFailed')}
           </Typography>
-          <Button
-            type="button"
-            variant="secondary"
-            size="s"
-            onClick={() => void notifications.refetch()}
+          {/* A menu item, not a plain button: Radix moves focus between items only. */}
+          <DropdownItem
+            className="font-bold text-brand-text"
+            onSelect={(event) => {
+              event.preventDefault();
+              void notifications.refetch();
+            }}
           >
             {t('retry')}
-          </Button>
+          </DropdownItem>
         </div>
       );
     }
@@ -82,7 +88,7 @@ export function NotificationCenter({ className }: { className?: string }) {
                     <NotificationRow item={item} />
                   </div>
                 ) : (
-                  <DropdownItem asChild className="items-start py-2">
+                  <DropdownItem asChild className="h-auto items-start py-2">
                     <Link href={href}>
                       <NotificationRow item={item} />
                     </Link>
@@ -93,18 +99,21 @@ export function NotificationCenter({ className }: { className?: string }) {
           })}
         </ul>
         {notifications.hasNextPage ? (
-          <div className="p-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="s"
-              className="w-full"
-              loading={notifications.isFetchingNextPage}
-              onClick={() => void notifications.fetchNextPage()}
+          <>
+            <DropdownSeparator />
+            <DropdownItem
+              className="justify-center font-bold text-brand-text"
+              disabled={notifications.isFetchingNextPage}
+              onSelect={(event) => {
+                // Keep the center open while the older page loads.
+                event.preventDefault();
+                void notifications.fetchNextPage();
+              }}
             >
+              {notifications.isFetchingNextPage ? <Spinner size="s" /> : null}
               {t('loadMore')}
-            </Button>
-          </div>
+            </DropdownItem>
+          </>
         ) : null}
       </>
     );

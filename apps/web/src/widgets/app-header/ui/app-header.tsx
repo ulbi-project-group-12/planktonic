@@ -39,7 +39,7 @@ function CompactWorkspaceSwitcher({ onClick }: { onClick: () => void }) {
       variant="secondary"
       size="s"
       onClick={onClick}
-      className="max-w-[140px] truncate desktop-s:hidden"
+      className="max-w-[96px] truncate desktop-s:hidden"
       aria-label={slug ? t('current', { slug }) : t('choose')}
     >
       <span className="truncate">{slug ?? t('fallback')}</span>

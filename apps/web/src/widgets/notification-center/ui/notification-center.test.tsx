@@ -108,7 +108,7 @@ describe('NotificationCenter (UL-341)', () => {
 
     expect(await screen.findByText('Could not load notifications.')).toBeInTheDocument();
     serve({ items: [mention('00000000-0000-7000-8000-00000000000d')], nextCursor: null });
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Try again' }));
     expect(await screen.findByText('Ann mentioned you in #general')).toBeInTheDocument();
   });
 
@@ -128,8 +128,31 @@ describe('NotificationCenter (UL-341)', () => {
     );
     const user = await openCenter();
 
-    await user.click(await screen.findByRole('button', { name: 'Show older' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Show older' }));
     expect(await screen.findByText('Bob mentioned you in #general')).toBeInTheDocument();
     expect(screen.getByText('Ann mentioned you in #general')).toBeInTheDocument();
+  });
+
+  it('retries with the keyboard from the error state', async () => {
+    serve('error');
+    const user = await openCenter();
+    await screen.findByText('Could not load notifications.');
+    serve({ items: [mention('00000000-0000-7000-8000-000000000010')], nextCursor: null });
+
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Try again' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Ann mentioned you in #general')).toBeInTheDocument();
+  });
+
+  it('reads the list again when the center is opened again', async () => {
+    serve({ items: [], nextCursor: null });
+    const user = await openCenter();
+    await screen.findByText(/No notifications yet/);
+    await user.keyboard('{Escape}');
+
+    serve({ items: [mention('00000000-0000-7000-8000-000000000011')], nextCursor: null });
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText('Ann mentioned you in #general')).toBeInTheDocument();
   });
 });
