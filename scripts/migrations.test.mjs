@@ -69,10 +69,14 @@ describe('checkMigrations', () => {
       (f) => f !== 'migration_lock.toml',
     );
     assert.ok(real.length > 0);
-    assert.deepEqual(check(real, real), []);
+    // The real folders are stamped by the real clock, so they are judged against it: the fixed
+    // NOW of the other cases would call every migration made after it "in the future".
+    const now = new Date();
+    const checkReal = (head) => checkMigrations({ base: real, head, hasSql: () => true, now });
+    assert.deepEqual(checkReal(real), []);
     // A new migration stamped after all of them passes on top.
-    const later = `${nextStamp(real, NOW)}_next_feature`;
-    assert.deepEqual(check(real, [...real, later]), []);
+    const later = `${nextStamp(real, now)}_next_feature`;
+    assert.deepEqual(checkReal([...real, later]), []);
   });
 
   it('rejects a folder that sorts before the newest on the base, with a rename command', () => {
