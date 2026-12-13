@@ -14,6 +14,20 @@ tasks created from messages, decisions, standups, GitHub integration and native 
 matter most: **no message is lost, duplicated or reordered**, and **access is checked on every
 path** (HTTP, sockets, search, files, background jobs).
 
+Stack in one glance (exact versions are in the `catalog:` of `pnpm-workspace.yaml`, so check there
+before you rely on an API):
+
+- **Monorepo:** pnpm and Turborepo, Node 26, TypeScript 6 (strict), Prettier and ESLint 10.
+- **Web:** Next.js 16 (App Router) with React 19, Tailwind CSS 4, shadcn-style kit in
+  `shared/ui`, TanStack Query with Orval-generated hooks, Socket.IO client, Storybook 10.
+- **Api:** NestJS 12 (ESM), zod 4 contracts, Prisma 7 on Postgres 18 (pgvector), Redis 8,
+  Socket.IO 4 with the Redis Streams adapter, BullMQ 6 worker, S3 storage (SeaweedFS).
+- **Native:** SwiftUI (iOS) and Jetpack Compose (Android), both on clients generated from the
+  OpenAPI document.
+- **Tests:** Vitest 5, Testing Library, Playwright (`e2e/`), MSW for api mocks.
+- **Run and observe:** Docker Compose behind Traefik (edge and per-stack), two api replicas,
+  Prometheus, Loki, Grafana, GlitchTip.
+
 | Path                 | What lives there                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------- |
 | `apps/web`           | Next.js App Router, Feature-Sliced Design ([README](apps/web/README.md))                    |
@@ -149,6 +163,8 @@ ADR instead. "STACK §n" in code comments means `.planning/research/STACK.md`.
 2. Read your own diff: nothing outside the ticket, no leftovers, no unrelated formatting.
 3. Title: `type(scope): summary (UL-n)`, or `[no-ticket]` without a ticket. One ticket is one PR of about 400 changed lines or fewer.
 4. Fill in the PR template and say plainly what you did not check.
+5. If a rule here was wrong or missing, or an AI mistake could have been prevented by one line in
+   an `AGENTS.md`, fix or add that line in the same PR.
 
 Never push to `main`. Do not merge a PR or add it to the merge queue unless the person you work for
 asks: it needs a teammate's approval and green CI (CONTRIBUTING, "Merging"). Do not change
