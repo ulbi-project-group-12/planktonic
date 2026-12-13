@@ -1,6 +1,7 @@
 // The shared response fixtures (packages/contracts/fixtures) are decoded by the generated mobile
-// clients (UL-491): apps/ios/Packages/APIClient and apps/android/api tests. This test keeps them
-// valid against the zod contracts the API answers with, so a fixture cannot drift from the API.
+// clients (UL-491) in the mobile repository (README.md, "Repository layout"), which copies them with
+// the OpenAPI document (its sync-api workflow). This test keeps them valid against the zod
+// contracts the API answers with, so a fixture cannot drift from the API.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MeResponseSchema } from './auth/me.js';

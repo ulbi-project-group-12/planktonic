@@ -101,6 +101,8 @@ catalog:
   next: 16.4.5
   next-intl: 4.15.1
   nodemailer: 10.5.0
+  # LLM chat client (UL-382): any OpenAI-compatible endpoint, chosen by OPENAI_BASE_URL.
+  openai: 7.53.0
   orval: 8.47.0
   pg: 8.23.1
   pino: 10.4.0

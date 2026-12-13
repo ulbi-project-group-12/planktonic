@@ -1,5 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  type BoardResponse,
+  BoardResponseSchema,
   type CreateTaskRequest,
   type MessageTask,
   TASK_CREATED_EVENT,
@@ -192,6 +194,34 @@ export class TasksService {
       throw apiError(403, 'task.read_forbidden');
     }
     return ListBoardColumnsResponseSchema.parse(await this.repository.listColumns(project.id));
+  }
+
+  /**
+   * The board of a project (UL-293): columns and their tasks in `position` order. Same gates as
+   * the task list: an invisible project is 404, a project the caller sees but whose tasks they
+   * may not read (not a member) is 403.
+   */
+  async getBoard(slug: string, key: string, userId: string): Promise<BoardResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    const columns = await this.repository.findBoard(project.id);
+    return BoardResponseSchema.parse({
+      columns: columns.map(({ tasks, ...column }) => ({
+        ...column,
+        tasks: tasks.map(({ dueAt, ...task }) => ({
+          ...task,
+          key: `${project.key}-${String(task.number)}`,
+          dueAt: dueAt?.toISOString() ?? null,
+        })),
+      })),
+    });
   }
 
   /**

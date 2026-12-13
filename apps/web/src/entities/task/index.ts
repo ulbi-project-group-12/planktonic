@@ -1,5 +1,6 @@
 export {
   taskKeys,
+  useBoard,
   useBoardColumns,
   useCreateTask,
   useCreateTaskInProject,

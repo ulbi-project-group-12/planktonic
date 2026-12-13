@@ -354,6 +354,11 @@ services:
       FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
       FCM_CLIENT_EMAIL: ${FCM_CLIENT_EMAIL:-}
       FCM_PRIVATE_KEY: ${FCM_PRIVATE_KEY:-}
+      # The chat model (UL-382): only the worker calls it, so the api never holds the key.
+      # Empty means unset: AI is off until all three are there.
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
     depends_on:
       postgres:
         condition: service_healthy

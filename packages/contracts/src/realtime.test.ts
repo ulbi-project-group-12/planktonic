@@ -342,6 +342,8 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'presence:changed',
         'scheduled-messages:changed',
         'reaction:changed',
+        'ai:status',
+        'ai:delta',
       ].sort(),
     );
   });

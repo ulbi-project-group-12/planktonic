@@ -24,7 +24,7 @@ check them before you rely on an API:
 - **Api:** NestJS 12 (ESM), zod 4 contracts, Prisma 7 on Postgres 18 (pgvector), Redis 8,
   Socket.IO 4 with the Redis Streams adapter, BullMQ 6 worker, S3 storage (SeaweedFS).
 - **Native:** SwiftUI (iOS) and Jetpack Compose (Android), both on clients generated from the
-  OpenAPI document.
+  OpenAPI document, in a separate repository: the mobile repository (README.md, "Repository layout").
 - **Tests:** Vitest 5, Testing Library, Playwright (`e2e/`), MSW for api mocks.
 - **Run and observe:** Docker Compose behind Traefik (edge and per-stack), two api replicas,
   Prometheus, Loki, Grafana, GlitchTip; LiveKit for voice rooms (`compose.livekit.yml`).
@@ -33,8 +33,6 @@ check them before you rely on an API:
 | -------------------- | ------------------------------------------------------------------------------------------- |
 | `apps/web`           | Next.js App Router, Feature-Sliced Design ([README](apps/web/README.md))                    |
 | `apps/api`           | NestJS (ESM), Prisma, Socket.IO, BullMQ worker ([README](apps/api/README.md))               |
-| `apps/ios`           | SwiftUI app ([README](apps/ios/README.md))                                                  |
-| `apps/android`       | Kotlin app ([README](apps/android/README.md))                                               |
 | `packages/contracts` | zod schemas shared by web and api: REST, socket events, error codes                         |
 | `packages/config`    | ESLint, TypeScript and Prettier presets, product name ([README](packages/config/README.md)) |
 | `e2e`                | Playwright tests ([README](e2e/README.md))                                                  |
@@ -56,7 +54,7 @@ inside the ticket:
 1. Contract: schemas, error codes and socket events in `packages/contracts`, with tests.
 2. Api: migration (`pnpm db:new`), repository, service, controller with its access declaration.
    Check access before and inside the transaction; publish to sockets after the commit.
-3. `pnpm gen:api` and `pnpm gen:mobile` (say so if you cannot run the second); commit the output.
+3. `pnpm gen:api`; commit the output.
 4. Web: generated hooks, a feature or entity slice, text in `messages/en` and `messages/ru`.
 5. Tests: unit next to the code, an api integration test with the access-denied case, and an
    `e2e/` test for a user-visible flow that unit and integration tests cannot cover (required
@@ -85,8 +83,9 @@ ADR instead. "STACK §n" in code comments means `.planning/research/STACK.md`.
 - **Contracts first.** Request, response and socket schemas live in `packages/contracts` (zod).
   Never redeclare an API type in web or api.
 - **Generated code is never edited by hand.** After a contract change run `pnpm gen:api` (web
-  client) and `pnpm gen:mobile` (Swift and Kotlin clients), and commit the result in the same PR.
-  `gen:mobile` needs macOS with Xcode and Docker: if you cannot run it, say so in the PR.
+  client) and commit the result in the same PR. The native apps live in the mobile repository (README.md, "Repository layout"), which pulls
+  the API document from `main` and regenerates the Swift and Kotlin clients there: no mobile step
+  in a PR here.
 - **English only** in code, comments, logs, errors and commits. Russian text lives in the
   dictionaries (`messages/ru`), tests and fixtures; `pnpm check:cyrillic` enforces it.
 - **Never write the product name.** Import it from `@app/config/product`; in prose say "this
@@ -134,6 +133,11 @@ ADR instead. "STACK §n" in code comments means `.planning/research/STACK.md`.
 - A new kit component comes with stories and a test.
 
 ## Native apps
+
+The iOS and Android apps live in the mobile repository (README.md, "Repository layout"). Its sync-api
+workflow exports the OpenAPI document from `main` here, copies `packages/contracts/fixtures` and
+`packages/config/product.ts`, regenerates both clients and opens a PR there. A change here never
+needs a mobile step; a breaking API change still needs a plan for the apps already installed.
 
 - Use the generated API client; do not hand-write requests or models that it already has.
 - Keep strings in the platform's own resources, in English and Russian.

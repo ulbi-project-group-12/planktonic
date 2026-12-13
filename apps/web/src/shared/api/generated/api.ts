@@ -65,6 +65,20 @@ import type {
   AdminUpdateSetting404,
   AdminUpdateSetting409,
   AdminUpdateSettingBody,
+  AiQuotaExhaustedResponse,
+  AiRequest,
+  AiRequestCancel400,
+  AiRequestCancel401,
+  AiRequestCancel404,
+  AiRequestCancel409,
+  AiRequestCreate400,
+  AiRequestCreate401,
+  AiRequestCreate403,
+  AiRequestCreate404,
+  AiRequestCreateBody,
+  AiRequestGet400,
+  AiRequestGet401,
+  AiRequestGet404,
   AuthAppleAndroidComplete200,
   AuthAppleAndroidComplete400,
   AuthAppleAndroidComplete401,
@@ -273,6 +287,11 @@ import type {
   BoardColumnList401,
   BoardColumnList403,
   BoardColumnList404,
+  BoardGet200,
+  BoardGet400,
+  BoardGet401,
+  BoardGet403,
+  BoardGet404,
   ChannelAcceptInvite200,
   ChannelAcceptInvite400,
   ChannelAcceptInvite401,
@@ -460,6 +479,10 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  NotificationList200,
+  NotificationList400,
+  NotificationList401,
+  NotificationListParams,
   Passkey,
   PinsList200,
   PinsList400,
@@ -11106,6 +11129,136 @@ export function useBoardColumnList<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getBoardGetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/board`;
+};
+
+/**
+ * @summary The board of a project: columns and their tasks in board order
+ */
+export const boardGet = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<BoardGet200> => {
+  return apiFetch<BoardGet200>(getBoardGetUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getBoardGetQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/board`] as const;
+};
+
+export const getBoardGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getBoardGetQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof boardGet>>> = ({ signal }) =>
+    boardGet(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type BoardGetQueryResult = NonNullable<Awaited<ReturnType<typeof boardGet>>>;
+export type BoardGetQueryError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>;
+
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardGet>>,
+          TError,
+          Awaited<ReturnType<typeof boardGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardGet>>,
+          TError,
+          Awaited<ReturnType<typeof boardGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getBoardGetQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getTaskListAssigneesUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/assignees`;
 };
@@ -12724,6 +12877,152 @@ export const useWorkHoursSet = <
 > => {
   return useMutation(getWorkHoursSetMutationOptions(options), queryClient);
 };
+
+export const getNotificationListUrl = (params?: NotificationListParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/notifications?${stringifiedParams}`
+    : `/api/notifications`;
+};
+
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export const notificationList = async (
+  params?: NotificationListParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationList200> => {
+  return apiFetch<NotificationList200>(getNotificationListUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getNotificationListQueryKey = (params?: NotificationListParams) => {
+  return [`/api/notifications`, ...(params ? [params] : [])] as const;
+};
+
+export const getNotificationListQueryOptions = <
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getNotificationListQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationList>>> = ({ signal }) =>
+    notificationList(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof notificationList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type NotificationListQueryResult = NonNullable<Awaited<ReturnType<typeof notificationList>>>;
+export type NotificationListQueryError = ErrorType<NotificationList400 | NotificationList401>;
+
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params: undefined | NotificationListParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationList>>,
+          TError,
+          Awaited<ReturnType<typeof notificationList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationList>>,
+          TError,
+          Awaited<ReturnType<typeof notificationList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getNotificationListQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getPinsListUrl = (channelId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/pins`;
@@ -16070,6 +16369,350 @@ export function useDecisionGetById<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getAiRequestCreateUrl = () => {
+  return `/api/ai/requests`;
+};
+
+/**
+ * @summary Ask the AI assistant: queue a request over a scope the caller may read
+ */
+export const aiRequestCreate = async (
+  aiRequestCreateBody: AiRequestCreateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AiRequest> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AiRequest>(getAiRequestCreateUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(aiRequestCreateBody),
+  });
+};
+
+export const getAiRequestCreateMutationKey = () => ['aiRequestCreate'] as const;
+
+export const getAiRequestCreateMutationOptions = <
+  TError = ErrorType<
+    | AiRequestCreate400
+    | AiRequestCreate401
+    | AiRequestCreate403
+    | AiRequestCreate404
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof aiRequestCreate>>,
+    TError,
+    AiRequestCreateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof aiRequestCreate>>,
+  TError,
+  AiRequestCreateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAiRequestCreateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof aiRequestCreate>>,
+    AiRequestCreateMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return aiRequestCreate(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AiRequestCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof aiRequestCreate>>
+>;
+export type AiRequestCreateMutationBody = AiRequestCreateBody;
+export type AiRequestCreateMutationError = ErrorType<
+  | AiRequestCreate400
+  | AiRequestCreate401
+  | AiRequestCreate403
+  | AiRequestCreate404
+  | RateLimitedResponse
+  | AiQuotaExhaustedResponse
+>;
+export type AiRequestCreateMutationVariables = { data: AiRequestCreateBody };
+
+/** @summary Ask the AI assistant: queue a request over a scope the caller may read */
+export const useAiRequestCreate = <
+  TError = ErrorType<
+    | AiRequestCreate400
+    | AiRequestCreate401
+    | AiRequestCreate403
+    | AiRequestCreate404
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof aiRequestCreate>>,
+      TError,
+      AiRequestCreateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof aiRequestCreate>>,
+  TError,
+  AiRequestCreateMutationVariables,
+  TContext
+> => {
+  return useMutation(getAiRequestCreateMutationOptions(options), queryClient);
+};
+
+export const getAiRequestGetUrl = (requestId: string) => {
+  return `/api/ai/requests/${encodeURIComponent(String(requestId))}`;
+};
+
+/**
+ * @summary Get an AI request of the caller with its status and result
+ */
+export const aiRequestGet = async (
+  requestId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AiRequest> => {
+  return apiFetch<AiRequest>(getAiRequestGetUrl(requestId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAiRequestGetQueryKey = (requestId: string) => {
+  return [`/api/ai/requests/${requestId}`] as const;
+};
+
+export const getAiRequestGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAiRequestGetQueryKey(requestId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof aiRequestGet>>> = ({ signal }) =>
+    aiRequestGet(requestId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: requestId !== null && requestId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type AiRequestGetQueryResult = NonNullable<Awaited<ReturnType<typeof aiRequestGet>>>;
+export type AiRequestGetQueryError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>;
+
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof aiRequestGet>>,
+          TError,
+          Awaited<ReturnType<typeof aiRequestGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof aiRequestGet>>,
+          TError,
+          Awaited<ReturnType<typeof aiRequestGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get an AI request of the caller with its status and result */
+export function useAiRequestGet<
+  TData = Awaited<ReturnType<typeof aiRequestGet>>,
+  TError = ErrorType<AiRequestGet400 | AiRequestGet401 | AiRequestGet404>,
+>(
+  requestId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof aiRequestGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAiRequestGetQueryOptions(requestId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAiRequestCancelUrl = (requestId: string) => {
+  return `/api/ai/requests/${encodeURIComponent(String(requestId))}/cancel`;
+};
+
+/**
+ * @summary Cancel a queued or running AI request of the caller
+ */
+export const aiRequestCancel = async (
+  requestId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AiRequest> => {
+  return apiFetch<AiRequest>(getAiRequestCancelUrl(requestId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAiRequestCancelMutationKey = () => ['aiRequestCancel'] as const;
+
+export const getAiRequestCancelMutationOptions = <
+  TError = ErrorType<
+    AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof aiRequestCancel>>,
+    TError,
+    AiRequestCancelMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof aiRequestCancel>>,
+  TError,
+  AiRequestCancelMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAiRequestCancelMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof aiRequestCancel>>,
+    AiRequestCancelMutationVariables
+  > = (props) => {
+    const { requestId } = props ?? {};
+
+    return aiRequestCancel(requestId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AiRequestCancelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof aiRequestCancel>>
+>;
+
+export type AiRequestCancelMutationError = ErrorType<
+  AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
+>;
+export type AiRequestCancelMutationVariables = { requestId: string };
+
+/** @summary Cancel a queued or running AI request of the caller */
+export const useAiRequestCancel = <
+  TError = ErrorType<
+    AiRequestCancel400 | AiRequestCancel401 | AiRequestCancel404 | AiRequestCancel409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof aiRequestCancel>>,
+      TError,
+      AiRequestCancelMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof aiRequestCancel>>,
+  TError,
+  AiRequestCancelMutationVariables,
+  TContext
+> => {
+  return useMutation(getAiRequestCancelMutationOptions(options), queryClient);
+};
 
 export const getThreadsCreateUrl = (channelId: string, messageId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/messages/${encodeURIComponent(String(messageId))}/replies`;

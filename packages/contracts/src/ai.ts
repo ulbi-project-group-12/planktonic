@@ -1,0 +1,272 @@
+import { z } from 'zod';
+import { ChannelId } from './channel.js';
+import { type ErrorCode } from './errors.js';
+import { ProjectKey } from './project.js';
+import { WorkspaceSlug } from './workspace.js';
+
+/**
+ * The AI request contract (UL-383, STACK §7.4): one row per question or summary a user asks for.
+ * `POST /ai/requests` stores it `QUEUED` and enqueues a job; the worker runs it and reports
+ * progress over the socket (`ai:status`, `ai:delta` in realtime.ts) to the author's `user:{id}`
+ * room only. Socket delivery is at most once, so after a (re)connect the client reads
+ * `GET /ai/requests/:requestId`, which is always the truth.
+ *
+ * ```text
+ * QUEUED ──► RUNNING ──► DONE
+ *    │          │    └─► ERROR
+ *    └──────────┴──────► CANCELLED   (POST /ai/requests/:requestId/cancel, the author only)
+ * QUEUED ──► ERROR                   (ai.queue_timeout: waited longer than the queue limit)
+ * ```
+ *
+ * `DONE`, `ERROR` and `CANCELLED` are terminal: a request never leaves them.
+ */
+
+export const AI_QUESTION_MAX_LENGTH = 2_000;
+
+const NUL = '\u0000';
+
+/** What the user asks the assistant for. */
+export const AiKind = z.enum([
+  'CATCHUP',
+  'QA',
+  'TASKS',
+  'PROJECT_SUMMARY',
+  'WEEKLY',
+  'STANDUP',
+  'DECISION',
+]);
+
+export type AiKind = z.infer<typeof AiKind>;
+
+/** Where a request is in its life; see the diagram at the top of this file. */
+export const AiStatus = z.enum(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED']);
+
+export type AiStatus = z.infer<typeof AiStatus>;
+
+/** The statuses a request never leaves. Cancelling one of them answers `409`. */
+export const AI_TERMINAL_STATUSES = [
+  'DONE',
+  'ERROR',
+  'CANCELLED',
+] as const satisfies readonly AiStatus[];
+
+export function isAiTerminalStatus(status: AiStatus): boolean {
+  return (AI_TERMINAL_STATUSES as readonly AiStatus[]).includes(status);
+}
+
+/**
+ * The data a request reads. The api checks that the author may read the whole scope when the
+ * request is created, and the retrieval itself only ever sees what the author may read (STACK
+ * §7.3). Which kinds accept which scope types is a rule of the api service, not of this schema.
+ */
+export const AiScope = z
+  .discriminatedUnion('type', [
+    z.object({ type: z.literal('WORKSPACE'), workspaceSlug: WorkspaceSlug }),
+    z.object({ type: z.literal('PROJECT'), workspaceSlug: WorkspaceSlug, projectKey: ProjectKey }),
+    z.object({ type: z.literal('CHANNEL'), workspaceSlug: WorkspaceSlug, channelId: ChannelId }),
+    z.object({
+      type: z.literal('THREAD'),
+      workspaceSlug: WorkspaceSlug,
+      channelId: ChannelId,
+      rootMessageId: z.uuid(),
+    }),
+  ])
+  .meta({ id: 'AiScope' });
+
+export type AiScope = z.infer<typeof AiScope>;
+
+/** The user's question: trimmed, non-empty, limited length, no NUL. */
+export const AiQuestionSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(AI_QUESTION_MAX_LENGTH)
+  .refine((question) => !question.includes(NUL), {
+    error: 'Question must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
+
+/**
+ * Body of `POST /ai/requests`. `question` is required for `QA` and refused for every other kind;
+ * `null` means no question, as an absent field does (generated clients may send `null` for an
+ * unset optional field).
+ * `clientRequestId` makes the call idempotent: a retry with the same id returns the request stored
+ * by the first call and spends no quota (the same rule as `clientMsgId` for messages).
+ */
+export const CreateAiRequestSchema = z
+  .object({
+    kind: AiKind,
+    scope: AiScope,
+    question: AiQuestionSchema.nullish(),
+    clientRequestId: z.uuid(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.kind === 'QA' && body.question == null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        message: 'A question is required',
+        params: { code: 'validation.required' },
+      });
+    }
+    if (body.kind !== 'QA' && body.question != null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['question'],
+        message: 'Only a QA request takes a question',
+        params: { code: 'validation.invalid_format' },
+      });
+    }
+  });
+
+export type CreateAiRequest = z.infer<typeof CreateAiRequestSchema>;
+
+/** Path params of `GET /ai/requests/:requestId` and `POST /ai/requests/:requestId/cancel`. */
+export const AiRequestIdParamsSchema = z.object({ requestId: z.uuid() });
+
+export type AiRequestIdParams = z.infer<typeof AiRequestIdParamsSchema>;
+
+/** What a citation points at; each maps to a deep link in the app (STACK §7.4). */
+export const AiSourceType = z.enum(['MESSAGE', 'TASK', 'DECISION', 'STANDUP_ANSWER']);
+
+export type AiSourceType = z.infer<typeof AiSourceType>;
+
+/**
+ * A path inside the app: it starts with one `/`. `//host/...` and `/\host/...` are refused,
+ * because a browser resolves them against another origin.
+ */
+const AiInAppPath = z.string().regex(/^\/(?![/\\])/, { error: 'Expected an in-app path' });
+
+/**
+ * One numbered source of an answer, as the **reader** may follow it right now. Access is checked
+ * again every time a request is read, not only when it was generated (STACK §7.4), so the state
+ * can change between two reads of the same request:
+ *
+ * - `AVAILABLE`: the reader may open it; `url` is the in-app path, `text` a short excerpt.
+ * - `DELETED`: the source was deleted; the client shows "message deleted" and no link.
+ * - `NO_ACCESS`: the reader may not open it (left the channel, made private, ...). It carries
+ *   neither a link nor any text, so nothing of the source leaks.
+ *
+ * `n` is the number the answer text refers to (`[1]`, `[2]`, ...).
+ */
+const citationBase = {
+  n: z.int().positive(),
+  sourceType: AiSourceType,
+  sourceId: z.uuid(),
+};
+
+export const AiCitation = z
+  .discriminatedUnion('state', [
+    z.object({
+      ...citationBase,
+      state: z.literal('AVAILABLE'),
+      url: AiInAppPath,
+      text: z.string(),
+    }),
+    z.object({ ...citationBase, state: z.literal('DELETED') }),
+    z.object({ ...citationBase, state: z.literal('NO_ACCESS') }),
+  ])
+  .meta({ id: 'AiCitation' });
+
+export type AiCitation = z.infer<typeof AiCitation>;
+
+export type AiCitationState = AiCitation['state'];
+
+/**
+ * The outcome of a `DONE` request. `text` is Markdown (rendered with HTML off) that refers to
+ * `citations` by their `n`. `sufficient: false` means the data the author may read was not enough
+ * for an answer; `text` then says so instead of guessing (STACK §7.4).
+ */
+export const AiResult = z
+  .object({
+    text: z.string(),
+    sufficient: z.boolean(),
+    citations: z.array(AiCitation),
+  })
+  .meta({ id: 'AiResult' });
+
+export type AiResult = z.infer<typeof AiResult>;
+
+/**
+ * Why a request ended in `ERROR`. Every code is an ordinary {@link ErrorCode}, so the client
+ * shows its text from the same `errors.api` dictionary as any api error.
+ */
+export const AI_REQUEST_ERROR_CODES = [
+  'ai.queue_timeout',
+  'ai.generation_failed',
+  'ai.provider_unauthorized',
+  'ai.provider_unreachable',
+  'ai.provider_model_not_found',
+  'ai.provider_timeout',
+] as const satisfies readonly ErrorCode[];
+
+export type AiRequestErrorCode = (typeof AI_REQUEST_ERROR_CODES)[number];
+
+export const AiRequestError = z
+  .object({
+    code: z.enum(AI_REQUEST_ERROR_CODES),
+    /** The English fallback text of `code`; never the provider's raw message. */
+    message: z.string(),
+  })
+  .meta({ id: 'AiRequestError' });
+
+export type AiRequestError = z.infer<typeof AiRequestError>;
+
+/** Queue position, 1 for the next request to run. */
+export const AiQueuePosition = z.int().positive();
+
+/** Estimated wait in milliseconds. */
+export const AiEtaMs = z.int().nonnegative();
+
+/**
+ * An AI request as its author sees it: the answer of every `/ai/requests` route.
+ *
+ * - `position` is set only while `QUEUED`, and even then may be `null` until it is computed; it
+ *   is `null` in every other status.
+ * - `etaMs` is an estimate while `QUEUED` or `RUNNING` and may be absent at any time, e.g. while
+ *   the provider asked to slow down and gave no exact wait.
+ * - `result` is set only when `DONE`; `error` only when `ERROR`.
+ * - `finishedAt` is set once the request reaches a terminal status.
+ */
+export const AiRequest = z
+  .object({
+    id: z.uuid(),
+    kind: AiKind,
+    scope: AiScope,
+    question: z.string().nullable(),
+    status: AiStatus,
+    position: AiQueuePosition.nullable(),
+    etaMs: AiEtaMs.optional(),
+    result: AiResult.nullable(),
+    error: AiRequestError.nullable(),
+    createdAt: z.iso.datetime(),
+    finishedAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: 'AiRequest' });
+
+export type AiRequest = z.infer<typeof AiRequest>;
+
+/**
+ * `429` on `POST /ai/requests` when the server's shared daily AI quota is spent (STACK §7.4,
+ * lead's decision 2026-12-09). Unlike the per-user `request.rate_limited`, waiting a few seconds
+ * does not help: the client says "the daily limit is reached, it resets at …" from `resetAt`.
+ * The wait is sent the same way as for every other `429` (UL-417): `retryAfterMs` in the body
+ * and a `Retry-After` header in whole seconds.
+ */
+export const AI_QUOTA_EXHAUSTED_CODE = 'ai.quota_exhausted';
+
+export const AiQuotaExhaustedResponse = z
+  .object({
+    statusCode: z.literal(429),
+    code: z.literal(AI_QUOTA_EXHAUSTED_CODE),
+    message: z.string(),
+    error: z.string(),
+    retryAfterMs: z.int().positive(),
+    resetAt: z.iso.datetime(),
+  })
+  .meta({
+    id: 'AiQuotaExhaustedResponse',
+    description: 'The shared daily AI quota is spent; it resets at `resetAt`.',
+  });
+
+export type AiQuotaExhaustedResponse = z.infer<typeof AiQuotaExhaustedResponse>;

@@ -1,0 +1,106 @@
+import { Injectable } from '@nestjs/common';
+import type { ChannelType, Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+
+/** What `notify()` writes: one row of one user (UL-341). */
+export interface NotificationInsert {
+  userId: string;
+  workspaceId: string;
+  actorId: string | null;
+  type: string;
+  entityType: string;
+  entityId: string;
+  payload: Prisma.InputJsonValue;
+  dedupeKey: string;
+  groupKey: string | null;
+}
+
+export interface NotificationRow {
+  id: string;
+  type: string;
+  entityType: string;
+  entityId: string;
+  payload: Prisma.JsonValue;
+  groupKey: string | null;
+  createdAt: Date;
+  readAt: Date | null;
+  actor: { id: string; name: string } | null;
+}
+
+/** A message a notification points at, with what the row needs to label and open it. */
+export interface NotificationMessageRow {
+  id: string;
+  channelId: string;
+  parentId: string | null;
+  deletedAt: Date | null;
+  channel: { type: ChannelType; name: string | null; workspace: { slug: string } };
+}
+
+/** The only place that talks to the database for the notification center (UL-341). */
+@Injectable()
+export class NotificationsRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Inserts the row unless the user already has one with this `dedupeKey`: `INSERT … ON CONFLICT
+   * DO NOTHING` on `UNIQUE(user_id, dedupe_key)`, one statement, so two workers racing on the same
+   * event still leave one row. True when this call wrote it.
+   */
+  async insertUnlessDuplicate(row: NotificationInsert): Promise<boolean> {
+    const { count } = await this.prisma.notification.createMany({
+      data: [row],
+      skipDuplicates: true,
+    });
+    return count === 1;
+  }
+
+  /**
+   * One page of the user's own notifications, newest first: a keyset on the UUIDv7 id (served by
+   * the `(user_id, id DESC)` index). The caller asks for one more row than it shows.
+   */
+  list(userId: string, take: number, beforeId?: string): Promise<NotificationRow[]> {
+    return this.prisma.notification.findMany({
+      where: { userId, ...(beforeId !== undefined && { id: { lt: beforeId } }) },
+      orderBy: { id: 'desc' },
+      take,
+      select: {
+        id: true,
+        type: true,
+        entityType: true,
+        entityId: true,
+        payload: true,
+        groupKey: true,
+        createdAt: true,
+        readAt: true,
+        actor: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  findMessages(ids: readonly string[]): Promise<NotificationMessageRow[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.prisma.message.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        channelId: true,
+        parentId: true,
+        deletedAt: true,
+        channel: { select: { type: true, name: true, workspace: { select: { slug: true } } } },
+      },
+    });
+  }
+
+  /**
+   * Who among `userIds` is still mentioned by the message now: an edit that dropped them, or a
+   * delete, removed their `mentions` row before the worker got to the event.
+   */
+  async stillMentioned(messageId: string, userIds: readonly string[]): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+    const rows = await this.prisma.mention.findMany({
+      where: { messageId, userId: { in: [...userIds] } },
+      select: { userId: true },
+    });
+    return new Set(rows.map(({ userId }) => userId));
+  }
+}
