@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
+  AddProjectMemberRequestSchema,
+  type AddProjectMemberResponse,
   type ChangeWorkspaceMemberRoleRequest,
   ChangeWorkspaceMemberRoleRequestSchema,
   type CreateInviteRequest,
@@ -29,6 +31,7 @@ import {
   ProjectDetailsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  ProjectMemberSchema,
   type ProjectResponse,
   ProjectResponseSchema,
   type UpdateProjectRequest,
@@ -256,6 +259,30 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListProjectMemberCandidatesResponse> {
     return this.workspaceService.listProjectMemberCandidates(slug, key, user.id);
+  }
+
+  @Post(':slug/projects/:key/members')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Add a workspace member to a project',
+    operationId: 'Project_addMember',
+  })
+  @ApiZodResponse(201, 'Member added', ProjectMemberSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or user ID', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Adding project members forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or target workspace member not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'User is already a project member', HttpErrorResponse)
+  addProjectMember(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Body({ schema: AddProjectMemberRequestSchema }) { userId }: { userId: string },
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<AddProjectMemberResponse> {
+    return this.workspaceService.addProjectMember(slug, key, user.id, userId);
   }
 
   @Patch(':slug/projects/:key')

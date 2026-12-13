@@ -9,12 +9,15 @@ import {
   ChannelUpdatedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
+  PROJECT_ADDED_EVENT,
+  ProjectAddedEvent,
 } from '@app/contracts';
 import { useStore } from 'zustand';
 import {
   type AppSocket,
   getChannelListDirectMessagesQueryKey,
   getChannelListGroupConversationsQueryKey,
+  getProjectListQueryKey,
   getSocket,
   registerCatchUp,
   runCatchUp,
@@ -23,6 +26,7 @@ import {
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
+const PROJECT_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
@@ -165,6 +169,25 @@ export function applyChannelUpdated(queryClient: QueryClient, payload: unknown):
 }
 
 /**
+ * `project:added` (UL-570): this user was added to a project. The workspace's project list
+ * refetches, so the sidebar shows the new project without a reload. A request already in flight
+ * may have read before the addition committed, so it is cancelled and sent again. Other
+ * workspaces and channel lists are left untouched.
+ */
+export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
+  const parsed = ProjectAddedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('project:added: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug } = parsed.data;
+  const queryKey = getProjectListQueryKey(workspaceSlug);
+  return queryClient
+    .cancelQueries({ queryKey })
+    .then(() => queryClient.invalidateQueries({ queryKey }));
+}
+
+/**
  * Refetches the detail of one channel wherever it is cached (UL-465): a 403
  * `message.send_forbidden` says the channel changed under the open page — archived, or the
  * caller's write right went away — so the composer and controls follow the fresh detail without
@@ -195,7 +218,8 @@ function invalidateChannelAccessQueries(
   refetchProjects: boolean,
 ): Promise<void> {
   const isListKey = (key: string) =>
-    CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
+    CONVERSATION_LIST_KEY.test(key) ||
+    (refetchProjects && (PROJECT_CHANNEL_LIST_KEY.test(key) || PROJECT_LIST_KEY.test(key)));
   if (!refetchProjects) {
     return queryClient
       .invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) })
@@ -258,6 +282,7 @@ export function subscribeToChannelAccess(
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);
   const onChannelUpdated = handle(applyChannelUpdated);
+  const onProjectAdded = handle(applyProjectAdded);
   const onDisconnect = () => {
     missedEvents = true;
   };
@@ -273,6 +298,7 @@ export function subscribeToChannelAccess(
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on(CHANNEL_UPDATED_EVENT, onChannelUpdated);
+  socket.on(PROJECT_ADDED_EVENT, onProjectAdded);
   socket.on('disconnect', onDisconnect);
   if (socket.connected) void runCatchUp(catchUpTask);
 
@@ -282,6 +308,7 @@ export function subscribeToChannelAccess(
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
     socket.off(CHANNEL_UPDATED_EVENT, onChannelUpdated);
+    socket.off(PROJECT_ADDED_EVENT, onProjectAdded);
     socket.off('disconnect', onDisconnect);
   };
 }

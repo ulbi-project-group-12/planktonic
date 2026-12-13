@@ -170,6 +170,7 @@ export const ERROR_MESSAGES = {
   'project.create_forbidden': 'Project creation forbidden',
   'project.member_list_forbidden': 'Project member list forbidden',
   'project.member_add_forbidden': 'Adding project members forbidden',
+  'project.already_member': 'This user is already a project member',
   'project.update_forbidden': 'Project update forbidden',
 
   'task.not_found': 'Task not found',

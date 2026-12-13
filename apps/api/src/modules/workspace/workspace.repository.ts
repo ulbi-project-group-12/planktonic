@@ -320,6 +320,91 @@ export class WorkspaceRepository {
     });
   }
 
+  /**
+   * Adds an active workspace member to a project as MEMBER, with a locked re-check of both the
+   * actor's right to manage the project and the target's active workspace membership. The share
+   * locks conflict with workspace member removal (FOR UPDATE), so a removal that commits first
+   * makes the target no longer eligible and this transaction refuses.
+   */
+  async addProjectMember(
+    workspaceId: string,
+    projectId: string,
+    actorId: string,
+    targetUserId: string,
+    canAdd: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
+  ): Promise<
+    | { userId: string; name: string }
+    | 'not_found'
+    | 'forbidden'
+    | 'target_not_member'
+    | 'already_member'
+  > {
+    return this.prisma.$transaction(async (tx) => {
+      // Lock order: users first (ordered by id), then workspace_members (ordered by user_id),
+      // then project_members. This matches no existing deadlock-prone path and waits on removal.
+      const actorIdLower = actorId.toLowerCase();
+      const targetUserIdLower = targetUserId.toLowerCase();
+      const sameUser = actorIdLower === targetUserIdLower;
+      const ids = sameUser ? [actorIdLower] : [actorIdLower, targetUserIdLower].sort();
+
+      const users = await tx.$queryRaw<{ id: string; name: string; deactivated_at: Date | null }[]>`
+        SELECT id, name, deactivated_at FROM users
+        WHERE id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        ORDER BY id
+        FOR SHARE
+      `;
+      if (users.length !== ids.length || users.some((user) => user.deactivated_at !== null)) {
+        return 'target_not_member';
+      }
+
+      const memberships = await tx.$queryRaw<{ user_id: string; role: WsRole }[]>`
+        SELECT user_id, role FROM workspace_members
+        WHERE workspace_id = ${workspaceId}::uuid
+          AND user_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+          AND role IS NOT NULL
+        ORDER BY user_id
+        FOR SHARE
+      `;
+      const actorMembership = memberships.find(({ user_id }) => user_id === actorIdLower);
+      const targetMembership = sameUser
+        ? actorMembership
+        : memberships.find(({ user_id }) => user_id === targetUserIdLower);
+      if (!actorMembership) return 'not_found';
+      if (!targetMembership) return 'target_not_member';
+
+      const projectMembers = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+        SELECT user_id, role FROM project_members
+        WHERE project_id = ${projectId}::uuid
+          AND user_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        ORDER BY user_id
+        FOR SHARE
+      `;
+      const actorProjectRole =
+        projectMembers.find(({ user_id }) => user_id === actorIdLower)?.role ?? null;
+      const targetProjectRole = sameUser
+        ? actorProjectRole
+        : (projectMembers.find(({ user_id }) => user_id === targetUserIdLower)?.role ?? null);
+
+      if (!canAdd(actorMembership.role, actorProjectRole)) {
+        return actorProjectRole === null ? 'not_found' : 'forbidden';
+      }
+
+      if (targetProjectRole !== null) return 'already_member';
+
+      const created = await tx.projectMember.createMany({
+        data: { projectId, userId: targetUserIdLower, role: ProjectRole.MEMBER },
+        skipDuplicates: true,
+      });
+      if (created.count === 0) return 'already_member';
+
+      const targetUser = users.find(({ id }) => id === targetUserIdLower);
+      return {
+        userId: targetUserIdLower,
+        name: targetUser?.name ?? '',
+      };
+    });
+  }
+
   /** `false` when the creator's role, re-read under a row lock, no longer allows this invite. */
   createInvite(
     data: {

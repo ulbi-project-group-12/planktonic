@@ -161,6 +161,7 @@
       "create_forbidden": "Only workspace owners and admins can create projects.",
       "member_list_forbidden": "You don’t have permission to view project members.",
       "member_add_forbidden": "You don’t have permission to add project members.",
+      "already_member": "This user is already a project member.",
       "update_forbidden": "You cannot edit this project."
     },
     "ticket": {
