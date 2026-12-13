@@ -42,6 +42,8 @@ describe('CreateAiRequestSchema', () => {
 
   it('accepts a catch-up without a question and a QA with one, trimmed', () => {
     expect(CreateAiRequestSchema.parse(catchup)).toEqual(catchup);
+    // A generated client may send null for an unset optional field.
+    expect(CreateAiRequestSchema.safeParse({ ...catchup, question: null }).success).toBe(true);
     expect(
       CreateAiRequestSchema.parse({ ...catchup, kind: 'QA', question: '  When is the launch? ' })
         .question,
@@ -49,6 +51,9 @@ describe('CreateAiRequestSchema', () => {
   });
 
   it('needs a question for QA and refuses one for any other kind', () => {
+    expect(
+      CreateAiRequestSchema.safeParse({ ...catchup, kind: 'QA', question: null }).success,
+    ).toBe(false);
     const missing = CreateAiRequestSchema.safeParse({ ...catchup, kind: 'QA' });
     expect(missing.error?.issues).toMatchObject([
       { path: ['question'], params: { code: 'validation.required' } },
@@ -78,7 +83,9 @@ describe('AiCitation', () => {
   it('gives an available source a link and an excerpt', () => {
     const citation = { ...base, state: 'AVAILABLE', url: '/workspaces/a/channels/b', text: 'Hi' };
     expect(AiCitation.parse(citation)).toEqual(citation);
-    expect(AiCitation.safeParse({ ...citation, url: 'https://evil.example' }).success).toBe(false);
+    for (const url of ['https://evil.example', '//evil.example/path', '/\\evil.example/path']) {
+      expect(AiCitation.safeParse({ ...citation, url }).success, url).toBe(false);
+    }
   });
 
   it('carries no link or text for a deleted or forbidden source', () => {

@@ -87,7 +87,9 @@ export const AiQuestionSchema = z
   });
 
 /**
- * Body of `POST /ai/requests`. `question` is required for `QA` and refused for every other kind.
+ * Body of `POST /ai/requests`. `question` is required for `QA` and refused for every other kind;
+ * `null` means no question, as an absent field does (generated clients may send `null` for an
+ * unset optional field).
  * `clientRequestId` makes the call idempotent: a retry with the same id returns the request stored
  * by the first call and spends no quota (the same rule as `clientMsgId` for messages).
  */
@@ -95,11 +97,11 @@ export const CreateAiRequestSchema = z
   .object({
     kind: AiKind,
     scope: AiScope,
-    question: AiQuestionSchema.optional(),
+    question: AiQuestionSchema.nullish(),
     clientRequestId: z.uuid(),
   })
   .superRefine((body, ctx) => {
-    if (body.kind === 'QA' && body.question === undefined) {
+    if (body.kind === 'QA' && body.question == null) {
       ctx.addIssue({
         code: 'custom',
         path: ['question'],
@@ -107,7 +109,7 @@ export const CreateAiRequestSchema = z
         params: { code: 'validation.required' },
       });
     }
-    if (body.kind !== 'QA' && body.question !== undefined) {
+    if (body.kind !== 'QA' && body.question != null) {
       ctx.addIssue({
         code: 'custom',
         path: ['question'],
@@ -128,6 +130,12 @@ export type AiRequestIdParams = z.infer<typeof AiRequestIdParamsSchema>;
 export const AiSourceType = z.enum(['MESSAGE', 'TASK', 'DECISION', 'STANDUP_ANSWER']);
 
 export type AiSourceType = z.infer<typeof AiSourceType>;
+
+/**
+ * A path inside the app: it starts with one `/`. `//host/...` and `/\host/...` are refused,
+ * because a browser resolves them against another origin.
+ */
+const AiInAppPath = z.string().regex(/^\/(?![/\\])/, { error: 'Expected an in-app path' });
 
 /**
  * One numbered source of an answer, as the **reader** may follow it right now. Access is checked
@@ -152,7 +160,7 @@ export const AiCitation = z
     z.object({
       ...citationBase,
       state: z.literal('AVAILABLE'),
-      url: z.string().startsWith('/'),
+      url: AiInAppPath,
       text: z.string(),
     }),
     z.object({ ...citationBase, state: z.literal('DELETED') }),

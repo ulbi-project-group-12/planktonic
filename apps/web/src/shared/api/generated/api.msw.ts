@@ -14274,7 +14274,7 @@ export const getAiRequestCreateResponseMock = (
               ] as const),
               sourceId: faker.string.uuid(),
               state: faker.helpers.arrayElement(['AVAILABLE'] as const),
-              url: faker.helpers.fromRegExp('^\\/.*'),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
               text: faker.string.alpha({ length: { min: 10, max: 20 } }),
             },
             {
@@ -14388,7 +14388,7 @@ export const getAiRequestCreateResponseMock201 = (
               ] as const),
               sourceId: faker.string.uuid(),
               state: faker.helpers.arrayElement(['AVAILABLE'] as const),
-              url: faker.helpers.fromRegExp('^\\/.*'),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
               text: faker.string.alpha({ length: { min: 10, max: 20 } }),
             },
             {
@@ -14600,7 +14600,7 @@ export const getAiRequestGetResponseMock = (
               ] as const),
               sourceId: faker.string.uuid(),
               state: faker.helpers.arrayElement(['AVAILABLE'] as const),
-              url: faker.helpers.fromRegExp('^\\/.*'),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
               text: faker.string.alpha({ length: { min: 10, max: 20 } }),
             },
             {
@@ -14714,7 +14714,7 @@ export const getAiRequestGetResponseMock200 = (
               ] as const),
               sourceId: faker.string.uuid(),
               state: faker.helpers.arrayElement(['AVAILABLE'] as const),
-              url: faker.helpers.fromRegExp('^\\/.*'),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
               text: faker.string.alpha({ length: { min: 10, max: 20 } }),
             },
             {
@@ -14885,7 +14885,7 @@ export const getAiRequestCancelResponseMock = (
               ] as const),
               sourceId: faker.string.uuid(),
               state: faker.helpers.arrayElement(['AVAILABLE'] as const),
-              url: faker.helpers.fromRegExp('^\\/.*'),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
               text: faker.string.alpha({ length: { min: 10, max: 20 } }),
             },
             {
@@ -14999,7 +14999,7 @@ export const getAiRequestCancelResponseMock200 = (
               ] as const),
               sourceId: faker.string.uuid(),
               state: faker.helpers.arrayElement(['AVAILABLE'] as const),
-              url: faker.helpers.fromRegExp('^\\/.*'),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
               text: faker.string.alpha({ length: { min: 10, max: 20 } }),
             },
             {
