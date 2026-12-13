@@ -21,6 +21,13 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // The notification center widget reads it today; the live badge (UL-342), reading (UL-343)
+    // and opening the source (UL-344) build on the same rows and type → view map (architecture
+    // §3.2: entity `notification`, widget `notification-center`).
+    files: ['./src/entities/notification/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The decisions tab and the save-decision window use it today; the thread view (UL-378), the
     // replacement flow (UL-379) and the task card links (UL-380) join next.
     files: ['./src/entities/decision/**'],
@@ -67,6 +74,13 @@ export default defineConfig([
     // Pin and unpin (UL-248): the menu and the panel live on the channel page today; the thread
     // view (UL-242) and live updates (UL-249) plug into the same slice.
     files: ['./src/features/pin-message/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
+    // The board page is the kanban board's one consumer today; the board tickets that follow
+    // (UL-294, UL-295, drag and drop in UL-296..UL-298) build on the same widget, as the
+    // architecture's monorepo layout plans, so it stays a widget instead of moving into the page.
+    files: ['./src/widgets/kanban-board/**'],
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {

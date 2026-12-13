@@ -1,3 +1,4 @@
+import { generateKeyBetween } from 'fractional-indexing';
 import type { ColumnCategory, Prisma } from '../../generated/prisma/client.js';
 
 /** `TaskEvent.kind` of a status change: the task moved to another board column (UL-280). */
@@ -18,8 +19,10 @@ export interface TaskStatusColumn {
 /**
  * The column with this id when it belongs to the project, or `null` for a missing column and
  * for a column of any other project — the caller answers both the same way, so the existence
- * of another project's column never leaks. `FOR SHARE` keeps the column alive until the
- * transaction that moves a task into it commits.
+ * of another project's column never leaks. The row lock keeps the column alive until the
+ * transaction that moves a task into it commits, and it is the append lock of
+ * `endOfColumnTaskPosition`: taken here, not upgraded later, because two movers that both held a
+ * share lock and then asked for more would deadlock each other.
  */
 export async function findProjectColumnForMove(
   tx: Prisma.TransactionClient,
@@ -29,9 +32,29 @@ export async function findProjectColumnForMove(
   const [column] = await tx.$queryRaw<TaskStatusColumn[]>`
     SELECT id, name, category FROM board_columns
     WHERE id = ${columnId}::uuid AND project_id = ${projectId}::uuid
-    FOR SHARE
+    FOR NO KEY UPDATE
   `;
   return column ?? null;
+}
+
+/**
+ * The key that puts a task at the end of a column (UL-293): after the column's current last
+ * key. Call it only while holding the column row `FOR NO KEY UPDATE` (task create and status
+ * change both do): every writer that appends to the column takes that lock, so two of them never
+ * compute the same key. The unique `(column_id, position)` index stays the database's guard
+ * should that invariant ever break. The lock does not block the foreign-key checks of task rows
+ * that reference the column (`FOR KEY SHARE`).
+ */
+export async function endOfColumnTaskPosition(
+  tx: Prisma.TransactionClient,
+  columnId: string,
+): Promise<string> {
+  const last = await tx.task.findFirst({
+    where: { columnId },
+    select: { position: true },
+    orderBy: { position: 'desc' },
+  });
+  return generateKeyBetween(last?.position ?? null, null);
 }
 
 /**

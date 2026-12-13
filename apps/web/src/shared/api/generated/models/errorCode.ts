@@ -210,4 +210,13 @@ export const ErrorCode = {
   inviteaccept_forbidden: 'invite.accept_forbidden',
   voiceunavailable: 'voice.unavailable',
   voicechannel_archived: 'voice.channel_archived',
+  airequest_not_found: 'ai.request_not_found',
+  airequest_already_finished: 'ai.request_already_finished',
+  aiquota_exhausted: 'ai.quota_exhausted',
+  aiqueue_timeout: 'ai.queue_timeout',
+  aigeneration_failed: 'ai.generation_failed',
+  aiprovider_unauthorized: 'ai.provider_unauthorized',
+  aiprovider_unreachable: 'ai.provider_unreachable',
+  aiprovider_model_not_found: 'ai.provider_model_not_found',
+  aiprovider_timeout: 'ai.provider_timeout',
 } as const;

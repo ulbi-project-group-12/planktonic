@@ -55,8 +55,8 @@ to date: the queue does that for you.
   branch and add it again. A real conflict with `main` (the same lines changed) still needs a merge
   or rebase of `main` into your branch; a PR that merely fell behind `main` does not.
 - A push to a queued PR's branch takes it out of the queue.
-- `e2e`, `e2e-multi`, `ios`, `android` and `windows-check-api` do not run in the queue: they run on
-  the PR and again on `main`.
+- `e2e`, `e2e-multi` and `windows-check-api` do not run in the queue: they run on the PR and again
+  on `main`.
 
 ## Review
 

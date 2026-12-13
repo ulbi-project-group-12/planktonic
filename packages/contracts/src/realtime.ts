@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AiEtaMs, AiQueuePosition, AiRequestError, AiStatus } from './ai.js';
 import type { ErrorCode } from './errors.js';
 import { MentionKind } from './mention.js';
 import { MessageResponse, MessageSeq, MessageTaskSchema, ThreadSummarySchema } from './message.js';
@@ -531,6 +532,44 @@ export const AccountImpersonationEvent = z.object({
 export type AccountImpersonationEvent = z.infer<typeof AccountImpersonationEvent>;
 
 /**
+ * `ai:status`: an AI request of this user changed state (UL-383, STACK §7.4): it moved in the
+ * queue, started, finished, failed or was cancelled. Sent by the worker (through the relay) to the
+ * author's `user:{id}` room only, after the state is stored. The fields mean what they mean in
+ * `AiRequest` (ai.ts). On `DONE` the client reads `GET /ai/requests/:requestId` for the result: the
+ * event carries no answer, because citations are checked against the reader's access on read.
+ *
+ * At most once and possibly out of order across replicas: a client never moves a request back from
+ * a terminal status, and after every `connect` it reads the requests it still shows as running.
+ */
+export const AI_STATUS_EVENT = 'ai:status';
+
+export const AiStatusEvent = z.object({
+  requestId: z.uuid(),
+  status: AiStatus,
+  position: AiQueuePosition.nullable(),
+  etaMs: AiEtaMs.optional(),
+  error: AiRequestError.nullable(),
+});
+
+export type AiStatusEvent = z.infer<typeof AiStatusEvent>;
+
+/**
+ * `ai:delta`: the next piece of the answer text while a request is `RUNNING`, for the author's
+ * `user:{id}` room only. `index` counts the pieces of one request from 0; the client appends
+ * them in `index` order, drops a repeated one, and on a gap waits for `DONE` and reads the whole
+ * result instead. The stored result is the truth: deltas are a preview and are never stored.
+ */
+export const AI_DELTA_EVENT = 'ai:delta';
+
+export const AiDeltaEvent = z.object({
+  requestId: z.uuid(),
+  index: z.int().nonnegative(),
+  text: z.string(),
+});
+
+export type AiDeltaEvent = z.infer<typeof AiDeltaEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -558,6 +597,8 @@ export interface ServerToClientEvents {
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
   [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
+  [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
+  [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
 }
 
 /**
@@ -591,6 +632,8 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: ScheduledMessagesChangedEvent,
   [PROJECT_ADDED_EVENT]: ProjectAddedEvent,
+  [AI_STATUS_EVENT]: AiStatusEvent,
+  [AI_DELTA_EVENT]: AiDeltaEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

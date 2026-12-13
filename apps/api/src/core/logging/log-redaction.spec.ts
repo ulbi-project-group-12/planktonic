@@ -125,6 +125,29 @@ describe('createLogRedaction', () => {
     });
   });
 
+  it('redacts the conversation of an OpenAI-style chat request and response (UL-382)', () => {
+    const secrets = {
+      prompt: 'unit-chat-request-prompt-3b90',
+      answer: 'unit-chat-response-answer-3b90',
+    };
+    const { logger, output, line } = captureLogger();
+
+    logger.warn({
+      request: { model: 'vendor/model', messages: [{ role: 'user', content: secrets.prompt }] },
+      response: { choices: [{ message: { role: 'assistant', content: secrets.answer } }] },
+      tokensIn: 12,
+    });
+
+    for (const secret of Object.values(secrets)) {
+      expect(output()).not.toContain(secret);
+    }
+    expect(line()).toMatchObject({
+      request: { model: 'vendor/model', messages: REDACTED },
+      response: { choices: REDACTED },
+      tokensIn: 12,
+    });
+  });
+
   it('redacts the GitHub App private key and webhook secret of an options object (UL-312)', () => {
     const secrets = {
       privateKey: 'unit-github-app-private-key-5e18',
