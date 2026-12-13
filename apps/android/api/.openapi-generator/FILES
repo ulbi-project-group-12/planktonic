@@ -21,6 +21,7 @@ src/main/kotlin/app/mobile/api/apis/LogoutApi.kt
 src/main/kotlin/app/mobile/api/apis/MeApi.kt
 src/main/kotlin/app/mobile/api/apis/MessagesApi.kt
 src/main/kotlin/app/mobile/api/apis/MobileConfigApi.kt
+src/main/kotlin/app/mobile/api/apis/NotificationsApi.kt
 src/main/kotlin/app/mobile/api/apis/PasskeyApi.kt
 src/main/kotlin/app/mobile/api/apis/PinsApi.kt
 src/main/kotlin/app/mobile/api/apis/PushApi.kt
@@ -237,6 +238,11 @@ src/main/kotlin/app/mobile/api/models/MessagesUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/MobileConfigResponse.kt
 src/main/kotlin/app/mobile/api/models/MobilePlatform.kt
 src/main/kotlin/app/mobile/api/models/MobilePlatformConfig.kt
+src/main/kotlin/app/mobile/api/models/NotificationList200Response.kt
+src/main/kotlin/app/mobile/api/models/NotificationList200ResponseItemsInner.kt
+src/main/kotlin/app/mobile/api/models/NotificationList200ResponseItemsInnerActor.kt
+src/main/kotlin/app/mobile/api/models/NotificationList200ResponseItemsInnerMessage.kt
+src/main/kotlin/app/mobile/api/models/NotificationList200ResponseItemsInnerMessageChannel.kt
 src/main/kotlin/app/mobile/api/models/Passkey.kt
 src/main/kotlin/app/mobile/api/models/PasskeyCreationOptions.kt
 src/main/kotlin/app/mobile/api/models/PasskeyCreationOptionsAuthenticatorSelection.kt
@@ -292,7 +298,6 @@ src/main/kotlin/app/mobile/api/models/TaskChecklistUpdateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskCreateRequest.kt
 src/main/kotlin/app/mobile/api/models/TaskLinkedMessagesList200ResponseInner.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInner.kt
-src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerAssignee.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerChecklistInner.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerSourceMessage.kt
 src/main/kotlin/app/mobile/api/models/TaskList200ResponseInnerThread.kt
