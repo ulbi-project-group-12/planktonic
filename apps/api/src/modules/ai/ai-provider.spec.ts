@@ -268,6 +268,25 @@ describe('AiProvider.chat rejects a malformed answer', () => {
     expect((error as Error).message).not.toContain(ANSWER);
   });
 
+  it('masks a path segment that comes from the answer, not the schema', async () => {
+    openai.reply = openai.ok({ summary: 'ok', points: ['a'], scores: { [ANSWER]: 'bad' } });
+
+    const error = await ask(provider(), {
+      schema: summarySchema.extend({ scores: z.record(z.string(), z.number()) }),
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ problem: 'schema', issues: ['scores.*: invalid_type'] });
+    expect((error as Error).message).not.toContain(ANSWER);
+  });
+
+  it('parses an unclosed fence in linear time and rejects it as not JSON', async () => {
+    openai.reply = (body) => openai.completion(body, '```json\n' + '\n'.repeat(20_000) + 'x');
+    const startedAt = performance.now();
+
+    await expect(ask(provider())).rejects.toMatchObject({ problem: 'not_json' });
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+
   it('rejects an answer that is not JSON', async () => {
     openai.reply = (body) => openai.completion(body, `Sure! ${ANSWER}`);
 

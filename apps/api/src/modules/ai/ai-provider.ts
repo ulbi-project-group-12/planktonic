@@ -99,6 +99,7 @@ export class AiProvider {
     if (this.client === null || this.defaultModel === null) throw new AiNotConfiguredError();
     const model = request.model ?? this.defaultModel;
     const startedAt = performance.now();
+    const jsonSchema = jsonSchemaOf(request.schema);
     const params = {
       model,
       messages: request.messages.map(({ role, content }) => ({ role, content })),
@@ -106,7 +107,7 @@ export class AiProvider {
       max_tokens: request.maxOutputTokens ?? AI_DEFAULT_MAX_OUTPUT_TOKENS,
       response_format: {
         type: 'json_schema',
-        json_schema: { name: request.schemaName, schema: jsonSchemaOf(request.schema) },
+        json_schema: { name: request.schemaName, schema: jsonSchema },
       },
       // Not in the SDK's types: OpenRouter's switch for reasoning models, passed through as is.
       ...(request.reasoningEffort === undefined
@@ -150,9 +151,7 @@ export class AiProvider {
     if (!parsed.success) {
       throw reject(
         'schema',
-        parsed.error.issues.map(
-          (issue) => `${issue.path.map(String).join('.') || '(root)'}: ${issue.code}`,
-        ),
+        parsed.error.issues.map((issue) => describeIssue(issue, propertyNamesOf(jsonSchema))),
       );
     }
     this.logger.log(`chat ok ${usage}`);
@@ -167,10 +166,48 @@ function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
   return json;
 }
 
-/** Models without structured output often wrap the JSON in a ```json fence: drop it. */
+/** Every property name the schema itself declares, at any depth. */
+function propertyNamesOf(schema: unknown, names = new Set<string>()): Set<string> {
+  if (Array.isArray(schema)) {
+    for (const item of schema as unknown[]) propertyNamesOf(item, names);
+  } else if (typeof schema === 'object' && schema !== null) {
+    for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+      if (key === 'properties' && typeof value === 'object' && value !== null) {
+        for (const name of Object.keys(value)) names.add(name);
+      }
+      propertyNamesOf(value, names);
+    }
+  }
+  return names;
+}
+
+/**
+ * The failing path and zod code of one issue. A path segment the schema does not declare (a
+ * record key) comes from the model's answer, so it is masked: the error must not carry answer text.
+ */
+function describeIssue(issue: z.core.$ZodIssue, declared: ReadonlySet<string>): string {
+  const path = issue.path
+    .map((segment) =>
+      typeof segment === 'number' || (typeof segment === 'string' && declared.has(segment))
+        ? String(segment)
+        : '*',
+    )
+    .join('.');
+  return `${path || '(root)'}: ${issue.code}`;
+}
+
+/**
+ * Models without structured output often wrap the JSON in a ```json fence: drop it. Plain string
+ * checks, no backtracking regex: an unclosed fence costs linear time and is parsed as is.
+ */
 function withoutCodeFence(content: string): string {
-  const fenced = /^\s*```(?:json)?\s*\n([\s\S]*?)\n?\s*```\s*$/i.exec(content);
-  return fenced?.[1] ?? content;
+  const trimmed = content.trim();
+  if (!trimmed.startsWith('```') || !trimmed.endsWith('```') || trimmed.length < 6) return content;
+  const firstLineEnd = trimmed.indexOf('\n');
+  if (firstLineEnd === -1) return content;
+  const info = trimmed.slice(3, firstLineEnd).trim().toLowerCase();
+  if (info !== '' && info !== 'json') return content;
+  return trimmed.slice(firstLineEnd + 1, -3);
 }
 
 function durationSince(startedAt: number): string {
