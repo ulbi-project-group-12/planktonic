@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -302,6 +302,136 @@ describe('RegisterForm', () => {
       expect(push).toHaveBeenCalledWith('/login');
     });
   });
+
+  const termsLink = () => screen.getByRole('button', { name: /условиями/ });
+  const termsDialog = () => screen.getByRole('dialog');
+  const termsDialogQuery = () => screen.queryByRole('dialog');
+  const closeButton = () => screen.getByRole('button', { name: 'Понятно' });
+  const termsCheckbox = () => screen.getByRole('checkbox', { name: /условиями/ });
+
+  it('opens the terms dialog without toggling the checkbox or submitting the form', async () => {
+    let posts = 0;
+    server.use(
+      http.post('*/api/auth/register', () => {
+        posts += 1;
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await fill(user, { terms: 'no' });
+    const checkbox = termsCheckbox();
+    const submitButton = submit();
+    expect(checkbox).not.toBeChecked();
+    expect(submitButton).toBeDisabled();
+
+    await user.click(termsLink());
+
+    expect(termsDialog()).toBeInTheDocument();
+    expect(checkbox).not.toBeChecked();
+    expect(submitButton).toBeDisabled();
+    expect(posts).toBe(0);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByText('Нужно согласие с условиями использования')).not.toBeInTheDocument();
+  });
+
+  it('shows all eight sections of the terms of use in the dialog', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await user.click(termsLink());
+
+    expect(termsDialog()).toHaveAccessibleName('Условия использования');
+    expect(
+      screen.getByRole('heading', { name: '1. Назначение и возможности сервиса' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: '2. Аккаунт и безопасность' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '3. Допустимое использование' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '4. Пользовательский контент' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '5. Сторонние интеграции' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '6. Ограничение доступа' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '7. Изменение условий' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: '8. Прекращение использования и удаление аккаунта' }),
+    ).toBeVisible();
+
+    const items = within(termsDialog()).getAllByRole('listitem');
+    expect(items).toHaveLength(6);
+    expect(items[0]).toHaveTextContent('нарушать применимое законодательство');
+    expect(items[5]).toHaveTextContent('публиковать чужие персональные данные');
+
+    expect(screen.getByText(/Контент, созданный совместно/)).toBeVisible();
+  });
+
+  it('preserves form values and the checkbox state after closing the dialog', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await fill(user, { terms: 'no' });
+    await user.click(termsLink());
+    await user.click(closeButton());
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+
+    expect(screen.getByLabelText(/Имя/)).toHaveValue('Ada');
+    expect(screen.getByLabelText(/Email/)).toHaveValue('ada@example.com');
+    expect(screen.getByLabelText(/^Пароль/)).toHaveValue(PASSWORD);
+    expect(screen.getByLabelText(/Повторите пароль/)).toHaveValue(PASSWORD);
+    expect(termsCheckbox()).not.toBeChecked();
+
+    await user.click(termsCheckbox());
+    await user.click(termsLink());
+    await user.click(closeButton());
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+
+    expect(termsCheckbox()).toBeChecked();
+    expect(submit()).toBeEnabled();
+  });
+
+  it('closes the dialog by the close action, Escape and overlay click, returning focus to the terms link', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await user.click(termsLink());
+    expect(termsDialog()).toBeInTheDocument();
+    await user.click(closeButton());
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+    await waitFor(() => expect(termsLink()).toHaveFocus());
+
+    await user.click(termsLink());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+    await waitFor(() => expect(termsLink()).toHaveFocus());
+
+    await user.click(termsLink());
+    const overlay = document.querySelector('[data-slot="modal-overlay"]');
+    expect(overlay).toBeTruthy();
+    await user.click(overlay!);
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+    await waitFor(() => expect(termsLink()).toHaveFocus());
+  });
+
+  it('opens the terms dialog with Enter or Space without toggling the checkbox', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    termsLink().focus();
+    expect(termsCheckbox()).not.toBeChecked();
+    await user.keyboard('{Enter}');
+    expect(termsDialog()).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+    expect(termsCheckbox()).not.toBeChecked();
+
+    termsLink().focus();
+    await user.keyboard(' ');
+    expect(termsDialog()).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+    expect(termsCheckbox()).not.toBeChecked();
+  });
 });
 
 describe('in English', () => {
@@ -348,5 +478,33 @@ describe('in English', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText(/This email is already registered/)).toBeVisible();
+  });
+
+  it('shows all eight sections of the terms of use in the dialog', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'en' });
+
+    await user.click(screen.getByRole('button', { name: 'terms of use' }));
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Terms of Use');
+    expect(
+      screen.getByRole('heading', { name: '1. Purpose and features of the Service' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: '2. Account and security' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '3. Acceptable use' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '4. User content' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '5. Third-party integrations' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '6. Access restrictions' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '7. Changes to these terms' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: '8. Termination and account deletion' }),
+    ).toBeVisible();
+
+    const items = within(screen.getByRole('dialog')).getAllByRole('listitem');
+    expect(items).toHaveLength(6);
+    expect(items[0]).toHaveTextContent('violate applicable laws');
+    expect(items[5]).toHaveTextContent('post another person’s personal data');
+
+    expect(screen.getByText(/Content created collaboratively/)).toBeVisible();
   });
 });

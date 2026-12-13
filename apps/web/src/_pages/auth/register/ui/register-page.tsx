@@ -61,7 +61,19 @@ export function RegisterPage({ next }: { next?: string } = {}) {
             click itself, named by this copy. A GitHub sign-in can create an account from
             /login too, so the login page shows the same line under its GitHub button. */}
           <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
-            {t('github.terms')}
+            {t.rich('github.terms', {
+              terms: (chunks) => (
+                <Link
+                  href="https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  variant="inline"
+                  className="text-body-xs"
+                >
+                  {chunks}
+                </Link>
+              ),
+            })}
           </Typography>
         </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
