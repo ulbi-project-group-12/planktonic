@@ -31,8 +31,8 @@ slowly and in small steps.
 
 1. Add or update a test next to it (`*.test.ts`): a valid case, an invalid case, and the edge you
    just changed.
-2. `pnpm --filter @app/contracts build`, then `pnpm gen:api`. Run `pnpm gen:mobile` when you can
-   (it needs macOS with Xcode and Docker); if you cannot, say so in the PR.
+2. `pnpm --filter @app/contracts build`, then `pnpm gen:api`. The native apps regenerate their
+   clients in their own repository (see the root README) after the change reaches `main`.
 3. Commit the generated files in the same PR. CI compares them with fresh output.
 
 ## Do not

@@ -97,8 +97,6 @@ describe('coversE2e', () => {
       '.github/workflows/release.yml',
       'compose.prod.yml',
       'apps-old/x.ts',
-      'apps/ios/App/MobileApp.swift',
-      'apps/android/app/build.gradle.kts',
     ]) {
       assert.equal(coversE2e(path), false, path);
     }
