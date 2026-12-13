@@ -3,6 +3,7 @@ import { DiscoveryModule } from '@nestjs/core';
 import { SentryModule } from '@sentry/nestjs/setup';
 import { AuditModule } from './core/audit/audit.module.js';
 import { appConfigModule } from './core/config/config.module.js';
+import { validateWorkerEnv } from './core/config/worker-env.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { MetricsModule } from './core/metrics/metrics.module.js';
@@ -17,6 +18,7 @@ import { QueueModule } from './core/queue/queue.module.js';
 import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
+import { AiWorkerModule } from './modules/ai/ai.module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
@@ -44,7 +46,8 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
 @Module({
   imports: [
     SentryModule.forRoot(),
-    appConfigModule(),
+    // The shared env plus the worker-only variables (the LLM key, UL-382).
+    appConfigModule(validateWorkerEnv),
     InstanceModule,
     LoggingModule,
     MetricsModule,
@@ -66,6 +69,8 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     PushWorkerModule,
     // The notification center's writer and its source handlers (UL-341).
     NotificationsWorkerModule,
+    // The chat client (UL-382): only the worker calls the model.
+    AiWorkerModule,
   ],
   providers: [
     WorkerMaintenance,

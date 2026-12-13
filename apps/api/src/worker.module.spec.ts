@@ -7,6 +7,7 @@ import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
+import { AiProvider } from './modules/ai/ai-provider.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
@@ -56,5 +57,24 @@ describe('processor registration', () => {
       PushMessageProcessor,
       MentionNotificationProcessor,
     ]);
+  });
+});
+
+// UL-382: only the worker holds the LLM client and its key.
+describe('AI provider registration', () => {
+  async function providesAi(root: object): Promise<boolean> {
+    const moduleRef = await Test.createTestingModule({
+      imports: [root as never, DiscoveryModule],
+    }).compile();
+    opened.push(moduleRef);
+    return moduleRef
+      .get(DiscoveryService)
+      .getProviders()
+      .some((wrapper) => wrapper.token === AiProvider);
+  }
+
+  it('provides AiProvider in WorkerModule and not in AppModule', async () => {
+    expect(await providesAi(WorkerModule)).toBe(true);
+    expect(await providesAi(AppModule)).toBe(false);
   });
 });

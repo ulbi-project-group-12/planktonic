@@ -17,7 +17,7 @@ import { canonicalGithubPrivateKey, isGithubPrivateKey } from './github-private-
 /** Admin Mode lasts one hour unless ADMIN_MODE_TTL_MINUTES says otherwise (ADR-0007 §4). */
 export const DEFAULT_ADMIN_MODE_TTL_MINUTES = 60;
 
-const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
+export const emptyAsUnset = (value: unknown): unknown => (value === '' ? undefined : value);
 
 /**
  * The native GitHub redirect (UL-495): `https:` for a universal / app link, or an app's own scheme

@@ -1,16 +1,17 @@
 import { ConfigModule } from '@nestjs/config';
 import { mayReadEnvFile, ROOT_ENV_FILE } from './env-file.js';
-import { validateEnv } from './env.js';
+import { type Env, validateEnv } from './env.js';
 
 /**
  * The validated environment, global, for both entry points: `AppModule` (main.ts) and
- * `WorkerModule` (worker.ts) read the same variables through the same schema.
+ * `WorkerModule` (worker.ts) read the same variables through the same schema. The worker passes
+ * `validateWorkerEnv` (worker-env.ts), which adds the variables only it may read (the LLM key).
  */
-export function appConfigModule() {
+export function appConfigModule(validate: (raw: Record<string, unknown>) => Env = validateEnv) {
   return ConfigModule.forRoot({
     isGlobal: true,
     cache: true,
-    validate: validateEnv,
+    validate,
     // `get()` returns the validated env only. Without this @nestjs/config falls back to the raw
     // process.env for a key the validated env leaves undefined, so an empty `${VAR:-}` from
     // compose (which the schema reads as unset) came back as '' and reached e.g. the Apple key
