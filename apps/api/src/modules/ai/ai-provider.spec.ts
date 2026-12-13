@@ -1,0 +1,353 @@
+// UL-382: one AiProvider against two fake OpenAI-compatible servers. Only OPENAI_BASE_URL and
+// AI_CHAT_MODEL change between them; the code under test is the same.
+import { Logger } from '@nestjs/common';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { validateWorkerEnv } from '../../core/config/worker-env.js';
+import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
+import {
+  AI_DEFAULT_MAX_OUTPUT_TOKENS,
+  AiProvider,
+  aiProviderConfigFromEnv,
+} from './ai-provider.js';
+
+// Unique and long, so a leak cannot hide behind a common word.
+const PROMPT = 'unit-prompt-text-ul382-7c1e: summarise the channel';
+const ANSWER = 'unit-answer-text-ul382-7c1e';
+
+const BASE_ENV = {
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+  REDIS_URL: 'redis://localhost:6379',
+  S3_ENDPOINT: 'http://127.0.0.1:58333',
+  S3_PUBLIC_ENDPOINT: 'https://files.example.test',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'app-dev',
+  S3_ACCESS_KEY_ID: 'test-access-key',
+  S3_SECRET_ACCESS_KEY: 'test-secret-key',
+  OPENAI_API_KEY: 'unit-openai-key-ul382',
+};
+
+const summarySchema = z.object({ summary: z.string(), points: z.array(z.string()) });
+
+interface Recorded {
+  path: string;
+  authorization: string | undefined;
+  body: Record<string, unknown>;
+}
+
+type Reply = (body: Record<string, unknown>) => { status: number; json: unknown };
+
+/** A fake OpenAI-compatible server under `prefix` that records every request. */
+class FakeProvider {
+  readonly requests: Recorded[] = [];
+  reply: Reply;
+  private server: Server | undefined;
+
+  constructor(
+    private readonly prefix: string,
+    private readonly usage: { prompt_tokens: number; completion_tokens: number },
+  ) {
+    this.reply = this.ok({ summary: ANSWER, points: ['one'] });
+  }
+
+  ok(data: unknown, finishReason = 'stop'): Reply {
+    return (body) => this.completion(body, JSON.stringify(data), finishReason);
+  }
+
+  completion(body: Record<string, unknown>, content: string | null, finishReason = 'stop') {
+    return {
+      status: 200,
+      json: {
+        id: 'chatcmpl-unit',
+        object: 'chat.completion',
+        created: 0,
+        model: body.model,
+        choices: [
+          { index: 0, message: { role: 'assistant', content }, finish_reason: finishReason },
+        ],
+        usage: {
+          ...this.usage,
+          total_tokens: this.usage.prompt_tokens + this.usage.completion_tokens,
+        },
+      },
+    };
+  }
+
+  async start(): Promise<string> {
+    this.server = createServer((req, res) => {
+      void this.handle(req, res);
+    });
+    await new Promise<void>((resolve) => this.server?.listen(0, '127.0.0.1', resolve));
+    const { port } = this.server.address() as AddressInfo;
+    return `http://127.0.0.1:${String(port)}${this.prefix}`;
+  }
+
+  async stop(): Promise<void> {
+    await new Promise<void>((resolve) => {
+      this.server?.close(() => {
+        resolve();
+      });
+    });
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+    this.requests.push({ path: req.url ?? '', authorization: req.headers.authorization, body });
+    const { status, json } =
+      req.url === `${this.prefix}/chat/completions`
+        ? this.reply(body)
+        : { status: 404, json: { error: { message: 'not found' } } };
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(json));
+  }
+}
+
+const openai = new FakeProvider('/v1', { prompt_tokens: 120, completion_tokens: 30 });
+const openrouter = new FakeProvider('/api/v1', { prompt_tokens: 340, completion_tokens: 75 });
+let openaiUrl = '';
+let openrouterUrl = '';
+
+/** The provider exactly as the worker builds it: from the validated environment. */
+function providerFor(env: Record<string, string>): AiProvider {
+  return new AiProvider(aiProviderConfigFromEnv(validateWorkerEnv({ ...BASE_ENV, ...env })));
+}
+
+const ask = (provider: AiProvider, extra: Partial<Parameters<AiProvider['chat']>[0]> = {}) =>
+  provider.chat({
+    messages: [
+      { role: 'system', content: 'Answer in JSON.' },
+      { role: 'user', content: PROMPT },
+    ],
+    schema: summarySchema,
+    schemaName: 'channel_summary',
+    ...extra,
+  });
+
+/** Every argument of every Nest Logger call, as one string. */
+function loggedText(): string {
+  return [
+    Logger.prototype.log,
+    Logger.prototype.warn,
+    Logger.prototype.error,
+    Logger.prototype.debug,
+    Logger.prototype.verbose,
+  ]
+    .flatMap((method) => vi.mocked(method).mock.calls)
+    .map((call) => JSON.stringify(call))
+    .join('\n');
+}
+
+beforeAll(async () => {
+  openaiUrl = await openai.start();
+  openrouterUrl = await openrouter.start();
+});
+
+afterAll(async () => {
+  await openai.stop();
+  await openrouter.stop();
+});
+
+// Every test captures the Nest logger: the log tests read it, the rest stay quiet.
+beforeEach(() => {
+  for (const method of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
+    vi.spyOn(Logger.prototype, method).mockImplementation(() => undefined);
+  }
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const fake of [openai, openrouter]) {
+    fake.requests.length = 0;
+    fake.reply = fake.ok({ summary: ANSWER, points: ['one'] });
+  }
+});
+
+describe('AiProvider.chat against two OpenAI-compatible servers', () => {
+  it.each([
+    {
+      name: 'openai-like',
+      fake: openai,
+      url: () => openaiUrl,
+      model: 'gpt-unit-mini',
+      usage: [120, 30],
+    },
+    {
+      name: 'openrouter-like',
+      fake: openrouter,
+      url: () => openrouterUrl,
+      model: 'nvidia/nemotron-unit:free',
+      usage: [340, 75],
+    },
+  ])(
+    'answers through the $name server, switched by env only',
+    async ({ fake, url, model, usage }) => {
+      const provider = providerFor({ OPENAI_BASE_URL: url(), AI_CHAT_MODEL: model });
+
+      const result = await ask(provider);
+
+      expect(result).toEqual({
+        data: { summary: ANSWER, points: ['one'] },
+        model,
+        tokensIn: usage[0],
+        tokensOut: usage[1],
+      });
+      expect(fake.requests).toHaveLength(1);
+      const [request] = fake.requests;
+      expect(request?.authorization).toBe(`Bearer ${BASE_ENV.OPENAI_API_KEY}`);
+      expect(request?.body).toMatchObject({
+        model,
+        max_tokens: AI_DEFAULT_MAX_OUTPUT_TOKENS,
+        messages: [
+          { role: 'system', content: 'Answer in JSON.' },
+          { role: 'user', content: PROMPT },
+        ],
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'channel_summary',
+            schema: {
+              type: 'object',
+              properties: { summary: { type: 'string' }, points: { type: 'array' } },
+              required: ['summary', 'points'],
+            },
+          },
+        },
+      });
+      expect(request?.body).not.toHaveProperty('reasoning');
+      // The other server never saw the request.
+      const other = fake === openai ? openrouter : openai;
+      expect(other.requests).toHaveLength(0);
+    },
+  );
+
+  it('takes the model, the output cap and the reasoning effort from the call', async () => {
+    const provider = providerFor({
+      OPENAI_BASE_URL: openrouterUrl,
+      AI_CHAT_MODEL: 'default-model',
+    });
+
+    const result = await ask(provider, {
+      model: 'meta/muse-unit:free',
+      maxOutputTokens: 1200,
+      reasoningEffort: 'low',
+    });
+
+    expect(result.model).toBe('meta/muse-unit:free');
+    expect(openrouter.requests[0]?.body).toMatchObject({
+      model: 'meta/muse-unit:free',
+      max_tokens: 1200,
+      reasoning: { effort: 'low' },
+    });
+  });
+
+  it('accepts JSON wrapped in a code fence by a model without structured output', async () => {
+    openai.reply = (body) =>
+      openai.completion(body, '```json\n{"summary":"fenced","points":[]}\n```');
+    const provider = providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'local-model' });
+
+    expect((await ask(provider)).data).toEqual({ summary: 'fenced', points: [] });
+  });
+});
+
+describe('AiProvider.chat rejects a malformed answer', () => {
+  const provider = () =>
+    providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'gpt-unit-mini' });
+
+  it('rejects JSON that does not match the schema, keeping the tokens spent', async () => {
+    openai.reply = openai.ok({ summary: 42, extra: ANSWER });
+
+    const error = await ask(provider()).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AiResponseInvalidError);
+    expect(error).toMatchObject({ problem: 'schema', tokensIn: 120, tokensOut: 30 });
+    expect((error as Error).message).toContain('summary');
+    expect((error as Error).message).not.toContain(ANSWER);
+  });
+
+  it('masks a path segment that comes from the answer, not the schema', async () => {
+    openai.reply = openai.ok({ summary: 'ok', points: ['a'], scores: { [ANSWER]: 'bad' } });
+
+    const error = await ask(provider(), {
+      schema: summarySchema.extend({ scores: z.record(z.string(), z.number()) }),
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ problem: 'schema', issues: ['scores.*: invalid_type'] });
+    expect((error as Error).message).not.toContain(ANSWER);
+  });
+
+  it('parses an unclosed fence in linear time and rejects it as not JSON', async () => {
+    openai.reply = (body) => openai.completion(body, '```json\n' + '\n'.repeat(20_000) + 'x');
+    const startedAt = performance.now();
+
+    await expect(ask(provider())).rejects.toMatchObject({ problem: 'not_json' });
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+
+  it('rejects an answer that is not JSON', async () => {
+    openai.reply = (body) => openai.completion(body, `Sure! ${ANSWER}`);
+
+    await expect(ask(provider())).rejects.toMatchObject({ problem: 'not_json' });
+  });
+
+  it('reports an answer cut off by the output cap as truncated', async () => {
+    openai.reply = (body) => openai.completion(body, '{"summary":"cut', 'length');
+
+    await expect(ask(provider())).rejects.toMatchObject({ problem: 'truncated' });
+  });
+
+  it('rejects an empty answer', async () => {
+    openai.reply = (body) => openai.completion(body, null);
+
+    await expect(ask(provider())).rejects.toMatchObject({ problem: 'empty' });
+  });
+
+  it('does not retry a 429 itself: the job owns the retry policy', async () => {
+    openai.reply = () => ({ status: 429, json: { error: { message: 'rate limited' } } });
+
+    await expect(ask(provider())).rejects.toMatchObject({ status: 429 });
+    expect(openai.requests).toHaveLength(1);
+    expect(loggedText()).toContain('status=429 error=RateLimitError');
+  });
+});
+
+describe('AiProvider logs', () => {
+  it('logs the token counts and never the prompt or the answer', async () => {
+    const provider = providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'gpt-unit-mini' });
+
+    await ask(provider);
+
+    const logged = loggedText();
+    expect(logged).toContain('tokensIn=120');
+    expect(logged).toContain('tokensOut=30');
+    expect(logged).not.toContain(PROMPT);
+    expect(logged).not.toContain(ANSWER);
+  });
+
+  it('keeps the prompt and the answer out of the logs when the answer is rejected', async () => {
+    openai.reply = openai.ok({ summary: 42, extra: ANSWER });
+    const provider = providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'gpt-unit-mini' });
+
+    await ask(provider).catch(() => undefined);
+
+    const logged = loggedText();
+    expect(logged).toContain('problem=schema');
+    expect(logged).toContain('tokensIn=120');
+    expect(logged).not.toContain(PROMPT);
+    expect(logged).not.toContain(ANSWER);
+  });
+});
+
+describe('AiProvider without a provider', () => {
+  it('is off when the worker has no OPENAI_* variables', async () => {
+    const withoutAi: Record<string, string> = { ...BASE_ENV };
+    delete withoutAi.OPENAI_API_KEY;
+    const provider = new AiProvider(aiProviderConfigFromEnv(validateWorkerEnv(withoutAi)));
+
+    expect(provider.configured).toBe(false);
+    await expect(ask(provider)).rejects.toBeInstanceOf(AiNotConfiguredError);
+  });
+});
