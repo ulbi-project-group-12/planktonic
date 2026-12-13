@@ -92,7 +92,9 @@ describe('NotificationCenter (UL-341)', () => {
     expect(
       await screen.findByText('Ann mentioned you in a channel you can no longer see'),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+    // Reachable with the arrows, but there is nothing to open.
+    const row = screen.getByRole('menuitem', { name: /can no longer see/ });
+    expect(row).not.toHaveAttribute('href');
   });
 
   it('shows the empty state', async () => {
@@ -154,5 +156,22 @@ describe('NotificationCenter (UL-341)', () => {
     serve({ items: [mention('00000000-0000-7000-8000-000000000011')], nextCursor: null });
     await user.click(screen.getByRole('button', { name: 'Notifications' }));
     expect(await screen.findByText('Ann mentioned you in #general')).toBeInTheDocument();
+  });
+
+  it('reaches a row without a link with the arrow keys', async () => {
+    serve({
+      items: [
+        mention('00000000-0000-7000-8000-000000000012', { message: null }),
+        mention('00000000-0000-7000-8000-000000000013', { message: null }),
+      ],
+      nextCursor: null,
+    });
+    const user = await openCenter();
+    const rows = await screen.findAllByRole('menuitem');
+
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(rows[1]).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(rows[1]).toBeInTheDocument();
   });
 });

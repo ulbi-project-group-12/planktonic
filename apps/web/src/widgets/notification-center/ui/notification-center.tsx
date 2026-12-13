@@ -84,9 +84,16 @@ export function NotificationCenter({ className }: { className?: string }) {
             return (
               <li key={item.id}>
                 {href === undefined ? (
-                  <div className="px-2 py-2">
+                  // Still a menu item: arrows reach it and Radix scrolls it into view, so a
+                  // keyboard user can read every row. Selecting it does nothing.
+                  <DropdownItem
+                    className="h-auto cursor-default items-start py-2"
+                    onSelect={(event) => {
+                      event.preventDefault();
+                    }}
+                  >
                     <NotificationRow item={item} />
-                  </div>
+                  </DropdownItem>
                 ) : (
                   <DropdownItem asChild className="h-auto items-start py-2">
                     <Link href={href}>
