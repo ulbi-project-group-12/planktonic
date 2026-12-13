@@ -132,6 +132,10 @@ const SENSITIVE_LOG_KEYS = [
   'content',
   'prompt',
   'completion',
+  // An OpenAI-style chat request or response (UL-382), should one ever reach a log call: the
+  // conversation sent to the model and the answers it gave.
+  'messages',
+  'choices',
 ] as const;
 
 // Credential headers in their lowercase wire form (Node lowercases every incoming name).

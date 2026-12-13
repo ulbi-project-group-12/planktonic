@@ -12,6 +12,7 @@ import { SettingsModule } from './core/settings/settings.module.js';
 import { QueueModule } from './core/queue/queue.module.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
+import { AiModule } from './modules/ai/ai.module.js';
 import { ImpersonationModule } from './modules/impersonation/impersonation.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ChannelsModule } from './modules/channels/channels.module.js';
@@ -20,6 +21,7 @@ import { GithubModule } from './modules/github/github.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
+import { NotificationCenterModule } from './modules/notifications/notification-center.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PinsModule } from './modules/pins/pins.module.js';
 import { PushDevicesModule } from './modules/push-devices/push-devices.module.js';
@@ -71,6 +73,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     HealthModule,
     MessagesModule,
     NotificationsModule,
+    NotificationCenterModule,
     PinsModule,
     PushDevicesModule,
     PushModule,
@@ -85,6 +88,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     TasksModule,
     TelegramModule,
     DecisionsModule,
+    AiModule,
     ThreadsModule,
     UsersModule,
     VoiceModule,

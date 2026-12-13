@@ -115,6 +115,7 @@ export const routes = {
   projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
   projectTasks: (slug: string, key: string) => `${project(slug, key)}/tasks`,
+  projectBoard: (slug: string, key: string) => `${project(slug, key)}/board`,
   projectStandups: (slug: string, key: string) => `${project(slug, key)}/standups`,
   projectDecisions: (slug: string, key: string) => `${project(slug, key)}/decisions`,
   projectStandupDay: (slug: string, key: string, localDate: string) =>

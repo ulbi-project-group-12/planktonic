@@ -1,5 +1,6 @@
 import {
   type BoardColumn,
+  type BoardResponse,
   type AuthSession,
   ChannelMessageParams,
   MessageReactionParams,
@@ -802,6 +803,41 @@ function createTaskHandlers(
         const { slug, key } = parsedParams.data;
         if (!findProject(slug, key)) return projectNotFound();
         return HttpResponse.json(mockColumns(storeId(slug, key)));
+      },
+    ),
+    // UL-293: the board in board order. The mock keeps no positions: a column lists its tasks
+    // by number, which is the api's order until a task changes status.
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/board',
+      ({ params }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const tasks = [...(tasksByProject.get(storeId(slug, key)) ?? [])]
+          .sort((a, b) => a.number - b.number)
+          .map(toTaskResponse);
+        const board: BoardResponse = {
+          columns: mockColumns(storeId(slug, key)).map((column, index) => ({
+            ...column,
+            position: `a${String(index)}`,
+            tasks: tasks
+              .filter((task) => task.column.id === column.id)
+              .map((task, taskIndex) => ({
+                id: task.id,
+                key: task.key,
+                number: task.number,
+                title: task.title,
+                position: `a${String(taskIndex)}`,
+                priority: task.priority,
+                assignee: task.assignee,
+                dueAt: task.dueAt,
+              })),
+          })),
+        };
+        return HttpResponse.json(board);
       },
     ),
     http.get<{ slug: string; key: string }>(

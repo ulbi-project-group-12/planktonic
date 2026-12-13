@@ -43,6 +43,7 @@ async function fixture() {
       title: 'Checklist task',
       authorId: DEFAULT_AUTHOR_ID,
       columnId: todo.id,
+      position: 'a0',
     },
   });
   return { workspace, project, task };
@@ -238,6 +239,7 @@ describe('task checklist (UL-281)', () => {
         title: 'Other task',
         authorId: DEFAULT_AUTHOR_ID,
         columnId: (await stand.prisma.task.findUniqueOrThrow({ where: { id: task.id } })).columnId,
+        position: 'a1',
       },
     });
     const foreign = await stand.prisma.checklistItem.create({

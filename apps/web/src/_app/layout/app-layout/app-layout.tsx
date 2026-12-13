@@ -7,6 +7,7 @@ import { IosInstallHint } from '@/features/install-hint';
 import { routes } from '@/shared/config';
 import { AppHeader } from '@/widgets/app-header';
 import { AppSidebar, MobileNavDrawer } from '@/widgets/app-sidebar';
+import { NotificationCenter } from '@/widgets/notification-center';
 import { SessionGate } from './session-gate';
 
 type LayoutVariant = 'full' | 'headonly';
@@ -39,6 +40,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <div className="flex h-svh flex-col overflow-hidden">
       <AppHeader
+        notificationCenter={<NotificationCenter />}
         onOpenMobileSidebar={
           showSidebar
             ? () => {

@@ -54,6 +54,8 @@ model User {
   scheduledMessages         ScheduledMessage[]
   pins                      Pin[]                      @relation("PinPinnedBy")
   mentions                  Mention[]
+  notifications             Notification[]             @relation("NotificationRecipient")
+  causedNotifications       Notification[]             @relation("NotificationActor")
   tasks                     Task[]                     @relation("TaskAuthor")
   assignedTasks             Task[]                     @relation("TaskAssignee")
   savedMessages             SavedMessage[]

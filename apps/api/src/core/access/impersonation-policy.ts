@@ -45,6 +45,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/members',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
+  'GET /api/workspaces/{slug}/projects/{key}/board',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
   'GET /api/workspaces/{slug}/projects/{key}/standup',
   // Standup history (UL-375): the thread id and answer count of a day come only after the
@@ -80,6 +81,9 @@ export const FORBIDDEN_GET: readonly string[] = [
   // The user's own notification settings: do-not-disturb and working hours (UL-351, UL-352).
   'GET /api/users/me/dnd',
   'GET /api/users/me/work-hours',
+  // The notification center (UL-341): the user's own inbox, with rows from closed channels and DMs
+  // that the closed-channel filter of the readable routes does not remove.
+  'GET /api/notifications',
   // Invites: reading one is the first step of accepting it.
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',
