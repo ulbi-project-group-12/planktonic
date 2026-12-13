@@ -56,15 +56,18 @@ DROP FUNCTION pg_temp.board_position_key(BIGINT);
 -- because a move that happens to keep its key would be sent to the end.
 --
 -- "After the last key" is the last key plus one more fraction digit: 'V' is not '0', so the
--- result is a valid key, and a key is greater than every key it is a prefix of. Concurrent
--- writers are serialized by the locks the old release already takes (the project row for a
--- create, the task row for a move; two moves into one column at the same instant may still
--- collide and answer 500, as before the guard would have for every write).
+-- result is a valid key, and a key is greater than every key it is a prefix of. Before it reads
+-- the last key, each guard takes the same lock the current release appends under: the parent
+-- row FOR NO KEY UPDATE (the column for a task, the project for a column). So old and new
+-- writers to one column wait for each other instead of picking the same key. Two old moves into
+-- one column at the same instant both hold the column FOR SHARE and may deadlock on the
+-- upgrade; Postgres aborts one of them, the same 500 the old release could answer there.
 CREATE FUNCTION "board_columns_fill_position"() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
   last_key TEXT;
 BEGIN
+  PERFORM 1 FROM "projects" WHERE "id" = NEW."project_id" FOR NO KEY UPDATE;
   SELECT max("position") INTO last_key FROM "board_columns" WHERE "project_id" = NEW."project_id";
   NEW."position" := CASE WHEN last_key IS NULL THEN 'a0' ELSE last_key || 'V' END;
   RETURN NEW;
@@ -81,6 +84,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
   last_key TEXT;
 BEGIN
+  PERFORM 1 FROM "board_columns" WHERE "id" = NEW."column_id" FOR NO KEY UPDATE;
   SELECT max("position") INTO last_key FROM "tasks"
   WHERE "column_id" = NEW."column_id" AND "id" <> NEW."id";
   NEW."position" := CASE WHEN last_key IS NULL THEN 'a0' ELSE last_key || 'V' END;

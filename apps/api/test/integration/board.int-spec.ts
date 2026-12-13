@@ -265,6 +265,47 @@ describe('board positions written by a release without them (UL-293)', () => {
     }
   });
 
+  it('serializes old inserts with current moves into an empty column', async () => {
+    const { workspace, project, column } = await fixture();
+    for (let index = 1; index <= 4; index += 1)
+      await createTask(workspace.slug, `Task ${String(index)}`);
+    for (let number = 1; number <= 4; number += 1) {
+      expect(
+        (await moveTask(workspace.slug, `WEB-${String(number)}`, column('DONE').id)).status,
+      ).toBe(200);
+    }
+
+    // The previous release creates under the project row only, the current one moves under the
+    // task row and the column: without the column lock in the guard both read an empty TODO.
+    const oldInsert = (title: string) => stand.prisma.$executeRaw`
+      WITH seq AS (
+        UPDATE projects SET task_seq = task_seq + 1 WHERE id = ${project.id}::uuid
+        RETURNING task_seq
+      )
+      INSERT INTO tasks (project_id, number, title, author_id, column_id)
+      SELECT ${project.id}::uuid, seq.task_seq, ${title}, ${DEFAULT_AUTHOR_ID}::uuid,
+        ${column('TODO').id}::uuid
+      FROM seq
+    `;
+    const [inserts, moves] = await Promise.all([
+      Promise.all(['Old A', 'Old B', 'Old C'].map(oldInsert)),
+      Promise.all(
+        [1, 2, 3, 4].map((number) =>
+          moveTask(workspace.slug, `WEB-${String(number)}`, column('TODO').id),
+        ),
+      ),
+    ]);
+    expect(inserts).toEqual([1, 1, 1]);
+    expect(moves.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+
+    const board = await readBoard(workspace.slug);
+    const todo = board.columns.find(({ category }) => category === 'TODO')?.tasks ?? [];
+    expect(todo.map(({ key }) => key).sort()).toEqual(
+      ['WEB-1', 'WEB-2', 'WEB-3', 'WEB-4', 'WEB-5', 'WEB-6', 'WEB-7'].sort(),
+    );
+    expect(new Set(todo.map(({ position }) => position)).size).toBe(7);
+  });
+
   it('gives base columns inserted without a key their order of insertion', async () => {
     const { workspace } = await fixture();
     const other = await stand.prisma.project.create({
