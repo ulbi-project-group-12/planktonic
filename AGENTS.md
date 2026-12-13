@@ -27,7 +27,7 @@ check them before you rely on an API:
   OpenAPI document.
 - **Tests:** Vitest 5, Testing Library, Playwright (`e2e/`), MSW for api mocks.
 - **Run and observe:** Docker Compose behind Traefik (edge and per-stack), two api replicas,
-  Prometheus, Loki, Grafana, GlitchTip.
+  Prometheus, Loki, Grafana, GlitchTip; LiveKit for voice rooms (`compose.livekit.yml`).
 
 | Path                 | What lives there                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------- |

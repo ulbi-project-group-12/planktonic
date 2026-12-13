@@ -34,6 +34,7 @@ flowchart LR
   worker <--> redis
   worker --> pg
   api1 & api2 -.-> s3
+  worker -.-> s3
   api1 & api2 -.-> obs
   web -.-> obs
 ```
@@ -101,10 +102,13 @@ not roles, and a resource the user cannot see answers `404`, not `403` (rule P-4
   a removed member gets nothing more even if its socket is still open.
 - **Platform admin.** Routes with `kind: 'platform'` check `users.platform_role` and hide
   themselves as `404` from everyone else ([ADR-0007](adr/0007-platform-admin.md), still Proposed).
-- **Search and files** check access when the request is made: search filters by the same read rule
-  in SQL, and a file link is signed only after the channel's read check. That request answers `403`
-  `file.download_forbidden` (not `404`) to someone who cannot read the channel, an exception to
-  rule P-4. A signed link cannot be revoked, so it stays valid until it expires (120 s by default).
+- **Search and files** check access when the request is made. Search limits the query to the
+  channels `AccessService` lists as readable. `GET /files/:fileId/download` checks channel read on
+  every call and answers `403` `file.download_forbidden` (not `404`) when it fails, an exception to
+  rule P-4; a missing or unattached file answers `404`. The batch `POST /files/sign` (feed images
+  and previews) marks an unreadable file `unavailable`, exactly like a missing one. A signed link
+  cannot be revoked, so it stays valid until it expires: download links 120 s
+  (`FILE_DOWNLOAD_URL_TTL_SECONDS`, can be shortened), batch links 600 s, upload links 300 s.
   Their negative access tests are UL-423 (still open). The AI assistant has no endpoints yet, so it has no checks yet.
 
 ## Further reading
