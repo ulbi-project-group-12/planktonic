@@ -11,7 +11,7 @@ ticket that brings them.
 ```mermaid
 flowchart LR
   browser["Browser<br/>(apps/web, Socket.IO client)"]
-  native["Native apps<br/>(planktonic-mobile repo)"]
+  native["Native apps<br/>(mobile repository)"]
   cf["Cloudflare"]
   edge["Edge Traefik<br/>TLS, Let's Encrypt<br/>(compose.edge.yml)"]
   traefik["Stack Traefik<br/>sticky cookie io_srv"]

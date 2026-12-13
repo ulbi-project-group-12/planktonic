@@ -24,7 +24,7 @@ check them before you rely on an API:
 - **Api:** NestJS 12 (ESM), zod 4 contracts, Prisma 7 on Postgres 18 (pgvector), Redis 8,
   Socket.IO 4 with the Redis Streams adapter, BullMQ 6 worker, S3 storage (SeaweedFS).
 - **Native:** SwiftUI (iOS) and Jetpack Compose (Android), both on clients generated from the
-  OpenAPI document, in the separate repository `ulbi-project-group-12/planktonic-mobile`.
+  OpenAPI document, in a separate repository: the mobile repository (README.md, "Repository layout").
 - **Tests:** Vitest 5, Testing Library, Playwright (`e2e/`), MSW for api mocks.
 - **Run and observe:** Docker Compose behind Traefik (edge and per-stack), two api replicas,
   Prometheus, Loki, Grafana, GlitchTip; LiveKit for voice rooms (`compose.livekit.yml`).
@@ -83,9 +83,9 @@ ADR instead. "STACK §n" in code comments means `.planning/research/STACK.md`.
 - **Contracts first.** Request, response and socket schemas live in `packages/contracts` (zod).
   Never redeclare an API type in web or api.
 - **Generated code is never edited by hand.** After a contract change run `pnpm gen:api` (web
-  client) and commit the result in the same PR. The native apps live in their own repository,
-  [planktonic-mobile](https://github.com/ulbi-project-group-12/planktonic-mobile), which pulls the API document from `main` and
-  regenerates the Swift and Kotlin clients there: no mobile step in a PR here.
+  client) and commit the result in the same PR. The native apps live in the mobile repository (README.md, "Repository layout"), which pulls
+  the API document from `main` and regenerates the Swift and Kotlin clients there: no mobile step
+  in a PR here.
 - **English only** in code, comments, logs, errors and commits. Russian text lives in the
   dictionaries (`messages/ru`), tests and fixtures; `pnpm check:cyrillic` enforces it.
 - **Never write the product name.** Import it from `@app/config/product`; in prose say "this
@@ -134,8 +134,7 @@ ADR instead. "STACK §n" in code comments means `.planning/research/STACK.md`.
 
 ## Native apps
 
-The iOS and Android apps live in
-[planktonic-mobile](https://github.com/ulbi-project-group-12/planktonic-mobile). Its sync-api
+The iOS and Android apps live in the mobile repository (README.md, "Repository layout"). Its sync-api
 workflow exports the OpenAPI document from `main` here, copies `packages/contracts/fixtures` and
 `packages/config/product.ts`, regenerates both clients and opens a PR there. A change here never
 needs a mobile step; a breaking API change still needs a plan for the apps already installed.

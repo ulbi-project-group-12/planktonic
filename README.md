@@ -502,6 +502,12 @@ How the parts work together (services, the path of a message, where access is ch
 | `compose.yaml`, `docker/` | Dev services (Postgres, Redis, SeaweedFS, Mailpit, API, web, Traefik) and Postgres init SQL        |
 | `.coderabbit.yaml`        | CodeRabbit config: the AI first-pass review (Russian, never approves)                              |
 
+The native iOS and Android apps live in their own repository,
+[planktonic-mobile](https://github.com/ulbi-project-group-12/planktonic-mobile) (moved out of
+`apps/ios` and `apps/android` on 2026-12-13). Its sync-api workflow exports the OpenAPI document
+from `main` here and regenerates the Swift and Kotlin clients there, so a PR here needs no mobile
+step.
+
 ## Dependency rules
 
 - One catalog in `pnpm-workspace.yaml` holds every version. Versions are exact (no `^` or `~`), and
@@ -561,6 +567,7 @@ checklist:
 3. In each clone, run `git remote set-url origin <new-url>`.
 4. Run `pnpm check:name` and fix every hit.
 5. Publish a test release and check that the images appear in GHCR under the new name.
+6. Rename the mobile repository too (planktonic-mobile, its links in this README and its own).
 
 ## Branches, PRs and tickets
 
