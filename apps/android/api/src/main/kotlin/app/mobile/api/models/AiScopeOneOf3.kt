@@ -23,7 +23,6 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.ErrorCode
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -34,25 +33,36 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * @param code
- * @param message
- * @param statusCode
+ * @param channelId
+ * @param rootMessageId
+ * @param type
+ * @param workspaceSlug
  */
 @Serializable
 
-data class AuthListSessions401Response (
+data class AiScopeOneOf3 (
 
-    @Contextual @SerialName(value = "code")
-    val code: ErrorCode,
+    @Contextual @SerialName(value = "channelId")
+    val channelId: java.util.UUID,
 
-    @SerialName(value = "message")
-    val message: kotlin.String,
+    @Contextual @SerialName(value = "rootMessageId")
+    val rootMessageId: java.util.UUID,
 
-    @SerialName(value = "statusCode")
-    val statusCode: kotlin.Int
+    @SerialName(value = "type")
+    val type: AiScopeOneOf3.Type,
+
+    @SerialName(value = "workspaceSlug")
+    val workspaceSlug: kotlin.String
 
 ) {
 
+    /**
+     * Values: THREAD
+     */
+    @Serializable
+    enum class Type(val value: kotlin.String) {
+        @SerialName(value = "THREAD") THREAD("THREAD");
+    }
 
 }
 
