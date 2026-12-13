@@ -479,6 +479,10 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  NotificationList200,
+  NotificationList400,
+  NotificationList401,
+  NotificationListParams,
   Passkey,
   PinsList200,
   PinsList400,
@@ -12873,6 +12877,152 @@ export const useWorkHoursSet = <
 > => {
   return useMutation(getWorkHoursSetMutationOptions(options), queryClient);
 };
+
+export const getNotificationListUrl = (params?: NotificationListParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/notifications?${stringifiedParams}`
+    : `/api/notifications`;
+};
+
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export const notificationList = async (
+  params?: NotificationListParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationList200> => {
+  return apiFetch<NotificationList200>(getNotificationListUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getNotificationListQueryKey = (params?: NotificationListParams) => {
+  return [`/api/notifications`, ...(params ? [params] : [])] as const;
+};
+
+export const getNotificationListQueryOptions = <
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getNotificationListQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationList>>> = ({ signal }) =>
+    notificationList(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof notificationList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type NotificationListQueryResult = NonNullable<Awaited<ReturnType<typeof notificationList>>>;
+export type NotificationListQueryError = ErrorType<NotificationList400 | NotificationList401>;
+
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params: undefined | NotificationListParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationList>>,
+          TError,
+          Awaited<ReturnType<typeof notificationList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationList>>,
+          TError,
+          Awaited<ReturnType<typeof notificationList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * @summary Your notifications, newest first
+ */
+export function useNotificationList<
+  TData = Awaited<ReturnType<typeof notificationList>>,
+  TError = ErrorType<NotificationList400 | NotificationList401>,
+>(
+  params?: NotificationListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationList>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getNotificationListQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getPinsListUrl = (channelId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/pins`;

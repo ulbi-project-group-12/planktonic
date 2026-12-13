@@ -34,7 +34,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-data class BoardGet200ResponseColumnsInnerTasksInnerAssignee (
+data class NotificationList200ResponseItemsInnerActor (
 
     @Contextual @SerialName(value = "id")
     val id: java.util.UUID,

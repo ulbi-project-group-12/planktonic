@@ -9,6 +9,7 @@ import {
   type WsRole,
 } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { markOwnMessageRead } from '../read-state/read-state.repository.js';
 import { messagePlainText } from './message-plain-text.js';
@@ -60,6 +61,15 @@ export interface CreateMessageRowResult {
   created: boolean;
   /** Who got a `mentions` row in this insert (UL-234); empty or absent for a retry. */
   mentions?: MentionTarget[];
+}
+
+/** The message a set of mentions belongs to (UL-234, UL-341). */
+interface MentionedMessage {
+  id: string;
+  channelId: string;
+  seq: bigint;
+  authorId: string;
+  parentId: string | null;
 }
 
 /** One person a message mentions, and how (UL-234, UL-235). */
@@ -169,7 +179,10 @@ type CreateTxResult =
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
 export class MessagesRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /**
    * Newest `take` messages of the channel, oldest first. The caller asks for one more row than it
@@ -296,7 +309,12 @@ export class MessagesRepository {
         // A person's own message is never unread to them (UL-229).
         await markOwnMessageRead(tx, authorId, channelId, seq);
         const targets = mentions === undefined ? [] : await mentions(tx);
-        await this.insertMentions(tx, row.id, row.channelId, seq, targets);
+        await this.insertMentions(
+          tx,
+          { id: row.id, channelId: row.channelId, seq, authorId, parentId: row.parentId },
+          facts.channel.workspaceId,
+          targets,
+        );
         return { status: 'created', row, mentions: targets };
       });
       if (outcome.status === 'missing') return null;
@@ -560,10 +578,11 @@ export class MessagesRepository {
           throw new Error(`Message ${messageId} vanished after a successful conditional update`);
         }
         if (mentions === undefined || row.seq === null) return row;
-        const { id, channelId: channel, seq } = row;
+        const { id, channelId: channel, seq, authorId: author, parentId: parent } = row;
         const newMentions = await this.syncMentions(
           tx,
-          { id, channelId: channel, seq },
+          { id, channelId: channel, seq, authorId: author, parentId: parent },
+          facts.channel.workspaceId,
           mentions,
           hadHere,
         );
@@ -649,17 +668,29 @@ export class MessagesRepository {
     });
   }
 
-  /** One `mentions` row per target (UL-234), in the message's transaction. */
+  /**
+   * One `mentions` row per target (UL-234), in the message's transaction, and one `mention.created`
+   * outbox event for all of them (UL-341): the worker turns it into a notification per person, so
+   * a mention that commits is never left without one, and a rolled-back send leaves neither.
+   */
   private async insertMentions(
     tx: Prisma.TransactionClient,
-    messageId: string,
-    channelId: string,
-    seq: bigint,
+    message: MentionedMessage,
+    workspaceId: string,
     targets: readonly MentionTarget[],
   ): Promise<void> {
     if (targets.length === 0) return;
+    const { id: messageId, channelId, seq, authorId, parentId } = message;
     await tx.mention.createMany({
       data: targets.map(({ userId, kind }) => ({ userId, messageId, channelId, seq, kind })),
+    });
+    await this.outbox.add(tx, 'mention.created', {
+      messageId,
+      channelId,
+      workspaceId,
+      parentId,
+      authorId,
+      recipients: targets.map(({ userId, kind }) => ({ userId, kind })),
     });
   }
 
@@ -675,10 +706,12 @@ export class MessagesRepository {
    */
   private async syncMentions(
     tx: Prisma.TransactionClient,
-    { id: messageId, channelId, seq }: { id: string; channelId: string; seq: bigint },
+    message: MentionedMessage,
+    workspaceId: string,
     mentions: MessageMentions,
     hadHere: boolean,
   ): Promise<MentionTarget[]> {
+    const messageId = message.id;
     const wanted = await mentions(tx);
     const had = new Map(
       (
@@ -705,7 +738,7 @@ export class MessagesRepository {
     const added = wanted.filter(
       ({ userId, kind }) => !had.has(userId) && !(hadHere && kind === 'HERE'),
     );
-    await this.insertMentions(tx, messageId, channelId, seq, added);
+    await this.insertMentions(tx, message, workspaceId, added);
     return added;
   }
 

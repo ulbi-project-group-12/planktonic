@@ -1,0 +1,142 @@
+import { z } from 'zod';
+import { ChannelType } from './channel.js';
+import { MentionKind } from './mention.js';
+
+/**
+ * The notification center (UL-341, docs/notifications.md). A notification is a row the server
+ * writes for one user (`NotificationService.notify()`); the center, Telegram and push only read
+ * and deliver it. The list is the caller's own rows only, newest first.
+ */
+
+/**
+ * Every notification type, the shared list from docs/notifications.md. The server writes one of
+ * these; the client maps each to a row view. `NotificationItem.type` stays a plain string so an
+ * older client never fails on a type a newer server adds: it shows its fallback view instead.
+ */
+export const NOTIFICATION_TYPES = [
+  'mention',
+  'task_assigned',
+  'task_blocked',
+  'task_due_soon',
+  'review_requested',
+  'thread_replies',
+  'standup_reminder',
+] as const;
+
+export const NotificationType = z.enum(NOTIFICATION_TYPES);
+
+export type NotificationType = z.infer<typeof NotificationType>;
+
+/** What a notification is about (`entityType`, docs/notifications.md). */
+export const NOTIFICATION_ENTITY_TYPES = [
+  'MESSAGE',
+  'TASK',
+  'PULL_REQUEST',
+  'STANDUP_RUN',
+] as const;
+
+export const NotificationEntityType = z.enum(NOTIFICATION_ENTITY_TYPES);
+
+export type NotificationEntityType = z.infer<typeof NotificationEntityType>;
+
+/** Longest `dedupeKey` (docs/notifications.md: ASCII, at most 200 characters). */
+export const NOTIFICATION_DEDUPE_KEY_MAX = 200;
+
+/** A dedupe or group key: `<prefix>:<id>[:<id>…]`, printable ASCII, no user-visible text. */
+export const NotificationKey = z
+  .string()
+  .min(1)
+  .max(NOTIFICATION_DEDUPE_KEY_MAX)
+  .regex(/^[\x21-\x7e]+$/, 'key must be printable ASCII without spaces');
+
+/**
+ * `payload` of a `mention` (docs/notifications.md, "mention"). No message text: the center shows
+ * the message as it is now, so a later edit or a delete is respected.
+ */
+export const MentionNotificationPayload = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  /** The thread root for a reply, `null` for a channel message. */
+  parentId: z.uuid().nullable(),
+  authorId: z.uuid(),
+  kind: MentionKind,
+});
+
+export type MentionNotificationPayload = z.infer<typeof MentionNotificationPayload>;
+
+/** How many notifications one page holds at most, and by default. */
+export const NOTIFICATIONS_PAGE_LIMIT = 30;
+
+/**
+ * `GET /notifications?cursor=&limit=`. The cursor is the `id` of the last item of the previous
+ * page: ids are UUIDv7, so they sort by creation time and the page is a keyset on `id`.
+ */
+export const ListNotificationsQuery = z.object({
+  cursor: z.uuid().optional(),
+  limit: z
+    .string()
+    .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
+    .max(3)
+    .transform(Number)
+    .pipe(z.number().max(NOTIFICATIONS_PAGE_LIMIT))
+    .default(NOTIFICATIONS_PAGE_LIMIT),
+});
+
+export type ListNotificationsQueryInput = z.input<typeof ListNotificationsQuery>;
+export type ListNotificationsQuery = z.output<typeof ListNotificationsQuery>;
+
+/** Who caused the notification, with the name they have now; `null` for the scheduler. */
+export const NotificationActor = z.object({
+  id: z.uuid(),
+  name: z.string(),
+});
+
+export type NotificationActor = z.infer<typeof NotificationActor>;
+
+/**
+ * The message a `MESSAGE` notification points at, resolved when the list is read. `null` when the
+ * caller can no longer read its channel (ADR-0002 §4) or the message is gone: the row stays, but
+ * says nothing about the channel.
+ */
+export const NotificationMessage = z.object({
+  id: z.uuid(),
+  channelId: z.uuid(),
+  parentId: z.uuid().nullable(),
+  /** The message was deleted after the notification: the row has nothing to open. */
+  deleted: z.boolean(),
+  channel: z.object({
+    type: ChannelType,
+    /** The channel name; `null` for a DM or a group, which the client titles itself. */
+    name: z.string().nullable(),
+    workspaceSlug: z.string(),
+  }),
+});
+
+export type NotificationMessage = z.infer<typeof NotificationMessage>;
+
+export const NotificationItem = z.object({
+  id: z.uuid(),
+  /** One of `NOTIFICATION_TYPES`, or a newer one this client does not know yet. */
+  type: z.string(),
+  entityType: z.string(),
+  entityId: z.string(),
+  /** The type's own fields (for `mention`, `MentionNotificationPayload`). */
+  payload: z.record(z.string(), z.unknown()),
+  groupKey: z.string().nullable(),
+  /** ISO 8601. */
+  createdAt: z.iso.datetime(),
+  /** ISO 8601; `null` while unread. */
+  readAt: z.iso.datetime().nullable(),
+  actor: NotificationActor.nullable(),
+  message: NotificationMessage.nullable(),
+});
+
+export type NotificationItem = z.infer<typeof NotificationItem>;
+
+export const ListNotificationsResponse = z.object({
+  items: z.array(NotificationItem),
+  /** Pass back as `cursor` for the next (older) page; `null` on the last page. */
+  nextCursor: z.uuid().nullable(),
+});
+
+export type ListNotificationsResponse = z.infer<typeof ListNotificationsResponse>;

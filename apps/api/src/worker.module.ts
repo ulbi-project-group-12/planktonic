@@ -22,6 +22,7 @@ import { AiWorkerModule } from './modules/ai/ai.module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
+import { NotificationsWorkerModule } from './modules/notifications/notifications.worker-module.js';
 import { PushWorkerModule } from './modules/push/push.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesWorkerModule } from './modules/scheduled-messages/scheduled-messages.worker-module.js';
@@ -66,6 +67,8 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     GithubWorkerModule,
     // Push notifications (UL-497).
     PushWorkerModule,
+    // The notification center's writer and its source handlers (UL-341).
+    NotificationsWorkerModule,
     // The chat client (UL-382): only the worker calls the model.
     AiWorkerModule,
   ],

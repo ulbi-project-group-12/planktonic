@@ -1,0 +1,38 @@
+// The notification center (UL-341, docs/notifications.md, STACK §5 and §11). One row per
+// notification of one user; the center, Telegram and push only read and deliver what
+// NotificationService.notify() wrote here. The row exists whatever happens to external delivery.
+//
+// `UNIQUE(user_id, dedupe_key)` is what makes a repeat (a retried job, a second worker, an edit
+// that still mentions the same person) a no-op: notify() inserts with ON CONFLICT DO NOTHING
+// (`createMany({ skipDuplicates })`), never "find, then create".
+model Notification {
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  /// Who caused it; null for the scheduler, or once that account is gone.
+  actorId     String?   @map("actor_id") @db.Uuid
+  /// One of NOTIFICATION_TYPES in @app/contracts: `mention`.
+  type        String
+  /// What it is about: `MESSAGE`, `TASK`, `PULL_REQUEST`, `STANDUP_RUN`.
+  entityType  String    @map("entity_type")
+  entityId    String    @map("entity_id")
+  /// The type's own fields (docs/notifications.md); never message text.
+  payload     Json
+  /// `<prefix>:<id>[:<id>…]`, from the ids of the source event (docs/notifications.md).
+  dedupeKey   String    @map("dedupe_key")
+  /// Rows of one digest group (`thread:<rootMessageId>`); not part of uniqueness.
+  groupKey    String?   @map("group_key")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+
+  user      User      @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  // The center's list: the user's rows newest first, keyset-paged on the UUIDv7 id.
+  @@index([userId, id(sort: Desc)])
+  @@index([workspaceId])
+  @@index([actorId])
+  @@map("notifications")
+}

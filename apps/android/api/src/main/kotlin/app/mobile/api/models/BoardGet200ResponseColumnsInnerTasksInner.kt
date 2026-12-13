@@ -23,7 +23,7 @@
 
 package app.mobile.api.models
 
-import app.mobile.api.models.BoardGet200ResponseColumnsInnerTasksInnerAssignee
+import app.mobile.api.models.NotificationList200ResponseItemsInnerActor
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -48,7 +48,7 @@ import kotlinx.serialization.encoding.Encoder
 data class BoardGet200ResponseColumnsInnerTasksInner (
 
     @SerialName(value = "assignee")
-    val assignee: BoardGet200ResponseColumnsInnerTasksInnerAssignee?,
+    val assignee: NotificationList200ResponseItemsInnerActor?,
 
     @Contextual @SerialName(value = "dueAt")
     val dueAt: java.time.OffsetDateTime?,

@@ -79,6 +79,7 @@ describe('pnpm openapi:export', () => {
       'get /api/files/{fileId}/download Files_download',
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
+      'get /api/notifications Notification_list',
       'get /api/push/config Push_config',
       'get /api/scheduled-messages ScheduledMessages_list',
       'get /api/users/me/dnd Dnd_get',
