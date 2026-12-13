@@ -77,6 +77,13 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // The board page is the kanban board's one consumer today; the board tickets that follow
+    // (UL-294, UL-295, drag and drop in UL-296..UL-298) build on the same widget, as the
+    // architecture's monorepo layout plans, so it stays a widget instead of moving into the page.
+    files: ['./src/widgets/kanban-board/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],

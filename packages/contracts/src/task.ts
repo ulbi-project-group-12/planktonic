@@ -126,7 +126,7 @@ export type BoardColumn = z.infer<typeof BoardColumnSchema>;
 
 /**
  * `GET /workspaces/:slug/projects/:key/columns` (UL-280): the columns a task of the project may
- * be moved to, in board order (by category until UL-293 adds column positions).
+ * be moved to, in board order (by `position`, UL-293).
  */
 export const ListBoardColumnsResponseSchema = z.array(BoardColumnSchema);
 
@@ -231,6 +231,45 @@ export const TaskResponseSchema = z.object({
 });
 
 export type TaskResponse = z.infer<typeof TaskResponseSchema>;
+
+/**
+ * A board position (UL-293): a fractional-indexing key. Keys compare byte-wise (`COLLATE "C"`,
+ * ADR-0003); the board answer is already in that order, so a client never sorts by it. It is
+ * exposed for the moving slices that come later (UL-295).
+ */
+export const BoardPositionSchema = z.string().min(1);
+
+/** A task as a board card shows it (UL-293): what the card needs, without the full task. */
+export const BoardTaskSchema = z.object({
+  id: z.uuidv7(),
+  key: z.string().regex(TASK_KEY_PATTERN),
+  number: z.number().int().positive(),
+  title: z.string(),
+  position: BoardPositionSchema,
+  priority: TaskPrioritySchema,
+  assignee: TaskPersonSchema.nullable(),
+  dueAt: z.iso.datetime().nullable(),
+});
+
+export type BoardTask = z.infer<typeof BoardTaskSchema>;
+
+/** A board column with its tasks, in `position` order (UL-293). */
+export const BoardColumnWithTasksSchema = BoardColumnSchema.extend({
+  position: BoardPositionSchema,
+  tasks: z.array(BoardTaskSchema),
+});
+
+export type BoardColumnWithTasks = z.infer<typeof BoardColumnWithTasksSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/board` (UL-293): the project's columns in `position`
+ * order, each with its tasks in `position` order.
+ */
+export const BoardResponseSchema = z.object({
+  columns: z.array(BoardColumnWithTasksSchema),
+});
+
+export type BoardResponse = z.infer<typeof BoardResponseSchema>;
 
 export const ListTasksResponseSchema = z.array(TaskResponseSchema);
 

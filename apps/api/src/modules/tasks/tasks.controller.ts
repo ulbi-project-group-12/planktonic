@@ -2,6 +2,8 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
+  type BoardResponse,
+  BoardResponseSchema,
   type CreateTaskRequest,
   CreateTaskRequestSchema,
   HttpErrorResponse,
@@ -156,6 +158,28 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListBoardColumnsResponse> {
     return this.tasksService.listColumns(slug, key, user.id);
+  }
+
+  @Get('projects/:key/board')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'The board of a project: columns and their tasks in board order',
+    operationId: 'Board_get',
+  })
+  @ApiZodResponse(200, 'The board', BoardResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Board read forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  getBoard(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<BoardResponse> {
+    return this.tasksService.getBoard(slug, key, user.id);
   }
 
   @Get('projects/:key/tasks')

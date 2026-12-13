@@ -45,6 +45,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}',
   'GET /api/workspaces/{slug}/projects/{key}/members',
   'GET /api/workspaces/{slug}/projects/{key}/channels',
+  'GET /api/workspaces/{slug}/projects/{key}/board',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
   'GET /api/workspaces/{slug}/projects/{key}/standup',
   // Standup history (UL-375): the thread id and answer count of a day come only after the

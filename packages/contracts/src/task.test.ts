@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BoardResponseSchema,
   CreateTaskRequestSchema,
   ListBoardColumnsResponseSchema,
   ListTasksResponseSchema,
@@ -264,5 +265,39 @@ describe('task contracts', () => {
       TaskResponseSchema.parse({ ...task, priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' }),
     ).toMatchObject({ priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' });
     expect(TaskResponseSchema.safeParse({ ...task, priority: undefined }).success).toBe(false);
+  });
+
+  it('accepts a board with columns and tasks and rejects an empty position (UL-293)', () => {
+    const board = {
+      columns: [
+        {
+          ...task.column,
+          position: 'a0',
+          tasks: [
+            {
+              id: task.id,
+              key: task.key,
+              number: task.number,
+              title: task.title,
+              position: 'a0',
+              priority: task.priority,
+              assignee: null,
+              dueAt: null,
+            },
+          ],
+        },
+      ],
+    };
+    expect(BoardResponseSchema.parse(board)).toEqual(board);
+    expect(BoardResponseSchema.parse({ columns: [] })).toEqual({ columns: [] });
+    expect(
+      BoardResponseSchema.safeParse({ columns: [{ ...board.columns[0], position: '' }] }).success,
+    ).toBe(false);
+    const [card] = board.columns[0]?.tasks ?? [];
+    expect(
+      BoardResponseSchema.safeParse({
+        columns: [{ ...board.columns[0], tasks: [{ ...card, key: 'web-12' }] }],
+      }).success,
+    ).toBe(false);
   });
 });
