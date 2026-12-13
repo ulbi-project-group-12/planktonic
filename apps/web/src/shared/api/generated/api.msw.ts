@@ -262,6 +262,11 @@ import type {
   BoardColumnList401,
   BoardColumnList403,
   BoardColumnList404,
+  BoardGet200,
+  BoardGet400,
+  BoardGet401,
+  BoardGet403,
+  BoardGet404,
   ChannelAcceptInvite200,
   ChannelAcceptInvite400,
   ChannelAcceptInvite401,
@@ -10142,6 +10147,148 @@ export const getBoardColumnListResponseMock403 = (
 export const getBoardColumnListResponseMock404 = (
   overrideResponse: Partial<Extract<BoardColumnList404, object>> = {},
 ): BoardColumnList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock = (
+  overrideResponse: Partial<Extract<BoardGet200, object>> = {},
+): BoardGet200 => ({
+  columns: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+          priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+          assignee: faker.helpers.arrayElement([
+            { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+            null,
+          ]),
+          dueAt: faker.helpers.arrayElement([
+            faker.date.past().toISOString().slice(0, 19) + 'Z',
+            null,
+          ]),
+        }),
+      ),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock200 = (
+  overrideResponse: Partial<Extract<BoardGet200, object>> = {},
+): BoardGet200 => ({
+  columns: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+          priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+          assignee: faker.helpers.arrayElement([
+            { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+            null,
+          ]),
+          dueAt: faker.helpers.arrayElement([
+            faker.date.past().toISOString().slice(0, 19) + 'Z',
+            null,
+          ]),
+        }),
+      ),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock400 = (
+  overrideResponse: Partial<Extract<BoardGet400, object>> = {},
+): BoardGet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock401 = (
+  overrideResponse: Partial<Extract<BoardGet401, object>> = {},
+): BoardGet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock403 = (
+  overrideResponse: Partial<Extract<BoardGet403, object>> = {},
+): BoardGet403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock404 = (
+  overrideResponse: Partial<Extract<BoardGet404, object>> = {},
+): BoardGet404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -28604,6 +28751,150 @@ export const getBoardColumnListMockHandler404 = (
   );
 };
 
+export const getBoardGetMockHandler = (
+  overrideResponse?:
+    | BoardGet200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet200> | BoardGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler200 = (
+  overrideResponse?:
+    | BoardGet200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet200> | BoardGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler400 = (
+  overrideResponse?:
+    | BoardGet400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet400> | BoardGet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler401 = (
+  overrideResponse?:
+    | BoardGet401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet401> | BoardGet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler403 = (
+  overrideResponse?:
+    | BoardGet403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet403> | BoardGet403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler404 = (
+  overrideResponse?:
+    | BoardGet404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet404> | BoardGet404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskListAssigneesMockHandler = (
   overrideResponse?:
     | TaskListAssignees200Item[]
@@ -37200,6 +37491,7 @@ export const getApiMock = () => [
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
   getBoardColumnListMockHandler(),
+  getBoardGetMockHandler(),
   getTaskListAssigneesMockHandler(),
   getTaskChecklistAddMockHandler(),
   getTaskChecklistUpdateMockHandler(),

@@ -72,7 +72,9 @@
     "empty": "No projects yet",
     "notAdded": "You haven’t been added to any project yet",
     "createChannel": "Create channel",
-    "createChannelIn": "Create a channel in {project}"
+    "createChannelIn": "Create a channel in {project}",
+    "board": "Board",
+    "boardOf": "Board of {project}"
   },
   "workspaceSwitcher": {
     "choose": "Choose a workspace",

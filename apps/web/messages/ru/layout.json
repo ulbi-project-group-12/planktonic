@@ -72,7 +72,9 @@
     "empty": "Пока нет проектов",
     "notAdded": "Вас пока не добавили ни в один проект",
     "createChannel": "Создать канал",
-    "createChannelIn": "Создать канал в {project}"
+    "createChannelIn": "Создать канал в {project}",
+    "board": "Доска",
+    "boardOf": "Доска проекта {project}"
   },
   "workspaceSwitcher": {
     "choose": "Выберите пространство",

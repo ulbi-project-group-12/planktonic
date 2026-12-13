@@ -273,6 +273,11 @@ import type {
   BoardColumnList401,
   BoardColumnList403,
   BoardColumnList404,
+  BoardGet200,
+  BoardGet400,
+  BoardGet401,
+  BoardGet403,
+  BoardGet404,
   ChannelAcceptInvite200,
   ChannelAcceptInvite400,
   ChannelAcceptInvite401,
@@ -11098,6 +11103,136 @@ export function useBoardColumnList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getBoardColumnListQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getBoardGetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/board`;
+};
+
+/**
+ * @summary The board of a project: columns and their tasks in board order
+ */
+export const boardGet = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<BoardGet200> => {
+  return apiFetch<BoardGet200>(getBoardGetUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getBoardGetQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/board`] as const;
+};
+
+export const getBoardGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getBoardGetQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof boardGet>>> = ({ signal }) =>
+    boardGet(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type BoardGetQueryResult = NonNullable<Awaited<ReturnType<typeof boardGet>>>;
+export type BoardGetQueryError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>;
+
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardGet>>,
+          TError,
+          Awaited<ReturnType<typeof boardGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof boardGet>>,
+          TError,
+          Awaited<ReturnType<typeof boardGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The board of a project: columns and their tasks in board order */
+export function useBoardGet<
+  TData = Awaited<ReturnType<typeof boardGet>>,
+  TError = ErrorType<BoardGet400 | BoardGet401 | BoardGet403 | BoardGet404>,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof boardGet>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getBoardGetQueryOptions(slug, key, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

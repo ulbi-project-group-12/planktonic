@@ -674,6 +674,11 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/assignees`.
     /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/assignees/get(Task_listAssignees)`.
     func taskListAssignees(_ input: Operations.TaskListAssignees.Input) async throws -> Operations.TaskListAssignees.Output
+    /// The board of a project: columns and their tasks in board order
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/board`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/board/get(Board_get)`.
+    func boardGet(_ input: Operations.BoardGet.Input) async throws -> Operations.BoardGet.Output
     /// List the project channels the user may read
     ///
     /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/channels`.
@@ -2357,6 +2362,19 @@ extension APIProtocol {
         headers: Operations.TaskListAssignees.Input.Headers = .init()
     ) async throws -> Operations.TaskListAssignees.Output {
         try await taskListAssignees(Operations.TaskListAssignees.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// The board of a project: columns and their tasks in board order
+    ///
+    /// - Remark: HTTP `GET /api/workspaces/{slug}/projects/{key}/board`.
+    /// - Remark: Generated from `#/paths//api/workspaces/{slug}/projects/{key}/board/get(Board_get)`.
+    public func boardGet(
+        path: Operations.BoardGet.Input.Path,
+        headers: Operations.BoardGet.Input.Headers = .init()
+    ) async throws -> Operations.BoardGet.Output {
+        try await boardGet(Operations.BoardGet.Input(
             path: path,
             headers: headers
         ))

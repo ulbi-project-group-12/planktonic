@@ -30,6 +30,24 @@
     "refreshFailedHint": "Showing the last loaded list. Check your connection and try again.",
     "backToProject": "Back to project"
   },
+  "board": {
+    "loading": "Loading the board",
+    "title": "Board",
+    "subtitle": "Project {project}",
+    "label": "Project board",
+    "taskCount": "{count, plural, one {# task} other {# tasks}}",
+    "empty": "No tasks yet",
+    "emptyHint": "Create the first task in the task list: it appears in the «To do» column.",
+    "emptyColumn": "No tasks",
+    "toTasks": "Go to the task list",
+    "notFound": "Project not found",
+    "notFoundHint": "The project was deleted or the key in the address is wrong.",
+    "forbidden": "You can’t see the board of this project",
+    "loadFailed": "Couldn’t load the board",
+    "refreshFailed": "Couldn’t refresh the board",
+    "refreshFailedHint": "Showing the last loaded board. Check your connection and try again.",
+    "backToProject": "Back to project"
+  },
   "view": {
     "loading": "Loading the task",
     "notFound": "Task not found",

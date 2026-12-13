@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { FolderKanban, Plus } from 'lucide-react';
+import { FolderKanban, KanbanSquare, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useProjects } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
@@ -33,7 +33,8 @@ interface ProjectNavListProps {
  * item per project of the current workspace, and a quiet "+" in the header when the api says
  * the caller may create one — `canCreateProject` comes from the workspace details, the
  * ADR-0002 matrix stays on the backend. Each project's channels nest under it (UL-178),
- * with a "+" for creating a channel when `canCreateChannel` says the caller may.
+ * with a "+" for creating a channel when `canCreateChannel` says the caller may. Above the
+ * channels sits the link to the project board (UL-293).
  */
 export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
   const t = useTranslations('layout.projects');
@@ -106,6 +107,7 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
         <nav aria-label={t('nav')} className="flex flex-col gap-1">
           {items.map((project) => {
             const href = routes.project(workspaceSlug, project.key);
+            const boardHref = routes.projectBoard(workspaceSlug, project.key);
             return (
               <div key={project.id} className="flex flex-col gap-1">
                 <div className="flex items-center gap-1 pr-3">
@@ -128,6 +130,14 @@ export function ProjectNavList({ workspaceSlug }: ProjectNavListProps) {
                       </Link>
                     </Tooltip>
                   ) : null}
+                </div>
+                <div className="pl-4">
+                  <NavItem href={boardHref} active={pathname === boardHref}>
+                    <KanbanSquare className="size-4 shrink-0" aria-hidden />
+                    {/* Every project has a «Board» link: the hidden text names whose it is. */}
+                    <span aria-hidden>{t('board')}</span>
+                    <span className="sr-only">{t('boardOf', { project: project.name })}</span>
+                  </NavItem>
                 </div>
                 <ProjectChannels workspaceSlug={workspaceSlug} projectKey={project.key} />
               </div>
