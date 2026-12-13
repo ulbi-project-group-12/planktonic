@@ -7392,7 +7392,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota.exhausted`); `Retry-After` and `retryAfterMs` say when to retry
+            /// Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota_exhausted`); `Retry-After` and `retryAfterMs` say when to retry
             ///
             /// - Remark: Generated from `#/paths//api/ai/requests/post(AiRequest_create)/responses/429`.
             ///

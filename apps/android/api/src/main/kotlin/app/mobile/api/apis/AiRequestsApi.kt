@@ -42,7 +42,7 @@ interface AiRequestsApi {
      *  - 401: Authentication required
      *  - 403: The assistant is not available to this session
      *  - 404: Scope not found
-     *  - 429: Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota.exhausted`); `Retry-After` and `retryAfterMs` say when to retry
+     *  - 429: Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota_exhausted`); `Retry-After` and `retryAfterMs` say when to retry
      *
      * @param aiRequestCreateRequest 
      * @return [AiRequest]

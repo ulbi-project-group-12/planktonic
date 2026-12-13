@@ -14307,12 +14307,12 @@ export const getAiRequestCreateResponseMock = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
-        'ai.queue.timeout',
-        'ai.generation.failed',
-        'ai.provider.unauthorized',
-        'ai.provider.unreachable',
-        'ai.provider.model_not_found',
-        'ai.provider.timeout',
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
       ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },
@@ -14421,12 +14421,12 @@ export const getAiRequestCreateResponseMock201 = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
-        'ai.queue.timeout',
-        'ai.generation.failed',
-        'ai.provider.unauthorized',
-        'ai.provider.unreachable',
-        'ai.provider.model_not_found',
-        'ai.provider.timeout',
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
       ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },
@@ -14530,7 +14530,7 @@ export const getAiRequestCreateResponseMock429 = ():
     },
     {
       statusCode: faker.helpers.arrayElement([429] as const),
-      code: faker.helpers.arrayElement(['ai.quota.exhausted'] as const),
+      code: faker.helpers.arrayElement(['ai.quota_exhausted'] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
       error: faker.string.alpha({ length: { min: 10, max: 20 } }),
       retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
@@ -14633,12 +14633,12 @@ export const getAiRequestGetResponseMock = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
-        'ai.queue.timeout',
-        'ai.generation.failed',
-        'ai.provider.unauthorized',
-        'ai.provider.unreachable',
-        'ai.provider.model_not_found',
-        'ai.provider.timeout',
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
       ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },
@@ -14747,12 +14747,12 @@ export const getAiRequestGetResponseMock200 = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
-        'ai.queue.timeout',
-        'ai.generation.failed',
-        'ai.provider.unauthorized',
-        'ai.provider.unreachable',
-        'ai.provider.model_not_found',
-        'ai.provider.timeout',
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
       ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },
@@ -14918,12 +14918,12 @@ export const getAiRequestCancelResponseMock = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
-        'ai.queue.timeout',
-        'ai.generation.failed',
-        'ai.provider.unauthorized',
-        'ai.provider.unreachable',
-        'ai.provider.model_not_found',
-        'ai.provider.timeout',
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
       ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },
@@ -15032,12 +15032,12 @@ export const getAiRequestCancelResponseMock200 = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
-        'ai.queue.timeout',
-        'ai.generation.failed',
-        'ai.provider.unauthorized',
-        'ai.provider.unreachable',
-        'ai.provider.model_not_found',
-        'ai.provider.timeout',
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
       ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     },

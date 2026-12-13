@@ -67,11 +67,11 @@ data class AiQuotaExhaustedResponse (
 ) {
 
     /**
-     * Values: AI_PERIOD_QUOTA_PERIOD_EXHAUSTED
+     * Values: AI_PERIOD_QUOTA_EXHAUSTED
      */
     @Serializable
     enum class Code(val value: kotlin.String) {
-        @SerialName(value = "ai.quota.exhausted") AI_PERIOD_QUOTA_PERIOD_EXHAUSTED("ai.quota.exhausted");
+        @SerialName(value = "ai.quota_exhausted") AI_PERIOD_QUOTA_EXHAUSTED("ai.quota_exhausted");
     }
 
 }

@@ -15,7 +15,7 @@ import { WorkspaceSlug } from './workspace.js';
  * QUEUED ──► RUNNING ──► DONE
  *    │          │    └─► ERROR
  *    └──────────┴──────► CANCELLED   (POST /ai/requests/:requestId/cancel, the author only)
- * QUEUED ──► ERROR                   (ai.queue.timeout: waited longer than the queue limit)
+ * QUEUED ──► ERROR                   (ai.queue_timeout: waited longer than the queue limit)
  * ```
  *
  * `DONE`, `ERROR` and `CANCELLED` are terminal: a request never leaves them.
@@ -184,12 +184,12 @@ export type AiResult = z.infer<typeof AiResult>;
  * shows its text from the same `errors.api` dictionary as any api error.
  */
 export const AI_REQUEST_ERROR_CODES = [
-  'ai.queue.timeout',
-  'ai.generation.failed',
-  'ai.provider.unauthorized',
-  'ai.provider.unreachable',
-  'ai.provider.model_not_found',
-  'ai.provider.timeout',
+  'ai.queue_timeout',
+  'ai.generation_failed',
+  'ai.provider_unauthorized',
+  'ai.provider_unreachable',
+  'ai.provider_model_not_found',
+  'ai.provider_timeout',
 ] as const satisfies readonly ErrorCode[];
 
 export type AiRequestErrorCode = (typeof AI_REQUEST_ERROR_CODES)[number];
@@ -245,7 +245,7 @@ export type AiRequest = z.infer<typeof AiRequest>;
  * The wait is sent the same way as for every other `429` (UL-417): `retryAfterMs` in the body
  * and a `Retry-After` header in whole seconds.
  */
-export const AI_QUOTA_EXHAUSTED_CODE = 'ai.quota.exhausted';
+export const AI_QUOTA_EXHAUSTED_CODE = 'ai.quota_exhausted';
 
 export const AiQuotaExhaustedResponse = z
   .object({

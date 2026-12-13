@@ -17,11 +17,11 @@ export class AiRequestsService {
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the stub keeps UL-384's signature
   getRequest(requestId: string, userId: string): Promise<AiRequest> {
-    return Promise.reject(apiError(404, 'ai.request.not_found'));
+    return Promise.reject(apiError(404, 'ai.request_not_found'));
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the stub keeps UL-384's signature
   cancelRequest(requestId: string, userId: string): Promise<AiRequest> {
-    return Promise.reject(apiError(404, 'ai.request.not_found'));
+    return Promise.reject(apiError(404, 'ai.request_not_found'));
   }
 }

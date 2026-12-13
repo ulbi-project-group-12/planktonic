@@ -628,32 +628,32 @@ enum class ErrorCode(val value: kotlin.String) {
     @SerialName(value = "voice.channel_archived")
     VOICE_PERIOD_CHANNEL_ARCHIVED("voice.channel_archived"),
 
-    @SerialName(value = "ai.request.not_found")
-    AI_PERIOD_REQUEST_PERIOD_NOT_FOUND("ai.request.not_found"),
+    @SerialName(value = "ai.request_not_found")
+    AI_PERIOD_REQUEST_NOT_FOUND("ai.request_not_found"),
 
-    @SerialName(value = "ai.request.already_finished")
-    AI_PERIOD_REQUEST_PERIOD_ALREADY_FINISHED("ai.request.already_finished"),
+    @SerialName(value = "ai.request_already_finished")
+    AI_PERIOD_REQUEST_ALREADY_FINISHED("ai.request_already_finished"),
 
-    @SerialName(value = "ai.quota.exhausted")
-    AI_PERIOD_QUOTA_PERIOD_EXHAUSTED("ai.quota.exhausted"),
+    @SerialName(value = "ai.quota_exhausted")
+    AI_PERIOD_QUOTA_EXHAUSTED("ai.quota_exhausted"),
 
-    @SerialName(value = "ai.queue.timeout")
-    AI_PERIOD_QUEUE_PERIOD_TIMEOUT("ai.queue.timeout"),
+    @SerialName(value = "ai.queue_timeout")
+    AI_PERIOD_QUEUE_TIMEOUT("ai.queue_timeout"),
 
-    @SerialName(value = "ai.generation.failed")
-    AI_PERIOD_GENERATION_PERIOD_FAILED("ai.generation.failed"),
+    @SerialName(value = "ai.generation_failed")
+    AI_PERIOD_GENERATION_FAILED("ai.generation_failed"),
 
-    @SerialName(value = "ai.provider.unauthorized")
-    AI_PERIOD_PROVIDER_PERIOD_UNAUTHORIZED("ai.provider.unauthorized"),
+    @SerialName(value = "ai.provider_unauthorized")
+    AI_PERIOD_PROVIDER_UNAUTHORIZED("ai.provider_unauthorized"),
 
-    @SerialName(value = "ai.provider.unreachable")
-    AI_PERIOD_PROVIDER_PERIOD_UNREACHABLE("ai.provider.unreachable"),
+    @SerialName(value = "ai.provider_unreachable")
+    AI_PERIOD_PROVIDER_UNREACHABLE("ai.provider_unreachable"),
 
-    @SerialName(value = "ai.provider.model_not_found")
-    AI_PERIOD_PROVIDER_PERIOD_MODEL_NOT_FOUND("ai.provider.model_not_found"),
+    @SerialName(value = "ai.provider_model_not_found")
+    AI_PERIOD_PROVIDER_MODEL_NOT_FOUND("ai.provider_model_not_found"),
 
-    @SerialName(value = "ai.provider.timeout")
-    AI_PERIOD_PROVIDER_PERIOD_TIMEOUT("ai.provider.timeout");
+    @SerialName(value = "ai.provider_timeout")
+    AI_PERIOD_PROVIDER_TIMEOUT("ai.provider_timeout");
 
     /**
      * Override [toString()] to avoid using the enum variable name as the value, and instead use

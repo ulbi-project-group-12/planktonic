@@ -8,10 +8,10 @@
 export type AiRequestErrorCode = (typeof AiRequestErrorCode)[keyof typeof AiRequestErrorCode];
 
 export const AiRequestErrorCode = {
-  aiqueuetimeout: 'ai.queue.timeout',
-  aigenerationfailed: 'ai.generation.failed',
-  aiproviderunauthorized: 'ai.provider.unauthorized',
-  aiproviderunreachable: 'ai.provider.unreachable',
-  aiprovidermodel_not_found: 'ai.provider.model_not_found',
-  aiprovidertimeout: 'ai.provider.timeout',
+  aiqueue_timeout: 'ai.queue_timeout',
+  aigeneration_failed: 'ai.generation_failed',
+  aiprovider_unauthorized: 'ai.provider_unauthorized',
+  aiprovider_unreachable: 'ai.provider_unreachable',
+  aiprovider_model_not_found: 'ai.provider_model_not_found',
+  aiprovider_timeout: 'ai.provider_timeout',
 } as const;

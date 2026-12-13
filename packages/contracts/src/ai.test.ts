@@ -126,7 +126,7 @@ describe('AiRequest', () => {
     const error = {
       ...finished,
       status: 'ERROR',
-      error: { code: 'ai.queue.timeout', message: ERROR_MESSAGES['ai.queue.timeout'] },
+      error: { code: 'ai.queue_timeout', message: ERROR_MESSAGES['ai.queue_timeout'] },
     };
     expect(AiRequest.safeParse(error).success).toBe(true);
   });
@@ -148,9 +148,9 @@ describe('AI error codes', () => {
   it('are all in the error catalogue', () => {
     for (const code of [
       ...AI_REQUEST_ERROR_CODES,
-      'ai.request.not_found',
-      'ai.request.already_finished',
-      'ai.quota.exhausted',
+      'ai.request_not_found',
+      'ai.request_already_finished',
+      'ai.quota_exhausted',
     ]) {
       expect(ERROR_MESSAGES).toHaveProperty([code]);
     }
@@ -160,7 +160,7 @@ describe('AI error codes', () => {
 describe('AiQuotaExhaustedResponse', () => {
   const body = {
     statusCode: 429,
-    code: 'ai.quota.exhausted',
+    code: 'ai.quota_exhausted',
     message: 'The daily AI limit is reached',
     error: 'Too Many Requests',
     retryAfterMs: 3_600_000,

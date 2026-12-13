@@ -22,7 +22,7 @@ import type {
  * | `queued`          | `201` queued        | `QUEUED`, third in line, ~45 s        | `CANCELLED`   |
  * | `running`         | `201` queued        | `RUNNING`, a partial wait             | `CANCELLED`   |
  * | `done`            | `201` queued        | `DONE`, answer with three citations   | `409`         |
- * | `error`           | `201` queued        | `ERROR` `ai.queue.timeout`            | `409`         |
+ * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
  * | `cancelled`       | `201` queued        | `CANCELLED`                           | `409`         |
  * | `quota-exhausted` | `429` quota         | (none: nothing was created)           | (none)        |
  *
@@ -103,7 +103,7 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
     ...base,
     status: 'ERROR',
     finishedAt: FINISHED_AT,
-    error: { code: 'ai.queue.timeout', message: errorMessage('ai.queue.timeout') },
+    error: { code: 'ai.queue_timeout', message: errorMessage('ai.queue_timeout') },
   },
   cancelled: { ...base, status: 'CANCELLED', finishedAt: FINISHED_AT },
 };
@@ -117,8 +117,8 @@ export function aiRequestMock(state: AiRequestMockState): AiRequest {
 export function aiQuotaExhaustedMock(): AiQuotaExhaustedResponse {
   return {
     statusCode: 429,
-    code: 'ai.quota.exhausted',
-    message: errorMessage('ai.quota.exhausted'),
+    code: 'ai.quota_exhausted',
+    message: errorMessage('ai.quota_exhausted'),
     error: 'Too Many Requests',
     retryAfterMs: 50_400_000,
     resetAt: '2026-12-10T00:00:00.000Z',
@@ -127,8 +127,8 @@ export function aiQuotaExhaustedMock(): AiQuotaExhaustedResponse {
 
 const alreadyFinished: AiRequestCancel409 = {
   statusCode: 409,
-  code: 'ai.request.already_finished',
-  message: errorMessage('ai.request.already_finished'),
+  code: 'ai.request_already_finished',
+  message: errorMessage('ai.request_already_finished'),
   error: 'Conflict',
 };
 

@@ -49,16 +49,16 @@ data class AiRequestError (
 ) {
 
     /**
-     * Values: AI_PERIOD_QUEUE_PERIOD_TIMEOUT,AI_PERIOD_GENERATION_PERIOD_FAILED,AI_PERIOD_PROVIDER_PERIOD_UNAUTHORIZED,AI_PERIOD_PROVIDER_PERIOD_UNREACHABLE,AI_PERIOD_PROVIDER_PERIOD_MODEL_NOT_FOUND,AI_PERIOD_PROVIDER_PERIOD_TIMEOUT
+     * Values: AI_PERIOD_QUEUE_TIMEOUT,AI_PERIOD_GENERATION_FAILED,AI_PERIOD_PROVIDER_UNAUTHORIZED,AI_PERIOD_PROVIDER_UNREACHABLE,AI_PERIOD_PROVIDER_MODEL_NOT_FOUND,AI_PERIOD_PROVIDER_TIMEOUT
      */
     @Serializable
     enum class Code(val value: kotlin.String) {
-        @SerialName(value = "ai.queue.timeout") AI_PERIOD_QUEUE_PERIOD_TIMEOUT("ai.queue.timeout"),
-        @SerialName(value = "ai.generation.failed") AI_PERIOD_GENERATION_PERIOD_FAILED("ai.generation.failed"),
-        @SerialName(value = "ai.provider.unauthorized") AI_PERIOD_PROVIDER_PERIOD_UNAUTHORIZED("ai.provider.unauthorized"),
-        @SerialName(value = "ai.provider.unreachable") AI_PERIOD_PROVIDER_PERIOD_UNREACHABLE("ai.provider.unreachable"),
-        @SerialName(value = "ai.provider.model_not_found") AI_PERIOD_PROVIDER_PERIOD_MODEL_NOT_FOUND("ai.provider.model_not_found"),
-        @SerialName(value = "ai.provider.timeout") AI_PERIOD_PROVIDER_PERIOD_TIMEOUT("ai.provider.timeout");
+        @SerialName(value = "ai.queue_timeout") AI_PERIOD_QUEUE_TIMEOUT("ai.queue_timeout"),
+        @SerialName(value = "ai.generation_failed") AI_PERIOD_GENERATION_FAILED("ai.generation_failed"),
+        @SerialName(value = "ai.provider_unauthorized") AI_PERIOD_PROVIDER_UNAUTHORIZED("ai.provider_unauthorized"),
+        @SerialName(value = "ai.provider_unreachable") AI_PERIOD_PROVIDER_UNREACHABLE("ai.provider_unreachable"),
+        @SerialName(value = "ai.provider_model_not_found") AI_PERIOD_PROVIDER_MODEL_NOT_FOUND("ai.provider_model_not_found"),
+        @SerialName(value = "ai.provider_timeout") AI_PERIOD_PROVIDER_TIMEOUT("ai.provider_timeout");
     }
 
 }

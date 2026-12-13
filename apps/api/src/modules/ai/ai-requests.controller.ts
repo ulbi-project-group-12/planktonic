@@ -46,7 +46,7 @@ export class AiRequestsController {
   @ApiZodResponse(404, 'Scope not found', HttpErrorResponse)
   @ApiZodResponse(
     429,
-    'Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota.exhausted`); `Retry-After` and `retryAfterMs` say when to retry',
+    'Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota_exhausted`); `Retry-After` and `retryAfterMs` say when to retry',
     z.union([RateLimitedResponse, AiQuotaExhaustedResponse]),
   )
   createRequest(

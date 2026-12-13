@@ -9,5 +9,5 @@ export type AiQuotaExhaustedResponseCode =
   (typeof AiQuotaExhaustedResponseCode)[keyof typeof AiQuotaExhaustedResponseCode];
 
 export const AiQuotaExhaustedResponseCode = {
-  aiquotaexhausted: 'ai.quota.exhausted',
+  aiquota_exhausted: 'ai.quota_exhausted',
 } as const;

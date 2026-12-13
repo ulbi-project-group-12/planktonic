@@ -17,19 +17,10 @@ function errorText(locale: Locale) {
 
 describe('errors.api catalog', () => {
   it.each(['en', 'ru'] as const)('%s has a text for every api error code', (locale) => {
-    const api: unknown = messages[locale].errors.api;
+    const api = messages[locale].errors.api as Record<string, Record<string, string>>;
     for (const code of ERROR_CODES) {
-      // Codes have two or more segments (`ai.queue.timeout`): each one is a level of the catalog.
-      const text = code
-        .split('.')
-        .reduce<unknown>(
-          (level, segment) =>
-            typeof level === 'object' && level !== null
-              ? (level as Record<string, unknown>)[segment]
-              : undefined,
-          api,
-        );
-      expect(typeof text === 'string' && text, `${locale} errors.api.${code}`).toBeTruthy();
+      const [domain = '', reason = ''] = code.split('.');
+      expect(api[domain]?.[reason], `${locale} errors.api.${code}`).toBeTruthy();
     }
   });
 });

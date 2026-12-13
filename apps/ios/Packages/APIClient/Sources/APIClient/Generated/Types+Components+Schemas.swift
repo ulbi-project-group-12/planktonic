@@ -296,7 +296,7 @@ extension Components {
         public struct AiQuotaExhaustedResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/AiQuotaExhaustedResponse/code`.
             @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case ai_quota_exhausted = "ai.quota.exhausted"
+                case ai_quotaExhausted = "ai.quota_exhausted"
             }
             /// - Remark: Generated from `#/components/schemas/AiQuotaExhaustedResponse/code`.
             public var code: Components.Schemas.AiQuotaExhaustedResponse.CodePayload
@@ -573,12 +573,12 @@ extension Components {
         public struct AiRequestError: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/AiRequestError/code`.
             @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case ai_queue_timeout = "ai.queue.timeout"
-                case ai_generation_failed = "ai.generation.failed"
-                case ai_provider_unauthorized = "ai.provider.unauthorized"
-                case ai_provider_unreachable = "ai.provider.unreachable"
-                case ai_provider_modelNotFound = "ai.provider.model_not_found"
-                case ai_provider_timeout = "ai.provider.timeout"
+                case ai_queueTimeout = "ai.queue_timeout"
+                case ai_generationFailed = "ai.generation_failed"
+                case ai_providerUnauthorized = "ai.provider_unauthorized"
+                case ai_providerUnreachable = "ai.provider_unreachable"
+                case ai_providerModelNotFound = "ai.provider_model_not_found"
+                case ai_providerTimeout = "ai.provider_timeout"
             }
             /// - Remark: Generated from `#/components/schemas/AiRequestError/code`.
             public var code: Components.Schemas.AiRequestError.CodePayload
@@ -1260,15 +1260,15 @@ extension Components {
             case invite_acceptForbidden = "invite.accept_forbidden"
             case voice_unavailable = "voice.unavailable"
             case voice_channelArchived = "voice.channel_archived"
-            case ai_request_notFound = "ai.request.not_found"
-            case ai_request_alreadyFinished = "ai.request.already_finished"
-            case ai_quota_exhausted = "ai.quota.exhausted"
-            case ai_queue_timeout = "ai.queue.timeout"
-            case ai_generation_failed = "ai.generation.failed"
-            case ai_provider_unauthorized = "ai.provider.unauthorized"
-            case ai_provider_unreachable = "ai.provider.unreachable"
-            case ai_provider_modelNotFound = "ai.provider.model_not_found"
-            case ai_provider_timeout = "ai.provider.timeout"
+            case ai_requestNotFound = "ai.request_not_found"
+            case ai_requestAlreadyFinished = "ai.request_already_finished"
+            case ai_quotaExhausted = "ai.quota_exhausted"
+            case ai_queueTimeout = "ai.queue_timeout"
+            case ai_generationFailed = "ai.generation_failed"
+            case ai_providerUnauthorized = "ai.provider_unauthorized"
+            case ai_providerUnreachable = "ai.provider_unreachable"
+            case ai_providerModelNotFound = "ai.provider_model_not_found"
+            case ai_providerTimeout = "ai.provider_timeout"
         }
         /// Values for the placeholders of the translated text, e.g. `{ "minimum": 8 }`.
         ///

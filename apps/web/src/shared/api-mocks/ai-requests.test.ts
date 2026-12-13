@@ -89,7 +89,7 @@ describe('aiRequestHandlers', () => {
       const response = await post(`/${AI_REQUEST_MOCK_ID}/cancel`);
       expect(response.status).toBe(409);
       expect(HttpErrorResponse.parse(await response.json()).code).toBe(
-        'ai.request.already_finished',
+        'ai.request_already_finished',
       );
     },
   );
@@ -99,7 +99,7 @@ describe('aiRequestHandlers', () => {
     const response = await post();
     expect(response.status).toBe(429);
     expect(AiQuotaExhaustedResponse.parse(await response.json())).toMatchObject({
-      code: 'ai.quota.exhausted',
+      code: 'ai.quota_exhausted',
       resetAt: '2026-12-10T00:00:00.000Z',
     });
   });
