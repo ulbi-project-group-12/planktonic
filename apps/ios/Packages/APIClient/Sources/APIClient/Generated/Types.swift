@@ -442,6 +442,13 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /api/me/push-devices/{id}`.
     /// - Remark: Generated from `#/paths//api/me/push-devices/{id}/delete(PushDevices_remove)`.
     func pushDevicesRemove(_ input: Operations.PushDevicesRemove.Input) async throws -> Operations.PushDevicesRemove.Output
+    /// Your notifications, newest first
+    ///
+    /// Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+    ///
+    /// - Remark: HTTP `GET /api/notifications`.
+    /// - Remark: Generated from `#/paths//api/notifications/get(Notification_list)`.
+    func notificationList(_ input: Operations.NotificationList.Input) async throws -> Operations.NotificationList.Output
     /// The VAPID public key browsers subscribe with
     ///
     /// - Remark: HTTP `GET /api/push/config`.
@@ -1792,6 +1799,21 @@ extension APIProtocol {
     ) async throws -> Operations.PushDevicesRemove.Output {
         try await pushDevicesRemove(Operations.PushDevicesRemove.Input(
             path: path,
+            headers: headers
+        ))
+    }
+    /// Your notifications, newest first
+    ///
+    /// Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+    ///
+    /// - Remark: HTTP `GET /api/notifications`.
+    /// - Remark: Generated from `#/paths//api/notifications/get(Notification_list)`.
+    public func notificationList(
+        query: Operations.NotificationList.Input.Query = .init(),
+        headers: Operations.NotificationList.Input.Headers = .init()
+    ) async throws -> Operations.NotificationList.Output {
+        try await notificationList(Operations.NotificationList.Input(
+            query: query,
             headers: headers
         ))
     }

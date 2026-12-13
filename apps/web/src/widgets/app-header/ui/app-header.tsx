@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { Bell, Link2, LogOut, Menu, MonitorSmartphone, Settings, ShieldCheck } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
@@ -49,9 +49,11 @@ function CompactWorkspaceSwitcher({ onClick }: { onClick: () => void }) {
 
 interface AppHeaderProps {
   onOpenMobileSidebar?: () => void;
+  /** The bell and the notification center (UL-341), a widget of its own passed in by the shell. */
+  notificationCenter?: ReactNode;
 }
 
-export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
+export function AppHeader({ onOpenMobileSidebar, notificationCenter }: AppHeaderProps) {
   const router = useRouter();
   const params = useParams();
   const workspaceSlug = isWorkspaceSlug(params.workspaceSlug) ? params.workspaceSlug : undefined;
@@ -102,6 +104,7 @@ export function AppHeader({ onOpenMobileSidebar }: AppHeaderProps) {
 
         {/* On a phone the header has no room for it: the mobile menu carries the switcher. */}
         <LocaleSwitcher className={onOpenMobileSidebar ? 'hidden desktop-s:flex' : undefined} />
+        {notificationCenter}
         <DndSwitcher />
         <ThemeSwitcher />
 

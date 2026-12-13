@@ -40,6 +40,25 @@ export const TaskAssignedPayloadSchema = z.object({
 
 export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
 
+/**
+ * `mention.created` (UL-341): the people a message newly mentions (on send, or on an edit that
+ * names someone new), written with their `mentions` rows in the message's transaction. The
+ * worker calls `NotificationService.notify()` once per recipient with `dedupeKey =
+ * mention:<messageId>` (docs/notifications.md), so a retried job or a later edit that mentions the
+ * same person again writes no second row. `authorId` is the actor: never notified (rule A1).
+ */
+export const MentionCreatedPayloadSchema = z.object({
+  messageId: z.uuid(),
+  channelId: z.uuid(),
+  workspaceId: z.uuid(),
+  /** The thread root of a reply; `null` for a channel message. */
+  parentId: z.uuid().nullable(),
+  authorId: z.uuid(),
+  recipients: z.array(z.object({ userId: z.uuid(), kind: z.enum(['USER', 'HERE']) })).min(1),
+});
+
+export type MentionCreatedPayload = z.infer<typeof MentionCreatedPayloadSchema>;
+
 function route<Schema extends z.ZodType>(r: OutboxRoute<Schema>): OutboxRoute<Schema> {
   return r;
 }
@@ -66,6 +85,16 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.taskAssigned,
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
+  }),
+  /**
+   * A message mentioned people (UL-341): their notifications. Retried with backoff for a database
+   * hiccup; the unique `(user_id, dedupe_key)` makes a retry write nothing twice.
+   */
+  'mention.created': route({
+    queue: QUEUES.notifyMention,
+    job: 'mention',
+    payload: MentionCreatedPayloadSchema,
+    options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * An image passed `complete` (UL-266): the worker writes its previews and sets it READY. Three

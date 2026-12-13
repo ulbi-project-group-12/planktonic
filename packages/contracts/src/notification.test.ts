@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ListNotificationsQuery,
+  MentionNotificationPayload,
+  NOTIFICATIONS_PAGE_LIMIT,
+  NotificationItem,
+  NotificationKey,
+} from './notification.js';
+
+const ID = '0193b3a0-7c1e-7000-8000-000000000001';
+
+describe('notifications (UL-341)', () => {
+  it('defaults the page size, caps it and takes a uuid cursor only', () => {
+    expect(ListNotificationsQuery.parse({})).toEqual({ limit: NOTIFICATIONS_PAGE_LIMIT });
+    expect(ListNotificationsQuery.parse({ limit: '5', cursor: ID })).toEqual({
+      limit: 5,
+      cursor: ID,
+    });
+    expect(ListNotificationsQuery.safeParse({ limit: '0' }).success).toBe(false);
+    expect(ListNotificationsQuery.safeParse({ limit: '31' }).success).toBe(false);
+    expect(ListNotificationsQuery.safeParse({ cursor: 'yesterday' }).success).toBe(false);
+  });
+
+  it('accepts a type the client does not know yet', () => {
+    const item = {
+      id: ID,
+      type: 'something_new',
+      entityType: 'SOMETHING',
+      entityId: ID,
+      payload: {},
+      groupKey: null,
+      createdAt: '2026-12-13T10:00:00.000Z',
+      readAt: null,
+      actor: null,
+      message: null,
+    };
+    expect(NotificationItem.parse(item)).toEqual(item);
+  });
+
+  it('checks the mention payload', () => {
+    const payload = { channelId: ID, messageId: ID, parentId: null, authorId: ID, kind: 'USER' };
+    expect(MentionNotificationPayload.parse(payload)).toEqual(payload);
+    expect(MentionNotificationPayload.safeParse({ ...payload, kind: 'ALL' }).success).toBe(false);
+  });
+
+  it('keeps keys ASCII, short and without spaces', () => {
+    expect(NotificationKey.parse(`mention:${ID}`)).toBe(`mention:${ID}`);
+    expect(NotificationKey.safeParse('mention: x').success).toBe(false);
+    expect(NotificationKey.safeParse('упоминание').success).toBe(false);
+    expect(NotificationKey.safeParse('k'.repeat(201)).success).toBe(false);
+    expect(NotificationKey.safeParse('').success).toBe(false);
+  });
+});

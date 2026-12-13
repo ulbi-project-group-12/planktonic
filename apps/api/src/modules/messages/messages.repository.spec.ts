@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
@@ -36,9 +37,12 @@ const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constra
   clientVersion: 'test',
 });
 
+/** The outbox the mentions write their `mention.created` event to (UL-341). */
+const outbox = { add: vi.fn().mockResolvedValue({ id: 'outbox-id' }) };
+
 function setup(findUnique: ReturnType<typeof vi.fn>, $transaction: ReturnType<typeof vi.fn>) {
   const prisma = { message: { findUnique }, $transaction } as unknown as PrismaService;
-  return new MessagesRepository(prisma);
+  return new MessagesRepository(prisma, outbox as unknown as OutboxService);
 }
 
 /** Mocks `$queryRaw` to return queued responses in order. */
@@ -141,6 +145,10 @@ describe('MessagesRepository.update', () => {
     const BOB = '00000000-0000-7000-8000-0000000000b2';
     const CAT = '00000000-0000-7000-8000-0000000000c3';
 
+    beforeEach(() => {
+      outbox.add.mockClear();
+    });
+
     function mentionTransaction(
       had: { userId: string; kind: 'USER' | 'HERE' }[],
       bodyBefore = 'before',
@@ -198,6 +206,15 @@ describe('MessagesRepository.update', () => {
       expect(mention.createMany).toHaveBeenCalledWith({
         data: [{ userId: CAT, messageId: row.id, channelId: CHANNEL, seq: row.seq, kind: 'HERE' }],
       });
+      // Only the newly mentioned get a notification event, in the edit's transaction (UL-341).
+      expect(outbox.add).toHaveBeenCalledWith(expect.anything(), 'mention.created', {
+        messageId: row.id,
+        channelId: CHANNEL,
+        workspaceId: WORKSPACE,
+        parentId: null,
+        authorId: updatedRow.authorId,
+        recipients: [{ userId: CAT, kind: 'HERE' }],
+      });
     });
 
     it('writes nothing and reports nobody new when the mentions are unchanged', async () => {
@@ -216,6 +233,7 @@ describe('MessagesRepository.update', () => {
       );
 
       expect(result).toEqual({ ...updatedRow, newMentions: [] });
+      expect(outbox.add).not.toHaveBeenCalled();
       expect(mention.deleteMany).not.toHaveBeenCalled();
       expect(mention.updateMany).not.toHaveBeenCalled();
       expect(mention.createMany).not.toHaveBeenCalled();

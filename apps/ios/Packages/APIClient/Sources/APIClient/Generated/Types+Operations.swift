@@ -60423,6 +60423,787 @@ public enum Operations {
             }
         }
     }
+    /// Your notifications, newest first
+    ///
+    /// Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+    ///
+    /// - Remark: HTTP `GET /api/notifications`.
+    /// - Remark: Generated from `#/paths//api/notifications/get(Notification_list)`.
+    public enum NotificationList {
+        public static let id: Swift.String = "Notification_list"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/notifications/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/notifications/GET/query/cursor`.
+                public var cursor: Swift.String?
+                /// - Remark: Generated from `#/paths/api/notifications/GET/query/limit`.
+                public var limit: Swift.String?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - cursor:
+                ///   - limit:
+                public init(
+                    cursor: Swift.String? = nil,
+                    limit: Swift.String? = nil
+                ) {
+                    self.cursor = cursor
+                    self.limit = limit
+                }
+            }
+            public var query: Operations.NotificationList.Input.Query
+            /// - Remark: Generated from `#/paths/api/notifications/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.NotificationList.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.NotificationList.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.NotificationList.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.NotificationList.Input.Query = .init(),
+                headers: Operations.NotificationList.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload`.
+                        public struct ItemsPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/actor`.
+                            public struct ActorPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/actor/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/actor/name`.
+                                public var name: Swift.String
+                                /// Creates a new `ActorPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - id:
+                                ///   - name:
+                                public init(
+                                    id: Swift.String,
+                                    name: Swift.String
+                                ) {
+                                    self.id = id
+                                    self.name = name
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case id
+                                    case name
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.id = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .id
+                                    )
+                                    self.name = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .name
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "id",
+                                        "name"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/actor`.
+                            public var actor: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.ActorPayload?
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/createdAt`.
+                            public var createdAt: Foundation.Date
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/entityId`.
+                            public var entityId: Swift.String
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/entityType`.
+                            public var entityType: Swift.String
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/groupKey`.
+                            public var groupKey: Swift.String?
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/id`.
+                            public var id: Swift.String
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message`.
+                            public struct MessagePayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/channel`.
+                                public struct ChannelPayload: Codable, Hashable, Sendable {
+                                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/channel/name`.
+                                    public var name: Swift.String?
+                                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/channel/type`.
+                                    @frozen public enum _TypePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                                        case _public = "PUBLIC"
+                                        case _private = "PRIVATE"
+                                        case dm = "DM"
+                                        case group = "GROUP"
+                                    }
+                                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/channel/type`.
+                                    public var _type: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ChannelPayload._TypePayload
+                                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/channel/workspaceSlug`.
+                                    public var workspaceSlug: Swift.String
+                                    /// Creates a new `ChannelPayload`.
+                                    ///
+                                    /// - Parameters:
+                                    ///   - name:
+                                    ///   - _type:
+                                    ///   - workspaceSlug:
+                                    public init(
+                                        name: Swift.String? = nil,
+                                        _type: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ChannelPayload._TypePayload,
+                                        workspaceSlug: Swift.String
+                                    ) {
+                                        self.name = name
+                                        self._type = _type
+                                        self.workspaceSlug = workspaceSlug
+                                    }
+                                    public enum CodingKeys: String, CodingKey {
+                                        case name
+                                        case _type = "type"
+                                        case workspaceSlug
+                                    }
+                                    public init(from decoder: any Swift.Decoder) throws {
+                                        let container = try decoder.container(keyedBy: CodingKeys.self)
+                                        self.name = try container.decodeIfPresent(
+                                            Swift.String.self,
+                                            forKey: .name
+                                        )
+                                        self._type = try container.decode(
+                                            Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ChannelPayload._TypePayload.self,
+                                            forKey: ._type
+                                        )
+                                        self.workspaceSlug = try container.decode(
+                                            Swift.String.self,
+                                            forKey: .workspaceSlug
+                                        )
+                                        try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                            "name",
+                                            "type",
+                                            "workspaceSlug"
+                                        ])
+                                    }
+                                }
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/channel`.
+                                public var channel: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ChannelPayload
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/channelId`.
+                                public var channelId: Swift.String
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/deleted`.
+                                public var deleted: Swift.Bool
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/id`.
+                                public var id: Swift.String
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message/parentId`.
+                                public var parentId: Swift.String?
+                                /// Creates a new `MessagePayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - channel:
+                                ///   - channelId:
+                                ///   - deleted:
+                                ///   - id:
+                                ///   - parentId:
+                                public init(
+                                    channel: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ChannelPayload,
+                                    channelId: Swift.String,
+                                    deleted: Swift.Bool,
+                                    id: Swift.String,
+                                    parentId: Swift.String? = nil
+                                ) {
+                                    self.channel = channel
+                                    self.channelId = channelId
+                                    self.deleted = deleted
+                                    self.id = id
+                                    self.parentId = parentId
+                                }
+                                public enum CodingKeys: String, CodingKey {
+                                    case channel
+                                    case channelId
+                                    case deleted
+                                    case id
+                                    case parentId
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                                    self.channel = try container.decode(
+                                        Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.ChannelPayload.self,
+                                        forKey: .channel
+                                    )
+                                    self.channelId = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .channelId
+                                    )
+                                    self.deleted = try container.decode(
+                                        Swift.Bool.self,
+                                        forKey: .deleted
+                                    )
+                                    self.id = try container.decode(
+                                        Swift.String.self,
+                                        forKey: .id
+                                    )
+                                    self.parentId = try container.decodeIfPresent(
+                                        Swift.String.self,
+                                        forKey: .parentId
+                                    )
+                                    try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                        "channel",
+                                        "channelId",
+                                        "deleted",
+                                        "id",
+                                        "parentId"
+                                    ])
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/message`.
+                            public var message: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload?
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/payload`.
+                            public struct PayloadPayload: Codable, Hashable, Sendable {
+                                /// A container of undocumented properties.
+                                public var additionalProperties: [String: Components.Schemas.JsonValue]
+                                /// Creates a new `PayloadPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - additionalProperties: A container of undocumented properties.
+                                public init(additionalProperties: [String: Components.Schemas.JsonValue] = .init()) {
+                                    self.additionalProperties = additionalProperties
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    additionalProperties = try decoder.decodeAdditionalProperties(knownKeys: [])
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try encoder.encodeAdditionalProperties(additionalProperties)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/payload`.
+                            public var payload: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.PayloadPayload
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/readAt`.
+                            public var readAt: Foundation.Date?
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/ItemsPayload/type`.
+                            public var _type: Swift.String
+                            /// Creates a new `ItemsPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - actor:
+                            ///   - createdAt:
+                            ///   - entityId:
+                            ///   - entityType:
+                            ///   - groupKey:
+                            ///   - id:
+                            ///   - message:
+                            ///   - payload:
+                            ///   - readAt:
+                            ///   - _type:
+                            public init(
+                                actor: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.ActorPayload? = nil,
+                                createdAt: Foundation.Date,
+                                entityId: Swift.String,
+                                entityType: Swift.String,
+                                groupKey: Swift.String? = nil,
+                                id: Swift.String,
+                                message: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload? = nil,
+                                payload: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.PayloadPayload,
+                                readAt: Foundation.Date? = nil,
+                                _type: Swift.String
+                            ) {
+                                self.actor = actor
+                                self.createdAt = createdAt
+                                self.entityId = entityId
+                                self.entityType = entityType
+                                self.groupKey = groupKey
+                                self.id = id
+                                self.message = message
+                                self.payload = payload
+                                self.readAt = readAt
+                                self._type = _type
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case actor
+                                case createdAt
+                                case entityId
+                                case entityType
+                                case groupKey
+                                case id
+                                case message
+                                case payload
+                                case readAt
+                                case _type = "type"
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.actor = try container.decodeIfPresent(
+                                    Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.ActorPayload.self,
+                                    forKey: .actor
+                                )
+                                self.createdAt = try container.decode(
+                                    Foundation.Date.self,
+                                    forKey: .createdAt
+                                )
+                                self.entityId = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .entityId
+                                )
+                                self.entityType = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .entityType
+                                )
+                                self.groupKey = try container.decodeIfPresent(
+                                    Swift.String.self,
+                                    forKey: .groupKey
+                                )
+                                self.id = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .id
+                                )
+                                self.message = try container.decodeIfPresent(
+                                    Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.MessagePayload.self,
+                                    forKey: .message
+                                )
+                                self.payload = try container.decode(
+                                    Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload.PayloadPayload.self,
+                                    forKey: .payload
+                                )
+                                self.readAt = try container.decodeIfPresent(
+                                    Foundation.Date.self,
+                                    forKey: .readAt
+                                )
+                                self._type = try container.decode(
+                                    Swift.String.self,
+                                    forKey: ._type
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "actor",
+                                    "createdAt",
+                                    "entityId",
+                                    "entityType",
+                                    "groupKey",
+                                    "id",
+                                    "message",
+                                    "payload",
+                                    "readAt",
+                                    "type"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/items`.
+                        public typealias ItemsPayload = [Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/items`.
+                        public var items: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayload
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/json/nextCursor`.
+                        public var nextCursor: Swift.String?
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - items:
+                        ///   - nextCursor:
+                        public init(
+                            items: Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayload,
+                            nextCursor: Swift.String? = nil
+                        ) {
+                            self.items = items
+                            self.nextCursor = nextCursor
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case items
+                            case nextCursor
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.items = try container.decode(
+                                Operations.NotificationList.Output.Ok.Body.JsonPayload.ItemsPayload.self,
+                                forKey: .items
+                            )
+                            self.nextCursor = try container.decodeIfPresent(
+                                Swift.String.self,
+                                forKey: .nextCursor
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "items",
+                                "nextCursor"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/200/content/application\/json`.
+                    case json(Operations.NotificationList.Output.Ok.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.NotificationList.Output.Ok.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.NotificationList.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.NotificationList.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// One page of your notifications
+            ///
+            /// - Remark: Generated from `#/paths//api/notifications/get(Notification_list)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.NotificationList.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.NotificationList.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadRequest: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/code`.
+                        @frozen public enum CodePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                            case validation_failed = "validation.failed"
+                        }
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/code`.
+                        public var code: Operations.NotificationList.Output.BadRequest.Body.JsonPayload.CodePayload
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/IssuesPayload`.
+                        public struct IssuesPayloadPayload: Codable, Hashable, Sendable {
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/IssuesPayload/code`.
+                            public var code: Components.Schemas.ErrorCode
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/IssuesPayload/message`.
+                            public var message: Swift.String
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/IssuesPayload/params`.
+                            public struct ParamsPayload: Codable, Hashable, Sendable {
+                                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/IssuesPayload/params/value1`.
+                                public var value1: Components.Schemas.ErrorParams
+                                /// Creates a new `ParamsPayload`.
+                                ///
+                                /// - Parameters:
+                                ///   - value1:
+                                public init(value1: Components.Schemas.ErrorParams) {
+                                    self.value1 = value1
+                                }
+                                public init(from decoder: any Swift.Decoder) throws {
+                                    self.value1 = try .init(from: decoder)
+                                }
+                                public func encode(to encoder: any Swift.Encoder) throws {
+                                    try self.value1.encode(to: encoder)
+                                }
+                            }
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/IssuesPayload/params`.
+                            public var params: Operations.NotificationList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload?
+                            /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/IssuesPayload/path`.
+                            public var path: Swift.String
+                            /// Creates a new `IssuesPayloadPayload`.
+                            ///
+                            /// - Parameters:
+                            ///   - code:
+                            ///   - message:
+                            ///   - params:
+                            ///   - path:
+                            public init(
+                                code: Components.Schemas.ErrorCode,
+                                message: Swift.String,
+                                params: Operations.NotificationList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload? = nil,
+                                path: Swift.String
+                            ) {
+                                self.code = code
+                                self.message = message
+                                self.params = params
+                                self.path = path
+                            }
+                            public enum CodingKeys: String, CodingKey {
+                                case code
+                                case message
+                                case params
+                                case path
+                            }
+                            public init(from decoder: any Swift.Decoder) throws {
+                                let container = try decoder.container(keyedBy: CodingKeys.self)
+                                self.code = try container.decode(
+                                    Components.Schemas.ErrorCode.self,
+                                    forKey: .code
+                                )
+                                self.message = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .message
+                                )
+                                self.params = try container.decodeIfPresent(
+                                    Operations.NotificationList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload.ParamsPayload.self,
+                                    forKey: .params
+                                )
+                                self.path = try container.decode(
+                                    Swift.String.self,
+                                    forKey: .path
+                                )
+                                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                    "code",
+                                    "message",
+                                    "params",
+                                    "path"
+                                ])
+                            }
+                        }
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/issues`.
+                        public typealias IssuesPayload = [Operations.NotificationList.Output.BadRequest.Body.JsonPayload.IssuesPayloadPayload]
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/issues`.
+                        public var issues: Operations.NotificationList.Output.BadRequest.Body.JsonPayload.IssuesPayload
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - issues:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Operations.NotificationList.Output.BadRequest.Body.JsonPayload.CodePayload,
+                            issues: Operations.NotificationList.Output.BadRequest.Body.JsonPayload.IssuesPayload,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.issues = issues
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case issues
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Operations.NotificationList.Output.BadRequest.Body.JsonPayload.CodePayload.self,
+                                forKey: .code
+                            )
+                            self.issues = try container.decode(
+                                Operations.NotificationList.Output.BadRequest.Body.JsonPayload.IssuesPayload.self,
+                                forKey: .issues
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "issues",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/400/content/application\/json`.
+                    case json(Operations.NotificationList.Output.BadRequest.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.NotificationList.Output.BadRequest.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.NotificationList.Output.BadRequest.Body
+                /// Creates a new `BadRequest`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.NotificationList.Output.BadRequest.Body) {
+                    self.body = body
+                }
+            }
+            /// Invalid cursor or limit
+            ///
+            /// - Remark: Generated from `#/paths//api/notifications/get(Notification_list)/responses/400`.
+            ///
+            /// HTTP response code: `400 badRequest`.
+            case badRequest(Operations.NotificationList.Output.BadRequest)
+            /// The associated value of the enum case if `self` is `.badRequest`.
+            ///
+            /// - Throws: An error if `self` is not `.badRequest`.
+            /// - SeeAlso: `.badRequest`.
+            public var badRequest: Operations.NotificationList.Output.BadRequest {
+                get throws {
+                    switch self {
+                    case let .badRequest(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badRequest",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Unauthorized: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/notifications/GET/responses/401/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/401/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/401/content/json/code`.
+                        public var code: Components.Schemas.ErrorCode
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/401/content/json/message`.
+                        public var message: Swift.String
+                        /// - Remark: Generated from `#/paths/api/notifications/GET/responses/401/content/json/statusCode`.
+                        public var statusCode: Swift.Int
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - code:
+                        ///   - message:
+                        ///   - statusCode:
+                        public init(
+                            code: Components.Schemas.ErrorCode,
+                            message: Swift.String,
+                            statusCode: Swift.Int
+                        ) {
+                            self.code = code
+                            self.message = message
+                            self.statusCode = statusCode
+                        }
+                        public enum CodingKeys: String, CodingKey {
+                            case code
+                            case message
+                            case statusCode
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            let container = try decoder.container(keyedBy: CodingKeys.self)
+                            self.code = try container.decode(
+                                Components.Schemas.ErrorCode.self,
+                                forKey: .code
+                            )
+                            self.message = try container.decode(
+                                Swift.String.self,
+                                forKey: .message
+                            )
+                            self.statusCode = try container.decode(
+                                Swift.Int.self,
+                                forKey: .statusCode
+                            )
+                            try decoder.ensureNoAdditionalProperties(knownKeys: [
+                                "code",
+                                "message",
+                                "statusCode"
+                            ])
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/notifications/GET/responses/401/content/application\/json`.
+                    case json(Operations.NotificationList.Output.Unauthorized.Body.JsonPayload)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Operations.NotificationList.Output.Unauthorized.Body.JsonPayload {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.NotificationList.Output.Unauthorized.Body
+                /// Creates a new `Unauthorized`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.NotificationList.Output.Unauthorized.Body) {
+                    self.body = body
+                }
+            }
+            /// Authentication required
+            ///
+            /// - Remark: Generated from `#/paths//api/notifications/get(Notification_list)/responses/401`.
+            ///
+            /// HTTP response code: `401 unauthorized`.
+            case unauthorized(Operations.NotificationList.Output.Unauthorized)
+            /// The associated value of the enum case if `self` is `.unauthorized`.
+            ///
+            /// - Throws: An error if `self` is not `.unauthorized`.
+            /// - SeeAlso: `.unauthorized`.
+            public var unauthorized: Operations.NotificationList.Output.Unauthorized {
+                get throws {
+                    switch self {
+                    case let .unauthorized(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// The VAPID public key browsers subscribe with
     ///
     /// - Remark: HTTP `GET /api/push/config`.

@@ -10,6 +10,7 @@ import { AppModule } from './app.module.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
+import { MentionNotificationProcessor } from './modules/notifications/mention-notification.processor.js';
 import { PushMessageProcessor } from './modules/push/push-message.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
@@ -53,6 +54,7 @@ describe('processor registration', () => {
       ScheduledMessagesProcessor,
       GithubWebhookProcessor,
       PushMessageProcessor,
+      MentionNotificationProcessor,
     ]);
   });
 });

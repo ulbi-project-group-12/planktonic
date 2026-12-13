@@ -447,6 +447,9 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  NotificationList200,
+  NotificationList400,
+  NotificationList401,
   Passkey,
   PinsList200,
   PinsList400,
@@ -11180,6 +11183,128 @@ export const getWorkHoursSetResponseMock400 = (
 export const getWorkHoursSetResponseMock401 = (
   overrideResponse: Partial<Extract<WorkHoursSet401, object>> = {},
 ): WorkHoursSet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationListResponseMock = (
+  overrideResponse: Partial<Extract<NotificationList200, object>> = {},
+): NotificationList200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityType: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    payload: {
+      [faker.string.alphanumeric(5)]: {},
+    },
+    groupKey: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    readAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+    actor: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
+    message: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        parentId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        deleted: faker.datatype.boolean(),
+        channel: {
+          type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+          name: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        },
+      },
+      null,
+    ]),
+  })),
+  nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getNotificationListResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationList200, object>> = {},
+): NotificationList200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityType: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    payload: {
+      [faker.string.alphanumeric(5)]: {},
+    },
+    groupKey: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    readAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+    actor: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
+    message: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        parentId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        deleted: faker.datatype.boolean(),
+        channel: {
+          type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+          name: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        },
+      },
+      null,
+    ]),
+  })),
+  nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getNotificationListResponseMock400 = (
+  overrideResponse: Partial<Extract<NotificationList400, object>> = {},
+): NotificationList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getNotificationListResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationList401, object>> = {},
+): NotificationList401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
@@ -30419,6 +30544,102 @@ export const getWorkHoursSetMockHandler401 = (
   );
 };
 
+export const getNotificationListMockHandler = (
+  overrideResponse?:
+    | NotificationList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList200> | NotificationList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationListMockHandler200 = (
+  overrideResponse?:
+    | NotificationList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList200> | NotificationList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationListMockHandler400 = (
+  overrideResponse?:
+    | NotificationList400
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList400> | NotificationList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationListMockHandler401 = (
+  overrideResponse?:
+    | NotificationList401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList401> | NotificationList401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getPinsListMockHandler = (
   overrideResponse?:
     | PinsList200
@@ -37213,6 +37434,7 @@ export const getApiMock = () => [
   getDndClearMockHandler(),
   getWorkHoursGetMockHandler(),
   getWorkHoursSetMockHandler(),
+  getNotificationListMockHandler(),
   getPinsListMockHandler(),
   getPinsPinMockHandler(),
   getPinsUnpinMockHandler(),

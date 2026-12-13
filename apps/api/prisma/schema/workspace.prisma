@@ -12,11 +12,12 @@ model Workspace {
   slug      String   @unique
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  members  WorkspaceMember[]
-  invites  Invite[]
-  projects Project[]
-  channels Channel[]
-  files    File[]
+  members       WorkspaceMember[]
+  invites       Invite[]
+  projects      Project[]
+  channels      Channel[]
+  files         File[]
+  notifications Notification[]
 
   @@map("workspaces")
 }

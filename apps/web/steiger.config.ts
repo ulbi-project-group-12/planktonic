@@ -21,6 +21,13 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // The notification center widget reads it today; the live badge (UL-342), reading (UL-343)
+    // and opening the source (UL-344) build on the same rows and type → view map (architecture
+    // §3.2: entity `notification`, widget `notification-center`).
+    files: ['./src/entities/notification/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The decisions tab and the save-decision window use it today; the thread view (UL-378), the
     // replacement flow (UL-379) and the task card links (UL-380) join next.
     files: ['./src/entities/decision/**'],

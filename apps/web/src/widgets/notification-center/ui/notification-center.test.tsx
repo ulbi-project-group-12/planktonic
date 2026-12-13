@@ -1,0 +1,135 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { describe, expect, it } from 'vitest';
+import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { NotificationCenter } from './notification-center';
+
+const CHANNEL = '00000000-0000-7000-8000-000000000001';
+const MESSAGE = '00000000-0000-7000-8000-000000000002';
+const ANN = '00000000-0000-7000-8000-000000000003';
+
+function mention(id: string, overrides: Partial<NotificationItem> = {}): NotificationItem {
+  return {
+    id,
+    type: 'mention',
+    entityType: 'MESSAGE',
+    entityId: MESSAGE,
+    payload: {
+      channelId: CHANNEL,
+      messageId: MESSAGE,
+      parentId: null,
+      authorId: ANN,
+      kind: 'USER',
+    },
+    groupKey: null,
+    createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    readAt: null,
+    actor: { id: ANN, name: 'Ann' },
+    message: {
+      id: MESSAGE,
+      channelId: CHANNEL,
+      parentId: null,
+      deleted: false,
+      channel: { type: 'PUBLIC', name: 'general', workspaceSlug: 'team' },
+    },
+    ...overrides,
+  };
+}
+
+function serve(response: ListNotificationsResponse | 'error') {
+  server.use(
+    http.get('*/api/notifications', () =>
+      response === 'error'
+        ? HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 })
+        : HttpResponse.json(response),
+    ),
+  );
+}
+
+async function openCenter() {
+  const user = userEvent.setup();
+  renderWithApi(<NotificationCenter />);
+  await user.click(screen.getByRole('button', { name: 'Notifications' }));
+  return user;
+}
+
+describe('NotificationCenter (UL-341)', () => {
+  it('lists a mention with its text, time and a link to the message', async () => {
+    serve({ items: [mention('00000000-0000-7000-8000-00000000000a')], nextCursor: null });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', { name: /Ann mentioned you in #general/ });
+    expect(row).toHaveAttribute('href', `/workspaces/team/channels/${CHANNEL}?message=${MESSAGE}`);
+    expect(screen.getByText('5 minutes ago')).toBeInTheDocument();
+  });
+
+  it('shows the fallback view for a type this build does not know', async () => {
+    serve({
+      items: [
+        mention('00000000-0000-7000-8000-00000000000b', {
+          type: 'something_new',
+          entityType: 'SOMETHING',
+          message: null,
+        }),
+      ],
+      nextCursor: null,
+    });
+    await openCenter();
+
+    expect(await screen.findByText('New notification')).toBeInTheDocument();
+  });
+
+  it('says so when a mention points at a channel the user can no longer see', async () => {
+    serve({
+      items: [mention('00000000-0000-7000-8000-00000000000c', { message: null })],
+      nextCursor: null,
+    });
+    await openCenter();
+
+    expect(
+      await screen.findByText('Ann mentioned you in a channel you can no longer see'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty state', async () => {
+    serve({ items: [], nextCursor: null });
+    await openCenter();
+
+    expect(await screen.findByText(/No notifications yet/)).toBeInTheDocument();
+  });
+
+  it('shows the error state and retries', async () => {
+    serve('error');
+    const user = await openCenter();
+
+    expect(await screen.findByText('Could not load notifications.')).toBeInTheDocument();
+    serve({ items: [mention('00000000-0000-7000-8000-00000000000d')], nextCursor: null });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Ann mentioned you in #general')).toBeInTheDocument();
+  });
+
+  it('loads the older page on request', async () => {
+    const newer = mention('00000000-0000-7000-8000-00000000000f');
+    const older = mention('00000000-0000-7000-8000-00000000000e', {
+      actor: { id: ANN, name: 'Bob' },
+    });
+    server.use(
+      http.get('*/api/notifications', ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get('cursor') === newer.id
+            ? { items: [older], nextCursor: null }
+            : { items: [newer], nextCursor: newer.id },
+        ),
+      ),
+    );
+    const user = await openCenter();
+
+    await user.click(await screen.findByRole('button', { name: 'Show older' }));
+    expect(await screen.findByText('Bob mentioned you in #general')).toBeInTheDocument();
+    expect(screen.getByText('Ann mentioned you in #general')).toBeInTheDocument();
+  });
+});
