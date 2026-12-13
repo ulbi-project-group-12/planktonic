@@ -276,6 +276,17 @@
       "already_active": "You are already signed in as a user. Stop that session first.",
       "handoff_invalid": "This sign-in ticket has expired or was already used.",
       "not_found": "There is no such active sign-in as a user."
+    },
+    "ai": {
+      "request_not_found": "This AI request was not found.",
+      "request_already_finished": "This AI request has already finished.",
+      "quota_exhausted": "The AI limit for today is reached.",
+      "queue_timeout": "The assistant was too busy and did not get to this request. Try again.",
+      "generation_failed": "The assistant could not prepare an answer. Try again.",
+      "provider_unauthorized": "The AI provider of this workspace rejected its access key.",
+      "provider_unreachable": "The AI provider of this workspace is unreachable.",
+      "provider_model_not_found": "The AI provider of this workspace has no such model.",
+      "provider_timeout": "The AI provider of this workspace did not answer in time."
     }
   }
 }

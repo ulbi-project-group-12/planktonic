@@ -2,6 +2,15 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { WorkerEnv } from '../../core/config/worker-env.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
+import { AiRequestsController } from './ai-requests.controller.js';
+import { AiRequestsService } from './ai-requests.service.js';
+
+/** The AI assistant's REST surface (phase 13). The worker side is `AiWorkerModule` below. */
+@Module({
+  controllers: [AiRequestsController],
+  providers: [AiRequestsService],
+})
+export class AiModule {}
 
 /**
  * Worker side (UL-382): the chat client built from OPENAI_BASE_URL, OPENAI_API_KEY and
