@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
+  type AddProjectMemberRequest,
   AddProjectMemberRequestSchema,
   type AddProjectMemberResponse,
   type ChangeWorkspaceMemberRoleRequest,
@@ -279,7 +280,7 @@ export class WorkspaceController {
   @ApiZodResponse(409, 'User is already a project member', HttpErrorResponse)
   addProjectMember(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
-    @Body({ schema: AddProjectMemberRequestSchema }) { userId }: { userId: string },
+    @Body({ schema: AddProjectMemberRequestSchema }) { userId }: AddProjectMemberRequest,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<AddProjectMemberResponse> {
     return this.workspaceService.addProjectMember(slug, key, user.id, userId);

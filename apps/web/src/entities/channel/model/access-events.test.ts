@@ -15,6 +15,7 @@ import {
   getChannelListMembersQueryKey,
   getChannelListQueryKey,
   getMessagesListQueryKey,
+  getProjectGetByKeyQueryKey,
   getProjectListQueryKey,
   type AppSocket,
 } from '@/shared/api';
@@ -111,28 +112,37 @@ describe('applyChannelRemoved', () => {
 });
 
 describe('applyProjectAdded', () => {
-  it('invalidates only the project list of the named workspace', async () => {
+  it('invalidates the project list and project detail of the named workspace', async () => {
     const queryClient = createQueryClient({ retry: false });
-    const teamKey = getProjectListQueryKey('team');
-    const otherKey = getProjectListQueryKey('other-team');
-    queryClient.setQueryData(teamKey, { cached: true });
-    queryClient.setQueryData(otherKey, { cached: true });
+    const teamListKey = getProjectListQueryKey('team');
+    const teamDetailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    const otherListKey = getProjectListQueryKey('other-team');
+    const otherDetailKey = getProjectGetByKeyQueryKey('other-team', 'WEB');
+    queryClient.setQueryData(teamListKey, { cached: true });
+    queryClient.setQueryData(teamDetailKey, { cached: true });
+    queryClient.setQueryData(otherListKey, { cached: true });
+    queryClient.setQueryData(otherDetailKey, { cached: true });
 
     await applyProjectAdded(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
 
-    expect(queryClient.getQueryState(teamKey)?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(otherKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(teamListKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(teamDetailKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherListKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherDetailKey)?.isInvalidated).toBe(false);
   });
 
   it('ignores an invalid payload', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const queryClient = createQueryClient({ retry: false });
-    const key = getProjectListQueryKey('team');
-    queryClient.setQueryData(key, { cached: true });
+    const listKey = getProjectListQueryKey('team');
+    const detailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    queryClient.setQueryData(listKey, { cached: true });
+    queryClient.setQueryData(detailKey, { cached: true });
 
     await applyProjectAdded(queryClient, { workspaceSlug: 'team' });
 
-    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   });
@@ -516,6 +526,24 @@ describe('subscribeToChannelAccess', () => {
     await runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(projects)?.isInvalidated).toBe(true);
+    });
+    unsubscribe();
+  });
+
+  it('refetches the project detail on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const detail = getProjectGetByKeyQueryKey('team', 'WEB');
+    queryClient.setQueryData(detail, { cached: true });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    await runRegisteredCatchUp();
+    expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(false);
+
+    emit('disconnect');
+    await runRegisteredCatchUp();
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(true);
     });
     unsubscribe();
   });

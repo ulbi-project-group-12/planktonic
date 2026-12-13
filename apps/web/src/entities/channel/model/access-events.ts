@@ -17,6 +17,7 @@ import {
   type AppSocket,
   getChannelListDirectMessagesQueryKey,
   getChannelListGroupConversationsQueryKey,
+  getProjectGetByKeyQueryKey,
   getProjectListQueryKey,
   getSocket,
   registerCatchUp,
@@ -27,6 +28,7 @@ import {
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
 const PROJECT_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects$/;
+const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
@@ -170,9 +172,10 @@ export function applyChannelUpdated(queryClient: QueryClient, payload: unknown):
 
 /**
  * `project:added` (UL-570): this user was added to a project. The workspace's project list
- * refetches, so the sidebar shows the new project without a reload. A request already in flight
- * may have read before the addition committed, so it is cancelled and sent again. Other
- * workspaces and channel lists are left untouched.
+ * refetches, so the sidebar shows the new project without a reload; the project detail refetches
+ * too, so an open project overview updates its capabilities (e.g. the user may now be a MEMBER
+ * with ADMIN rights). A request already in flight may have read before the addition committed,
+ * so it is cancelled and sent again. Other workspaces and channel lists are left untouched.
  */
 export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectAddedEvent.safeParse(payload);
@@ -180,11 +183,20 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
     console.warn('project:added: ignored an invalid payload', parsed.error);
     return Promise.resolve();
   }
-  const { workspaceSlug } = parsed.data;
-  const queryKey = getProjectListQueryKey(workspaceSlug);
-  return queryClient
-    .cancelQueries({ queryKey })
-    .then(() => queryClient.invalidateQueries({ queryKey }));
+  const { workspaceSlug, projectKey } = parsed.data;
+  const listKey = getProjectListQueryKey(workspaceSlug);
+  const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
+  return Promise.all([
+    queryClient.cancelQueries({ queryKey: listKey }),
+    queryClient.cancelQueries({ queryKey: detailKey }),
+  ])
+    .then(() =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: listKey }),
+        queryClient.invalidateQueries({ queryKey: detailKey }),
+      ]),
+    )
+    .then(() => undefined);
 }
 
 /**
@@ -227,14 +239,15 @@ function invalidateChannelAccessQueries(
   }
   // A missed event may have touched any channel: `channel:removed` took access away,
   // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
-  // Every channel list and every channel detail is therefore cancelled (an in-flight load may
-  // have read before the change committed, and TanStack cancels only a fetch that has no data yet)
-  // and invalidated. Only mounted queries — the open channel and the sidebar's lists — actually
-  // fetch now; cached details of closed channels are just marked stale and refetch when they
-  // open, so there is no mass refetch of every channel the user ever visited.
+  // `project:added` may have been missed too, so project details are also refreshed.
+  // Every channel list and every channel/project detail is therefore cancelled (an in-flight load
+  // may have read before the change committed, and TanStack cancels only a fetch that has no data
+  // yet) and invalidated. Only mounted queries — the open channel/project and the sidebar's lists
+  // — actually fetch now; cached details of closed channels/projects are just marked stale and
+  // refetch when they open, so there is no mass refetch of every channel the user ever visited.
   const isStale = (query: Query) => {
     const key = firstKey(query);
-    return isListKey(key) || CHANNEL_DETAIL_KEY.test(key);
+    return isListKey(key) || CHANNEL_DETAIL_KEY.test(key) || PROJECT_DETAIL_KEY.test(key);
   };
   return queryClient
     .cancelQueries({ predicate: isStale })

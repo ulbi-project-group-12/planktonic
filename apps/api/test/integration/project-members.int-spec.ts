@@ -20,7 +20,7 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { recordEvents } from './support/events.js';
-import { WAIT } from './support/wait.js';
+import { LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const [one, two] = [() => stand.apps[0]!, () => stand.apps[1]!];
@@ -139,7 +139,9 @@ async function noEvent(targetUserId: string, during: () => Promise<void>): Promi
   });
   const received = recordEvents(targetSocket, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse);
   await during();
-  await expect.poll(() => received.events.length, WAIT).toBe(0);
+  // Wait for the full event timeout: if a project:added were sent, waitForCount(1) would resolve.
+  await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+  expect(received.events).toHaveLength(0);
 }
 
 describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
@@ -346,7 +348,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     expect(second.status).toBe(409);
     expect(await errorCode(second)).toBe('project.already_member');
 
-    await expect.poll(() => received.events.length, WAIT).toBe(1);
+    expect(received.events).toHaveLength(1);
   });
 
   it('handles concurrent adds as one success and one 409 and emits exactly one event', async () => {
@@ -371,7 +373,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
       where: { projectId: project.id, userId: wsMember.id },
     });
     expect(members).toBe(1);
-    await expect.poll(() => received.events.length, WAIT).toBe(1);
+    expect(received.events).toHaveLength(1);
   });
 
   it('refuses to add when the target is removed from the workspace while the request is blocked on FOR SHARE', async () => {
@@ -382,33 +384,41 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
 
     let postPromise: Promise<Response> | null = null;
 
-    const lockAndDelete = stand.prisma.$transaction(async (tx) => {
-      // Hold an exclusive lock on the target's workspace membership. The POST transaction
-      // will block on this row when it reaches its own FOR SHARE on workspace_members.
-      await tx.$queryRaw`
-        SELECT 1 FROM workspace_members
-        WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${wsMember.id}::uuid
-        FOR UPDATE
-      `;
+    const lockAndDelete = stand.prisma.$transaction(
+      async (tx) => {
+        // Hold an exclusive lock on the target's workspace membership and remember this
+        // backend's pid. The POST transaction will block on this row when it reaches its own
+        // FOR SHARE on workspace_members.
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM workspace_members
+          WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${wsMember.id}::uuid
+          FOR UPDATE
+        `;
 
-      // Start POST only after the lock is held so it is guaranteed to queue behind it.
-      postPromise = api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/members`, {
-        body: { userId: wsMember.id },
-      });
+        // Start POST only after the lock is held so it is guaranteed to queue behind it.
+        postPromise = api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/members`, {
+          body: { userId: wsMember.id },
+        });
 
-      // Give POST time to pass users and reach the workspace_members lock.
-      await new Promise((resolve) => setTimeout(resolve, 400));
+        // Wait until PostgreSQL reports that some other backend is blocked by our lock.
+        await waitFor(async () => {
+          const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS waiting
+          `;
+          expect(blocked?.waiting).toBe(true);
+        });
 
-      // POST must still be pending: it is blocked on the share lock we hold.
-      const isPending = await Promise.race([postPromise.then(() => false), Promise.resolve(true)]);
-      expect(isPending).toBe(true);
-
-      // Removing the membership and committing releases the lock. POST then re-checks
-      // the (now missing) membership and refuses with workspace.member_not_found.
-      await tx.workspaceMember.deleteMany({
-        where: { workspaceId: workspace.id, userId: wsMember.id },
-      });
-    });
+        // Removing the membership and committing releases the lock. POST then re-checks
+        // the (now missing) membership and refuses with workspace.member_not_found.
+        await tx.workspaceMember.deleteMany({
+          where: { workspaceId: workspace.id, userId: wsMember.id },
+        });
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
 
     await lockAndDelete;
     const response = await postPromise!;
@@ -420,6 +430,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     });
     expect(members).toBe(0);
 
-    await expect.poll(() => received.events.length, WAIT).toBe(0);
+    await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+    expect(received.events).toHaveLength(0);
   });
 });
