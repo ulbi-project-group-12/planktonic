@@ -29,16 +29,17 @@ export const APP_LINK_PATHS = [
   '/channel-invite/*',
 ] as const;
 
-/** iOS bundle id, as apps/ios/project.yml derives it from the slug. */
+/** iOS bundle id, as the iOS app's project.yml derives it from the slug (planktonic-mobile repo). */
 export const IOS_BUNDLE_ID = `app.${PRODUCT_SLUG}`;
 
 /**
- * Android applicationId, as apps/android/app/build.gradle.kts derives it: a package name segment
+ * Android applicationId, as the Android app's app/build.gradle.kts derives it (planktonic-mobile
+ * repo): a package name segment
  * cannot hold a hyphen, so hyphens of the slug become underscores.
  */
 export const ANDROID_PACKAGE_NAME = `app.${PRODUCT_SLUG.replaceAll('-', '_')}`;
 
-/** Suffixes of the non-store builds: staging, then debug (apps/android build types, apps/ios configs). */
+/** Suffixes of the non-store builds: staging, then debug (the apps' build types and configs). */
 const DEV_SUFFIXES = ['.staging', '.dev'] as const;
 
 const TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/;

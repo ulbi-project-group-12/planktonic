@@ -43,7 +43,7 @@ shape instead of inventing a new one.
 5. **Errors:** `throw apiError(404, 'workspace.not_found')`. The code must exist in
    `ERROR_MESSAGES` in `packages/contracts/src/errors.ts`; add it there first. The api speaks
    English only and returns codes; web turns them into text.
-6. Run `pnpm gen:api` (and `pnpm gen:mobile` where you can) and commit the generated files.
+6. Run `pnpm gen:api` and commit the generated files.
 
 ## Access (the most important rule of the product)
 
