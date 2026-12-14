@@ -18,6 +18,7 @@ model Workspace {
   channels      Channel[]
   files         File[]
   notifications Notification[]
+  aiRequests    AiRequest[]
 
   @@map("workspaces")
 }

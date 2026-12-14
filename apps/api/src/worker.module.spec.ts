@@ -7,6 +7,7 @@ import { DiscoveryModule, DiscoveryService } from '@nestjs/core';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
+import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AiProvider } from './modules/ai/ai-provider.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
@@ -56,6 +57,7 @@ describe('processor registration', () => {
       GithubWebhookProcessor,
       PushMessageProcessor,
       MentionNotificationProcessor,
+      AiGenerateProcessor,
     ]);
   });
 });
