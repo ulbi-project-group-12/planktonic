@@ -306,7 +306,7 @@ describe('RegisterForm', () => {
   const termsLink = () => screen.getByRole('button', { name: /условиями/ });
   const termsDialog = () => screen.getByRole('dialog');
   const termsDialogQuery = () => screen.queryByRole('dialog');
-  const acceptButton = () => screen.getByRole('button', { name: 'Понятно' });
+  const acceptButton = () => screen.getByRole('button', { name: 'Принимаю условия' });
   const termsCheckbox = () => screen.getByRole('checkbox', { name: /условиями/ });
 
   it('opens the terms dialog without toggling the checkbox or submitting the form', async () => {
@@ -364,7 +364,7 @@ describe('RegisterForm', () => {
     expect(screen.getByText(/Контент, созданный совместно/)).toBeVisible();
   });
 
-  it('accepts the terms and preserves form values when clicking "Понятно"', async () => {
+  it('accepts the terms and preserves form values when clicking "Принимаю условия"', async () => {
     const user = userEvent.setup();
     renderWithApi(<RegisterForm />, { locale: 'ru' });
 
