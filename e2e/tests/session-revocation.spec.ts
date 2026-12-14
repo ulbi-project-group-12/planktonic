@@ -62,7 +62,11 @@ test('revoking a session immediately invalidates the other browser and prevents 
     await pageA
       .getByLabel(t('auth.register.form.confirmPassword'), { exact: true })
       .fill(victim.password);
-    await pageA.getByRole('checkbox', { name: t('auth.register.form.terms') }).click();
+    await pageA
+      .getByRole('checkbox', {
+        name: `${t('auth.register.form.termsPrefix')} ${t('auth.register.form.termsLink')}`,
+      })
+      .click();
     await pageA.getByRole('button', { name: t('auth.register.form.submit') }).click();
     await expect(pageA).toHaveURL(/\/login/);
     await confirmRegistration(pageA, victim.email);
@@ -95,7 +99,11 @@ test('revoking a session immediately invalidates the other browser and prevents 
     await strangerPage
       .getByLabel(t('auth.register.form.confirmPassword'), { exact: true })
       .fill(stranger.password);
-    await strangerPage.getByRole('checkbox', { name: t('auth.register.form.terms') }).click();
+    await strangerPage
+      .getByRole('checkbox', {
+        name: `${t('auth.register.form.termsPrefix')} ${t('auth.register.form.termsLink')}`,
+      })
+      .click();
     await strangerPage.getByRole('button', { name: t('auth.register.form.submit') }).click();
     await expect(strangerPage).toHaveURL(/\/login/);
     await confirmRegistration(strangerPage, stranger.email);

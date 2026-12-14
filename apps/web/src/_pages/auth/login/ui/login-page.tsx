@@ -67,7 +67,19 @@ export function LoginPage({ next }: { next?: string } = {}) {
           {/* A GitHub sign-in creates the account when none matches, so this button is a sign-up
             as much as the register page's one: the same consent line as there. */}
           <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
-            {t('github.terms')}
+            {t.rich('github.terms', {
+              terms: (chunks) => (
+                <Link
+                  href="https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  variant="inline"
+                  className="text-body-xs"
+                >
+                  {chunks}
+                </Link>
+              ),
+            })}
           </Typography>
         </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">

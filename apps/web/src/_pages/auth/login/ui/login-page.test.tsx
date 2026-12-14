@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithApi } from '@/shared/lib/testing';
 import { LoginPage } from './login-page';
@@ -17,13 +17,24 @@ describe('the GitHub sign-in button', () => {
     expect(link).toHaveAttribute('href', '/api/auth/github?next=%2Finvite%2Fabc');
   });
 
+  const GITHUB_TERMS_URL =
+    'https://docs.github.com/en/site-policy/github-terms/github-terms-of-service';
+
   it('names the terms a new account accepts, as the register page does', () => {
     renderWithApi(<LoginPage />, { locale: 'en' });
 
     // GitHub on /login creates the account when nothing matches: the same consent line applies.
-    expect(
-      screen.getByText('By continuing with GitHub, you accept the terms of use'),
-    ).toBeInTheDocument();
+    const terms = screen
+      .getAllByRole('link', { name: 'terms of use' })
+      .find((el) => el.getAttribute('href') === GITHUB_TERMS_URL);
+    expect(terms).toBeDefined();
+    expect(terms!).toHaveAttribute('href', GITHUB_TERMS_URL);
+    expect(terms!).toHaveAttribute('target', '_blank');
+    expect(terms!).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(terms!.parentElement).toHaveTextContent(
+      'By continuing with GitHub, you accept the terms of use',
+    );
+    expect(within(terms!.parentElement!).queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('omits the return address when there is none', () => {

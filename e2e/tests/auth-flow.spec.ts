@@ -24,7 +24,11 @@ test('registration, sign-in, protected page and sign-out', async ({ page }) => {
   await page
     .getByLabel(t('auth.register.form.confirmPassword'), { exact: true })
     .fill(user.password);
-  await page.getByRole('checkbox', { name: t('auth.register.form.terms') }).click();
+  await page
+    .getByRole('checkbox', {
+      name: `${t('auth.register.form.termsPrefix')} ${t('auth.register.form.termsLink')}`,
+    })
+    .click();
   await page.getByRole('button', { name: t('auth.register.form.submit') }).click();
 
   await expect(page).toHaveURL(/\/login/);
