@@ -250,24 +250,26 @@ export function RegisterForm({ next }: { next?: string } = {}) {
             aria-invalid={termsError || undefined}
             aria-describedby={termsError ? 'register-terms-error' : undefined}
           />
-          <label
-            htmlFor={termsCheckboxId}
-            id={termsPrefixId}
-            className="cursor-pointer select-none text-body-s leading-5 text-fg-primary"
-          >
-            {t('register.form.termsPrefix')}
-          </label>
-          <button
-            type="button"
-            id={termsLinkId}
-            ref={termsLinkRef}
-            onClick={() => {
-              setTermsOpen(true);
-            }}
-            className="cursor-pointer text-body-s leading-5 text-brand-primary underline-offset-2 outline-none transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-brand-ring dark:text-brand-text"
-          >
-            {t('register.form.termsLink')}
-          </button>
+          <div className="min-w-0 flex-1 text-body-s leading-5 text-fg-primary">
+            <label
+              htmlFor={termsCheckboxId}
+              id={termsPrefixId}
+              className="cursor-pointer select-none"
+            >
+              {t('register.form.termsPrefix')}
+            </label>{' '}
+            <button
+              type="button"
+              id={termsLinkId}
+              ref={termsLinkRef}
+              onClick={() => {
+                setTermsOpen(true);
+              }}
+              className="cursor-pointer text-brand-primary underline-offset-2 outline-none transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-brand-ring dark:text-brand-text"
+            >
+              {t('register.form.termsLink')}
+            </button>
+          </div>
         </div>
         {termsError ? (
           <p id="register-terms-error" className="text-caption text-danger">
@@ -287,6 +289,11 @@ export function RegisterForm({ next }: { next?: string } = {}) {
       <TermsDialog
         isShown={termsOpen}
         onClose={() => {
+          setTermsOpen(false);
+        }}
+        onAccept={() => {
+          setTermsAccepted(true);
+          setTermsError(false);
           setTermsOpen(false);
         }}
       />

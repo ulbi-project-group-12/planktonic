@@ -6,14 +6,18 @@ import { Modal, Typography } from '@/shared/ui';
 interface TermsDialogProps {
   isShown: boolean;
   onClose: () => void;
+  onAccept: () => void;
 }
 
 /**
  * The full Terms of Use for email registration. The text lives in the auth message catalog
  * so both languages stay in sync; the dialog only renders the agreed structure (headings,
  * paragraphs and the acceptable-use list) inside the existing Modal.
+ *
+ * The primary action accepts the terms: the caller is expected to check the checkbox and close
+ * the dialog. Closing by Esc, overlay click or the cross icon keeps the checkbox state unchanged.
  */
-export function TermsDialog({ isShown, onClose }: TermsDialogProps) {
+export function TermsDialog({ isShown, onClose, onAccept }: TermsDialogProps) {
   const t = useTranslations('auth');
 
   return (
@@ -24,7 +28,7 @@ export function TermsDialog({ isShown, onClose }: TermsDialogProps) {
       size="l"
       primaryAction={{
         label: t('register.termsDialog.closeAction'),
-        onClick: onClose,
+        onClick: onAccept,
       }}
     >
       <div className="flex flex-col gap-2">

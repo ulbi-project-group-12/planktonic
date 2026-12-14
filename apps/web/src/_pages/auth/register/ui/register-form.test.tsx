@@ -306,7 +306,7 @@ describe('RegisterForm', () => {
   const termsLink = () => screen.getByRole('button', { name: /условиями/ });
   const termsDialog = () => screen.getByRole('dialog');
   const termsDialogQuery = () => screen.queryByRole('dialog');
-  const closeButton = () => screen.getByRole('button', { name: 'Понятно' });
+  const acceptButton = () => screen.getByRole('button', { name: 'Понятно' });
   const termsCheckbox = () => screen.getByRole('checkbox', { name: /условиями/ });
 
   it('opens the terms dialog without toggling the checkbox or submitting the form', async () => {
@@ -364,44 +364,57 @@ describe('RegisterForm', () => {
     expect(screen.getByText(/Контент, созданный совместно/)).toBeVisible();
   });
 
-  it('preserves form values and the checkbox state after closing the dialog', async () => {
+  it('accepts the terms and preserves form values when clicking "Понятно"', async () => {
     const user = userEvent.setup();
     renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await fill(user, { terms: 'no' });
     await user.click(termsLink());
-    await user.click(closeButton());
+    await user.click(acceptButton());
     await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
 
     expect(screen.getByLabelText(/Имя/)).toHaveValue('Ada');
     expect(screen.getByLabelText(/Email/)).toHaveValue('ada@example.com');
     expect(screen.getByLabelText(/^Пароль/)).toHaveValue(PASSWORD);
     expect(screen.getByLabelText(/Повторите пароль/)).toHaveValue(PASSWORD);
-    expect(termsCheckbox()).not.toBeChecked();
-
-    await user.click(termsCheckbox());
-    await user.click(termsLink());
-    await user.click(closeButton());
-    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
-
     expect(termsCheckbox()).toBeChecked();
     expect(submit()).toBeEnabled();
   });
 
-  it('closes the dialog by the close action, Escape and overlay click, returning focus to the terms link', async () => {
+  it('preserves an unchecked checkbox when closing the dialog by Escape or overlay click', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<RegisterForm />, { locale: 'ru' });
+
+    await fill(user, { terms: 'no' });
+    await user.click(termsLink());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+    expect(termsCheckbox()).not.toBeChecked();
+
+    await user.click(termsLink());
+    const overlay = document.querySelector('[data-slot="modal-overlay"]');
+    expect(overlay).toBeTruthy();
+    await user.click(overlay!);
+    await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
+    expect(termsCheckbox()).not.toBeChecked();
+  });
+
+  it('closes the dialog by the accept action, Escape and overlay click, returning focus to the terms link', async () => {
     const user = userEvent.setup();
     renderWithApi(<RegisterForm />, { locale: 'ru' });
 
     await user.click(termsLink());
     expect(termsDialog()).toBeInTheDocument();
-    await user.click(closeButton());
+    await user.click(acceptButton());
     await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
     await waitFor(() => expect(termsLink()).toHaveFocus());
+    expect(termsCheckbox()).toBeChecked();
 
     await user.click(termsLink());
     await user.keyboard('{Escape}');
     await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
     await waitFor(() => expect(termsLink()).toHaveFocus());
+    expect(termsCheckbox()).toBeChecked();
 
     await user.click(termsLink());
     const overlay = document.querySelector('[data-slot="modal-overlay"]');
@@ -409,6 +422,7 @@ describe('RegisterForm', () => {
     await user.click(overlay!);
     await waitFor(() => expect(termsDialogQuery()).not.toBeInTheDocument());
     await waitFor(() => expect(termsLink()).toHaveFocus());
+    expect(termsCheckbox()).toBeChecked();
   });
 
   it('opens the terms dialog with Enter or Space without toggling the checkbox', async () => {
