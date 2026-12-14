@@ -42,8 +42,12 @@ export class AiRequestsController {
   )
   @ApiZodResponse(400, 'Invalid kind, scope or question', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', Unauthorized)
-  @ApiZodResponse(403, 'The assistant is not available to this session', HttpErrorResponse)
-  @ApiZodResponse(404, 'Scope not found', HttpErrorResponse)
+  @ApiZodResponse(
+    403,
+    'The assistant is not available to this session, or the caller sees the project but may not read its content',
+    HttpErrorResponse,
+  )
+  @ApiZodResponse(404, 'Scope not found, or not visible to the caller', HttpErrorResponse)
   @ApiZodResponse(
     429,
     'Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota_exhausted`); `Retry-After` and `retryAfterMs` say when to retry',

@@ -1,0 +1,170 @@
+import { Injectable } from '@nestjs/common';
+import type { AiKind, AiScope } from '@app/contracts';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type { AiRequestStatus, Prisma } from '../../generated/prisma/client.js';
+
+export interface NewAiRequest {
+  userId: string;
+  workspaceId: string;
+  kind: AiKind;
+  scope: AiScope;
+  projectId: string | null;
+  channelId: string | null;
+  rootMessageId: string | null;
+  question: string | null;
+  clientRequestId: string;
+  priority: number;
+}
+
+export interface AiTokens {
+  model: string | null;
+  tokensIn: number;
+  tokensOut: number;
+}
+
+const requestSelect = {
+  id: true,
+  userId: true,
+  workspaceId: true,
+  kind: true,
+  scope: true,
+  projectId: true,
+  channelId: true,
+  rootMessageId: true,
+  question: true,
+  priority: true,
+  status: true,
+  result: true,
+  errorCode: true,
+  createdAt: true,
+  finishedAt: true,
+} as const satisfies Prisma.AiRequestSelect;
+
+export type AiRequestRow = Prisma.AiRequestGetPayload<{ select: typeof requestSelect }>;
+
+/**
+ * Prisma access for AI requests (UL-384). Every status change is one guarded `updateMany` on the
+ * expected status, so concurrent movers (a retried job, a cancel, a finishing run) cannot both
+ * win; each method says whether it moved the row.
+ */
+@Injectable()
+export class AiRequestsRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findWorkspaceBySlug(slug: string) {
+    return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
+  }
+
+  findProjectByKey(workspaceId: string, key: string) {
+    return this.prisma.project.findUnique({
+      where: { workspaceId_key: { workspaceId, key } },
+      select: { id: true },
+    });
+  }
+
+  /** A live thread root (not a reply, not deleted) of the channel, or null. */
+  async isThreadRoot(channelId: string, messageId: string): Promise<boolean> {
+    const root = await this.prisma.message.findFirst({
+      where: { id: messageId, channelId, parentId: null, deletedAt: null },
+      select: { id: true },
+    });
+    return root !== null;
+  }
+
+  find(id: string): Promise<AiRequestRow | null> {
+    return this.prisma.aiRequest.findUnique({ where: { id }, select: requestSelect });
+  }
+
+  /** The author's request; another user's reads as missing. */
+  findOwn(id: string, userId: string): Promise<AiRequestRow | null> {
+    return this.prisma.aiRequest.findFirst({ where: { id, userId }, select: requestSelect });
+  }
+
+  /**
+   * Stores a QUEUED request, or finds the one this author already stored under the same
+   * `clientRequestId` (ON CONFLICT DO NOTHING, then read): two concurrent retries leave one row.
+   */
+  async insertOrFind(input: NewAiRequest): Promise<{ row: AiRequestRow; created: boolean }> {
+    const { count } = await this.prisma.aiRequest.createMany({
+      data: input,
+      skipDuplicates: true,
+    });
+    const row = await this.prisma.aiRequest.findUniqueOrThrow({
+      where: {
+        userId_clientRequestId: { userId: input.userId, clientRequestId: input.clientRequestId },
+      },
+      select: requestSelect,
+    });
+    return { row, created: count === 1 };
+  }
+
+  /** QUEUED → RUNNING: the only way a generation starts, so a repeated job never starts a second. */
+  async claim(id: string): Promise<boolean> {
+    return this.move(id, 'QUEUED', { status: 'RUNNING', startedAt: new Date() });
+  }
+
+  /** RUNNING → QUEUED after a retryable failure, so the job's next attempt may claim it again. */
+  async requeue(id: string, tokens: AiTokens): Promise<boolean> {
+    return this.move(id, 'RUNNING', { status: 'QUEUED', ...this.spent(tokens) });
+  }
+
+  async finish(id: string, result: Prisma.InputJsonValue, tokens: AiTokens): Promise<boolean> {
+    return this.move(id, 'RUNNING', {
+      status: 'DONE',
+      result,
+      ...this.spent(tokens),
+      finishedAt: new Date(),
+    });
+  }
+
+  async fail(
+    id: string,
+    from: AiRequestStatus,
+    errorCode: string,
+    tokens?: AiTokens,
+  ): Promise<boolean> {
+    return this.move(id, from, {
+      status: 'ERROR',
+      errorCode,
+      ...(tokens ? this.spent(tokens) : {}),
+      finishedAt: new Date(),
+    });
+  }
+
+  /** QUEUED or RUNNING → CANCELLED, for the author only; the status it was cancelled from. */
+  async cancel(id: string, userId: string): Promise<'QUEUED' | 'RUNNING' | null> {
+    for (const from of ['QUEUED', 'RUNNING'] as const) {
+      const { count } = await this.prisma.aiRequest.updateMany({
+        where: { id, userId, status: from },
+        data: { status: 'CANCELLED', finishedAt: new Date() },
+      });
+      if (count === 1) return from;
+    }
+    return null;
+  }
+
+  /** Tokens a cancelled generation spent anyway (the budget counts them, UL-386). */
+  async recordCancelledTokens(id: string, tokens: AiTokens): Promise<void> {
+    await this.prisma.aiRequest.updateMany({
+      where: { id, status: 'CANCELLED' },
+      data: this.spent(tokens),
+    });
+  }
+
+  private spent({ model, tokensIn, tokensOut }: AiTokens) {
+    return {
+      ...(model === null ? {} : { model }),
+      tokensIn: { increment: tokensIn },
+      tokensOut: { increment: tokensOut },
+    };
+  }
+
+  private async move(
+    id: string,
+    from: AiRequestStatus,
+    data: Prisma.AiRequestUpdateManyMutationInput,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.aiRequest.updateMany({ where: { id, status: from }, data });
+    return count === 1;
+  }
+}

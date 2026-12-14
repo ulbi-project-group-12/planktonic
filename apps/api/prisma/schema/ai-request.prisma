@@ -1,0 +1,67 @@
+// The AI request pipeline (UL-384, contract in packages/contracts/src/ai.ts, STACK §7.4). One row
+// per question or summary a user asks for: `POST /ai/requests` stores it QUEUED and enqueues the
+// `ai.generate` job whose id is the row id; the worker moves it on. The row is the truth that
+// `GET /ai/requests/:id` reads; socket events are only a preview of it.
+//
+// Every status change is a guarded UPDATE (`WHERE status = <expected>`), so a retried or stalled
+// job, a cancel and a finishing generation can never both win: whoever moves the row first decides.
+
+enum AiKind {
+  CATCHUP
+  QA
+  TASKS
+  PROJECT_SUMMARY
+  WEEKLY
+  STANDUP
+  DECISION
+
+  @@map("ai_kind")
+}
+
+enum AiRequestStatus {
+  QUEUED
+  RUNNING
+  DONE
+  ERROR
+  CANCELLED
+
+  @@map("ai_request_status")
+}
+
+model AiRequest {
+  id              String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// The author: the only user who may read or cancel it, and the `user:{id}` room of its events.
+  userId          String          @map("user_id") @db.Uuid
+  workspaceId     String          @map("workspace_id") @db.Uuid
+  kind            AiKind
+  /// The scope as the client sent it (`AiScope`), returned as is.
+  scope           Json
+  /// The scope's resolved ids, for the worker's second access check. No foreign keys: a deleted
+  /// project or channel fails that check, and the row goes with its workspace.
+  projectId       String?         @map("project_id") @db.Uuid
+  channelId       String?         @map("channel_id") @db.Uuid
+  rootMessageId   String?         @map("root_message_id") @db.Uuid
+  question        String?
+  /// Idempotency of `POST /ai/requests`: a retry returns the stored row.
+  clientRequestId String          @map("client_request_id") @db.Uuid
+  /// The BullMQ priority it was queued with (AI_PRIORITY in modules/ai/ai-priority.ts).
+  priority        Int
+  status          AiRequestStatus @default(QUEUED)
+  /// `AiResult` once DONE.
+  result          Json?
+  /// One of AI_REQUEST_ERROR_CODES once ERROR; never the provider's own text.
+  errorCode       String?         @map("error_code")
+  model           String?
+  tokensIn        Int             @default(0) @map("tokens_in")
+  tokensOut       Int             @default(0) @map("tokens_out")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt       DateTime?       @map("started_at") @db.Timestamptz(3)
+  finishedAt      DateTime?       @map("finished_at") @db.Timestamptz(3)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientRequestId])
+  @@index([workspaceId])
+  @@map("ai_requests")
+}

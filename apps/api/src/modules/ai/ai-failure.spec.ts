@@ -1,0 +1,45 @@
+// UL-384: what a failed generation stores, and whether the job's second attempt may run.
+import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
+import { describe, expect, it } from 'vitest';
+import { AiResponseInvalidError } from './ai-errors.js';
+import { classifyAiFailure, spentTokens } from './ai-failure.js';
+
+function httpError(status: number, body: object = {}): APIError {
+  return APIError.generate(
+    status,
+    { error: body },
+    'provider text that may echo the prompt',
+    new Headers(),
+  );
+}
+
+describe('classifyAiFailure', () => {
+  it.each([
+    [httpError(401), 'ai.provider_unauthorized', false],
+    [httpError(403), 'ai.provider_unauthorized', false],
+    [httpError(404), 'ai.provider_model_not_found', false],
+    [httpError(400), 'ai.generation_failed', false],
+    [httpError(402), 'ai.generation_failed', false],
+    [httpError(429, { code: 'insufficient_quota' }), 'ai.generation_failed', false],
+    [httpError(429), 'ai.generation_failed', true],
+    [httpError(500), 'ai.generation_failed', true],
+    [httpError(503), 'ai.generation_failed', true],
+    [new APIConnectionTimeoutError(), 'ai.provider_timeout', true],
+    [new APIConnectionError({ message: 'socket hang up' }), 'ai.provider_unreachable', true],
+    [new AiResponseInvalidError('not_json', 'm', 10, 5), 'ai.generation_failed', false],
+    [new Error('bug'), 'ai.generation_failed', false],
+  ])('%s → %s (retryable: %s)', (error, code, retryable) => {
+    expect(classifyAiFailure(error)).toEqual({ code, retryable });
+  });
+});
+
+describe('spentTokens', () => {
+  it('keeps the tokens of an answer the schema rejected, and counts none otherwise', () => {
+    expect(spentTokens(new AiResponseInvalidError('schema', 'm', 10, 5))).toEqual({
+      model: 'm',
+      tokensIn: 10,
+      tokensOut: 5,
+    });
+    expect(spentTokens(httpError(500))).toEqual({ model: null, tokensIn: 0, tokensOut: 0 });
+  });
+});
