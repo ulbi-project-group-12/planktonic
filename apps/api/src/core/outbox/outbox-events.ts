@@ -59,6 +59,22 @@ export const MentionCreatedPayloadSchema = z.object({
 
 export type MentionCreatedPayload = z.infer<typeof MentionCreatedPayloadSchema>;
 
+/**
+ * `two_factor.recovery_completed` (UL-486): everything the completion letter needs, written in
+ * the transaction that disabled 2FA. The recovery row is already final when the job runs, so the
+ * letter is a pure notification; the idempotency key deduplicates a retried send.
+ */
+export const TwoFactorRecoveryCompletedPayloadSchema = z.object({
+  recoveryId: z.uuid(),
+  email: z.string().min(3).max(320),
+  locale: z.string().min(2).nullable(),
+  executeAt: z.iso.datetime(),
+});
+
+export type TwoFactorRecoveryCompletedPayload = z.infer<
+  typeof TwoFactorRecoveryCompletedPayloadSchema
+>;
+
 function route<Schema extends z.ZodType>(r: OutboxRoute<Schema>): OutboxRoute<Schema> {
   return r;
 }
@@ -95,6 +111,16 @@ export const OUTBOX_EVENTS = {
     job: 'mention',
     payload: MentionCreatedPayloadSchema,
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * Delayed two-factor recovery finished (UL-486): the owner must hear that the account's second
+   * factor is off and every session ended, so the letter is retried like every security notice.
+   */
+  'two_factor.recovery_completed': route({
+    queue: QUEUES.twoFactorRecovery,
+    job: 'completed-mail',
+    payload: TwoFactorRecoveryCompletedPayloadSchema,
+    options: { attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * An image passed `complete` (UL-266): the worker writes its previews and sets it READY. Three

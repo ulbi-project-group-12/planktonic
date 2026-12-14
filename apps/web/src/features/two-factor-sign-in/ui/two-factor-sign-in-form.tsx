@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { LoginRateLimitResponseSchema } from '@app/contracts';
 import { completeTwoFactorSignIn, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
+import { TwoFactorRecoveryRequest } from './two-factor-recovery-request';
 
 const MIN_NOTICE_MS = 20_000;
 
@@ -131,6 +132,7 @@ export function TwoFactorSignInForm({
       >
         {t('login.twoFactor.submit')}
       </Button>
+      <TwoFactorRecoveryRequest ticket={ticket} />
       {onBack && backLabel ? (
         <Button
           type="button"

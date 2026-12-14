@@ -5,8 +5,14 @@ import { createClient } from 'redis';
 import type { Env } from '../config/env.js';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import { RealtimePublisher } from './realtime-publisher.js';
-import { encodeRelayMessage, RT_RELAY_CHANNEL, type RelayTarget } from './relay-message.js';
+import {
+  encodeRelayDisconnectSession,
+  encodeRelayMessage,
+  RT_RELAY_CHANNEL,
+  type RelayTarget,
+} from './relay-message.js';
 import { userRoom } from './rooms.js';
+import { SessionSockets } from './session-sockets.js';
 
 const REDIS_SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -36,7 +42,10 @@ export const defaultRelayClientFactory: RelayClientFactory = (url, name) =>
  * have the sessions.
  */
 @Injectable()
-export class RedisRelayPublisher extends RealtimePublisher implements OnApplicationShutdown {
+export class RedisRelayPublisher
+  extends RealtimePublisher
+  implements SessionSockets, OnApplicationShutdown
+{
   private readonly logger = new Logger(RedisRelayPublisher.name);
   private readonly client: RelayClient;
 
@@ -104,6 +113,25 @@ export class RedisRelayPublisher extends RealtimePublisher implements OnApplicat
         : { projectId: scope.projectId, channelId: scope.channelId };
     this.send(target, event, args[0]);
     return Promise.resolve();
+  }
+
+  /**
+   * Ends the session's sockets through the relay: every api replica receives the control message
+   * and disconnects its own. Best effort like every realtime side effect; revocation in Postgres
+   * is the access boundary.
+   */
+  disconnectSession(sessionId: string): void {
+    if (!this.client.isReady) {
+      this.logger.warn('Dropped a session disconnect: Redis is not connected');
+      return;
+    }
+    this.client
+      .publish(RT_RELAY_CHANNEL, encodeRelayDisconnectSession(sessionId))
+      .catch((error: unknown) => {
+        this.logger.error(
+          `Dropped a session disconnect: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
   }
 
   private send<E extends keyof ServerToClientEvents>(

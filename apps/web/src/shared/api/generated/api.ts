@@ -253,6 +253,11 @@ import type {
   AuthTwoFactorLogin401,
   AuthTwoFactorLogin429,
   AuthTwoFactorLoginBody,
+  AuthTwoFactorRecoveryCancel200,
+  AuthTwoFactorRecoveryCancel400,
+  AuthTwoFactorRecoveryCancel409,
+  AuthTwoFactorRecoveryCancel429,
+  AuthTwoFactorRecoveryCancelBody,
   AuthTwoFactorRecoveryCodes200,
   AuthTwoFactorRecoveryCodes400,
   AuthTwoFactorRecoveryCodes401,
@@ -260,6 +265,13 @@ import type {
   AuthTwoFactorRecoveryCodes409,
   AuthTwoFactorRecoveryCodes429,
   AuthTwoFactorRecoveryCodesBody,
+  AuthTwoFactorRecoveryRequest200,
+  AuthTwoFactorRecoveryRequest400,
+  AuthTwoFactorRecoveryRequest401,
+  AuthTwoFactorRecoveryRequest409,
+  AuthTwoFactorRecoveryRequest429,
+  AuthTwoFactorRecoveryRequest503,
+  AuthTwoFactorRecoveryRequestBody,
   AuthTwoFactorSetupConfirm200,
   AuthTwoFactorSetupConfirm400,
   AuthTwoFactorSetupConfirm401,
@@ -2755,6 +2767,250 @@ export const useAuthTwoFactorRecoveryCodes = <
   TContext
 > => {
   return useMutation(getAuthTwoFactorRecoveryCodesMutationOptions(options), queryClient);
+};
+
+export const getAuthTwoFactorRecoveryRequestUrl = () => {
+  return `/api/auth/login/two-factor/recovery`;
+};
+
+/**
+ * @summary Start delayed two-factor account recovery
+ */
+export const authTwoFactorRecoveryRequest = async (
+  authTwoFactorRecoveryRequestBody: AuthTwoFactorRecoveryRequestBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthTwoFactorRecoveryRequest200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthTwoFactorRecoveryRequest200>(getAuthTwoFactorRecoveryRequestUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authTwoFactorRecoveryRequestBody),
+  });
+};
+
+export const getAuthTwoFactorRecoveryRequestMutationKey = () =>
+  ['authTwoFactorRecoveryRequest'] as const;
+
+export const getAuthTwoFactorRecoveryRequestMutationOptions = <
+  TError = ErrorType<
+    | AuthTwoFactorRecoveryRequest400
+    | AuthTwoFactorRecoveryRequest401
+    | AuthTwoFactorRecoveryRequest409
+    | AuthTwoFactorRecoveryRequest429
+    | AuthTwoFactorRecoveryRequest503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authTwoFactorRecoveryRequest>>,
+    TError,
+    AuthTwoFactorRecoveryRequestMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authTwoFactorRecoveryRequest>>,
+  TError,
+  AuthTwoFactorRecoveryRequestMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthTwoFactorRecoveryRequestMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authTwoFactorRecoveryRequest>>,
+    AuthTwoFactorRecoveryRequestMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authTwoFactorRecoveryRequest(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthTwoFactorRecoveryRequestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authTwoFactorRecoveryRequest>>
+>;
+export type AuthTwoFactorRecoveryRequestMutationBody = AuthTwoFactorRecoveryRequestBody;
+export type AuthTwoFactorRecoveryRequestMutationError = ErrorType<
+  | AuthTwoFactorRecoveryRequest400
+  | AuthTwoFactorRecoveryRequest401
+  | AuthTwoFactorRecoveryRequest409
+  | AuthTwoFactorRecoveryRequest429
+  | AuthTwoFactorRecoveryRequest503
+>;
+export type AuthTwoFactorRecoveryRequestMutationVariables = {
+  data: AuthTwoFactorRecoveryRequestBody;
+};
+
+/** @summary Start delayed two-factor account recovery */
+export const useAuthTwoFactorRecoveryRequest = <
+  TError = ErrorType<
+    | AuthTwoFactorRecoveryRequest400
+    | AuthTwoFactorRecoveryRequest401
+    | AuthTwoFactorRecoveryRequest409
+    | AuthTwoFactorRecoveryRequest429
+    | AuthTwoFactorRecoveryRequest503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authTwoFactorRecoveryRequest>>,
+      TError,
+      AuthTwoFactorRecoveryRequestMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authTwoFactorRecoveryRequest>>,
+  TError,
+  AuthTwoFactorRecoveryRequestMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthTwoFactorRecoveryRequestMutationOptions(options), queryClient);
+};
+
+export const getAuthTwoFactorRecoveryCancelUrl = () => {
+  return `/api/auth/login/two-factor/recovery/cancel`;
+};
+
+/**
+ * @summary Cancel delayed two-factor account recovery
+ */
+export const authTwoFactorRecoveryCancel = async (
+  authTwoFactorRecoveryCancelBody: AuthTwoFactorRecoveryCancelBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthTwoFactorRecoveryCancel200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthTwoFactorRecoveryCancel200>(getAuthTwoFactorRecoveryCancelUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authTwoFactorRecoveryCancelBody),
+  });
+};
+
+export const getAuthTwoFactorRecoveryCancelMutationKey = () =>
+  ['authTwoFactorRecoveryCancel'] as const;
+
+export const getAuthTwoFactorRecoveryCancelMutationOptions = <
+  TError = ErrorType<
+    AuthTwoFactorRecoveryCancel400 | AuthTwoFactorRecoveryCancel409 | AuthTwoFactorRecoveryCancel429
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authTwoFactorRecoveryCancel>>,
+    TError,
+    AuthTwoFactorRecoveryCancelMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authTwoFactorRecoveryCancel>>,
+  TError,
+  AuthTwoFactorRecoveryCancelMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthTwoFactorRecoveryCancelMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authTwoFactorRecoveryCancel>>,
+    AuthTwoFactorRecoveryCancelMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authTwoFactorRecoveryCancel(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthTwoFactorRecoveryCancelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authTwoFactorRecoveryCancel>>
+>;
+export type AuthTwoFactorRecoveryCancelMutationBody = AuthTwoFactorRecoveryCancelBody;
+export type AuthTwoFactorRecoveryCancelMutationError = ErrorType<
+  AuthTwoFactorRecoveryCancel400 | AuthTwoFactorRecoveryCancel409 | AuthTwoFactorRecoveryCancel429
+>;
+export type AuthTwoFactorRecoveryCancelMutationVariables = {
+  data: AuthTwoFactorRecoveryCancelBody;
+};
+
+/** @summary Cancel delayed two-factor account recovery */
+export const useAuthTwoFactorRecoveryCancel = <
+  TError = ErrorType<
+    AuthTwoFactorRecoveryCancel400 | AuthTwoFactorRecoveryCancel409 | AuthTwoFactorRecoveryCancel429
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authTwoFactorRecoveryCancel>>,
+      TError,
+      AuthTwoFactorRecoveryCancelMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authTwoFactorRecoveryCancel>>,
+  TError,
+  AuthTwoFactorRecoveryCancelMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthTwoFactorRecoveryCancelMutationOptions(options), queryClient);
 };
 
 export const getAuthTwoFactorLoginUrl = () => {

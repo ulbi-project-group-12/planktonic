@@ -20,6 +20,7 @@ import { GithubOAuthRepository } from '../../src/modules/auth/github/github.repo
 import { GoogleAccountRepository } from '../../src/modules/auth/google/google.repository.js';
 import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repository.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
+import { TwoFactorRecoveryRepository } from '../../src/modules/auth/two-factor/two-factor-recovery.repository.js';
 import { PasskeyRepository } from '../../src/modules/auth/passkey/passkey.repository.js';
 import { ReauthRepository } from '../../src/modules/auth/reauth/reauth.repository.js';
 import type { RateLimitDecision } from '../../src/core/rate-limit/rate-limit.store.js';
@@ -70,6 +71,8 @@ beforeAll(async () => {
     .overrideProvider(AppleAccountRepository)
     .useValue({})
     .overrideProvider(TwoFactorRepository)
+    .useValue({})
+    .overrideProvider(TwoFactorRecoveryRepository)
     .useValue({})
     .overrideProvider(ReauthRepository)
     .useValue({})

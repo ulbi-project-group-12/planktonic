@@ -74,6 +74,8 @@ export const routes = {
   emailLinkSignIn: (next?: string) => withQuery('/login/email', { next: inAppPath(next) }),
   /** The page the emailed link opens; the token follows in the fragment (`#…`), never here. */
   emailLinkLanding: () => '/login/link',
+  /** The cancellation page of a two-factor recovery letter; its token too stays in the fragment. */
+  twoFactorRecoveryCancel: () => '/login/two-factor/recovery/cancel',
   /**
    * The api's sign-in start, not a page: the browser navigates there with a full load (never the
    * router), the api redirects to GitHub, and the flow comes back on `githubCallback`. Listed

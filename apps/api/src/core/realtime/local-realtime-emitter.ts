@@ -14,6 +14,9 @@ export abstract class LocalRealtimeEmitter {
   /** `payload` has been parsed with the schema of `event` (relay-message.ts). */
   abstract emitLocal(room: string, event: keyof ServerToClientEvents, payload: unknown): void;
 
+  /** Ends this session's sockets on this replica after a relayed revocation. */
+  abstract disconnectLocalSession(sessionId: string): void;
+
   /** Reads the channel's reader sessions (ADR-0006) and emits to those on this replica. */
   abstract emitLocalToChannel(
     channelId: string,

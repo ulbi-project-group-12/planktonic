@@ -1,7 +1,11 @@
 import { CHANNEL_CHANGED_EVENT, ChannelChangedEvent } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { RealtimeRelaySubscriber } from './realtime-relay.subscriber.js';
-import { encodeRelayMessage, RT_RELAY_CHANNEL } from './relay-message.js';
+import {
+  encodeRelayDisconnectSession,
+  encodeRelayMessage,
+  RT_RELAY_CHANNEL,
+} from './relay-message.js';
 
 const USER = '01936b2e-0000-7000-8000-0000000000aa';
 const payload = ChannelChangedEvent.parse({
@@ -13,12 +17,20 @@ function setup() {
   const emitLocal = vi.fn();
   const emitLocalToChannel = vi.fn(() => Promise.resolve());
   const emitLocalToTaskReaders = vi.fn(() => Promise.resolve());
+  const disconnectLocalSession = vi.fn();
   const subscriber = new RealtimeRelaySubscriber({
     emitLocal,
     emitLocalToChannel,
     emitLocalToTaskReaders,
+    disconnectLocalSession,
   });
-  return { emitLocal, emitLocalToChannel, emitLocalToTaskReaders, subscriber };
+  return {
+    emitLocal,
+    emitLocalToChannel,
+    emitLocalToTaskReaders,
+    disconnectLocalSession,
+    subscriber,
+  };
 }
 
 describe('RealtimeRelaySubscriber', () => {
@@ -64,6 +76,14 @@ describe('RealtimeRelaySubscriber', () => {
     };
     await subscriber.handle(encodeRelayMessage(target, CHANNEL_CHANGED_EVENT, payload));
     expect(emitLocalToTaskReaders).toHaveBeenCalledWith(target, CHANNEL_CHANGED_EVENT, payload);
+    expect(emitLocalToChannel).not.toHaveBeenCalled();
+  });
+
+  it("disconnects only this replica's sockets for a session control message", async () => {
+    const { emitLocal, emitLocalToChannel, disconnectLocalSession, subscriber } = setup();
+    await subscriber.handle(encodeRelayDisconnectSession(USER));
+    expect(disconnectLocalSession).toHaveBeenCalledWith(USER);
+    expect(emitLocal).not.toHaveBeenCalled();
     expect(emitLocalToChannel).not.toHaveBeenCalled();
   });
 

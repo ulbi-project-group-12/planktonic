@@ -21,6 +21,15 @@ import {
   TwoFactorDisableRequestSchema,
   type TwoFactorLoginRequest,
   TwoFactorLoginRequestSchema,
+  type TwoFactorRecoveryCancelRequest,
+  TwoFactorRecoveryCancelRequestSchema,
+  type TwoFactorRecoveryCancelResponse,
+  TwoFactorRecoveryCancelResponseSchema,
+  TwoFactorRecoveryRateLimitResponseSchema,
+  type TwoFactorRecoveryRequest,
+  type TwoFactorRecoveryRequestResponse,
+  TwoFactorRecoveryRequestResponseSchema,
+  TwoFactorRecoveryRequestSchema,
   TwoFactorRateLimitResponseSchema,
   type TwoFactorRecoveryCodesResponse,
   TwoFactorRecoveryCodesResponseSchema,
@@ -47,6 +56,7 @@ import { deliverRefreshToken } from '../session/refresh-delivery.js';
 import { requestSessionClient } from '../session/session-client.js';
 import { RequireRecentAuth } from '../reauth/recent-auth.guard.js';
 import { TwoFactorSetupAllowedGuard } from './two-factor-setup-allowed.guard.js';
+import { TwoFactorRecoveryService } from './two-factor-recovery.service.js';
 import { TwoFactorService } from './two-factor.service.js';
 
 const unauthorizedResponse = z.object({
@@ -85,7 +95,10 @@ async function withTwoFactorRetryAfter<T>(
 
 @Controller('auth')
 export class TwoFactorController {
-  constructor(private readonly twoFactor: TwoFactorService) {}
+  constructor(
+    private readonly twoFactor: TwoFactorService,
+    private readonly recovery: TwoFactorRecoveryService,
+  ) {}
 
   @Get('two-factor')
   @RequireAccess({ kind: 'authenticated' })
@@ -225,6 +238,79 @@ export class TwoFactorController {
         currentSessionId,
         request.headers['accept-language'],
       ),
+    );
+  }
+
+  @Post('login/two-factor/recovery')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Start delayed two-factor account recovery',
+    operationId: 'Auth_twoFactorRecoveryRequest',
+  })
+  @ApiZodResponse(200, 'Recovery requested', TwoFactorRecoveryRequestResponseSchema)
+  @ApiZodResponse(400, 'Invalid ticket field', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Invalid or expired sign-in ticket', HttpErrorResponse)
+  @ApiZodResponse(409, 'Recovery is unavailable for this account', HttpErrorResponse)
+  @ApiZodResponse(429, 'Too many recovery requests', TwoFactorRecoveryRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Recovery mail is unavailable', HttpErrorResponse)
+  requestRecovery(
+    @Body({ schema: TwoFactorRecoveryRequestSchema }) body: TwoFactorRecoveryRequest,
+    @Ip() ip: string,
+    @Req()
+    request: {
+      id?: unknown;
+      headers: { 'user-agent'?: string; 'accept-language'?: string };
+    },
+    @Res({ passthrough: true }) response: HeaderResponse,
+  ): Promise<TwoFactorRecoveryRequestResponse> {
+    return withTwoFactorRetryAfter(response, () =>
+      this.recovery.request(body, {
+        ip,
+        userAgent: request.headers['user-agent'],
+        acceptLanguage: request.headers['accept-language'],
+        requestId:
+          typeof request.id === 'string' || typeof request.id === 'number'
+            ? String(request.id)
+            : null,
+      }),
+    );
+  }
+
+  @Post('login/two-factor/recovery/cancel')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel delayed two-factor account recovery',
+    operationId: 'Auth_twoFactorRecoveryCancel',
+  })
+  @ApiZodResponse(200, 'Recovery cancellation outcome', TwoFactorRecoveryCancelResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid token shape, or an unknown or expired cancellation token',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
+  )
+  @ApiZodResponse(409, 'Recovery has already completed', HttpErrorResponse)
+  @ApiZodResponse(429, 'Too many recovery requests', TwoFactorRecoveryRateLimitResponseSchema)
+  cancelRecovery(
+    @Body({ schema: TwoFactorRecoveryCancelRequestSchema }) body: TwoFactorRecoveryCancelRequest,
+    @Ip() ip: string,
+    @Req()
+    request: {
+      id?: unknown;
+      headers: { 'user-agent'?: string };
+    },
+    @Res({ passthrough: true }) response: HeaderResponse,
+  ): Promise<TwoFactorRecoveryCancelResponse> {
+    return withTwoFactorRetryAfter(response, () =>
+      this.recovery.cancel(body, {
+        ip,
+        userAgent: request.headers['user-agent'],
+        requestId:
+          typeof request.id === 'string' || typeof request.id === 'number'
+            ? String(request.id)
+            : null,
+      }),
     );
   }
 

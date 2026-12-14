@@ -42,3 +42,38 @@ enum TwoFactorLoginChallengeKind {
 
   @@map("two_factor_login_challenge_kind")
 }
+
+// A delayed self-service recovery started from the second-factor sign-in step (UL-486). The
+// cancellation token's sha256 is the lookup key; the clear token exists only in the letter.
+// DRAFT rows are created before the notification letter is sent and become PENDING only after it
+// was accepted by the transport, so a crash can never turn a recovery nobody was told about into
+// a completed one.
+model TwoFactorRecovery {
+  id              String                  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId          String                  @map("user_id") @db.Uuid
+  cancelTokenHash String                  @unique @map("cancel_token_hash")
+  /// The 2FA setting this recovery applies to. Completion refuses a mismatch: a manual reset or
+  /// a new setup must not be undone by an older letter.
+  totpGeneration  Int                     @map("totp_generation")
+  status          TwoFactorRecoveryStatus @default(DRAFT)
+  executeAt       DateTime                @map("execute_at") @db.Timestamptz(3)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  activatedAt     DateTime?               @map("activated_at") @db.Timestamptz(3)
+  finishedAt      DateTime?               @map("finished_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, executeAt])
+  @@index([userId, status])
+  @@map("two_factor_recoveries")
+}
+
+enum TwoFactorRecoveryStatus {
+  DRAFT
+  PENDING
+  SUPERSEDED
+  CANCELLED
+  COMPLETED
+
+  @@map("two_factor_recovery_status")
+}

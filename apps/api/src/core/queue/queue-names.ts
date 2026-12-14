@@ -22,6 +22,8 @@ export const QUEUES = {
   scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
   githubWebhook: 'github.webhook',
+  /** Delayed two-factor account recovery (UL-486): one delayed completion job plus the sweep. */
+  twoFactorRecovery: 'auth.two-factor-recovery',
   /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
   aiGenerate: 'ai.generate',
 } as const;

@@ -234,11 +234,15 @@ export class RealtimeService
    * The cluster adapter does not retry a failed publish and swallows its error (only its `debug`
    * output shows it); anything else it rejects with is logged here.
    */
+  disconnectLocalSession(sessionId: string): void {
+    this.server?.local.in(sessionRoom(sessionId)).disconnectSockets();
+  }
+
   disconnectSession(sessionId: string): void {
     if (!this.server) return;
     const room = sessionRoom(sessionId);
     try {
-      this.server.local.in(room).disconnectSockets();
+      this.disconnectLocalSession(sessionId);
       const adapter = this.server.of('/').adapter as unknown as ClusterRoomOps;
       const pending = adapter.disconnectSockets(
         { rooms: new Set([room]), except: new Set(), flags: {} },

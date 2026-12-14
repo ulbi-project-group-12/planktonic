@@ -106,6 +106,10 @@ export const ERROR_MESSAGES = {
   'auth.two_factor_not_enabled': 'Two-factor authentication is not enabled',
   'auth.two_factor_setup_not_started': 'Two-factor setup has not been started',
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
+  'auth.two_factor_recovery_unavailable': 'Account recovery is not available for this account',
+  'auth.two_factor_recovery_completed': 'This recovery has already finished',
+  'auth.two_factor_recovery_cancel_invalid': 'This cancellation link is invalid or has expired',
+  'auth.too_many_two_factor_recovery_requests': 'Too many recovery requests',
   // Re-authentication of the current session (UL-484).
   'auth.reauth_required': 'Confirm it is you to continue',
   'auth.reauth_invalid': 'Incorrect password or code',

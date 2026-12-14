@@ -76,6 +76,9 @@ const childEnv = {
     process.env.E2E_TWO_FACTOR_ENCRYPTION_KEYS ??
     `v1:${Buffer.from('e2e-only-two-factor-key-32-bytes').toString('base64')}`,
   TWO_FACTOR_ENCRYPTION_KEY: '',
+  // The recovery delay is five seconds here instead of 24 hours (UL-486): enough time to cancel
+  // a first request without a race, while the worker still completes the second one quickly.
+  TWO_FACTOR_RECOVERY_DELAY_SECONDS: '5',
   // Letters go to the loopback Mailpit, never outside: a RESEND_API_KEY or SMTP_URL in a
   // developer's .env must not make a test registration mail anyone, so the transport and the
   // server are pinned here and the tests read the letters back through the Mailpit API.

@@ -331,6 +331,17 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  // Hours would force tests to wait a day, so this safety delay is in seconds. The default is
+  // the required 24 hours; deployments should not lower it, the small values are for test stands.
+  TWO_FACTOR_RECOVERY_DELAY_SECONDS: z.preprocess(
+    emptyAsUnset,
+    z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(7 * 24 * 60 * 60)
+      .default(24 * 60 * 60),
+  ),
   // GitHub OAuth sign-in (UL-160): the OAuth app's credentials, server-side only. Both or
   // neither (checked below); unset disables the endpoints, which then answer that GitHub
   // sign-in is unavailable. The callback address is derived from APP_PUBLIC_URL, so a deployed
