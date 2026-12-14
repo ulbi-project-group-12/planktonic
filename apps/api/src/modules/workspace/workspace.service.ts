@@ -4,8 +4,10 @@ import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
+  PROJECT_ADDED_EVENT,
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
+  type AddProjectMemberResponse,
   type ChangeWorkspaceMemberRoleRequest,
   type CreateInviteResponse,
   type CreateProjectRequest,
@@ -25,7 +27,9 @@ import {
   ListProjectMembersResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
+  ProjectKey,
   type ProjectKeyConflictResponse,
+  ProjectMemberSchema,
   type ProjectResponse,
   ProjectResponseSchema,
   type ProjectDetailsResponse,
@@ -424,6 +428,56 @@ export class WorkspaceService {
     return ListProjectMemberCandidatesResponseSchema.parse(
       candidates.map(({ userId, user }) => ({ userId, name: user.name, avatarUrl: null })),
     );
+  }
+
+  async addProjectMember(
+    slug: string,
+    key: string,
+    actorId: string,
+    targetUserId: string,
+  ): Promise<AddProjectMemberResponse> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, actorId);
+    if (
+      !(await this.access.can({ id: actorId }, 'project.member.add', {
+        workspaceId,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'project.member_add_forbidden');
+    }
+
+    const normalizedTargetId = targetUserId.toLowerCase();
+    const outcome = await this.repository.addProjectMember(
+      workspaceId,
+      project.id,
+      actorId,
+      normalizedTargetId,
+      (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+    );
+
+    if (outcome === 'not_found') throw apiError(404, 'project.not_found');
+    if (outcome === 'forbidden') throw apiError(403, 'project.member_add_forbidden');
+    if (outcome === 'target_not_member') throw apiError(404, 'workspace.member_not_found');
+    if (outcome === 'already_member') throw apiError(409, 'project.already_member');
+
+    let workspaceSlug: WorkspaceSlug;
+    let projectKey: ProjectKey;
+    try {
+      workspaceSlug = WorkspaceSlug.parse(slug);
+      projectKey = ProjectKey.parse(key);
+    } catch (error) {
+      this.logger.error(
+        `Failed to parse project:added room payload for ${slug}/${key}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return ProjectMemberSchema.parse({ ...outcome, avatarUrl: null, role: 'MEMBER' });
+    }
+
+    this.realtime.publish(userRoom(normalizedTargetId), PROJECT_ADDED_EVENT, {
+      workspaceSlug,
+      projectKey,
+    });
+    return ProjectMemberSchema.parse({ ...outcome, avatarUrl: null, role: 'MEMBER' });
   }
 
   async updateProject(

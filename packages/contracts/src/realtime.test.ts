@@ -16,6 +16,8 @@ import {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  PROJECT_ADDED_EVENT,
+  ProjectAddedEvent,
   SERVER_TO_CLIENT_EVENT_SCHEMAS,
   READ_UPDATED_EVENT,
   ReadUpdatedEvent,
@@ -316,6 +318,23 @@ describe('FileReadyEvent', () => {
   });
 });
 
+describe('ProjectAddedEvent', () => {
+  it('is named project:added and names the workspace and project key (UL-570)', () => {
+    expect(PROJECT_ADDED_EVENT).toBe('project:added');
+    expect(ProjectAddedEvent.parse({ workspaceSlug: 'team', projectKey: 'WEB' })).toEqual({
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+    });
+    expect(
+      ProjectAddedEvent.safeParse({ workspaceSlug: 'Not A Slug', projectKey: 'WEB' }).success,
+    ).toBe(false);
+    expect(ProjectAddedEvent.safeParse({ workspaceSlug: 'team', projectKey: 'web' }).success).toBe(
+      false,
+    );
+    expect(ProjectAddedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
+  });
+});
+
 describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
   it('has a schema for every server → client event and nothing else', () => {
     expect(Object.keys(SERVER_TO_CLIENT_EVENT_SCHEMAS).sort()).toEqual(
@@ -342,6 +361,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'presence:changed',
         'scheduled-messages:changed',
         'reaction:changed',
+        PROJECT_ADDED_EVENT,
         'ai:status',
         'ai:delta',
       ].sort(),

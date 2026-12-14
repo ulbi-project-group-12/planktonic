@@ -1,5 +1,10 @@
 import { ConflictException, Logger } from '@nestjs/common';
-import { CreateWorkspaceRequestSchema, WorkspaceSlugConflictResponseSchema } from '@app/contracts';
+import {
+  CreateWorkspaceRequestSchema,
+  PROJECT_ADDED_EVENT,
+  ProjectMemberSchema,
+  WorkspaceSlugConflictResponseSchema,
+} from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { WorkspaceRepository } from './workspace.repository.js';
@@ -35,6 +40,8 @@ function setup() {
     .mockResolvedValue([]);
   const findInvite = vi.fn<WorkspaceRepository['findInvite']>();
   const acceptInvite = vi.fn<WorkspaceRepository['acceptInvite']>();
+  const findProjectByKey = vi.fn<WorkspaceRepository['findProjectByKey']>();
+  const addProjectMember = vi.fn<WorkspaceRepository['addProjectMember']>();
   const publish = vi.fn<RealtimePublisher['publish']>();
   const publishToChannel = vi
     .fn<RealtimePublisher['publishToChannel']>()
@@ -58,11 +65,14 @@ function setup() {
       listConversationIds,
       findInvite,
       acceptInvite,
+      findProjectByKey,
+      addProjectMember,
     } as unknown as WorkspaceRepository,
     {
       can,
       getWorkspaceRole,
       canRemoveWorkspaceMember,
+      canUpdateProject: vi.fn<AccessService['canUpdateProject']>().mockReturnValue(true),
       listAllReadableChannelIds,
     } as unknown as AccessService,
     { publish, publishToChannel } as unknown as RealtimePublisher,
@@ -90,6 +100,8 @@ function setup() {
     listConversationIds,
     findInvite,
     acceptInvite,
+    findProjectByKey,
+    addProjectMember,
     publish,
     publishToChannel,
     removeFromRooms,
@@ -806,5 +818,97 @@ describe('WorkspaceService.acceptInvite', () => {
 
     expect(listConversationIds).not.toHaveBeenCalled();
     expect(publishToChannel).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkspaceService.addProjectMember', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const project = {
+    id: '019a8f00-0000-7000-8000-000000000005',
+    key: 'WEB',
+    name: 'Website',
+    description: '',
+  };
+  const targetId = '019a8f00-0000-7000-8000-000000000006';
+
+  it('adds the target as MEMBER and announces project:added to them', async () => {
+    const { service, findBySlug, findProjectByKey, can, addProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    addProjectMember.mockResolvedValue({ userId: targetId, name: 'Ada' });
+
+    await expect(
+      service.addProjectMember(input.slug, project.key, userId, targetId),
+    ).resolves.toEqual({
+      userId: targetId,
+      name: 'Ada',
+      avatarUrl: null,
+      role: 'MEMBER',
+    });
+
+    expect(findProjectByKey).toHaveBeenCalledExactlyOnceWith(workspace.id, project.key);
+    expect(can).toHaveBeenLastCalledWith({ id: userId }, 'project.member.add', {
+      workspaceId: workspace.id,
+      projectId: project.id,
+    });
+    expect(addProjectMember).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      project.id,
+      userId,
+      targetId.toLowerCase(),
+      expect.any(Function),
+    );
+    expect(publish).toHaveBeenCalledExactlyOnceWith(
+      `user:${targetId.toLowerCase()}`,
+      PROJECT_ADDED_EVENT,
+      { workspaceSlug: input.slug, projectKey: project.key },
+    );
+  });
+
+  it('does not call the repository when the actor cannot manage members', async () => {
+    const { service, findBySlug, findProjectByKey, can, addProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'project.read'));
+
+    await expect(
+      service.addProjectMember(input.slug, project.key, userId, targetId),
+    ).rejects.toThrow(apiError(403, 'project.member_add_forbidden'));
+    expect(addProjectMember).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_found', apiError(404, 'project.not_found')],
+    ['forbidden', apiError(403, 'project.member_add_forbidden')],
+    ['target_not_member', apiError(404, 'workspace.member_not_found')],
+    ['already_member', apiError(409, 'project.already_member')],
+  ] as const)('maps the %s outcome to its HTTP error', async (outcome, error) => {
+    const { service, findBySlug, findProjectByKey, can, addProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    addProjectMember.mockResolvedValue(outcome);
+
+    await expect(
+      service.addProjectMember(input.slug, project.key, userId, targetId),
+    ).rejects.toThrow(error);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not publish when the project:added payload cannot be parsed', async () => {
+    const { service, findBySlug, findProjectByKey, can, addProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    addProjectMember.mockResolvedValue({ userId: targetId, name: 'Ada' });
+
+    await expect(
+      service.addProjectMember(input.slug, 'bad key', userId, targetId),
+    ).resolves.toEqual(
+      ProjectMemberSchema.parse({ userId: targetId, name: 'Ada', avatarUrl: null, role: 'MEMBER' }),
+    );
+    expect(publish).not.toHaveBeenCalled();
   });
 });

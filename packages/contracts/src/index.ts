@@ -83,6 +83,10 @@ export {
   ReadSeq,
 } from './read-state.js';
 export {
+  type AddProjectMemberRequest,
+  AddProjectMemberRequestSchema,
+  type AddProjectMemberResponse,
+  AddProjectMemberResponseSchema,
   type CreateProjectRequest,
   CreateProjectRequestSchema,
   type ListProjectMemberCandidatesResponse,
@@ -101,6 +105,8 @@ export {
   ProjectKeyConflictResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type ProjectMember,
+  ProjectMemberSchema,
   type ProjectResponse,
   ProjectResponseSchema,
   ProjectRoleSchema,
@@ -444,6 +450,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  PROJECT_ADDED_EVENT,
+  ProjectAddedEvent,
   REACTION_CHANGED_EVENT,
   ReactionChangedEvent,
   PIN_ADDED_EVENT,
