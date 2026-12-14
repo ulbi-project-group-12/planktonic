@@ -9,12 +9,16 @@ import {
   ChannelUpdatedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
+  PROJECT_ADDED_EVENT,
+  ProjectAddedEvent,
 } from '@app/contracts';
 import { useStore } from 'zustand';
 import {
   type AppSocket,
   getChannelListDirectMessagesQueryKey,
   getChannelListGroupConversationsQueryKey,
+  getProjectGetByKeyQueryKey,
+  getProjectListQueryKey,
   getSocket,
   registerCatchUp,
   runCatchUp,
@@ -23,6 +27,8 @@ import {
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
+const PROJECT_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects$/;
+const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
@@ -165,6 +171,35 @@ export function applyChannelUpdated(queryClient: QueryClient, payload: unknown):
 }
 
 /**
+ * `project:added` (UL-570): this user was added to a project. The workspace's project list
+ * refetches, so the sidebar shows the new project without a reload; the project detail refetches
+ * too, so an open project overview updates its capabilities (e.g. the user may now be a MEMBER
+ * with ADMIN rights). A request already in flight may have read before the addition committed,
+ * so it is cancelled and sent again. Other workspaces and channel lists are left untouched.
+ */
+export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
+  const parsed = ProjectAddedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('project:added: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, projectKey } = parsed.data;
+  const listKey = getProjectListQueryKey(workspaceSlug);
+  const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
+  return Promise.all([
+    queryClient.cancelQueries({ queryKey: listKey }),
+    queryClient.cancelQueries({ queryKey: detailKey }),
+  ])
+    .then(() =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: listKey }),
+        queryClient.invalidateQueries({ queryKey: detailKey }),
+      ]),
+    )
+    .then(() => undefined);
+}
+
+/**
  * Refetches the detail of one channel wherever it is cached (UL-465): a 403
  * `message.send_forbidden` says the channel changed under the open page — archived, or the
  * caller's write right went away — so the composer and controls follow the fresh detail without
@@ -195,7 +230,8 @@ function invalidateChannelAccessQueries(
   refetchProjects: boolean,
 ): Promise<void> {
   const isListKey = (key: string) =>
-    CONVERSATION_LIST_KEY.test(key) || (refetchProjects && PROJECT_CHANNEL_LIST_KEY.test(key));
+    CONVERSATION_LIST_KEY.test(key) ||
+    (refetchProjects && (PROJECT_CHANNEL_LIST_KEY.test(key) || PROJECT_LIST_KEY.test(key)));
   if (!refetchProjects) {
     return queryClient
       .invalidateQueries({ predicate: (query) => isListKey(firstKey(query)) })
@@ -203,14 +239,15 @@ function invalidateChannelAccessQueries(
   }
   // A missed event may have touched any channel: `channel:removed` took access away,
   // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
-  // Every channel list and every channel detail is therefore cancelled (an in-flight load may
-  // have read before the change committed, and TanStack cancels only a fetch that has no data yet)
-  // and invalidated. Only mounted queries — the open channel and the sidebar's lists — actually
-  // fetch now; cached details of closed channels are just marked stale and refetch when they
-  // open, so there is no mass refetch of every channel the user ever visited.
+  // `project:added` may have been missed too, so project details are also refreshed.
+  // Every channel list and every channel/project detail is therefore cancelled (an in-flight load
+  // may have read before the change committed, and TanStack cancels only a fetch that has no data
+  // yet) and invalidated. Only mounted queries — the open channel/project and the sidebar's lists
+  // — actually fetch now; cached details of closed channels/projects are just marked stale and
+  // refetch when they open, so there is no mass refetch of every channel the user ever visited.
   const isStale = (query: Query) => {
     const key = firstKey(query);
-    return isListKey(key) || CHANNEL_DETAIL_KEY.test(key);
+    return isListKey(key) || CHANNEL_DETAIL_KEY.test(key) || PROJECT_DETAIL_KEY.test(key);
   };
   return queryClient
     .cancelQueries({ predicate: isStale })
@@ -258,6 +295,7 @@ export function subscribeToChannelAccess(
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);
   const onChannelUpdated = handle(applyChannelUpdated);
+  const onProjectAdded = handle(applyProjectAdded);
   const onDisconnect = () => {
     missedEvents = true;
   };
@@ -273,6 +311,7 @@ export function subscribeToChannelAccess(
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on(CHANNEL_UPDATED_EVENT, onChannelUpdated);
+  socket.on(PROJECT_ADDED_EVENT, onProjectAdded);
   socket.on('disconnect', onDisconnect);
   if (socket.connected) void runCatchUp(catchUpTask);
 
@@ -282,6 +321,7 @@ export function subscribeToChannelAccess(
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
     socket.off(CHANNEL_UPDATED_EVENT, onChannelUpdated);
+    socket.off(PROJECT_ADDED_EVENT, onProjectAdded);
     socket.off('disconnect', onDisconnect);
   };
 }

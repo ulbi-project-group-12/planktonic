@@ -22,6 +22,8 @@ export const QUEUES = {
   scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
   githubWebhook: 'github.webhook',
+  /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
+  aiGenerate: 'ai.generate',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

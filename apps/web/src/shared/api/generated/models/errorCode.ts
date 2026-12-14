@@ -140,6 +140,7 @@ export const ErrorCode = {
   projectcreate_forbidden: 'project.create_forbidden',
   projectmember_list_forbidden: 'project.member_list_forbidden',
   projectmember_add_forbidden: 'project.member_add_forbidden',
+  projectalready_member: 'project.already_member',
   projectupdate_forbidden: 'project.update_forbidden',
   tasknot_found: 'task.not_found',
   taskread_forbidden: 'task.read_forbidden',

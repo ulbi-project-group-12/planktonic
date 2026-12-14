@@ -494,6 +494,13 @@ import type {
   PinsUnpin400,
   PinsUnpin403,
   PinsUnpin404,
+  ProjectAddMember201,
+  ProjectAddMember400,
+  ProjectAddMember401,
+  ProjectAddMember403,
+  ProjectAddMember404,
+  ProjectAddMember409,
+  ProjectAddMemberBody,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -18814,6 +18821,137 @@ export function useProjectListMembers<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getProjectAddMemberUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members`;
+};
+
+/**
+ * @summary Add a workspace member to a project
+ */
+export const projectAddMember = async (
+  slug: string,
+  key: string,
+  projectAddMemberBody: ProjectAddMemberBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectAddMember201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ProjectAddMember201>(getProjectAddMemberUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectAddMemberBody),
+  });
+};
+
+export const getProjectAddMemberMutationKey = () => ['projectAddMember'] as const;
+
+export const getProjectAddMemberMutationOptions = <
+  TError = ErrorType<
+    | ProjectAddMember400
+    | ProjectAddMember401
+    | ProjectAddMember403
+    | ProjectAddMember404
+    | ProjectAddMember409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectAddMember>>,
+    TError,
+    ProjectAddMemberMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectAddMember>>,
+  TError,
+  ProjectAddMemberMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectAddMemberMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectAddMember>>,
+    ProjectAddMemberMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return projectAddMember(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectAddMemberMutationResult = NonNullable<
+  Awaited<ReturnType<typeof projectAddMember>>
+>;
+export type ProjectAddMemberMutationBody = ProjectAddMemberBody;
+export type ProjectAddMemberMutationError = ErrorType<
+  | ProjectAddMember400
+  | ProjectAddMember401
+  | ProjectAddMember403
+  | ProjectAddMember404
+  | ProjectAddMember409
+>;
+export type ProjectAddMemberMutationVariables = {
+  slug: string;
+  key: string;
+  data: ProjectAddMemberBody;
+};
+
+/** @summary Add a workspace member to a project */
+export const useProjectAddMember = <
+  TError = ErrorType<
+    | ProjectAddMember400
+    | ProjectAddMember401
+    | ProjectAddMember403
+    | ProjectAddMember404
+    | ProjectAddMember409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectAddMember>>,
+      TError,
+      ProjectAddMemberMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectAddMember>>,
+  TError,
+  ProjectAddMemberMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectAddMemberMutationOptions(options), queryClient);
+};
 
 export const getProjectListMemberCandidatesUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/member-candidates`;
