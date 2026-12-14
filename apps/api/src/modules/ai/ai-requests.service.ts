@@ -36,7 +36,7 @@ export class AiRequestsService {
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
     const scope = await this.scopeAccess.resolve(userId, body.scope);
     const priority = AI_KIND_PRIORITY[body.kind];
-    const { row } = await this.repository.insertOrFind({
+    const { row, created } = await this.repository.insertOrFind({
       userId,
       ...scope,
       kind: body.kind,
@@ -45,9 +45,13 @@ export class AiRequestsService {
       clientRequestId: body.clientRequestId,
       priority,
     });
-    // A new row, or a retry of one whose job may never have reached Redis: adding it again under
-    // the same job id is a no-op while the first job exists, and the repair otherwise.
-    if (row.status === 'QUEUED') await this.enqueue(row.id, priority);
+    // A new row, or a retry of one whose job may never have reached Redis or failed before it
+    // touched the row: adding it again under the same job id is a no-op while a live job exists,
+    // and the repair otherwise. The stored priority wins over this retry's kind.
+    if (row.status === 'QUEUED') {
+      if (!created) await this.removeFailedJob(row.id);
+      await this.enqueue(row.id, row.priority as AiPriority);
+    }
     return toAiRequest(row);
   }
 
@@ -73,6 +77,16 @@ export class AiRequestsService {
     }
     publishAiStatus(this.publisher, userId, requestId, 'CANCELLED');
     return toAiRequest(row);
+  }
+
+  /** A job that failed keeps its id in Redis for 14 days and would block the repair. */
+  private async removeFailedJob(requestId: string): Promise<void> {
+    try {
+      const job = await this.queue.getJob(requestId);
+      if (job && (await job.isFailed())) await job.remove();
+    } catch (error) {
+      this.logger.warn(`AI job ${requestId} was not checked: ${String(error)}`);
+    }
   }
 
   private async enqueue(requestId: string, priority: AiPriority): Promise<void> {

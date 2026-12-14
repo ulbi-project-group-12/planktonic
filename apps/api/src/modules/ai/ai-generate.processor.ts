@@ -97,8 +97,15 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     request: AiRequestRow,
     handler: AiHandler | undefined,
   ): Promise<AiRequestErrorCode | null> {
+    // The queue limit counts the wait before the first start only: a retry after a failed run has
+    // already waited its turn, and its generation time is not queue time.
     const waitedMs = Date.now() - request.createdAt.getTime();
-    if (request.priority === AI_PRIORITY.INTERACTIVE && waitedMs > AI_QUEUE_MAX_WAIT_MS) {
+    const firstStart = request.startedAt === null;
+    if (
+      firstStart &&
+      request.priority === AI_PRIORITY.INTERACTIVE &&
+      waitedMs > AI_QUEUE_MAX_WAIT_MS
+    ) {
       return 'ai.queue_timeout';
     }
     if (!handler) {

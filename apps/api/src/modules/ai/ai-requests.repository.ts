@@ -37,6 +37,7 @@ const requestSelect = {
   result: true,
   errorCode: true,
   createdAt: true,
+  startedAt: true,
   finishedAt: true,
 } as const satisfies Prisma.AiRequestSelect;
 
@@ -131,16 +132,22 @@ export class AiRequestsRepository {
     });
   }
 
-  /** QUEUED or RUNNING → CANCELLED, for the author only; the status it was cancelled from. */
+  /**
+   * QUEUED or RUNNING → CANCELLED in one statement, for the author only; the status it was
+   * cancelled from. The row lock makes a concurrent move (a worker putting it back to QUEUED for a
+   * retry) wait, and the status is read again after it, so the cancel is never lost in between.
+   */
   async cancel(id: string, userId: string): Promise<'QUEUED' | 'RUNNING' | null> {
-    for (const from of ['QUEUED', 'RUNNING'] as const) {
-      const { count } = await this.prisma.aiRequest.updateMany({
-        where: { id, userId, status: from },
-        data: { status: 'CANCELLED', finishedAt: new Date() },
-      });
-      if (count === 1) return from;
-    }
-    return null;
+    const rows = await this.prisma.$queryRaw<{ status: 'QUEUED' | 'RUNNING' }[]>`
+      WITH previous AS (
+        SELECT id, status FROM ai_requests
+        WHERE id = ${id}::uuid AND user_id = ${userId}::uuid AND status IN ('QUEUED', 'RUNNING')
+        FOR UPDATE
+      )
+      UPDATE ai_requests SET status = 'CANCELLED', finished_at = now()
+      FROM previous WHERE ai_requests.id = previous.id
+      RETURNING previous.status::text AS status`;
+    return rows[0]?.status ?? null;
   }
 
   /** Tokens a cancelled generation spent anyway (the budget counts them, UL-386). */

@@ -25,6 +25,7 @@ import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { EVENT_TIMEOUT_MS } from './support/events.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 
@@ -145,6 +146,20 @@ describe('POST/GET/cancel /api/ai/requests on the stand (UL-384)', () => {
     expect(await jobCount()).toBe(1);
   });
 
+  it('queues a stored QUEUED request again when its job was lost, with its own priority', async () => {
+    const { slug, channelId } = await team();
+    const input = { ...body(slug, channelId), kind: 'WEEKLY' };
+    const request = await create(input);
+    await queue().obliterate({ force: true });
+
+    // The retry names another kind; the stored request and its priority win.
+    expect(await create({ ...input, kind: 'CATCHUP' })).toMatchObject({
+      id: request.id,
+      kind: 'WEEKLY',
+    });
+    expect((await queue().getJob(request.id))?.opts).toMatchObject({ priority: 10 });
+  });
+
   it('answers 404 for a channel the author cannot read and 403 for a project they cannot read', async () => {
     const { slug, channelId, outsider, admin } = await team();
 
@@ -235,6 +250,21 @@ function job(requestId: string, attemptsMade = 0): Job<AiGenerateJob> {
     attemptsMade,
     opts: { attempts: 2 },
   } as unknown as Job<AiGenerateJob>;
+}
+
+/** Rejects naming what did not happen when `promise` takes longer than EVENT_TIMEOUT_MS. */
+async function withDeadline<T>(promise: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`timed out waiting for ${what}`));
+    }, EVENT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const ANSWER = { text: 'All quiet [1].', sufficient: true, citations: [] };
@@ -370,10 +400,15 @@ describe('AiGenerateProcessor on the stand (UL-384)', () => {
     const running = new Promise<void>((resolve) => {
       started = resolve;
     });
+    // Ends the handler if the cancel never arrives, so no run outlives the test.
+    let release!: () => void;
     const { processor } = worker({
       run: ({ signal }) => {
         started();
         return new Promise((_resolve, reject) => {
+          release = () => {
+            reject(new Error('test cleanup'));
+          };
           signal.addEventListener('abort', () => {
             reject(new APIUserAbortError());
           });
@@ -383,12 +418,17 @@ describe('AiGenerateProcessor on the stand (UL-384)', () => {
     await processor.onApplicationBootstrap();
 
     const outcome = processor.process(job(request.id));
-    await running;
-    const cancelled = await call('POST', `/${request.id}/cancel`, DEFAULT_AUTHOR_ID);
-    expect(cancelled.status).toBe(200);
+    try {
+      await withDeadline(running, 'the handler to start');
+      const cancelled = await call('POST', `/${request.id}/cancel`, DEFAULT_AUTHOR_ID);
+      expect(cancelled.status).toBe(200);
 
-    expect(await outcome).toBe('CANCELLED');
-    const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id: request.id } });
-    expect(row).toMatchObject({ status: 'CANCELLED', result: null });
+      expect(await withDeadline(outcome, 'the run to abort')).toBe('CANCELLED');
+      const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id: request.id } });
+      expect(row).toMatchObject({ status: 'CANCELLED', result: null });
+    } finally {
+      release();
+      await outcome.catch(() => undefined);
+    }
   });
 });

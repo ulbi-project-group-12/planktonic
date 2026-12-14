@@ -54,6 +54,7 @@ export class AiCancelBus implements OnApplicationShutdown {
 
   /** Api, after the commit. Never throws: the cancel is already stored. */
   async publish(requestId: string): Promise<void> {
+    const { client, ready } = this.acquire();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
@@ -61,34 +62,40 @@ export class AiCancelBus implements OnApplicationShutdown {
       }, PUBLISH_TIMEOUT_MS);
     });
     try {
-      await Promise.race([this.send(requestId), timeout]);
+      await Promise.race([ready.then(() => client.publish(AI_CANCEL_CHANNEL, requestId)), timeout]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`ai:cancel was not published (${reason})`);
-      this.dropPublisher();
+      this.drop(client);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private async send(requestId: string): Promise<void> {
-    let publisher = this.publisher;
-    if (!publisher?.isReady) {
-      this.dropPublisher();
-      publisher = this.client('ai-cancel-pub', true);
-      this.publisher = publisher;
-      this.publisherReady = publisher.connect();
+  /**
+   * The open publisher, or a new one. Concurrent cancels while it connects share the same client
+   * and wait for the same connect; a failure drops only the client that failed.
+   */
+  private acquire(): { client: RedisClientType; ready: Promise<unknown> } {
+    if (this.publisher?.isOpen && this.publisherReady) {
+      return { client: this.publisher, ready: this.publisherReady };
     }
-    await this.publisherReady;
-    await publisher.publish(AI_CANCEL_CHANNEL, requestId);
+    const client = this.client('ai-cancel-pub', true);
+    const ready = client.connect();
+    // Rejections are handled by the publish that awaits it; this keeps a dropped one quiet.
+    ready.catch(() => undefined);
+    this.publisher = client;
+    this.publisherReady = ready;
+    return { client, ready };
   }
 
-  private dropPublisher(): void {
-    const publisher = this.publisher;
-    this.publisher = undefined;
-    this.publisherReady = undefined;
+  private drop(client: RedisClientType): void {
+    if (this.publisher === client) {
+      this.publisher = undefined;
+      this.publisherReady = undefined;
+    }
     try {
-      publisher?.destroy();
+      client.destroy();
     } catch {
       // Already closed.
     }
