@@ -203,8 +203,8 @@ describe('TwoFactorRecoveryService', () => {
     expect(mailSend).toHaveBeenCalledWith(
       'two-factor-recovery-started',
       expect.objectContaining({
-        text: expect.stringContaining('2026-12-15 12:35 UTC'),
-        html: expect.stringContaining('2026-12-15 12:35 UTC'),
+        text: expect.stringContaining('2026-12-15 12:35 UTC') as unknown,
+        html: expect.stringContaining('2026-12-15 12:35 UTC') as unknown,
       }),
     );
     expect(activate).toHaveBeenCalledWith(RECOVERY_ID, expect.any(Function));
@@ -234,8 +234,8 @@ describe('TwoFactorRecoveryService', () => {
     expect(mailSend).toHaveBeenCalledWith(
       'two-factor-recovery-started',
       expect.objectContaining({
-        text: expect.stringContaining('2026-12-16 12:00 UTC'),
-        html: expect.stringContaining('2026-12-16 12:00 UTC'),
+        text: expect.stringContaining('2026-12-16 12:00 UTC') as unknown,
+        html: expect.stringContaining('2026-12-16 12:00 UTC') as unknown,
       }),
     );
     expect(activate).toHaveBeenCalledWith(RECOVERY_ID, expect.any(Function));
