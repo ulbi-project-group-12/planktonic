@@ -250,7 +250,9 @@
       "column_not_in_project": "There is no such column in this project. Reload the page.",
       "assignee_not_member": "Only a project member can be assigned.",
       "link_message_forbidden": "You cannot link this message to the task.",
-      "linked_message_not_found": "This message is not linked to the task."
+      "linked_message_not_found": "This message is not linked to the task.",
+      "move_neighbor_invalid": "The place where the card should land changed. Reload the board.",
+      "move_neighbors_not_adjacent": "The place where the card should land changed. Reload the board."
     },
     "voice": {
       "unavailable": "Voice rooms are not available on this server.",

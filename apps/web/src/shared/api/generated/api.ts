@@ -679,6 +679,13 @@ import type {
   TaskMentions400,
   TaskMentions401,
   TaskMentionsParams,
+  TaskMove200,
+  TaskMove400,
+  TaskMove401,
+  TaskMove403,
+  TaskMove404,
+  TaskMove409,
+  TaskMoveBody,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -10993,6 +11000,125 @@ export function useTaskGetByKey<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getTaskMoveUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/move`;
+};
+
+/**
+ * The server computes the position key itself; a stale version gets a 409 and changes nothing.
+ * @summary Move a task on the board to the slot between the given neighbours
+ */
+export const taskMove = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  taskMoveBody: TaskMoveBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskMove200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<TaskMove200>(getTaskMoveUrl(slug, key, taskKey), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(taskMoveBody),
+  });
+};
+
+export const getTaskMoveMutationKey = () => ['taskMove'] as const;
+
+export const getTaskMoveMutationOptions = <
+  TError = ErrorType<TaskMove400 | TaskMove401 | TaskMove403 | TaskMove404 | TaskMove409>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskMove>>,
+    TError,
+    TaskMoveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskMove>>,
+  TError,
+  TaskMoveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskMoveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskMove>>,
+    TaskMoveMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, data } = props ?? {};
+
+    return taskMove(slug, key, taskKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskMoveMutationResult = NonNullable<Awaited<ReturnType<typeof taskMove>>>;
+export type TaskMoveMutationBody = TaskMoveBody;
+export type TaskMoveMutationError = ErrorType<
+  TaskMove400 | TaskMove401 | TaskMove403 | TaskMove404 | TaskMove409
+>;
+export type TaskMoveMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  data: TaskMoveBody;
+};
+
+/**
+ * The server computes the position key itself; a stale version gets a 409 and changes nothing.
+ * @summary Move a task on the board to the slot between the given neighbours
+ */
+export const useTaskMove = <
+  TError = ErrorType<TaskMove400 | TaskMove401 | TaskMove403 | TaskMove404 | TaskMove409>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskMove>>,
+      TError,
+      TaskMoveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskMove>>,
+  TError,
+  TaskMoveMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskMoveMutationOptions(options), queryClient);
+};
 
 export const getBoardColumnListUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/columns`;

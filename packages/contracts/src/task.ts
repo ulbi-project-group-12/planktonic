@@ -271,6 +271,33 @@ export const BoardResponseSchema = z.object({
 
 export type BoardResponse = z.infer<typeof BoardResponseSchema>;
 
+/**
+ * Body of `POST /workspaces/:slug/projects/:key/tasks/:taskKey/move` (UL-295): the card lands
+ * in `toColumnId` between the `beforeId` and `afterId` task rows — a null side is the start or
+ * the end of the column, both nulls mean an empty column. The client names the slot by the
+ * neighbours it saw; the server computes the `position` key itself, so a client never writes a
+ * key. `version` is the optimistic lock, the same rule as the PATCH: a stale value gets a 409
+ * and changes nothing.
+ */
+export const MoveTaskRequestSchema = z.strictObject({
+  toColumnId: z.uuidv7(),
+  beforeId: z.uuidv7().nullable(),
+  afterId: z.uuidv7().nullable(),
+  version: z.number().int().min(1).max(2_147_483_647),
+});
+
+export type MoveTaskRequest = z.infer<typeof MoveTaskRequestSchema>;
+
+/**
+ * The answer to a move (UL-295): the detail-quality task plus the `position` key the server
+ * placed it at, so the board can order the card without refetching it.
+ */
+export const MoveTaskResponseSchema = TaskResponseSchema.extend({
+  position: BoardPositionSchema,
+});
+
+export type MoveTaskResponse = z.infer<typeof MoveTaskResponseSchema>;
+
 export const ListTasksResponseSchema = z.array(TaskResponseSchema);
 
 export type ListTasksResponse = z.infer<typeof ListTasksResponseSchema>;

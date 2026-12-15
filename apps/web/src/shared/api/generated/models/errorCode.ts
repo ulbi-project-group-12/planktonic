@@ -153,6 +153,8 @@ export const ErrorCode = {
   taskassignee_not_member: 'task.assignee_not_member',
   tasklink_message_forbidden: 'task.link_message_forbidden',
   tasklinked_message_not_found: 'task.linked_message_not_found',
+  taskmove_neighbor_invalid: 'task.move_neighbor_invalid',
+  taskmove_neighbors_not_adjacent: 'task.move_neighbors_not_adjacent',
   decisionnot_found: 'decision.not_found',
   decisionread_forbidden: 'decision.read_forbidden',
   decisionwrite_forbidden: 'decision.write_forbidden',

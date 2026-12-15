@@ -184,6 +184,8 @@ export const ERROR_MESSAGES = {
   'task.assignee_not_member': 'The assignee must be a member of the project',
   'task.link_message_forbidden': 'Linking this message to the task is forbidden',
   'task.linked_message_not_found': 'Linked message not found',
+  'task.move_neighbor_invalid': 'A move neighbor is not a task of the target column',
+  'task.move_neighbors_not_adjacent': 'The move neighbors are not next to each other',
 
   'decision.not_found': 'Decision not found',
   'decision.read_forbidden': 'Decision read forbidden',
