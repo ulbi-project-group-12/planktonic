@@ -1087,7 +1087,7 @@ describe('two-factor authentication API', () => {
         draftTokenEncrypted: null,
         executeAt: new Date(Date.now() + 60_000),
       },
-      async () => undefined,
+      () => Promise.resolve(),
     );
     expect(outcome).toEqual({ status: 'unavailable' });
   });

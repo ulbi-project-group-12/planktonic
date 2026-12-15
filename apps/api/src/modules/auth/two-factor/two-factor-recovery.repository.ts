@@ -138,7 +138,7 @@ export class TwoFactorRecoveryRepository {
       >`
         SELECT id, platform_role, deactivated_at, email_verified_at, totp_enabled_at, totp_generation
         FROM users WHERE id = ${input.userId}::uuid FOR UPDATE`;
-      if (!user || user.deactivated_at !== null) return { status: 'deactivated' };
+      if (user?.deactivated_at !== null) return { status: 'deactivated' };
       if (
         user.platform_role !== null ||
         user.totp_enabled_at === null ||
@@ -212,8 +212,7 @@ export class TwoFactorRecoveryRepository {
       if (recovery.status !== 'DRAFT') return { outcome: 'not_draft' };
 
       if (
-        !user ||
-        user.deactivated_at !== null ||
+        user?.deactivated_at !== null ||
         user.platform_role !== null ||
         user.email_verified_at === null ||
         user.totp_enabled_at === null ||

@@ -61,8 +61,9 @@ export function TwoFactorRecoveryCancelPage() {
         })();
   const activeToken = link.status === 'ready' ? link.token : undefined;
   const [result, setResult] = useState<CancelResultState>();
-  const outcome = result?.token === activeToken ? result.outcome : undefined;
-  const error = result?.token === activeToken ? result.error : undefined;
+  const current = activeToken && result?.token === activeToken ? result : undefined;
+  const outcome = current?.outcome;
+  const error = current?.error;
   const cancelRecovery = useMutation({
     mutationFn: (token: string) => authTwoFactorRecoveryCancel({ token }),
   });

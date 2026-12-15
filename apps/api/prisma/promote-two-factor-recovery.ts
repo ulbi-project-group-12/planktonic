@@ -10,22 +10,22 @@ import {
   type TwoFactorRecoveryJobResult,
 } from '../src/modules/auth/two-factor/two-factor-recovery.queue.js';
 
-const email = process.argv[2];
-if (!email) {
+const emailArg = process.argv[2];
+if (!emailArg) {
   throw new Error('Usage: tsx prisma/promote-two-factor-recovery.ts <email>');
 }
 
-const connectionString = process.env.DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL;
 const redisUrl = process.env.REDIS_URL;
-if (!connectionString || !redisUrl) {
+if (!databaseUrl || !redisUrl) {
   throw new Error('DATABASE_URL and REDIS_URL must be set');
 }
 
-async function main(): Promise<void> {
+async function main(email: string, connectionString: string, redis: string): Promise<void> {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
   const queue = new Queue<TwoFactorRecoveryJobData, TwoFactorRecoveryJobResult>(
     QUEUES.twoFactorRecovery,
-    { connection: queueConnection(redisUrl, 'worker', 'e2e:promote-recovery') },
+    { connection: queueConnection(redis, 'worker', 'e2e:promote-recovery') },
   );
   try {
     const recovery = await prisma.twoFactorRecovery.findFirstOrThrow({
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
+main(emailArg, databaseUrl, redisUrl).catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;
 });
