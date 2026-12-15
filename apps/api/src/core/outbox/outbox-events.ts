@@ -75,6 +75,19 @@ export type TwoFactorRecoveryCompletedPayload = z.infer<
   typeof TwoFactorRecoveryCompletedPayloadSchema
 >;
 
+/**
+ * `two_factor.recovery_disconnect_sessions` (UL-486): the session IDs revoked when recovery
+ * completed, written in the same transaction so every api replica still drops their sockets even
+ * if Redis was down or the worker restarted before publishing the relay disconnect.
+ */
+export const TwoFactorRecoveryDisconnectSessionsPayloadSchema = z.object({
+  sessionIds: z.array(z.uuid()).min(1),
+});
+
+export type TwoFactorRecoveryDisconnectSessionsPayload = z.infer<
+  typeof TwoFactorRecoveryDisconnectSessionsPayloadSchema
+>;
+
 function route<Schema extends z.ZodType>(r: OutboxRoute<Schema>): OutboxRoute<Schema> {
   return r;
 }
@@ -121,6 +134,16 @@ export const OUTBOX_EVENTS = {
     job: 'completed-mail',
     payload: TwoFactorRecoveryCompletedPayloadSchema,
     options: { attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * Sessions revoked by completed recovery (UL-486): retried until Redis accepts the disconnect
+   * command for each session; the api relay subscriber handles duplicates idempotently.
+   */
+  'two_factor.recovery_disconnect_sessions': route({
+    queue: QUEUES.twoFactorRecovery,
+    job: 'disconnect-sessions',
+    payload: TwoFactorRecoveryDisconnectSessionsPayloadSchema,
+    options: { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * An image passed `complete` (UL-266): the worker writes its previews and sets it READY. Three

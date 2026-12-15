@@ -1,10 +1,13 @@
 import { ConfigService } from '@nestjs/config';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MailService } from '../../../core/mail/mail.service.js';
+import type { OutboxService } from '../../../core/outbox/outbox.service.js';
 import type { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
+import type { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import type { SettingsService } from '../../../core/settings/settings.service.js';
 import type { TwoFactorRecoveryQueue } from './two-factor-recovery.queue.js';
 import {
+  hashRecoveryCancelToken,
   type RecoverableDraftRow,
   type TwoFactorRecoveryRepository,
   type TwoFactorRecoveryUser,
@@ -45,7 +48,7 @@ function setup(delaySeconds = 86_400) {
     consumedAt: null,
     user,
   });
-  const createDraft = vi.fn().mockResolvedValue({
+  const createDraft = vi.fn<TwoFactorRecoveryRepository['createDraft']>().mockResolvedValue({
     status: 'created',
     id: RECOVERY_ID,
     executeAt,
@@ -63,11 +66,15 @@ function setup(delaySeconds = 86_400) {
       supersededIds: [],
     }),
   );
+  const complete = vi.fn<TwoFactorRecoveryRepository['complete']>();
   const discardDraft = vi.fn().mockResolvedValue(undefined);
-  const mailSend = vi.fn().mockResolvedValue(true);
+  const mailSend = vi.fn<MailService['send']>().mockResolvedValue(true);
   const enqueueOrLeaveToSweep = vi.fn().mockResolvedValue(undefined);
   const enqueueActivation = vi.fn().mockResolvedValue(undefined);
   const consume = vi.fn().mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+  const outboxAdd = vi.fn().mockResolvedValue({ id: 'outbox-1' });
+  const disconnectSession = vi.fn();
+  const disconnectSessionNow = vi.fn().mockResolvedValue(undefined);
   const config = new ConfigService({
     APP_PUBLIC_URL: 'https://app.example.com',
     TWO_FACTOR_RECOVERY_DELAY_SECONDS: delaySeconds,
@@ -79,6 +86,7 @@ function setup(delaySeconds = 86_400) {
     createDraft,
     updateDraftExecuteAt,
     activate,
+    complete,
     discardDraft,
   } as unknown as TwoFactorRecoveryRepository;
   const service = new TwoFactorRecoveryService(
@@ -88,6 +96,9 @@ function setup(delaySeconds = 86_400) {
     config as never,
     { describe: () => ({ value: 'TestApp', source: 'env' }) } as unknown as SettingsService,
     { enqueueOrLeaveToSweep, enqueueActivation } as unknown as TwoFactorRecoveryQueue,
+    { add: outboxAdd } as unknown as OutboxService,
+    undefined,
+    { disconnectSession, disconnectSessionNow } as unknown as SessionSockets,
   );
 
   return {
@@ -96,15 +107,23 @@ function setup(delaySeconds = 86_400) {
     createDraft,
     updateDraftExecuteAt,
     activate,
+    complete,
     discardDraft,
     mailSend,
     enqueueOrLeaveToSweep,
     enqueueActivation,
+    outboxAdd,
+    disconnectSession,
+    disconnectSessionNow,
   };
 }
 
 const CONTEXT = { ip: '127.0.0.1' };
 const TICKET = 'a'.repeat(32);
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('TwoFactorRecoveryService', () => {
   it('refuses recovery when the locked user check in createDraft sees a platform admin', async () => {
@@ -113,6 +132,16 @@ describe('TwoFactorRecoveryService', () => {
 
     await expect(service.request({ ticket: TICKET }, CONTEXT)).rejects.toMatchObject({
       status: 409,
+    });
+    expect(mailSend).not.toHaveBeenCalled();
+  });
+
+  it('refuses recovery with 401 when createDraft sees the challenge was removed or consumed', async () => {
+    const { service, createDraft, mailSend } = setup();
+    createDraft.mockResolvedValueOnce({ status: 'invalid_challenge' });
+
+    await expect(service.request({ ticket: TICKET }, CONTEXT)).rejects.toMatchObject({
+      status: 401,
     });
     expect(mailSend).not.toHaveBeenCalled();
   });
@@ -157,6 +186,9 @@ describe('TwoFactorRecoveryService', () => {
   });
 
   it('recovers a stale draft only after confirming mail delivery and preserves its executeAt', async () => {
+    vi.useFakeTimers();
+    const now = new Date('2026-12-15T12:00:00.000Z');
+    vi.setSystemTime(now);
     const { service, activate, mailSend, enqueueOrLeaveToSweep, executeAt } = setup();
     const token = 'c'.repeat(43);
     const row: RecoverableDraftRow = {
@@ -170,20 +202,19 @@ describe('TwoFactorRecoveryService', () => {
     };
 
     mailSend.mockResolvedValueOnce(false);
-    await expect(
-      service.recoverPendingDraft(row, new Date('2026-12-15T12:00:00.000Z')),
-    ).resolves.toBe('deferred');
+    await expect(service.recoverPendingDraft(row, now)).resolves.toBe('deferred');
     expect(activate).not.toHaveBeenCalled();
 
     mailSend.mockResolvedValueOnce(true);
-    await expect(
-      service.recoverPendingDraft(row, new Date('2026-12-15T12:00:00.000Z')),
-    ).resolves.toBe('activated');
+    await expect(service.recoverPendingDraft(row, now)).resolves.toBe('activated');
     expect(activate).toHaveBeenCalledWith(RECOVERY_ID, expect.any(Function));
     expect(enqueueOrLeaveToSweep).toHaveBeenCalledWith({ id: RECOVERY_ID, executeAt });
   });
 
-  it('pushes executeAt to now + delay when sweeping a draft whose executeAt is already past', async () => {
+  it('pushes executeAt to write time + delay when sweeping a draft whose executeAt is already past', async () => {
+    vi.useFakeTimers();
+    const now = new Date('2026-12-15T12:30:00.000Z');
+    vi.setSystemTime(now);
     const { service, updateDraftExecuteAt, activate, mailSend, enqueueOrLeaveToSweep } = setup(300);
     const token = 'd'.repeat(43);
     const row: RecoverableDraftRow = {
@@ -195,7 +226,6 @@ describe('TwoFactorRecoveryService', () => {
       draftTokenEncrypted: encryptRecoveryDraftToken(token, KEY_RING),
       user: makeUser(),
     };
-    const now = new Date('2026-12-15T12:30:00.000Z');
     const expectedExecuteAt = new Date('2026-12-15T12:35:00.000Z');
 
     await expect(service.recoverPendingDraft(row, now)).resolves.toBe('activated');
@@ -205,6 +235,7 @@ describe('TwoFactorRecoveryService', () => {
       expect.objectContaining({
         text: expect.stringContaining('2026-12-15 12:35 UTC') as unknown,
         html: expect.stringContaining('2026-12-15 12:35 UTC') as unknown,
+        idempotencyKey: `two-factor-recovery-started/${hashRecoveryCancelToken(token)}/${String(expectedExecuteAt.getTime())}`,
       }),
     );
     expect(activate).toHaveBeenCalledWith(RECOVERY_ID, expect.any(Function));
@@ -214,7 +245,97 @@ describe('TwoFactorRecoveryService', () => {
     });
   });
 
+  it('counts the full delay from when executeAt is written even when earlier sweep rows took time', async () => {
+    vi.useFakeTimers();
+    const sweepStartedAt = new Date('2026-12-15T12:30:00.000Z');
+    vi.setSystemTime(new Date('2026-12-15T12:32:00.000Z'));
+    const { service, updateDraftExecuteAt, mailSend, enqueueOrLeaveToSweep } = setup(300);
+    const token = 'g'.repeat(43);
+    const row: RecoverableDraftRow = {
+      id: RECOVERY_ID,
+      userId: USER_ID,
+      totpGeneration: 1,
+      executeAt: new Date('2026-12-15T12:05:00.000Z'),
+      createdAt: new Date('2026-12-15T12:00:00.000Z'),
+      draftTokenEncrypted: encryptRecoveryDraftToken(token, KEY_RING),
+      user: makeUser(),
+    };
+    const expectedExecuteAt = new Date('2026-12-15T12:37:00.000Z');
+
+    await expect(service.recoverPendingDraft(row, sweepStartedAt)).resolves.toBe('activated');
+    expect(updateDraftExecuteAt).toHaveBeenCalledWith(RECOVERY_ID, expectedExecuteAt);
+    expect(mailSend).toHaveBeenCalledWith(
+      'two-factor-recovery-started',
+      expect.objectContaining({
+        text: expect.stringContaining('2026-12-15 12:37 UTC') as unknown,
+        idempotencyKey: `two-factor-recovery-started/${hashRecoveryCancelToken(token)}/${String(expectedExecuteAt.getTime())}`,
+      }),
+    );
+    expect(enqueueOrLeaveToSweep).toHaveBeenCalledWith({
+      id: RECOVERY_ID,
+      executeAt: expectedExecuteAt,
+    });
+  });
+
+  it('uses a fresh idempotencyKey when sweep advances executeAt after an earlier accepted send', async () => {
+    vi.useFakeTimers();
+    const initialNow = new Date('2026-12-15T12:00:00.000Z');
+    vi.setSystemTime(initialNow);
+    const { service, createDraft, mailSend, activate } = setup(300);
+    const initialExecuteAt = new Date('2026-12-15T12:05:00.000Z');
+    let capturedCiphertext = '';
+    createDraft.mockImplementationOnce((input) => {
+      capturedCiphertext = input.draftTokenEncrypted ?? '';
+      return Promise.resolve({
+        status: 'created',
+        id: RECOVERY_ID,
+        executeAt: initialExecuteAt,
+        totpGeneration: 1,
+      });
+    });
+    activate.mockRejectedValue(new Error('db down'));
+
+    const failedRequest = expect(
+      service.request({ ticket: TICKET }, CONTEXT),
+    ).rejects.toMatchObject({
+      status: 503,
+    });
+    await vi.runAllTimersAsync();
+    await failedRequest;
+    const firstKey = mailSend.mock.calls[0]?.[1].idempotencyKey;
+    if (!firstKey) throw new Error('Expected idempotencyKey on initial send');
+
+    const sweepNow = new Date('2026-12-15T12:06:00.000Z');
+    vi.setSystemTime(sweepNow);
+    activate.mockReset();
+    activate.mockResolvedValue({
+      outcome: 'activated',
+      userId: USER_ID,
+      executeAt: new Date('2026-12-15T12:11:00.000Z'),
+      supersededIds: [],
+    });
+    const row: RecoverableDraftRow = {
+      id: RECOVERY_ID,
+      userId: USER_ID,
+      totpGeneration: 1,
+      executeAt: initialExecuteAt,
+      createdAt: initialNow,
+      draftTokenEncrypted: capturedCiphertext,
+      user: makeUser(),
+    };
+
+    await expect(service.recoverPendingDraft(row, sweepNow)).resolves.toBe('activated');
+    const secondKey = mailSend.mock.calls[1]?.[1].idempotencyKey;
+    expect(secondKey).not.toBe(firstKey);
+    expect(secondKey).toBe(
+      `${firstKey.slice(0, firstKey.lastIndexOf('/'))}/${String(new Date('2026-12-15T12:11:00.000Z').getTime())}`,
+    );
+  });
+
   it('keeps the original executeAt when now + delay is well before it', async () => {
+    vi.useFakeTimers();
+    const now = new Date('2026-12-15T12:00:00.000Z');
+    vi.setSystemTime(now);
     const { service, updateDraftExecuteAt, activate, mailSend, enqueueOrLeaveToSweep } = setup(300);
     const token = 'e'.repeat(43);
     const originalExecuteAt = new Date('2026-12-16T12:00:00.000Z');
@@ -227,7 +348,6 @@ describe('TwoFactorRecoveryService', () => {
       draftTokenEncrypted: encryptRecoveryDraftToken(token, KEY_RING),
       user: makeUser(),
     };
-    const now = new Date('2026-12-15T12:00:00.000Z');
 
     await expect(service.recoverPendingDraft(row, now)).resolves.toBe('activated');
     expect(updateDraftExecuteAt).toHaveBeenCalledWith(RECOVERY_ID, originalExecuteAt);
@@ -246,6 +366,9 @@ describe('TwoFactorRecoveryService', () => {
   });
 
   it('stops without sending mail or activating when the draft is no longer DRAFT', async () => {
+    vi.useFakeTimers();
+    const now = new Date('2026-12-15T12:30:00.000Z');
+    vi.setSystemTime(now);
     const { service, updateDraftExecuteAt, activate, mailSend, enqueueOrLeaveToSweep } = setup(300);
     const token = 'f'.repeat(43);
     const row: RecoverableDraftRow = {
@@ -259,11 +382,44 @@ describe('TwoFactorRecoveryService', () => {
     };
     updateDraftExecuteAt.mockResolvedValueOnce(false);
 
-    await expect(
-      service.recoverPendingDraft(row, new Date('2026-12-15T12:30:00.000Z')),
-    ).resolves.toBe('deferred');
+    await expect(service.recoverPendingDraft(row, now)).resolves.toBe('deferred');
     expect(mailSend).not.toHaveBeenCalled();
     expect(activate).not.toHaveBeenCalled();
     expect(enqueueOrLeaveToSweep).not.toHaveBeenCalled();
+  });
+
+  it('records revoked session disconnects in the outbox during complete() and publishes reliably via disconnectRevokedSessions', async () => {
+    const { service, complete, outboxAdd, disconnectSession, disconnectSessionNow, executeAt } =
+      setup();
+    const sessionIds = ['019a8f00-0000-7000-8000-000000000031'];
+    const fakeTx = {} as never;
+    complete.mockImplementationOnce(async (_id, record) => {
+      await record(fakeTx, {
+        kind: 'completed',
+        userId: USER_ID,
+        email: 'ada@example.com',
+        locale: 'en',
+        executeAt,
+        revokedSessionIds: sessionIds,
+      });
+      return {
+        outcome: 'completed',
+        user: { id: USER_ID, email: 'ada@example.com', locale: 'en' },
+        executeAt,
+        revokedSessionIds: sessionIds,
+      };
+    });
+
+    await expect(service.complete(RECOVERY_ID)).resolves.toBe('completed');
+    expect(outboxAdd).toHaveBeenCalledWith(fakeTx, 'two_factor.recovery_disconnect_sessions', {
+      sessionIds,
+    });
+    expect(disconnectSession).toHaveBeenCalledWith(sessionIds[0]);
+
+    await expect(service.disconnectRevokedSessions(sessionIds)).resolves.toBeUndefined();
+    expect(disconnectSessionNow).toHaveBeenCalledWith(sessionIds[0]);
+
+    disconnectSessionNow.mockRejectedValueOnce(new Error('Redis relay is not ready'));
+    await expect(service.disconnectRevokedSessions(sessionIds)).rejects.toThrow('not ready');
   });
 });

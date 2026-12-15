@@ -7,6 +7,8 @@ import {
   ACTIVATE_RECOVERY_JOB,
   COMPLETED_RECOVERY_MAIL_JOB,
   type CompleteRecoveryJob,
+  DISCONNECT_SESSIONS_JOB,
+  type DisconnectSessionsJob,
   type RecoveryCompletedMailJob,
   SWEEP_RECOVERY_JOB,
   type TwoFactorRecoveryJobData,
@@ -102,6 +104,14 @@ export class TwoFactorRecoveryProcessor
         throw new Error('Recovery completion letter was not accepted by the mail transport');
       }
       return { outcome: 'completion_mail_sent' };
+    }
+    if (job.name === DISCONNECT_SESSIONS_JOB) {
+      const data = job.data as DisconnectSessionsJob;
+      if (!Array.isArray(data.sessionIds)) {
+        throw new Error('Recovery session disconnect job has no payload');
+      }
+      await this.service.disconnectRevokedSessions(data.sessionIds);
+      return { outcome: 'sessions_disconnected' };
     }
     const data = job.data as CompleteRecoveryJob;
     if (typeof data.recoveryId !== 'string') {

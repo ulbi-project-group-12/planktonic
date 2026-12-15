@@ -161,6 +161,7 @@ export class TwoFactorRecoveryService {
     const created = await this.repository.createDraft(
       {
         userId: user.id,
+        challengeId: challenge.id,
         cancelTokenHash: hashRecoveryCancelToken(token),
         draftTokenEncrypted,
         executeAt,
@@ -180,7 +181,7 @@ export class TwoFactorRecoveryService {
         });
       },
     );
-    if (created.status === 'deactivated') {
+    if (created.status === 'deactivated' || created.status === 'invalid_challenge') {
       throw apiError(401, 'auth.two_factor_challenge_invalid');
     }
     if (created.status === 'unavailable') {
@@ -233,8 +234,8 @@ export class TwoFactorRecoveryService {
 
   /**
    * Sweep recovery for a DRAFT left behind by a crash or failed update: pushes `executeAt` out to
-   * at least `now + delay` before re-confirming sending with the same idempotency key, so a swept
-   * recovery never completes without a full notice window.
+   * at least `Date.now() + delay` before re-confirming sending with an idempotency key bound to
+   * that `executeAt`, so a swept recovery never completes without a full notice window.
    */
   async recoverPendingDraft(
     row: RecoverableDraftRow,
@@ -265,7 +266,7 @@ export class TwoFactorRecoveryService {
     }
     if (!this.mail.enabled) return 'deferred';
     const delayMs = this.config.get('TWO_FACTOR_RECOVERY_DELAY_SECONDS', { infer: true }) * 1000;
-    const executeAt = new Date(Math.max(row.executeAt.getTime(), now.getTime() + delayMs));
+    const executeAt = new Date(Math.max(row.executeAt.getTime(), Date.now() + delayMs));
     if (!(await this.repository.updateDraftExecuteAt(row.id, executeAt))) {
       return 'deferred';
     }
@@ -369,9 +370,9 @@ export class TwoFactorRecoveryService {
   }
 
   /**
-   * The worker-side completion. The conditional row update is the idempotency boundary; socket
-   * disconnects are after-commit cleanup whose loss neither re-enables 2FA nor keeps a revoked
-   * session valid. The completion letter commits as an outbox row with the recovery itself.
+   * The worker-side completion. The conditional row update is the idempotency boundary; the
+   * completion letter and revoked-session disconnects commit as outbox rows with the recovery so
+   * neither is lost on a worker crash or Redis outage.
    */
   async complete(recoveryId: string): Promise<'completed' | 'cancelled' | 'skipped'> {
     const result = await this.repository.complete(recoveryId, async (tx, state) => {
@@ -393,6 +394,11 @@ export class TwoFactorRecoveryService {
           locale: state.locale,
           executeAt: state.executeAt.toISOString(),
         });
+        if (state.revokedSessionIds.length > 0) {
+          await this.outbox?.add(tx, 'two_factor.recovery_disconnect_sessions', {
+            sessionIds: state.revokedSessionIds,
+          });
+        }
       } else {
         await this.audit?.record(tx, {
           actor: { kind: 'system', name: 'two-factor-recovery-worker' },
@@ -410,6 +416,21 @@ export class TwoFactorRecoveryService {
     }
     if (result.outcome === 'cancelled') return 'cancelled';
     return 'skipped';
+  }
+
+  /**
+   * Publishes disconnects for an outbox job. Rejects when the relay cannot accept a command so
+   * BullMQ retries; the api subscriber's local disconnect is idempotent.
+   */
+  async disconnectRevokedSessions(sessionIds: readonly string[]): Promise<void> {
+    if (!this.sockets) return;
+    for (const sessionId of sessionIds) {
+      if (this.sockets.disconnectSessionNow) {
+        await this.sockets.disconnectSessionNow(sessionId);
+      } else {
+        this.sockets.disconnectSession(sessionId);
+      }
+    }
   }
 
   private async sendStartedLetter(
@@ -435,7 +456,7 @@ export class TwoFactorRecoveryService {
     return this.mail.send('two-factor-recovery-started', {
       to: user.email,
       ...rendered,
-      idempotencyKey: `two-factor-recovery-started/${hashRecoveryCancelToken(token)}`,
+      idempotencyKey: `two-factor-recovery-started/${hashRecoveryCancelToken(token)}/${String(executeAt.getTime())}`,
     });
   }
 

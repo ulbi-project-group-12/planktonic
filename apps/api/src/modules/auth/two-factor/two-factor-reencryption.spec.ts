@@ -5,7 +5,12 @@ import {
   reencryptTwoFactorSecrets,
   type TwoFactorReencryptionStore,
 } from './two-factor-reencryption.js';
-import { decryptTotpSecret, encryptTotpSecret } from './two-factor.secrets.js';
+import {
+  decryptRecoveryDraftToken,
+  decryptTotpSecret,
+  encryptRecoveryDraftToken,
+  encryptTotpSecret,
+} from './two-factor.secrets.js';
 
 const V1 = { currentVersion: 'v1', keys: new Map([['v1', Buffer.alloc(32, 1)]]) };
 const RING = {
@@ -34,12 +39,14 @@ function memoryStore(
   apple: Map<string, string>,
   overrides: Partial<TwoFactorReencryptionStore> = {},
   backupHashes: string[] = [],
+  recoveryDrafts: Map<string, string> = new Map(),
 ): TwoFactorReencryptionStore {
   return {
     storedCiphertextVersions: () =>
       Promise.resolve({
         totp: [...new Set([...totp.values()].map(versionOf))],
         appleTokens: [...new Set([...apple.values()].map(versionOf))],
+        recoveryDraftTokens: [...new Set([...recoveryDrafts.values()].map(versionOf))],
       }),
     listSecrets: (afterId, take) =>
       Promise.resolve(
@@ -78,18 +85,35 @@ function memoryStore(
       apple.set(id, next);
       return Promise.resolve(true);
     },
+    listRecoveryDraftTokens: (afterId, take) =>
+      Promise.resolve(
+        page(
+          [...recoveryDrafts].map(([id, draftTokenEncrypted]) => ({ id, draftTokenEncrypted })),
+          afterId,
+          take,
+        ),
+      ),
+    updateRecoveryDraftTokenIfUnchanged: (id, previous, next) => {
+      if (recoveryDrafts.get(id) !== previous) return Promise.resolve(false);
+      recoveryDrafts.set(id, next);
+      return Promise.resolve(true);
+    },
     ...overrides,
   };
 }
 
 describe('two-factor re-encryption', () => {
-  it('moves TOTP secrets and Apple refresh tokens to the current key, and a rerun changes nothing', async () => {
+  it('moves TOTP secrets, Apple refresh tokens and recovery draft tokens to the current key, and a rerun changes nothing', async () => {
     const totp = new Map([['u1', encryptTotpSecret('SECRET', V1)]]);
     const apple = new Map([
       ['a1', encryptAppleToken('apple-old', V1)],
       ['a2', encryptAppleToken('apple-new', RING)],
     ]);
-    const store = memoryStore(totp, apple);
+    const recoveryDrafts = new Map([
+      ['r1', encryptRecoveryDraftToken('draft-old', V1)],
+      ['r2', encryptRecoveryDraftToken('draft-new', RING)],
+    ]);
+    const store = memoryStore(totp, apple, {}, [], recoveryDrafts);
 
     const first = await reencryptTwoFactorSecrets(store, RING);
     expect(first).toMatchObject({
@@ -97,18 +121,22 @@ describe('two-factor re-encryption', () => {
       reencrypted: 1,
       failed: 0,
       appleTokens: { total: 2, alreadyCurrent: 1, reencrypted: 1, conflicts: 0, failed: 0 },
+      recoveryDraftTokens: { total: 2, alreadyCurrent: 1, reencrypted: 1, conflicts: 0, failed: 0 },
       errors: [],
     });
     expect(totp.get('u1')).toMatch(/^v2:/);
     expect(decryptTotpSecret(totp.get('u1')!, RING)).toBe('SECRET');
     expect(apple.get('a1')).toMatch(/^v2:/);
     expect(decryptAppleToken(apple.get('a1')!, RING)).toBe('apple-old');
+    expect(recoveryDrafts.get('r1')).toMatch(/^v2:/);
+    expect(decryptRecoveryDraftToken(recoveryDrafts.get('r1')!, RING)).toBe('draft-old');
 
     const rerun = await reencryptTwoFactorSecrets(store, RING);
     expect(rerun).toMatchObject({
       alreadyCurrent: 1,
       reencrypted: 0,
       appleTokens: { total: 2, alreadyCurrent: 2, reencrypted: 0 },
+      recoveryDraftTokens: { total: 2, alreadyCurrent: 2, reencrypted: 0 },
     });
   });
 
@@ -137,11 +165,14 @@ describe('two-factor re-encryption', () => {
       ['u2', encryptTotpSecret('OTHER', RING)],
     ]);
     const apple = new Map([['a1', 'v9:x.y.z']]);
+    const recoveryDrafts = new Map([['r1', encryptRecoveryDraftToken('draft-old', V1)]]);
     const before = new Map(totp);
     // The singular key re-labelled as v2 instead of v1: v1 data can no longer be read.
     const relabelled = { currentVersion: 'v2', keys: new Map([['v2', Buffer.alloc(32, 2)]]) };
-    await expect(reencryptTwoFactorSecrets(memoryStore(totp, apple), relabelled)).rejects.toThrow(
-      'missing from TWO_FACTOR_ENCRYPTION_KEYS: "v1" (TOTP), "v9" (Apple token). Nothing was re-encrypted',
+    await expect(
+      reencryptTwoFactorSecrets(memoryStore(totp, apple, {}, [], recoveryDrafts), relabelled),
+    ).rejects.toThrow(
+      'missing from TWO_FACTOR_ENCRYPTION_KEYS: "v1" (TOTP, Recovery draft token), "v9" (Apple token). Nothing was re-encrypted',
     );
     expect(totp).toEqual(before);
     await expect(

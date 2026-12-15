@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ACTIVATE_RECOVERY_JOB,
   COMPLETED_RECOVERY_MAIL_JOB,
+  DISCONNECT_SESSIONS_JOB,
   SWEEP_RECOVERY_JOB,
   type RecoveryCompletedMailJob,
   type TwoFactorRecoveryJobData,
@@ -30,6 +31,7 @@ function setup() {
   const activateConfirmedDraft = vi.fn().mockResolvedValue('activated');
   const recoverPendingDraft = vi.fn().mockResolvedValue('activated');
   const sendCompletionLetter = vi.fn().mockResolvedValue(true);
+  const disconnectRevokedSessions = vi.fn().mockResolvedValue(undefined);
   const findDuePending = vi.fn().mockResolvedValue([]);
   const findRecoverableDrafts = vi.fn().mockResolvedValue([]);
   const requeue = vi.fn().mockResolvedValue(true);
@@ -40,6 +42,7 @@ function setup() {
       activateConfirmedDraft,
       recoverPendingDraft,
       sendCompletionLetter,
+      disconnectRevokedSessions,
     } as unknown as TwoFactorRecoveryService,
     { findDuePending, findRecoverableDrafts } as unknown as TwoFactorRecoveryRepository,
     { requeue, scheduleSweep } as unknown as TwoFactorRecoveryQueue,
@@ -50,6 +53,7 @@ function setup() {
     activateConfirmedDraft,
     recoverPendingDraft,
     sendCompletionLetter,
+    disconnectRevokedSessions,
     findDuePending,
     findRecoverableDrafts,
     requeue,
@@ -86,6 +90,21 @@ describe('TwoFactorRecoveryProcessor', () => {
 
     await expect(processor.process(job(COMPLETED_RECOVERY_MAIL_JOB, MAIL))).rejects.toThrow(
       'not accepted',
+    );
+  });
+
+  it('disconnects revoked sessions of an outbox job and propagates relay failures for retry', async () => {
+    const { processor, disconnectRevokedSessions } = setup();
+    const sessionIds = ['019a8f00-0000-7000-8000-0000000000bb'];
+
+    await expect(processor.process(job(DISCONNECT_SESSIONS_JOB, { sessionIds }))).resolves.toEqual({
+      outcome: 'sessions_disconnected',
+    });
+    expect(disconnectRevokedSessions).toHaveBeenCalledWith(sessionIds);
+
+    disconnectRevokedSessions.mockRejectedValueOnce(new Error('Redis relay is not ready'));
+    await expect(processor.process(job(DISCONNECT_SESSIONS_JOB, { sessionIds }))).rejects.toThrow(
+      'not ready',
     );
   });
 

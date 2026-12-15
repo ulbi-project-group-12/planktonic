@@ -36,6 +36,7 @@ interface LockedRecovery {
 export type CreateRecoveryOutcome =
   | { status: 'created'; id: string; executeAt: Date; totpGeneration: number }
   | { status: 'deactivated' }
+  | { status: 'invalid_challenge' }
   | { status: 'unavailable' };
 
 export type ActivateRecoveryResult =
@@ -116,6 +117,7 @@ export class TwoFactorRecoveryRepository {
   async createDraft(
     input: {
       userId: string;
+      challengeId: string;
       cancelTokenHash: string;
       draftTokenEncrypted: string | null;
       executeAt: Date;
@@ -139,6 +141,18 @@ export class TwoFactorRecoveryRepository {
         SELECT id, platform_role, deactivated_at, email_verified_at, totp_enabled_at, totp_generation
         FROM users WHERE id = ${input.userId}::uuid FOR UPDATE`;
       if (user?.deactivated_at !== null) return { status: 'deactivated' };
+      // Re-check the challenge under the user lock: a TOTP disable while waiting on the limiter
+      // deletes unconsumed challenges in its own user-locked transaction.
+      const [challenge] = await tx.$queryRaw<
+        { id: string; consumed_at: Date | null; expires_at: Date }[]
+      >`
+        SELECT id, consumed_at, expires_at
+        FROM two_factor_login_challenges
+        WHERE id = ${input.challengeId}::uuid AND user_id = ${input.userId}::uuid
+        FOR UPDATE`;
+      if (!challenge || challenge.consumed_at !== null || challenge.expires_at <= new Date()) {
+        return { status: 'invalid_challenge' };
+      }
       if (
         user.platform_role !== null ||
         user.totp_enabled_at === null ||

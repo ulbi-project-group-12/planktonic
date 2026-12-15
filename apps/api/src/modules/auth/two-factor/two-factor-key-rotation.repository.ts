@@ -5,6 +5,7 @@ import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type {
   AppleTokenRow,
   BackupCodeRow,
+  RecoveryDraftTokenRow,
   StoredCiphertextVersions,
   TwoFactorReencryptionStore,
   TwoFactorSecretRow,
@@ -16,7 +17,7 @@ export class TwoFactorKeyRotationRepository implements TwoFactorReencryptionStor
 
   /** Distinct version labels in front of the stored ciphertexts; null for one without a label. */
   async storedCiphertextVersions(): Promise<StoredCiphertextVersions> {
-    const [totp, appleTokens] = await Promise.all([
+    const [totp, appleTokens, recoveryDraftTokens] = await Promise.all([
       this.prisma.$queryRaw<{ version: string | null }[]>`
         SELECT DISTINCT CASE WHEN strpos(totp_secret_encrypted, ':') > 0
           THEN split_part(totp_secret_encrypted, ':', 1) END AS version
@@ -25,10 +26,15 @@ export class TwoFactorKeyRotationRepository implements TwoFactorReencryptionStor
         SELECT DISTINCT CASE WHEN strpos(token_encrypted, ':') > 0
           THEN split_part(token_encrypted, ':', 1) END AS version
         FROM apple_refresh_tokens`,
+      this.prisma.$queryRaw<{ version: string | null }[]>`
+        SELECT DISTINCT CASE WHEN strpos(draft_token_encrypted, ':') > 0
+          THEN split_part(draft_token_encrypted, ':', 1) END AS version
+        FROM two_factor_recoveries WHERE draft_token_encrypted IS NOT NULL`,
     ]);
     return {
       totp: totp.map((row) => row.version),
       appleTokens: appleTokens.map((row) => row.version),
+      recoveryDraftTokens: recoveryDraftTokens.map((row) => row.version),
     };
   }
 
@@ -82,6 +88,32 @@ export class TwoFactorKeyRotationRepository implements TwoFactorReencryptionStor
     const updated = await this.prisma.appleRefreshToken.updateMany({
       where: { id, tokenEncrypted: previousCiphertext },
       data: { tokenEncrypted: nextCiphertext },
+    });
+    return updated.count === 1;
+  }
+
+  listRecoveryDraftTokens(afterId: string | null, take: number): Promise<RecoveryDraftTokenRow[]> {
+    return this.prisma.twoFactorRecovery.findMany({
+      where: {
+        status: 'DRAFT',
+        draftTokenEncrypted: { not: null },
+        ...(afterId ? { id: { gt: afterId } } : {}),
+      },
+      select: { id: true, draftTokenEncrypted: true },
+      orderBy: { id: 'asc' },
+      take,
+    });
+  }
+
+  /** Compare-and-set: a draft activated, cancelled or superseded meanwhile is reported, not overwritten. */
+  async updateRecoveryDraftTokenIfUnchanged(
+    id: string,
+    previousCiphertext: string,
+    nextCiphertext: string,
+  ): Promise<boolean> {
+    const updated = await this.prisma.twoFactorRecovery.updateMany({
+      where: { id, status: 'DRAFT', draftTokenEncrypted: previousCiphertext },
+      data: { draftTokenEncrypted: nextCiphertext },
     });
     return updated.count === 1;
   }

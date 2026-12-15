@@ -24,7 +24,10 @@ import {
 } from '../../src/modules/auth/apple/apple.secrets.js';
 import { TwoFactorKeyRotationRepository } from '../../src/modules/auth/two-factor/two-factor-key-rotation.repository.js';
 import { reencryptTwoFactorSecrets } from '../../src/modules/auth/two-factor/two-factor-reencryption.js';
-import { TwoFactorRecoveryRepository } from '../../src/modules/auth/two-factor/two-factor-recovery.repository.js';
+import {
+  hashRecoveryCancelToken,
+  TwoFactorRecoveryRepository,
+} from '../../src/modules/auth/two-factor/two-factor-recovery.repository.js';
 import { TwoFactorRecoveryService } from '../../src/modules/auth/two-factor/two-factor-recovery.service.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
@@ -1073,16 +1076,24 @@ describe('two-factor authentication API', () => {
     await expect(service.complete(first.recoveryId)).resolves.toBe('completed');
   });
 
-  it('re-checks platform role under the user lock in createDraft (UL-486)', async () => {
+  it('re-checks platform role and challenge liveness under the user lock in createDraft (UL-486)', async () => {
     const email = `two-factor-recovery-lock-${crypto.randomUUID()}@example.com`;
     const { id, accessToken } = await registerAndConfirm(email);
     await enableTwoFactor(accessToken);
+    const challenge = await stand.prisma.twoFactorLoginChallenge.create({
+      data: {
+        userId: id,
+        tokenHash: hashRecoveryCancelToken(`ticket-${id}`),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
     await stand.prisma.user.update({ where: { id }, data: { platformRole: 'PLATFORM_ADMIN' } });
 
     const repository = stand.apps[0]!.get(TwoFactorRecoveryRepository);
     const outcome = await repository.createDraft(
       {
         userId: id,
+        challengeId: challenge.id,
         cancelTokenHash: '0'.repeat(64),
         draftTokenEncrypted: null,
         executeAt: new Date(Date.now() + 60_000),
@@ -1090,5 +1101,19 @@ describe('two-factor authentication API', () => {
       () => Promise.resolve(),
     );
     expect(outcome).toEqual({ status: 'unavailable' });
+
+    await stand.prisma.user.update({ where: { id }, data: { platformRole: null } });
+    await stand.prisma.twoFactorLoginChallenge.delete({ where: { id: challenge.id } });
+    const removed = await repository.createDraft(
+      {
+        userId: id,
+        challengeId: challenge.id,
+        cancelTokenHash: '1'.repeat(64),
+        draftTokenEncrypted: null,
+        executeAt: new Date(Date.now() + 60_000),
+      },
+      () => Promise.resolve(),
+    );
+    expect(removed).toEqual({ status: 'invalid_challenge' });
   });
 });

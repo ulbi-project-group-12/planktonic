@@ -11,6 +11,8 @@ export const ACTIVATE_RECOVERY_JOB = 'activate';
 export const SWEEP_RECOVERY_JOB = 'sweep';
 /** The outbox job that sends the completion letter (UL-486). */
 export const COMPLETED_RECOVERY_MAIL_JOB = 'completed-mail';
+/** The outbox job that disconnects sessions revoked by a completed recovery (UL-486). */
+export const DISCONNECT_SESSIONS_JOB = 'disconnect-sessions';
 export const SWEEP_RECOVERY_SCHEDULER_ID = 'two-factor-recovery-sweep';
 export const SWEEP_RECOVERY_EVERY_MS = 60_000;
 
@@ -26,13 +28,18 @@ export interface RecoveryCompletedMailJob {
   executeAt: string;
 }
 
+/** The outbox payload of revoked session disconnects for a completed recovery. */
+export interface DisconnectSessionsJob {
+  sessionIds: string[];
+}
+
 /** The sweep carries no data; the real jobs carry theirs. */
 export type TwoFactorRecoveryJobData =
-  CompleteRecoveryJob | RecoveryCompletedMailJob | Record<string, never>;
+  CompleteRecoveryJob | RecoveryCompletedMailJob | DisconnectSessionsJob | Record<string, never>;
 
 export type TwoFactorRecoveryJobResult =
   | { outcome: 'completed' | 'cancelled' | 'skipped' | 'activated' }
-  | { outcome: 'completion_mail_sent' }
+  | { outcome: 'completion_mail_sent' | 'sessions_disconnected' }
   | { outcome: 'swept'; queued: number };
 
 /** No ':' in a BullMQ custom id. */

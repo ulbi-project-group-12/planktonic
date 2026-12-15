@@ -99,6 +99,8 @@ export async function enableTotpThroughSettings(
   return { secret, recoveryCodes };
 }
 
+const PROMOTE_RECOVERY_TIMEOUT_MS = 120_000;
+
 /**
  * Moves the user's pending recovery deadline into the past and promotes its delayed worker job so
  * e2e tests trigger real worker completion explicitly instead of relying on a short delay timer.
@@ -119,6 +121,7 @@ export function completePendingRecoveryNow(email: string): void {
       cwd: root,
       env: process.env,
       stdio: 'inherit',
+      timeout: PROMOTE_RECOVERY_TIMEOUT_MS,
     });
     return;
   }
@@ -126,5 +129,6 @@ export function completePendingRecoveryNow(email: string): void {
     cwd: root,
     env: process.env,
     stdio: 'inherit',
+    timeout: PROMOTE_RECOVERY_TIMEOUT_MS,
   });
 }

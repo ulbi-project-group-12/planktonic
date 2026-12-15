@@ -1,6 +1,12 @@
 import type { TwoFactorKeyRing } from '../../../core/config/env.js';
 import { decryptAppleToken, encryptAppleToken } from '../apple/apple.secrets.js';
-import { ciphertextVersion, decryptTotpSecret, encryptTotpSecret } from './two-factor.secrets.js';
+import {
+  ciphertextVersion,
+  decryptRecoveryDraftToken,
+  decryptTotpSecret,
+  encryptRecoveryDraftToken,
+  encryptTotpSecret,
+} from './two-factor.secrets.js';
 
 /** Rows read per page, so the pass never holds a whole table in memory. */
 export const REENCRYPTION_PAGE_SIZE = 500;
@@ -16,6 +22,12 @@ export interface AppleTokenRow {
   tokenEncrypted: string;
 }
 
+/** A DRAFT recovery's encrypted cancel token, sealed under a subkey of the same ring (UL-486). */
+export interface RecoveryDraftTokenRow {
+  id: string;
+  draftTokenEncrypted: string | null;
+}
+
 export interface BackupCodeRow {
   id: string;
   codeHash: string;
@@ -25,6 +37,7 @@ export interface BackupCodeRow {
 export interface StoredCiphertextVersions {
   totp: (string | null)[];
   appleTokens: (string | null)[];
+  recoveryDraftTokens: (string | null)[];
 }
 
 /**
@@ -47,6 +60,12 @@ export interface TwoFactorReencryptionStore {
     previousCiphertext: string,
     nextCiphertext: string,
   ): Promise<boolean>;
+  listRecoveryDraftTokens(afterId: string | null, take: number): Promise<RecoveryDraftTokenRow[]>;
+  updateRecoveryDraftTokenIfUnchanged(
+    id: string,
+    previousCiphertext: string,
+    nextCiphertext: string,
+  ): Promise<boolean>;
 }
 
 /** Counts of one re-encryption pass over one kind of ciphertext. */
@@ -58,9 +77,10 @@ export interface ReencryptionCounts {
   failed: number;
 }
 
-/** TOTP counts at the top level; the Apple refresh tokens are a second pass of their own. */
+/** TOTP counts at the top level; Apple tokens and recovery drafts are passes of their own. */
 export interface TwoFactorReencryptionSummary extends ReencryptionCounts {
   appleTokens: ReencryptionCounts;
+  recoveryDraftTokens: ReencryptionCounts;
   errors: string[];
   /** Unused recovery codes per key version: a version still listed here must stay in the ring. */
   unusedRecoveryCodesByVersion: Record<string, number>;
@@ -107,6 +127,7 @@ export function assertRingCoversStoredVersions(
   };
   for (const version of versions.totp) note('TOTP', version);
   for (const version of versions.appleTokens) note('Apple token', version);
+  for (const version of versions.recoveryDraftTokens) note('Recovery draft token', version);
   if (missing.size === 0) return;
   const list = [...missing].map(([label, kinds]) => `${label} (${[...kinds].join(', ')})`);
   throw new Error(
@@ -223,6 +244,22 @@ export async function reencryptTwoFactorSecrets(
     errors,
     pageSize,
   );
+  const recoveryDraftTokens = await runPass(
+    {
+      label: 'Recovery draft token',
+      page: async (afterId, take) =>
+        (await store.listRecoveryDraftTokens(afterId, take)).map((row) => ({
+          id: row.id,
+          ciphertext: row.draftTokenEncrypted,
+        })),
+      decrypt: (ciphertext) => decryptRecoveryDraftToken(ciphertext, keyRing),
+      encrypt: (token) => encryptRecoveryDraftToken(token, keyRing),
+      update: (id, previous, next) => store.updateRecoveryDraftTokenIfUnchanged(id, previous, next),
+    },
+    keyRing,
+    errors,
+    pageSize,
+  );
 
   const unusedRecoveryCodesByVersion: Record<string, number> = {};
   let afterId: string | null = null;
@@ -240,6 +277,7 @@ export async function reencryptTwoFactorSecrets(
   return {
     ...totp,
     appleTokens,
+    recoveryDraftTokens,
     errors,
     unusedRecoveryCodesByVersion,
     unreadableRecoveryCodeVersions: Object.keys(unusedRecoveryCodesByVersion).filter(

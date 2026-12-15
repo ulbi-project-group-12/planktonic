@@ -111,47 +111,44 @@ describe('RedisRelayPublisher', () => {
     await Promise.resolve();
   });
 
-  it('queues session disconnects while Redis is not ready and flushes them when ready', async () => {
-    vi.useFakeTimers();
-    const { client, emit, publisher } = setup({ ready: false });
-
+  it('publishes a session disconnect on rt:relay and drops without throwing when disconnected or failing', async () => {
+    const { client, publisher } = setup();
     publisher.disconnectSession(SESSION);
-    expect(client.publish).not.toHaveBeenCalled();
-
-    client.isReady = true;
-    emit('ready');
-    await Promise.resolve();
-
     expect(client.publish).toHaveBeenCalledExactlyOnceWith(
       RT_RELAY_CHANNEL,
       encodeRelayDisconnectSession(SESSION),
     );
-    await publisher.onApplicationShutdown();
+
+    const disconnected = setup({ ready: false });
+    disconnected.publisher.disconnectSession(SESSION);
+    expect(disconnected.client.publish).not.toHaveBeenCalled();
+
+    const failing = setup({ publish: () => Promise.reject(new Error('down')) });
+    expect(() => {
+      failing.publisher.disconnectSession(SESSION);
+    }).not.toThrow();
+    await Promise.resolve();
   });
 
-  it('retries a failed session disconnect publish until it succeeds and stops on shutdown', async () => {
-    vi.useFakeTimers();
+  it('rejects disconnectSessionNow when Redis is not ready, shutting down, or publish fails', async () => {
     const { client, publisher } = setup();
-    client.publish.mockRejectedValueOnce(new Error('temporary outage')).mockResolvedValueOnce(2);
-
-    publisher.disconnectSession(SESSION);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(client.publish).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(500);
-    expect(client.publish).toHaveBeenCalledTimes(2);
-    expect(client.publish).toHaveBeenLastCalledWith(
+    await expect(publisher.disconnectSessionNow(SESSION)).resolves.toBeUndefined();
+    expect(client.publish).toHaveBeenCalledExactlyOnceWith(
       RT_RELAY_CHANNEL,
       encodeRelayDisconnectSession(SESSION),
     );
 
-    client.publish.mockRejectedValueOnce(new Error('down again'));
-    publisher.disconnectSession(SESSION);
-    await Promise.resolve();
+    const disconnected = setup({ ready: false });
+    await expect(disconnected.publisher.disconnectSessionNow(SESSION)).rejects.toThrow('not ready');
+    expect(disconnected.client.publish).not.toHaveBeenCalled();
+
+    const failing = setup({ publish: () => Promise.reject(new Error('temporary outage')) });
+    await expect(failing.publisher.disconnectSessionNow(SESSION)).rejects.toThrow(
+      'temporary outage',
+    );
+
     await publisher.onApplicationShutdown();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(client.publish).toHaveBeenCalledTimes(3);
+    await expect(publisher.disconnectSessionNow(SESSION)).rejects.toThrow('not ready');
   });
 
   it('closes on shutdown, and destroys a client whose close hangs', async () => {

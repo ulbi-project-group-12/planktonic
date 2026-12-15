@@ -15,9 +15,6 @@ import { userRoom } from './rooms.js';
 import { SessionSockets } from './session-sockets.js';
 
 const REDIS_SHUTDOWN_TIMEOUT_MS = 5_000;
-const DISCONNECT_RETRY_BASE_MS = 500;
-const DISCONNECT_RETRY_MAX_MS = 30_000;
-const MAX_PENDING_DISCONNECTS = 10_000;
 
 type RelayClient = Pick<
   ReturnType<typeof createClient>,
@@ -51,10 +48,6 @@ export class RedisRelayPublisher
 {
   private readonly logger = new Logger(RedisRelayPublisher.name);
   private readonly client: RelayClient;
-  private readonly pendingDisconnects = new Set<string>();
-  private readonly inFlightDisconnects = new Set<string>();
-  private disconnectRetryTimer: NodeJS.Timeout | undefined;
-  private disconnectRetryAttempt = 0;
   private shuttingDown = false;
 
   constructor(
@@ -70,12 +63,8 @@ export class RedisRelayPublisher
     this.client.on('error', (error: Error) => {
       this.logger.error(`Redis error: ${error.message}`);
     });
-    this.client.on('ready', () => {
-      this.disconnectRetryAttempt = 0;
-      this.flushPendingDisconnects();
-    });
     // Connects in the background: the worker starts without Redis (BullMQ waits for it too), and
-    // until the connection is ready a publish is dropped.
+    // until the connection is ready a best-effort publish is dropped.
     this.client.connect().catch((error: unknown) => {
       this.logger.error(
         `Could not connect: ${error instanceof Error ? error.message : String(error)}`,
@@ -128,90 +117,33 @@ export class RedisRelayPublisher
   }
 
   /**
-   * Ends the session's sockets through the relay: every api replica receives the control message
-   * and disconnects its own. Unlike ordinary realtime events, a lost disconnect leaves a revoked
-   * socket inside `user:{id}`, so a disconnect queued before Redis is ready or after a failed
-   * publish is retried until accepted or shutdown.
+   * Best-effort fire-and-forget session disconnect through the relay. Durable session disconnects
+   * go through the outbox (`disconnectSessionNow`) so they survive Redis outages and worker stops.
    */
   disconnectSession(sessionId: string): void {
     if (this.shuttingDown) return;
-    this.queueDisconnect(sessionId);
     if (!this.client.isReady) {
-      this.logger.warn('Queued a session disconnect until Redis is ready');
-      this.scheduleDisconnectRetry();
+      this.logger.warn('Dropped session disconnect: Redis is not connected');
       return;
     }
-    this.publishDisconnect(sessionId);
-  }
-
-  private queueDisconnect(sessionId: string): void {
-    if (
-      !this.pendingDisconnects.has(sessionId) &&
-      this.pendingDisconnects.size >= MAX_PENDING_DISCONNECTS
-    ) {
-      const oldest = this.pendingDisconnects.values().next().value;
-      if (oldest !== undefined) this.pendingDisconnects.delete(oldest);
-    }
-    this.pendingDisconnects.add(sessionId);
-  }
-
-  private publishDisconnect(sessionId: string): void {
-    if (this.shuttingDown || this.inFlightDisconnects.has(sessionId)) return;
-    this.inFlightDisconnects.add(sessionId);
     this.client
       .publish(RT_RELAY_CHANNEL, encodeRelayDisconnectSession(sessionId))
-      .then(() => {
-        this.inFlightDisconnects.delete(sessionId);
-        this.pendingDisconnects.delete(sessionId);
-        if (this.pendingDisconnects.size === 0) {
-          this.disconnectRetryAttempt = 0;
-          this.clearDisconnectRetry();
-        }
-      })
       .catch((error: unknown) => {
-        this.inFlightDisconnects.delete(sessionId);
         this.logger.error(
-          `Retrying a session disconnect: ${error instanceof Error ? error.message : String(error)}`,
+          `Dropped session disconnect: ${error instanceof Error ? error.message : String(error)}`,
         );
-        if (!this.shuttingDown) this.scheduleDisconnectRetry();
       });
   }
 
-  private flushPendingDisconnects(): void {
-    this.clearDisconnectRetry();
-    if (this.shuttingDown || !this.client.isReady || this.pendingDisconnects.size === 0) return;
-    for (const sessionId of this.pendingDisconnects) {
-      this.publishDisconnect(sessionId);
+  /**
+   * Reliable disconnect for outbox-backed worker jobs: rejects if Redis is not ready or the
+   * publish fails so BullMQ retries instead of holding pending state in process memory.
+   */
+  async disconnectSessionNow(sessionId: string): Promise<void> {
+    if (this.shuttingDown || !this.client.isReady) {
+      throw new Error('Redis relay is not ready to disconnect session');
     }
-  }
-
-  private scheduleDisconnectRetry(): void {
-    if (
-      this.shuttingDown ||
-      this.disconnectRetryTimer !== undefined ||
-      this.pendingDisconnects.size === 0
-    ) {
-      return;
-    }
-    const delay = Math.min(
-      DISCONNECT_RETRY_MAX_MS,
-      DISCONNECT_RETRY_BASE_MS * 2 ** Math.min(this.disconnectRetryAttempt, 6),
-    );
-    this.disconnectRetryAttempt += 1;
-    this.disconnectRetryTimer = setTimeout(() => {
-      this.disconnectRetryTimer = undefined;
-      if (this.shuttingDown) return;
-      if (this.client.isReady) this.flushPendingDisconnects();
-      else this.scheduleDisconnectRetry();
-    }, delay);
-    this.disconnectRetryTimer.unref();
-  }
-
-  private clearDisconnectRetry(): void {
-    if (this.disconnectRetryTimer !== undefined) {
-      clearTimeout(this.disconnectRetryTimer);
-      this.disconnectRetryTimer = undefined;
-    }
+    await this.client.publish(RT_RELAY_CHANNEL, encodeRelayDisconnectSession(sessionId));
   }
 
   private send<E extends keyof ServerToClientEvents>(
@@ -249,8 +181,6 @@ export class RedisRelayPublisher
    */
   async onApplicationShutdown(): Promise<void> {
     this.shuttingDown = true;
-    this.clearDisconnectRetry();
-    this.pendingDisconnects.clear();
     if (!this.client.isOpen) return;
     let timer: NodeJS.Timeout | undefined;
     try {
