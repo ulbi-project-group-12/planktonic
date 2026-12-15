@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateTaskRequest, TaskAssigneeEventValue, UpdateTaskRequest } from '@app/contracts';
+import type {
+  CreateTaskRequest,
+  MoveTaskRequest,
+  TaskAssigneeEventValue,
+  UpdateTaskRequest,
+} from '@app/contracts';
 import { generateKeyBetween } from 'fractional-indexing';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
@@ -37,6 +42,7 @@ export interface TaskRow {
   title: string;
   description: string;
   version: number;
+  position: string;
   createdAt: Date;
   sourceMessageId: string | null;
   threadRootId: string | null;
@@ -69,6 +75,19 @@ export type UpdateTaskRepositoryResult =
   | { status: 'column_not_in_project' }
   | { status: 'forbidden' }
   | { status: 'assignee_not_member' };
+
+export type MoveTaskRepositoryResult =
+  | { status: 'moved'; task: TaskRow; columnChanged: boolean }
+  | { status: 'conflict'; task: TaskRow }
+  | { status: 'project_not_found' }
+  | { status: 'task_not_found' }
+  | { status: 'column_not_in_project' }
+  | { status: 'move_neighbor_invalid' }
+  | { status: 'move_neighbors_not_adjacent' }
+  | { status: 'forbidden' };
+
+/** fraci's default: five attempts at a free key, then the collision is an error. */
+const MOVE_POSITION_MAX_ATTEMPTS = 5;
 
 export interface UpdateTaskAccess {
   canRead: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
@@ -572,5 +591,152 @@ export class TasksRepository {
       }
       return { status: 'updated', task: updated };
     });
+  }
+
+  /**
+   * Moves a card to the slot the client names by its neighbours (UL-295). Locks go in the write
+   * path's order — membership facts, the task row, the target column — so a mover never waits on
+   * a lock behind a column it already holds. The task row lock and the version-guarded update
+   * arbitrate two movers over one card; the target column row lock serializes the inserts into
+   * it with creates and status changes, so neighbours are read and the key computed under the
+   * same lock every other writer into the column waits on. That lock does not stop a card from
+   * leaving the column, so the neighbours and the gap between them are read in one statement.
+   * Should the unique
+   * `(column_id, position)` index still fire (P2002 over Postgres 23505), the whole transaction
+   * is retried from scratch like fraci does: re-read the neighbours, recompute the key, at most
+   * {@link MOVE_POSITION_MAX_ATTEMPTS} times.
+   */
+  async moveTask(
+    workspaceId: string,
+    projectId: string,
+    number: number,
+    input: MoveTaskRequest,
+    userId: string,
+    access: UpdateTaskAccess,
+  ): Promise<MoveTaskRepositoryResult> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const facts = await this.readMembershipFacts(tx, workspaceId, projectId, userId);
+          if (facts === null || !access.canRead(facts.workspaceRole, facts.projectRole)) {
+            return { status: 'project_not_found' };
+          }
+          if (!access.canWrite(facts.workspaceRole, facts.projectRole)) {
+            return { status: 'forbidden' };
+          }
+
+          const lockedRows = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM tasks
+            WHERE project_id = ${projectId}::uuid AND number = ${number}
+            FOR UPDATE
+          `;
+          const locked = lockedRows[0];
+          if (locked === undefined) return { status: 'task_not_found' };
+          const task = await tx.task.findUniqueOrThrow({
+            where: { id: locked.id },
+            include: taskInclude,
+          });
+          if (task.version !== input.version) return { status: 'conflict', task };
+
+          const column = await findProjectColumnForMove(tx, projectId, input.toColumnId);
+          if (column === null) return { status: 'column_not_in_project' };
+
+          // The client names the slot by the cards around it; each id must be a task that still
+          // sits in the target column — a card of another column, a deleted one or an id that
+          // never was a task is the same unusable neighbour. The moving card cannot be its own
+          // neighbour either: the slot is named by the cards around it.
+          // Ids are compared in lower case: the contract accepts any uuid spelling, Postgres
+          // returns the canonical one.
+          const isSelf = (id: string | null) => id !== null && id.toLowerCase() === task.id;
+          if (isSelf(input.beforeId) || isSelf(input.afterId)) {
+            return { status: 'move_neighbor_invalid' };
+          }
+          // One statement, one snapshot: under READ COMMITTED a neighbour read and a separate
+          // count could see different columns (a PATCH may take a neighbour out of the column in
+          // between, and the column lock does not stop a card from leaving). The slot exists
+          // only when the named neighbours really stand next to each other: with the moving card
+          // itself ignored (it may sit between them today), no other key lies strictly between
+          // theirs. A null side is the column edge, so the one named neighbour must then be the
+          // column's first or last card. `position` is `COLLATE "C"`, the order of the keys.
+          const [slot] = await tx.$queryRaw<
+            { before: string | null; after: string | null; between: number }[]
+          >`
+            WITH b AS (
+              SELECT position FROM tasks
+              WHERE id = ${input.beforeId}::uuid AND column_id = ${column.id}::uuid
+            ), a AS (
+              SELECT position FROM tasks
+              WHERE id = ${input.afterId}::uuid AND column_id = ${column.id}::uuid
+            )
+            SELECT
+              (SELECT position FROM b) AS "before",
+              (SELECT position FROM a) AS "after",
+              (
+                SELECT count(*)::int FROM tasks t
+                WHERE t.column_id = ${column.id}::uuid AND t.id <> ${task.id}::uuid
+                  AND (NOT EXISTS (SELECT 1 FROM b) OR t.position > (SELECT position FROM b))
+                  AND (NOT EXISTS (SELECT 1 FROM a) OR t.position < (SELECT position FROM a))
+              ) AS "between"
+          `;
+          const before = slot?.before ?? null;
+          const after = slot?.after ?? null;
+          if (
+            (input.beforeId !== null && before === null) ||
+            (input.afterId !== null && after === null)
+          ) {
+            return { status: 'move_neighbor_invalid' };
+          }
+          if (before !== null && after !== null && before >= after) {
+            return { status: 'move_neighbors_not_adjacent' };
+          }
+          if (slot?.between !== 0) return { status: 'move_neighbors_not_adjacent' };
+
+          // A neighbour may still leave the column after this read; the card then lands between
+          // the keys it read, which is still a free key of the column (the unique index guards
+          // it), so the order stays whole.
+          //
+          // The UL-293 rollout guard `tasks_fill_position_on_move` stays while a release older than
+          // UL-293 may still run or be rolled back to: it sends a row whose column changes and
+          // whose key does not to the end of the new column. So a column change never keeps the
+          // old key — should the slot's key equal it, the key between it and `after` is taken,
+          // which lies in the same slot.
+          const columnChanged = task.column.id !== column.id;
+          let position = generateKeyBetween(before, after);
+          if (columnChanged && position === task.position) {
+            position = generateKeyBetween(position, after);
+          }
+          const { count } = await tx.task.updateMany({
+            where: { id: task.id, version: input.version },
+            data: { columnId: column.id, position, version: { increment: 1 } },
+          });
+          if (count !== 1) {
+            const current = await tx.task.findUnique({
+              where: { projectId_number: { projectId, number } },
+              include: taskInclude,
+            });
+            if (current === null) return { status: 'task_not_found' };
+            return { status: 'conflict', task: current };
+          }
+
+          if (columnChanged) {
+            await recordTaskStatusChange(tx, {
+              taskId: task.id,
+              actor: { type: 'USER', id: userId },
+              from: task.column,
+              to: column,
+            });
+          }
+          const updated = await tx.task.findUniqueOrThrow({
+            where: { id: task.id },
+            include: taskInclude,
+          });
+          return { status: 'moved', task: updated, columnChanged };
+        });
+      } catch (error) {
+        const keyTaken =
+          error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+        if (!keyTaken || attempt >= MOVE_POSITION_MAX_ATTEMPTS) throw error;
+      }
+    }
   }
 }

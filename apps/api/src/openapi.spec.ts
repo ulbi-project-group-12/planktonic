@@ -195,6 +195,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects/{key}/members Project_addMember',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',
       'post /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/checklist TaskChecklist_add',
+      'post /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/move Task_move',
       'put /api/admin/settings/{key} Admin_updateSetting',
       'put /api/channels/{channelId}/messages/{messageId}/reactions/{emoji} Reactions_add',
       'put /api/channels/{channelId}/messages/{messageId}/saved SavedMessage_save',
