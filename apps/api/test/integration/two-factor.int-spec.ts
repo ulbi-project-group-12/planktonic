@@ -24,6 +24,7 @@ import {
 } from '../../src/modules/auth/apple/apple.secrets.js';
 import { TwoFactorKeyRotationRepository } from '../../src/modules/auth/two-factor/two-factor-key-rotation.repository.js';
 import { reencryptTwoFactorSecrets } from '../../src/modules/auth/two-factor/two-factor-reencryption.js';
+import { TwoFactorRecoveryRepository } from '../../src/modules/auth/two-factor/two-factor-recovery.repository.js';
 import { TwoFactorRecoveryService } from '../../src/modules/auth/two-factor/two-factor-recovery.service.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
@@ -1046,5 +1047,48 @@ describe('two-factor authentication API', () => {
       (await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: active[0]!.id } }))
         .status,
     ).toBe('CANCELLED');
+  });
+
+  it('keeps the existing PENDING recovery and its deadline when a superseding mail send fails (UL-486)', async () => {
+    const email = `two-factor-recovery-keep-${crypto.randomUUID()}@example.com`;
+    const first = await startRecovery(email);
+    const before = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: first.recoveryId },
+    });
+
+    send.mockRejectedValueOnce(new Error('smtp unavailable'));
+    const failedReplacement = await post('/api/auth/login/two-factor/recovery', {
+      ticket: first.ticket,
+    });
+    expect(failedReplacement.status).toBe(503);
+
+    const after = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: first.recoveryId },
+    });
+    expect(after.status).toBe('PENDING');
+    expect(after.executeAt.getTime()).toBe(before.executeAt.getTime());
+
+    await makeDue(first.recoveryId);
+    const service = stand.apps[0]!.get(TwoFactorRecoveryService);
+    await expect(service.complete(first.recoveryId)).resolves.toBe('completed');
+  });
+
+  it('re-checks platform role under the user lock in createDraft (UL-486)', async () => {
+    const email = `two-factor-recovery-lock-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+    await enableTwoFactor(accessToken);
+    await stand.prisma.user.update({ where: { id }, data: { platformRole: 'PLATFORM_ADMIN' } });
+
+    const repository = stand.apps[0]!.get(TwoFactorRecoveryRepository);
+    const outcome = await repository.createDraft(
+      {
+        userId: id,
+        cancelTokenHash: '0'.repeat(64),
+        draftTokenEncrypted: null,
+        executeAt: new Date(Date.now() + 60_000),
+      },
+      async () => undefined,
+    );
+    expect(outcome).toEqual({ status: 'unavailable' });
   });
 });

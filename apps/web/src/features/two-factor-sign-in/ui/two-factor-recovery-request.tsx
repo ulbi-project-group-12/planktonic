@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { authTwoFactorRecoveryRequest, isApiError, useApiErrorText } from '@/shared/api';
+import { getBrowserTimeZone } from '@/shared/i18n';
 import { Alert, Button, Typography } from '@/shared/ui';
 
 /** The self-service recovery action of the second-factor sign-in step (UL-486). */
@@ -20,6 +21,7 @@ export function TwoFactorRecoveryRequest({ ticket }: Readonly<{ ticket: string }
   });
 
   if (executeAt) {
+    const timeZone = getBrowserTimeZone();
     return (
       <Alert
         palette="info"
@@ -28,6 +30,7 @@ export function TwoFactorRecoveryRequest({ ticket }: Readonly<{ ticket: string }
           time: format.dateTime(new Date(executeAt), {
             dateStyle: 'medium',
             timeStyle: 'short',
+            ...(timeZone ? { timeZone } : {}),
           }),
         })}
       />

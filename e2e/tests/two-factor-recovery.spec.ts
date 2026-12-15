@@ -6,6 +6,7 @@ import {
 } from '../support/mailpit.js';
 import { t } from '../support/messages.js';
 import {
+  completePendingRecoveryNow,
   confirmEmail,
   enableTotpThroughSettings,
   registerFreshUser,
@@ -85,6 +86,7 @@ test('cancels a recovery link, then completes delayed recovery through the worke
     secondPage.getByLabel(t('auth.login.twoFactor.code'), { exact: true }),
   ).toBeVisible();
   await requestRecovery(secondPage);
+  completePendingRecoveryNow(user.email);
 
   await twoFactorRecoveryCompletionTextOf(user.email);
 

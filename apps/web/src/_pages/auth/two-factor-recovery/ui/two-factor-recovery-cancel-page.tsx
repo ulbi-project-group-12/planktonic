@@ -26,9 +26,22 @@ function tokenFromFragment(hash: string): string | undefined {
   return token.length >= 32 ? token : undefined;
 }
 
-const subscribeNever = () => () => undefined;
+function subscribeFragment(onStoreChange: () => void): () => void {
+  window.addEventListener('hashchange', onStoreChange);
+  window.addEventListener('popstate', onStoreChange);
+  return () => {
+    window.removeEventListener('hashchange', onStoreChange);
+    window.removeEventListener('popstate', onStoreChange);
+  };
+}
 const readFragment = () => window.location.hash;
 const readServerFragment = () => undefined;
+
+interface CancelResultState {
+  token: string;
+  outcome?: TwoFactorRecoveryCancelResponse['outcome'];
+  error?: string;
+}
 
 /** The cancellation page the recovery letter opens (UL-486). Nothing happens until the button. */
 export function TwoFactorRecoveryCancelPage() {
@@ -38,7 +51,7 @@ export function TwoFactorRecoveryCancelPage() {
   // The fragment exists only in the browser, so hydration first renders the server snapshot and
   // the client snapshot decides next. It stays in the address bar: a refresh before pressing the
   // button must not lose the only copy the person opened.
-  const fragment = useSyncExternalStore(subscribeNever, readFragment, readServerFragment);
+  const fragment = useSyncExternalStore(subscribeFragment, readFragment, readServerFragment);
   const link: TokenState =
     fragment === undefined
       ? { status: 'reading' }
@@ -46,8 +59,10 @@ export function TwoFactorRecoveryCancelPage() {
           const token = tokenFromFragment(fragment);
           return token ? { status: 'ready', token } : { status: 'missing' };
         })();
-  const [outcome, setOutcome] = useState<TwoFactorRecoveryCancelResponse['outcome']>();
-  const [error, setError] = useState<string>();
+  const activeToken = link.status === 'ready' ? link.token : undefined;
+  const [result, setResult] = useState<CancelResultState>();
+  const outcome = result?.token === activeToken ? result.outcome : undefined;
+  const error = result?.token === activeToken ? result.error : undefined;
   const cancelRecovery = useMutation({
     mutationFn: (token: string) => authTwoFactorRecoveryCancel({ token }),
   });
@@ -143,20 +158,24 @@ export function TwoFactorRecoveryCancelPage() {
         size="l"
         fullWidth
         autoFocus
-        loading={cancelRecovery.isPending}
+        loading={cancelRecovery.isPending && cancelRecovery.variables === link.token}
         onClick={() => {
-          setError(undefined);
+          const token = link.token;
+          setResult({ token });
           void cancelRecovery
-            .mutateAsync(link.token)
-            .then((result) => {
-              setOutcome(result.outcome);
+            .mutateAsync(token)
+            .then((response) => {
+              if (tokenFromFragment(window.location.hash) !== token) return;
+              setResult({ token, outcome: response.outcome });
             })
             .catch((cause: unknown) => {
-              if (hasApiStatus(cause, 409)) {
-                setError(apiErrorText(cause, 'auth.two_factor_recovery_completed'));
-              } else {
-                setError(isApiError(cause) ? apiErrorText(cause) : tCommon('errors.network'));
-              }
+              if (tokenFromFragment(window.location.hash) !== token) return;
+              const message = hasApiStatus(cause, 409)
+                ? apiErrorText(cause, 'auth.two_factor_recovery_completed')
+                : isApiError(cause)
+                  ? apiErrorText(cause)
+                  : tCommon('errors.network');
+              setResult({ token, error: message });
             });
         }}
       >

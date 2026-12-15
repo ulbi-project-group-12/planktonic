@@ -2,17 +2,24 @@ import { CHANNEL_CHANGED_EVENT, ChannelChangedEvent, PRESENCE_CHANGED_EVENT } fr
 import { ConfigService } from '@nestjs/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RedisRelayPublisher, type RelayClientFactory } from './redis-relay.publisher.js';
-import { RT_RELAY_CHANNEL } from './relay-message.js';
+import { encodeRelayDisconnectSession, RT_RELAY_CHANNEL } from './relay-message.js';
 
 const USER = '01936b2e-0000-7000-8000-0000000000aa';
+const SESSION = '01936b2e-0000-7000-8000-0000000000cc';
 const payload = ChannelChangedEvent.parse({
   workspaceSlug: 'team',
   channelId: '01936b2e-0000-7000-8000-000000000001',
 });
 
 function setup(options: { ready?: boolean; publish?: () => Promise<number> } = {}) {
+  const listeners = new Map<string, ((...args: unknown[]) => void)[]>();
   const client = {
-    on: vi.fn(),
+    on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+      const list = listeners.get(event) ?? [];
+      list.push(listener);
+      listeners.set(event, list);
+      return client;
+    }),
     connect: vi.fn(() => Promise.resolve()),
     publish: vi.fn<(channel: string, message: string) => Promise<number>>(
       options.publish ?? (() => Promise.resolve(2)),
@@ -22,10 +29,13 @@ function setup(options: { ready?: boolean; publish?: () => Promise<number> } = {
     isOpen: true,
     isReady: options.ready ?? true,
   };
+  const emit = (event: string, ...args: unknown[]) => {
+    for (const listener of listeners.get(event) ?? []) listener(...args);
+  };
   const factory = vi.fn(() => client) as unknown as RelayClientFactory;
   const config = new ConfigService({ REDIS_URL: 'redis://127.0.0.1:6379/3' });
   const publisher = new RedisRelayPublisher(config as never, 'worker-1', factory);
-  return { client, factory, publisher };
+  return { client, emit, factory, publisher };
 }
 
 afterEach(() => {
@@ -99,6 +109,49 @@ describe('RedisRelayPublisher', () => {
       publisher.publish(`user:${USER}`, CHANNEL_CHANGED_EVENT, payload);
     }).not.toThrow();
     await Promise.resolve();
+  });
+
+  it('queues session disconnects while Redis is not ready and flushes them when ready', async () => {
+    vi.useFakeTimers();
+    const { client, emit, publisher } = setup({ ready: false });
+
+    publisher.disconnectSession(SESSION);
+    expect(client.publish).not.toHaveBeenCalled();
+
+    client.isReady = true;
+    emit('ready');
+    await Promise.resolve();
+
+    expect(client.publish).toHaveBeenCalledExactlyOnceWith(
+      RT_RELAY_CHANNEL,
+      encodeRelayDisconnectSession(SESSION),
+    );
+    await publisher.onApplicationShutdown();
+  });
+
+  it('retries a failed session disconnect publish until it succeeds and stops on shutdown', async () => {
+    vi.useFakeTimers();
+    const { client, publisher } = setup();
+    client.publish.mockRejectedValueOnce(new Error('temporary outage')).mockResolvedValueOnce(2);
+
+    publisher.disconnectSession(SESSION);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client.publish).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(client.publish).toHaveBeenCalledTimes(2);
+    expect(client.publish).toHaveBeenLastCalledWith(
+      RT_RELAY_CHANNEL,
+      encodeRelayDisconnectSession(SESSION),
+    );
+
+    client.publish.mockRejectedValueOnce(new Error('down again'));
+    publisher.disconnectSession(SESSION);
+    await Promise.resolve();
+    await publisher.onApplicationShutdown();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(client.publish).toHaveBeenCalledTimes(3);
   });
 
   it('closes on shutdown, and destroys a client whose close hangs', async () => {

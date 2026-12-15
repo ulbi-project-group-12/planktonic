@@ -5,6 +5,8 @@ import { QUEUES } from '../../../core/queue/queue-names.js';
 
 /** The delayed job that completes one recovery. */
 export const COMPLETE_RECOVERY_JOB = 'complete';
+/** Activates a DRAFT whose notification letter was already accepted by the mail transport. */
+export const ACTIVATE_RECOVERY_JOB = 'activate';
 /** The repeatable job that re-queues due recoveries whose job was lost. */
 export const SWEEP_RECOVERY_JOB = 'sweep';
 /** The outbox job that sends the completion letter (UL-486). */
@@ -24,18 +26,22 @@ export interface RecoveryCompletedMailJob {
   executeAt: string;
 }
 
-/** The sweep carries no data; the two real jobs carry theirs. */
+/** The sweep carries no data; the real jobs carry theirs. */
 export type TwoFactorRecoveryJobData =
   CompleteRecoveryJob | RecoveryCompletedMailJob | Record<string, never>;
 
 export type TwoFactorRecoveryJobResult =
-  | { outcome: 'completed' | 'cancelled' | 'skipped' }
+  | { outcome: 'completed' | 'cancelled' | 'skipped' | 'activated' }
   | { outcome: 'completion_mail_sent' }
   | { outcome: 'swept'; queued: number };
 
 /** No ':' in a BullMQ custom id. */
 export function completeRecoveryJobId(recoveryId: string): string {
   return `complete-${recoveryId}`;
+}
+
+export function activateRecoveryJobId(recoveryId: string): string {
+  return `activate-${recoveryId}`;
 }
 
 /** Transient database and Redis errors retry; an already cancelled/completed row is a no-op. */
@@ -86,6 +92,28 @@ export class TwoFactorRecoveryQueue {
     } catch (error) {
       this.logger.warn(
         `Two-factor recovery ${row.id} not queued, the sweep will: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /**
+   * Queues activation for a draft whose letter was accepted when the immediate DB update failed.
+   * Never throws: if Redis is also unreachable, the sweep recovers the draft once it sees it.
+   */
+  async enqueueActivation(recoveryId: string): Promise<void> {
+    try {
+      await this.queue.add(
+        ACTIVATE_RECOVERY_JOB,
+        { recoveryId },
+        {
+          jobId: activateRecoveryJobId(recoveryId),
+          attempts: COMPLETE_RECOVERY_ATTEMPTS,
+          backoff: { type: 'exponential', delay: 5_000 },
+        },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Two-factor recovery ${recoveryId} activation not queued, the sweep will: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }

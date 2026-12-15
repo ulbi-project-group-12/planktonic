@@ -33,10 +33,24 @@ interface LockedRecovery {
   totp_generation: number;
 }
 
-export interface CreateRecoveryResult {
+export type CreateRecoveryOutcome =
+  | { status: 'created'; id: string; executeAt: Date; totpGeneration: number }
+  | { status: 'deactivated' }
+  | { status: 'unavailable' };
+
+export type ActivateRecoveryResult =
+  | { outcome: 'activated'; userId: string; executeAt: Date; supersededIds: string[] }
+  | { outcome: 'already_pending'; userId: string; executeAt: Date }
+  | { outcome: 'not_draft' | 'missing' | 'unavailable' };
+
+export interface RecoverableDraftRow {
   id: string;
+  userId: string;
+  totpGeneration: number;
   executeAt: Date;
-  supersededIds: string[];
+  createdAt: Date;
+  draftTokenEncrypted: string | null;
+  user: TwoFactorRecoveryUser;
 }
 
 export type CancelRecoveryOutcome =
@@ -95,59 +109,152 @@ export class TwoFactorRecoveryRepository {
   }
 
   /**
-   * Supersedes the account's active recovery, if any, and creates the new one as DRAFT in one
-   * transaction. The user-row lock serializes concurrent requests, and the partial unique index
-   * `two_factor_recoveries_one_active_per_user` is the database backstop.
+   * Re-checks account eligibility under the user-row lock and creates the new recovery as DRAFT.
+   * Any existing PENDING recovery stays intact until the new letter is accepted and activated, so
+   * a failed mail send never cancels an active recovery.
    */
   async createDraft(
     input: {
       userId: string;
       cancelTokenHash: string;
-      totpGeneration: number;
+      draftTokenEncrypted: string | null;
       executeAt: Date;
     },
-    record: (tx: Tx, created: CreateRecoveryResult) => Promise<unknown>,
-  ): Promise<CreateRecoveryResult> {
+    record: (
+      tx: Tx,
+      created: { id: string; executeAt: Date; totpGeneration: number },
+    ) => Promise<unknown>,
+  ): Promise<CreateRecoveryOutcome> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${input.userId}::uuid FOR UPDATE`;
-      const superseded = await tx.twoFactorRecovery.updateManyAndReturn({
-        where: { userId: input.userId, status: { in: ['DRAFT', 'PENDING'] } },
-        data: { status: 'SUPERSEDED' },
-        select: { id: true },
-      });
+      const [user] = await tx.$queryRaw<
+        {
+          id: string;
+          platform_role: PlatformRole | null;
+          deactivated_at: Date | null;
+          email_verified_at: Date | null;
+          totp_enabled_at: Date | null;
+          totp_generation: number;
+        }[]
+      >`
+        SELECT id, platform_role, deactivated_at, email_verified_at, totp_enabled_at, totp_generation
+        FROM users WHERE id = ${input.userId}::uuid FOR UPDATE`;
+      if (!user || user.deactivated_at !== null) return { status: 'deactivated' };
+      if (
+        user.platform_role !== null ||
+        user.totp_enabled_at === null ||
+        user.email_verified_at === null
+      ) {
+        return { status: 'unavailable' };
+      }
       const row = await tx.twoFactorRecovery.create({
         data: {
           userId: input.userId,
           cancelTokenHash: input.cancelTokenHash,
-          totpGeneration: input.totpGeneration,
+          draftTokenEncrypted: input.draftTokenEncrypted,
+          totpGeneration: user.totp_generation,
           executeAt: input.executeAt,
         },
-        select: { id: true, executeAt: true },
+        select: { id: true, executeAt: true, totpGeneration: true },
       });
-      const created = {
-        id: row.id,
-        executeAt: row.executeAt,
-        supersededIds: superseded.map(({ id }) => id),
-      };
-      await record(tx, created);
-      return created;
+      await record(tx, row);
+      return { status: 'created', ...row };
     });
   }
 
-  /** Marks the draft live only after its notification letter was accepted by the transport. */
-  async activate(id: string): Promise<boolean> {
-    const result = await this.prisma.twoFactorRecovery.updateMany({
-      where: { id, status: 'DRAFT' },
-      data: { status: 'PENDING', activatedAt: new Date() },
+  /**
+   * Marks a confirmed draft PENDING and supersedes any earlier active recovery atomically under the
+   * user-row lock. Idempotent if the draft was already activated by a retry or worker sweep.
+   */
+  async activate(
+    id: string,
+    record?: (
+      tx: Tx,
+      state: { userId: string; executeAt: Date; supersededIds: string[] },
+    ) => Promise<unknown>,
+  ): Promise<ActivateRecoveryResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const [candidate] = await tx.$queryRaw<LockedRecovery[]>`
+        SELECT id, user_id, status, execute_at, totp_generation
+        FROM two_factor_recoveries WHERE id = ${id}::uuid`;
+      if (!candidate) return { outcome: 'missing' };
+      if (candidate.status === 'PENDING') {
+        return {
+          outcome: 'already_pending',
+          userId: candidate.user_id,
+          executeAt: candidate.execute_at,
+        };
+      }
+      if (candidate.status !== 'DRAFT') return { outcome: 'not_draft' };
+
+      const [user] = await tx.$queryRaw<
+        {
+          id: string;
+          platform_role: PlatformRole | null;
+          deactivated_at: Date | null;
+          email_verified_at: Date | null;
+          totp_enabled_at: Date | null;
+          totp_generation: number;
+        }[]
+      >`
+        SELECT id, platform_role, deactivated_at, email_verified_at, totp_enabled_at, totp_generation
+        FROM users WHERE id = ${candidate.user_id}::uuid FOR UPDATE`;
+      const [recovery] = await tx.$queryRaw<LockedRecovery[]>`
+        SELECT id, user_id, status, execute_at, totp_generation
+        FROM two_factor_recoveries WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!recovery) return { outcome: 'missing' };
+      if (recovery.status === 'PENDING') {
+        return {
+          outcome: 'already_pending',
+          userId: recovery.user_id,
+          executeAt: recovery.execute_at,
+        };
+      }
+      if (recovery.status !== 'DRAFT') return { outcome: 'not_draft' };
+
+      if (
+        !user ||
+        user.deactivated_at !== null ||
+        user.platform_role !== null ||
+        user.email_verified_at === null ||
+        user.totp_enabled_at === null ||
+        user.totp_generation !== recovery.totp_generation
+      ) {
+        await tx.twoFactorRecovery.update({
+          where: { id: recovery.id },
+          data: { status: 'SUPERSEDED', draftTokenEncrypted: null },
+        });
+        return { outcome: 'unavailable' };
+      }
+
+      const superseded = await tx.twoFactorRecovery.updateManyAndReturn({
+        where: {
+          userId: user.id,
+          id: { not: recovery.id },
+          status: { in: ['PENDING', 'DRAFT'] },
+        },
+        data: { status: 'SUPERSEDED', draftTokenEncrypted: null },
+        select: { id: true },
+      });
+      await tx.twoFactorRecovery.update({
+        where: { id: recovery.id },
+        data: { status: 'PENDING', activatedAt: new Date(), draftTokenEncrypted: null },
+      });
+      const supersededIds = superseded.map((row) => row.id);
+      await record?.(tx, { userId: user.id, executeAt: recovery.execute_at, supersededIds });
+      return {
+        outcome: 'activated',
+        userId: user.id,
+        executeAt: recovery.execute_at,
+        supersededIds,
+      };
     });
-    return result.count === 1;
   }
 
   /** Drops a draft whose letter could not be sent; it was never an executable recovery. */
   async discardDraft(id: string): Promise<void> {
     await this.prisma.twoFactorRecovery.updateMany({
       where: { id, status: 'DRAFT' },
-      data: { status: 'SUPERSEDED' },
+      data: { status: 'SUPERSEDED', draftTokenEncrypted: null },
     });
   }
 
@@ -173,7 +280,7 @@ export class TwoFactorRecoveryRepository {
       if (row.status === 'SUPERSEDED') return 'superseded';
       await tx.twoFactorRecovery.update({
         where: { id: row.id },
-        data: { status: 'CANCELLED', finishedAt: new Date() },
+        data: { status: 'CANCELLED', finishedAt: new Date(), draftTokenEncrypted: null },
       });
       await record(tx, { id: row.id, userId: row.user_id, status: row.status });
       return 'cancelled';
@@ -295,6 +402,42 @@ export class TwoFactorRecoveryRepository {
       orderBy: { executeAt: 'asc' },
       take: limit,
       select: { id: true, executeAt: true },
+    });
+  }
+
+  /**
+   * Stale DRAFT recoveries carrying a sealed token so the worker can safely re-confirm mail
+   * delivery and activate them after an interrupted request without losing their original schedule.
+   */
+  findRecoverableDrafts(staleBefore: Date, limit: number): Promise<RecoverableDraftRow[]> {
+    return this.prisma.twoFactorRecovery.findMany({
+      where: {
+        status: 'DRAFT',
+        draftTokenEncrypted: { not: null },
+        createdAt: { lte: staleBefore },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        userId: true,
+        totpGeneration: true,
+        executeAt: true,
+        createdAt: true,
+        draftTokenEncrypted: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            locale: true,
+            emailVerifiedAt: true,
+            totpGeneration: true,
+            totpEnabledAt: true,
+            deactivatedAt: true,
+            platformRole: true,
+          },
+        },
+      },
     });
   }
 }

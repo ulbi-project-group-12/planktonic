@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { verificationLinkOf } from './mailpit.js';
 import { t } from './messages.js';
@@ -95,4 +97,34 @@ export async function enableTotpThroughSettings(
     .click();
   await expect(page.getByText(firstRecoveryCode, { exact: true })).toBeHidden();
   return { secret, recoveryCodes };
+}
+
+/**
+ * Moves the user's pending recovery deadline into the past and promotes its delayed worker job so
+ * e2e tests trigger real worker completion explicitly instead of relying on a short delay timer.
+ */
+export function completePendingRecoveryNow(email: string): void {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const pnpmExec = process.env.npm_execpath ?? '';
+  const args = [
+    '--filter',
+    '@app/api',
+    'exec',
+    'tsx',
+    'prisma/promote-two-factor-recovery.ts',
+    email,
+  ];
+  if (/(?:^|[\\/])pnpm(?:\.exe|\.c?js)?$/iu.test(pnpmExec) && /\.c?js$/iu.test(pnpmExec)) {
+    execFileSync(process.execPath, [pnpmExec, ...args], {
+      cwd: root,
+      env: process.env,
+      stdio: 'inherit',
+    });
+    return;
+  }
+  execFileSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', args, {
+    cwd: root,
+    env: process.env,
+    stdio: 'inherit',
+  });
 }

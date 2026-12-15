@@ -1,6 +1,7 @@
 import type { Job } from 'bullmq';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ACTIVATE_RECOVERY_JOB,
   COMPLETED_RECOVERY_MAIL_JOB,
   SWEEP_RECOVERY_JOB,
   type RecoveryCompletedMailJob,
@@ -26,16 +27,39 @@ function job(name: string, data: TwoFactorRecoveryJobData) {
 
 function setup() {
   const complete = vi.fn().mockResolvedValue('completed');
+  const activateConfirmedDraft = vi.fn().mockResolvedValue('activated');
+  const recoverPendingDraft = vi.fn().mockResolvedValue('activated');
   const sendCompletionLetter = vi.fn().mockResolvedValue(true);
   const findDuePending = vi.fn().mockResolvedValue([]);
+  const findRecoverableDrafts = vi.fn().mockResolvedValue([]);
   const requeue = vi.fn().mockResolvedValue(true);
+  const scheduleSweep = vi.fn().mockResolvedValue(undefined);
   const processor = new TwoFactorRecoveryProcessor(
-    { complete, sendCompletionLetter } as unknown as TwoFactorRecoveryService,
-    { findDuePending } as unknown as TwoFactorRecoveryRepository,
-    { requeue, scheduleSweep: vi.fn() } as unknown as TwoFactorRecoveryQueue,
+    {
+      complete,
+      activateConfirmedDraft,
+      recoverPendingDraft,
+      sendCompletionLetter,
+    } as unknown as TwoFactorRecoveryService,
+    { findDuePending, findRecoverableDrafts } as unknown as TwoFactorRecoveryRepository,
+    { requeue, scheduleSweep } as unknown as TwoFactorRecoveryQueue,
   );
-  return { processor, complete, sendCompletionLetter, findDuePending, requeue };
+  return {
+    processor,
+    complete,
+    activateConfirmedDraft,
+    recoverPendingDraft,
+    sendCompletionLetter,
+    findDuePending,
+    findRecoverableDrafts,
+    requeue,
+    scheduleSweep,
+  };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('TwoFactorRecoveryProcessor', () => {
   it('completes the recovery of a delayed job', async () => {
@@ -65,16 +89,74 @@ describe('TwoFactorRecoveryProcessor', () => {
     );
   });
 
-  it('requeues due recoveries on a sweep', async () => {
-    const { processor, findDuePending, requeue, complete } = setup();
+  it('activates a confirmed recovery draft on an activation job', async () => {
+    const { processor, activateConfirmedDraft } = setup();
+
+    await expect(
+      processor.process(job(ACTIVATE_RECOVERY_JOB, { recoveryId: RECOVERY_ID })),
+    ).resolves.toEqual({ outcome: 'activated' });
+    expect(activateConfirmedDraft).toHaveBeenCalledWith(RECOVERY_ID);
+  });
+
+  it('requeues due recoveries and recovers stale drafts on a sweep', async () => {
+    const {
+      processor,
+      findDuePending,
+      findRecoverableDrafts,
+      recoverPendingDraft,
+      requeue,
+      complete,
+    } = setup();
     const row = { id: RECOVERY_ID, executeAt: new Date('2026-12-15T12:00:00.000Z') };
+    const draft = { id: 'draft-1', executeAt: new Date('2026-12-15T12:00:00.000Z') };
+    findRecoverableDrafts.mockResolvedValue([draft as never]);
     findDuePending.mockResolvedValue([row]);
 
     await expect(processor.process(job(SWEEP_RECOVERY_JOB, {}))).resolves.toEqual({
       outcome: 'swept',
       queued: 1,
     });
+    expect(recoverPendingDraft).toHaveBeenCalledWith(draft, expect.any(Date));
     expect(requeue).toHaveBeenCalledWith(row, expect.any(Number));
     expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('retries sweep registration after transient startup failures until it succeeds', async () => {
+    vi.useFakeTimers();
+    const { processor, scheduleSweep } = setup();
+    scheduleSweep
+      .mockRejectedValueOnce(new Error('READONLY'))
+      .mockRejectedValueOnce(new Error('ETIMEDOUT'))
+      .mockResolvedValueOnce(undefined);
+
+    processor.onApplicationBootstrap();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(scheduleSweep).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(scheduleSweep).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(scheduleSweep).toHaveBeenCalledTimes(3);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(scheduleSweep).toHaveBeenCalledTimes(3);
+    processor.onApplicationShutdown();
+  });
+
+  it('stops retrying sweep registration on shutdown', async () => {
+    vi.useFakeTimers();
+    const { processor, scheduleSweep } = setup();
+    scheduleSweep.mockRejectedValue(new Error('Redis down'));
+
+    processor.onApplicationBootstrap();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(scheduleSweep).toHaveBeenCalledTimes(1);
+
+    processor.onApplicationShutdown();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(scheduleSweep).toHaveBeenCalledTimes(1);
   });
 });
