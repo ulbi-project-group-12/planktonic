@@ -150,7 +150,7 @@ export class TwoFactorRecoveryRepository {
         FROM two_factor_login_challenges
         WHERE id = ${input.challengeId}::uuid AND user_id = ${input.userId}::uuid
         FOR UPDATE`;
-      if (!challenge || challenge.consumed_at !== null || challenge.expires_at <= new Date()) {
+      if (challenge?.consumed_at !== null || challenge.expires_at <= new Date()) {
         return { status: 'invalid_challenge' };
       }
       if (

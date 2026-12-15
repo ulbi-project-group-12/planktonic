@@ -39,7 +39,7 @@ function memoryStore(
   apple: Map<string, string>,
   overrides: Partial<TwoFactorReencryptionStore> = {},
   backupHashes: string[] = [],
-  recoveryDrafts: Map<string, string> = new Map(),
+  recoveryDrafts = new Map<string, string>(),
 ): TwoFactorReencryptionStore {
   return {
     storedCiphertextVersions: () =>

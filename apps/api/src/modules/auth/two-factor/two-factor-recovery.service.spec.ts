@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MailService } from '../../../core/mail/mail.service.js';
 import type { OutboxService } from '../../../core/outbox/outbox.service.js';
 import type { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
-import type { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import type { SettingsService } from '../../../core/settings/settings.service.js';
 import type { TwoFactorRecoveryQueue } from './two-factor-recovery.queue.js';
 import {
@@ -98,7 +97,7 @@ function setup(delaySeconds = 86_400) {
     { enqueueOrLeaveToSweep, enqueueActivation } as unknown as TwoFactorRecoveryQueue,
     { add: outboxAdd } as unknown as OutboxService,
     undefined,
-    { disconnectSession, disconnectSessionNow } as unknown as SessionSockets,
+    { disconnectSession, disconnectSessionNow },
   );
 
   return {

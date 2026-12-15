@@ -1083,6 +1083,7 @@ describe('two-factor authentication API', () => {
     const challenge = await stand.prisma.twoFactorLoginChallenge.create({
       data: {
         userId: id,
+        kind: 'EMAIL_LINK',
         tokenHash: hashRecoveryCancelToken(`ticket-${id}`),
         expiresAt: new Date(Date.now() + 60_000),
       },
