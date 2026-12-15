@@ -18,7 +18,7 @@ import { TwoFactorRecoveryService } from './two-factor-recovery.service.js';
 
 /** Most due recoveries one sweep queues; the next minute takes the rest. */
 const SWEEP_BATCH = 100;
-const STALE_DRAFT_MS = 30_000;
+const STALE_DRAFT_MS = 5 * 60_000;
 const SWEEP_RETRY_BASE_MS = 1_000;
 const SWEEP_RETRY_MAX_MS = 30_000;
 

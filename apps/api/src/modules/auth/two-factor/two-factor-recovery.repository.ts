@@ -258,6 +258,18 @@ export class TwoFactorRecoveryRepository {
   }
 
   /**
+   * Updates `executeAt` on a still-DRAFT recovery before the sweep sends its notice, so a delayed
+   * sweep never activates an already-due row. Returns false if the row is no longer `DRAFT`.
+   */
+  async updateDraftExecuteAt(id: string, executeAt: Date): Promise<boolean> {
+    const result = await this.prisma.twoFactorRecovery.updateMany({
+      where: { id, status: 'DRAFT' },
+      data: { executeAt },
+    });
+    return result.count > 0;
+  }
+
+  /**
    * Cancels through the token of the letter. A repeated click is idempotent; an old token of a
    * superseded request says so instead of pretending it cancelled the newer one.
    */

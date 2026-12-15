@@ -34,8 +34,9 @@ function makeUser(overrides: Partial<TwoFactorRecoveryUser> = {}): TwoFactorReco
   };
 }
 
-function setup() {
+function setup(delaySeconds = 86_400) {
   const executeAt = new Date('2026-12-16T12:00:00.000Z');
+  let persistedExecuteAt = executeAt;
   const user = makeUser();
   const findChallengeUser = vi.fn().mockResolvedValue({
     id: 'challenge-1',
@@ -50,12 +51,18 @@ function setup() {
     executeAt,
     totpGeneration: 1,
   });
-  const activate = vi.fn().mockResolvedValue({
-    outcome: 'activated',
-    userId: USER_ID,
-    executeAt,
-    supersededIds: [],
+  const updateDraftExecuteAt = vi.fn().mockImplementation((_id: string, nextExecuteAt: Date) => {
+    persistedExecuteAt = nextExecuteAt;
+    return Promise.resolve(true);
   });
+  const activate = vi.fn().mockImplementation(() =>
+    Promise.resolve({
+      outcome: 'activated',
+      userId: USER_ID,
+      executeAt: persistedExecuteAt,
+      supersededIds: [],
+    }),
+  );
   const discardDraft = vi.fn().mockResolvedValue(undefined);
   const mailSend = vi.fn().mockResolvedValue(true);
   const enqueueOrLeaveToSweep = vi.fn().mockResolvedValue(undefined);
@@ -63,13 +70,14 @@ function setup() {
   const consume = vi.fn().mockResolvedValue({ allowed: true, retryAfterMs: 0 });
   const config = new ConfigService({
     APP_PUBLIC_URL: 'https://app.example.com',
-    TWO_FACTOR_RECOVERY_DELAY_SECONDS: 86_400,
+    TWO_FACTOR_RECOVERY_DELAY_SECONDS: delaySeconds,
     TWO_FACTOR_ENCRYPTION_KEYS: `v1:${KEY_B64}`,
   });
 
   const repository = {
     findChallengeUser,
     createDraft,
+    updateDraftExecuteAt,
     activate,
     discardDraft,
   } as unknown as TwoFactorRecoveryRepository;
@@ -86,6 +94,7 @@ function setup() {
     service,
     executeAt,
     createDraft,
+    updateDraftExecuteAt,
     activate,
     discardDraft,
     mailSend,
@@ -172,5 +181,89 @@ describe('TwoFactorRecoveryService', () => {
     ).resolves.toBe('activated');
     expect(activate).toHaveBeenCalledWith(RECOVERY_ID, expect.any(Function));
     expect(enqueueOrLeaveToSweep).toHaveBeenCalledWith({ id: RECOVERY_ID, executeAt });
+  });
+
+  it('pushes executeAt to now + delay when sweeping a draft whose executeAt is already past', async () => {
+    const { service, updateDraftExecuteAt, activate, mailSend, enqueueOrLeaveToSweep } = setup(300);
+    const token = 'd'.repeat(43);
+    const row: RecoverableDraftRow = {
+      id: RECOVERY_ID,
+      userId: USER_ID,
+      totpGeneration: 1,
+      executeAt: new Date('2026-12-15T12:05:00.000Z'),
+      createdAt: new Date('2026-12-15T12:00:00.000Z'),
+      draftTokenEncrypted: encryptRecoveryDraftToken(token, KEY_RING),
+      user: makeUser(),
+    };
+    const now = new Date('2026-12-15T12:30:00.000Z');
+    const expectedExecuteAt = new Date('2026-12-15T12:35:00.000Z');
+
+    await expect(service.recoverPendingDraft(row, now)).resolves.toBe('activated');
+    expect(updateDraftExecuteAt).toHaveBeenCalledWith(RECOVERY_ID, expectedExecuteAt);
+    expect(mailSend).toHaveBeenCalledWith(
+      'two-factor-recovery-started',
+      expect.objectContaining({
+        text: expect.stringContaining('2026-12-15 12:35 UTC'),
+        html: expect.stringContaining('2026-12-15 12:35 UTC'),
+      }),
+    );
+    expect(activate).toHaveBeenCalledWith(RECOVERY_ID, expect.any(Function));
+    expect(enqueueOrLeaveToSweep).toHaveBeenCalledWith({
+      id: RECOVERY_ID,
+      executeAt: expectedExecuteAt,
+    });
+  });
+
+  it('keeps the original executeAt when now + delay is well before it', async () => {
+    const { service, updateDraftExecuteAt, activate, mailSend, enqueueOrLeaveToSweep } = setup(300);
+    const token = 'e'.repeat(43);
+    const originalExecuteAt = new Date('2026-12-16T12:00:00.000Z');
+    const row: RecoverableDraftRow = {
+      id: RECOVERY_ID,
+      userId: USER_ID,
+      totpGeneration: 1,
+      executeAt: originalExecuteAt,
+      createdAt: new Date('2026-12-15T11:58:00.000Z'),
+      draftTokenEncrypted: encryptRecoveryDraftToken(token, KEY_RING),
+      user: makeUser(),
+    };
+    const now = new Date('2026-12-15T12:00:00.000Z');
+
+    await expect(service.recoverPendingDraft(row, now)).resolves.toBe('activated');
+    expect(updateDraftExecuteAt).toHaveBeenCalledWith(RECOVERY_ID, originalExecuteAt);
+    expect(mailSend).toHaveBeenCalledWith(
+      'two-factor-recovery-started',
+      expect.objectContaining({
+        text: expect.stringContaining('2026-12-16 12:00 UTC'),
+        html: expect.stringContaining('2026-12-16 12:00 UTC'),
+      }),
+    );
+    expect(activate).toHaveBeenCalledWith(RECOVERY_ID, expect.any(Function));
+    expect(enqueueOrLeaveToSweep).toHaveBeenCalledWith({
+      id: RECOVERY_ID,
+      executeAt: originalExecuteAt,
+    });
+  });
+
+  it('stops without sending mail or activating when the draft is no longer DRAFT', async () => {
+    const { service, updateDraftExecuteAt, activate, mailSend, enqueueOrLeaveToSweep } = setup(300);
+    const token = 'f'.repeat(43);
+    const row: RecoverableDraftRow = {
+      id: RECOVERY_ID,
+      userId: USER_ID,
+      totpGeneration: 1,
+      executeAt: new Date('2026-12-15T12:05:00.000Z'),
+      createdAt: new Date('2026-12-15T12:00:00.000Z'),
+      draftTokenEncrypted: encryptRecoveryDraftToken(token, KEY_RING),
+      user: makeUser(),
+    };
+    updateDraftExecuteAt.mockResolvedValueOnce(false);
+
+    await expect(
+      service.recoverPendingDraft(row, new Date('2026-12-15T12:30:00.000Z')),
+    ).resolves.toBe('deferred');
+    expect(mailSend).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(enqueueOrLeaveToSweep).not.toHaveBeenCalled();
   });
 });

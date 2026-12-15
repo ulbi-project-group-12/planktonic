@@ -232,8 +232,9 @@ export class TwoFactorRecoveryService {
   }
 
   /**
-   * Sweep recovery for a DRAFT left behind by a crash or failed update: re-confirms sending with
-   * the same idempotency key and activates with the original `executeAt` only once accepted.
+   * Sweep recovery for a DRAFT left behind by a crash or failed update: pushes `executeAt` out to
+   * at least `now + delay` before re-confirming sending with the same idempotency key, so a swept
+   * recovery never completes without a full notice window.
    */
   async recoverPendingDraft(
     row: RecoverableDraftRow,
@@ -263,7 +264,12 @@ export class TwoFactorRecoveryService {
       return 'discarded';
     }
     if (!this.mail.enabled) return 'deferred';
-    const sent = await this.sendStartedLetter(row.user, token, row.executeAt, undefined);
+    const delayMs = this.config.get('TWO_FACTOR_RECOVERY_DELAY_SECONDS', { infer: true }) * 1000;
+    const executeAt = new Date(Math.max(row.executeAt.getTime(), now.getTime() + delayMs));
+    if (!(await this.repository.updateDraftExecuteAt(row.id, executeAt))) {
+      return 'deferred';
+    }
+    const sent = await this.sendStartedLetter(row.user, token, executeAt, undefined);
     if (!sent) return 'deferred';
     const result = await this.activateRecord(row.id, {
       kind: 'system',
