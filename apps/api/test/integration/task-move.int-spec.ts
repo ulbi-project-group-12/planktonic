@@ -369,6 +369,36 @@ describe('POST …/tasks/:taskKey/move (UL-295)', () => {
     expect(await self.json()).toMatchObject({ code: 'task.move_neighbor_invalid' });
   });
 
+  it('keeps a computed key that equals the old one across a column change', async () => {
+    const { workspace, column } = await fixture();
+    for (const title of ['One', 'Two', 'Three']) await createTask(workspace.slug, title);
+    const done = column('DONE');
+    const inProgress = column('IN_PROGRESS');
+    const id = async (taskKey: string) => (await getTask(workspace.slug, taskKey)).id;
+
+    // Leave WEB-3 alone in DONE at `a1` while WEB-1 still sits at `a0` in TODO.
+    const steps: [string, Omit<MoveTaskRequest, 'version'>][] = [
+      ['WEB-2', { toColumnId: done.id, beforeId: null, afterId: null }],
+      ['WEB-3', { toColumnId: done.id, beforeId: await id('WEB-2'), afterId: null }],
+      ['WEB-2', { toColumnId: inProgress.id, beforeId: null, afterId: null }],
+    ];
+    for (const [taskKey, body] of steps) {
+      expect((await moveTask(workspace.slug, taskKey, body)).status).toBe(200);
+    }
+    const one = await stand.prisma.task.findFirstOrThrow({ where: { number: 1 } });
+    expect(one.position).toBe('a0');
+
+    // In front of `a1` the key is `a0` again: the card must keep it, not be sent to the end.
+    const response = await moveTask(workspace.slug, 'WEB-1', {
+      toColumnId: done.id,
+      beforeId: null,
+      afterId: await id('WEB-3'),
+    });
+    expect(response.status).toBe(200);
+    expect(MoveTaskResponseSchema.parse(await response.json()).position).toBe('a0');
+    expect(keysByColumn(await readBoard(workspace.slug)).DONE).toEqual(['WEB-1', 'WEB-3']);
+  });
+
   it('lets one of two different cards take a contested slot and refuses the other', async () => {
     const { workspace, column } = await fixture();
     for (const title of ['One', 'Two']) await createTask(workspace.slug, title);

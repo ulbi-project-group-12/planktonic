@@ -599,7 +599,9 @@ export class TasksRepository {
    * a lock behind a column it already holds. The task row lock and the version-guarded update
    * arbitrate two movers over one card; the target column row lock serializes the inserts into
    * it with creates and status changes, so neighbours are read and the key computed under the
-   * same lock every other writer into the column waits on. Should the unique
+   * same lock every other writer into the column waits on. That lock does not stop a card from
+   * leaving the column, so the neighbours and the gap between them are read in one statement.
+   * Should the unique
    * `(column_id, position)` index still fire (P2002 over Postgres 23505), the whole transaction
    * is retried from scratch like fraci does: re-read the neighbours, recompute the key, at most
    * {@link MOVE_POSITION_MAX_ATTEMPTS} times.
@@ -646,40 +648,50 @@ export class TasksRepository {
           if (input.beforeId === task.id || input.afterId === task.id) {
             return { status: 'move_neighbor_invalid' };
           }
-          const findNeighbour = (id: string) =>
-            tx.task.findFirst({
-              where: { id, columnId: column.id },
-              select: { id: true, position: true },
-            });
-          const before = input.beforeId === null ? null : await findNeighbour(input.beforeId);
-          const after = input.afterId === null ? null : await findNeighbour(input.afterId);
+          // One statement, one snapshot: under READ COMMITTED a neighbour read and a separate
+          // count could see different columns (a PATCH may take a neighbour out of the column in
+          // between, and the column lock does not stop a card from leaving). The slot exists
+          // only when the named neighbours really stand next to each other: with the moving card
+          // itself ignored (it may sit between them today), no other key lies strictly between
+          // theirs. A null side is the column edge, so the one named neighbour must then be the
+          // column's first or last card. `position` is `COLLATE "C"`, the order of the keys.
+          const [slot] = await tx.$queryRaw<
+            { before: string | null; after: string | null; between: number }[]
+          >`
+            WITH b AS (
+              SELECT position FROM tasks
+              WHERE id = ${input.beforeId}::uuid AND column_id = ${column.id}::uuid
+            ), a AS (
+              SELECT position FROM tasks
+              WHERE id = ${input.afterId}::uuid AND column_id = ${column.id}::uuid
+            )
+            SELECT
+              (SELECT position FROM b) AS "before",
+              (SELECT position FROM a) AS "after",
+              (
+                SELECT count(*)::int FROM tasks t
+                WHERE t.column_id = ${column.id}::uuid AND t.id <> ${task.id}::uuid
+                  AND (NOT EXISTS (SELECT 1 FROM b) OR t.position > (SELECT position FROM b))
+                  AND (NOT EXISTS (SELECT 1 FROM a) OR t.position < (SELECT position FROM a))
+              ) AS "between"
+          `;
+          const before = slot?.before ?? null;
+          const after = slot?.after ?? null;
           if (
             (input.beforeId !== null && before === null) ||
             (input.afterId !== null && after === null)
           ) {
             return { status: 'move_neighbor_invalid' };
           }
-
-          // The slot exists only when the named neighbours really stand next to each other:
-          // with the moving card itself ignored (it may sit between them today), no other key
-          // lies strictly between theirs. A null side is the column edge, so the one named
-          // neighbour must then be the column's first or last card.
-          if (before !== null && after !== null && before.position >= after.position) {
+          if (before !== null && after !== null && before >= after) {
             return { status: 'move_neighbors_not_adjacent' };
           }
-          const between = await tx.task.count({
-            where: {
-              columnId: column.id,
-              id: { not: task.id },
-              position: {
-                ...(before === null ? {} : { gt: before.position }),
-                ...(after === null ? {} : { lt: after.position }),
-              },
-            },
-          });
-          if (between !== 0) return { status: 'move_neighbors_not_adjacent' };
+          if (slot?.between !== 0) return { status: 'move_neighbors_not_adjacent' };
 
-          const position = generateKeyBetween(before?.position ?? null, after?.position ?? null);
+          // A neighbour may still leave the column after this read; the card then lands between
+          // the keys it read, which is still a free key of the column (the unique index guards
+          // it), so the order stays whole.
+          const position = generateKeyBetween(before, after);
           const { count } = await tx.task.updateMany({
             where: { id: task.id, version: input.version },
             data: { columnId: column.id, position, version: { increment: 1 } },
