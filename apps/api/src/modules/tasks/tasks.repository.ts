@@ -645,7 +645,10 @@ export class TasksRepository {
           // sits in the target column — a card of another column, a deleted one or an id that
           // never was a task is the same unusable neighbour. The moving card cannot be its own
           // neighbour either: the slot is named by the cards around it.
-          if (input.beforeId === task.id || input.afterId === task.id) {
+          // Ids are compared in lower case: the contract accepts any uuid spelling, Postgres
+          // returns the canonical one.
+          const isSelf = (id: string | null) => id !== null && id.toLowerCase() === task.id;
+          if (isSelf(input.beforeId) || isSelf(input.afterId)) {
             return { status: 'move_neighbor_invalid' };
           }
           // One statement, one snapshot: under READ COMMITTED a neighbour read and a separate
@@ -691,7 +694,17 @@ export class TasksRepository {
           // A neighbour may still leave the column after this read; the card then lands between
           // the keys it read, which is still a free key of the column (the unique index guards
           // it), so the order stays whole.
-          const position = generateKeyBetween(before, after);
+          //
+          // The UL-293 rollout guard `tasks_fill_position_on_move` stays while a release older than
+          // UL-293 may still run or be rolled back to: it sends a row whose column changes and
+          // whose key does not to the end of the new column. So a column change never keeps the
+          // old key — should the slot's key equal it, the key between it and `after` is taken,
+          // which lies in the same slot.
+          const columnChanged = task.column.id !== column.id;
+          let position = generateKeyBetween(before, after);
+          if (columnChanged && position === task.position) {
+            position = generateKeyBetween(position, after);
+          }
           const { count } = await tx.task.updateMany({
             where: { id: task.id, version: input.version },
             data: { columnId: column.id, position, version: { increment: 1 } },
@@ -705,7 +718,6 @@ export class TasksRepository {
             return { status: 'conflict', task: current };
           }
 
-          const columnChanged = task.column.id !== column.id;
           if (columnChanged) {
             await recordTaskStatusChange(tx, {
               taskId: task.id,

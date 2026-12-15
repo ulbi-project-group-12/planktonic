@@ -367,9 +367,21 @@ describe('POST …/tasks/:taskKey/move (UL-295)', () => {
     });
     expect(self.status).toBe(400);
     expect(await self.json()).toMatchObject({ code: 'task.move_neighbor_invalid' });
+
+    // The same id spelled in upper case is still the card itself, on either side.
+    for (const side of ['beforeId', 'afterId'] as const) {
+      const shouted = await moveTask(workspace.slug, 'WEB-1', {
+        toColumnId: column('TODO').id,
+        beforeId: side === 'beforeId' ? one.id.toUpperCase() : null,
+        afterId: side === 'afterId' ? one.id.toUpperCase() : null,
+      });
+      expect(shouted.status).toBe(400);
+      expect(await shouted.json()).toMatchObject({ code: 'task.move_neighbor_invalid' });
+    }
+    expect((await getTask(workspace.slug, 'WEB-1')).version).toBe(one.version);
   });
 
-  it('keeps a computed key that equals the old one across a column change', async () => {
+  it('lands in the slot when its key there equals its old key in another column', async () => {
     const { workspace, column } = await fixture();
     for (const title of ['One', 'Two', 'Three']) await createTask(workspace.slug, title);
     const done = column('DONE');
@@ -388,14 +400,17 @@ describe('POST …/tasks/:taskKey/move (UL-295)', () => {
     const one = await stand.prisma.task.findFirstOrThrow({ where: { number: 1 } });
     expect(one.position).toBe('a0');
 
-    // In front of `a1` the key is `a0` again: the card must keep it, not be sent to the end.
+    // In front of `a1` the slot's first key is `a0` again; the rollout trigger would send a
+    // column change that keeps its key to the end, so the card must land in front all the same.
     const response = await moveTask(workspace.slug, 'WEB-1', {
       toColumnId: done.id,
       beforeId: null,
       afterId: await id('WEB-3'),
     });
     expect(response.status).toBe(200);
-    expect(MoveTaskResponseSchema.parse(await response.json()).position).toBe('a0');
+    const moved = MoveTaskResponseSchema.parse(await response.json());
+    expect(moved.position).not.toBe('a0');
+    expect(moved.position < 'a1').toBe(true);
     expect(keysByColumn(await readBoard(workspace.slug)).DONE).toEqual(['WEB-1', 'WEB-3']);
   });
 
