@@ -14,6 +14,8 @@ import {
   ListTasksResponseSchema,
   type TaskResponse,
   TaskResponseSchema,
+  type MoveTaskRequest,
+  type MoveTaskResponse,
   type TaskMentionsResponse,
   TaskMentionsResponseSchema,
   type TaskSourceMessage,
@@ -393,6 +395,68 @@ export class TasksService {
       });
     }
     return TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
+  }
+
+  /**
+   * Moves a card to the slot between the two neighbours the client saw (UL-295). The rules sit
+   * in the repository transaction; here its outcome is mapped onto the route contract and, when
+   * the card changed columns, the plaques of the task in open feeds are told like the PATCH's
+   * status change does. A same-column reorder changes no plaque, so it publishes nothing.
+   */
+  async moveTask(
+    slug: WorkspaceSlug,
+    key: string,
+    taskKey: string,
+    input: MoveTaskRequest,
+    userId: string,
+  ): Promise<MoveTaskResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.write', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.write_forbidden');
+    }
+    const number = this.taskNumberForProject(project.key, taskKey);
+    const result = await this.repository.moveTask(workspace.id, project.id, number, input, userId, {
+      canRead: (workspaceRole, projectRole) =>
+        this.access.canReadTaskFacts(workspaceRole, projectRole),
+      canWrite: (workspaceRole, projectRole) =>
+        this.access.canWriteTaskFacts(workspaceRole, projectRole),
+    });
+
+    if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');
+    if (result.status === 'task_not_found') throw apiError(404, 'task.not_found');
+    if (result.status === 'forbidden') throw apiError(403, 'task.write_forbidden');
+    if (result.status === 'column_not_in_project') {
+      throw apiError(400, 'task.column_not_in_project');
+    }
+    if (result.status === 'move_neighbor_invalid') {
+      throw apiError(400, 'task.move_neighbor_invalid');
+    }
+    if (result.status === 'move_neighbors_not_adjacent') {
+      throw apiError(400, 'task.move_neighbors_not_adjacent');
+    }
+    if (result.status === 'conflict') {
+      throw new ConflictException(
+        TaskVersionConflictResponseSchema.parse({
+          ...errorBody(409, 'task.version_conflict'),
+          task: await this.toDetailedResponse(result.task, user),
+        }),
+      );
+    }
+
+    if (result.columnChanged) {
+      await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
+        workspaceSlug: slug,
+        task: toPlaque(result.task),
+        version: result.task.version,
+      });
+    }
+    const task = TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
+    return { ...task, position: result.task.position };
   }
 
   async createTask(
