@@ -357,6 +357,51 @@ describe('POST …/tasks/:taskKey/move (UL-295)', () => {
     });
     expect(missing.status).toBe(400);
     expect(await missing.json()).toMatchObject({ code: 'task.move_neighbor_invalid' });
+
+    // The moving card cannot name itself as a neighbour.
+    const one = await getTask(workspace.slug, 'WEB-1');
+    const self = await moveTask(workspace.slug, 'WEB-1', {
+      toColumnId: column('TODO').id,
+      beforeId: one.id,
+      afterId: two.id,
+    });
+    expect(self.status).toBe(400);
+    expect(await self.json()).toMatchObject({ code: 'task.move_neighbor_invalid' });
+  });
+
+  it('lets one of two different cards take a contested slot and refuses the other', async () => {
+    const { workspace, column } = await fixture();
+    for (const title of ['One', 'Two']) await createTask(workspace.slug, title);
+    for (const title of ['Three', 'Four']) await createTask(workspace.slug, title);
+    const todo = column('TODO');
+    const review = column('REVIEW');
+    // WEB-3 and WEB-4 wait in REVIEW; both race for the slot between WEB-1 and WEB-2 in TODO.
+    for (const taskKey of ['WEB-3', 'WEB-4']) {
+      const response = await moveTask(workspace.slug, taskKey, {
+        toColumnId: review.id,
+        beforeId: null,
+        afterId: taskKey === 'WEB-4' ? (await getTask(workspace.slug, 'WEB-3')).id : null,
+      });
+      expect(response.status).toBe(200);
+    }
+    const one = await getTask(workspace.slug, 'WEB-1');
+    const two = await getTask(workspace.slug, 'WEB-2');
+    const slot = { toColumnId: todo.id, beforeId: one.id, afterId: two.id };
+
+    // The target column row lock serializes the two: the second re-reads the column, sees the
+    // first card already between the neighbours and gets told its slot is gone.
+    const [three, four] = await Promise.all([
+      moveTask(workspace.slug, 'WEB-3', { ...slot, version: 2 }),
+      moveTask(workspace.slug, 'WEB-4', { ...slot, version: 2 }),
+    ]);
+    expect([three.status, four.status].sort()).toEqual([200, 400]);
+    const loser = three.status === 400 ? three : four;
+    expect(await loser.json()).toMatchObject({ code: 'task.move_neighbors_not_adjacent' });
+
+    const board = keysByColumn(await readBoard(workspace.slug));
+    const winner = three.status === 200 ? 'WEB-3' : 'WEB-4';
+    expect(board.TODO).toEqual(['WEB-1', winner, 'WEB-2']);
+    expect(board.REVIEW).toEqual([winner === 'WEB-3' ? 'WEB-4' : 'WEB-3']);
   });
 
   it('refuses neighbours that do not stand next to each other', async () => {

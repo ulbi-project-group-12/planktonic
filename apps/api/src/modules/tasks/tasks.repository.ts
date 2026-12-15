@@ -641,7 +641,11 @@ export class TasksRepository {
 
           // The client names the slot by the cards around it; each id must be a task that still
           // sits in the target column — a card of another column, a deleted one or an id that
-          // never was a task is the same unusable neighbour.
+          // never was a task is the same unusable neighbour. The moving card cannot be its own
+          // neighbour either: the slot is named by the cards around it.
+          if (input.beforeId === task.id || input.afterId === task.id) {
+            return { status: 'move_neighbor_invalid' };
+          }
           const findNeighbour = (id: string) =>
             tx.task.findFirst({
               where: { id, columnId: column.id },
