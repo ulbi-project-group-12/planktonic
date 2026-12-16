@@ -155,6 +155,7 @@ describe('TaskFiles', () => {
             file: {
               id: fileId,
               channelId: null,
+              taskId: taskBody.id,
               uploaderId: taskBody.author.id,
               name: body.name,
               size: body.size,
@@ -174,6 +175,7 @@ describe('TaskFiles', () => {
         HttpResponse.json({
           id: fileId,
           channelId: null,
+          taskId: taskBody.id,
           uploaderId: taskBody.author.id,
           name: 'notes.txt',
           size: 512,
@@ -217,6 +219,7 @@ describe('TaskFiles', () => {
             file: {
               id: fileId,
               channelId: null,
+              taskId: taskBody.id,
               uploaderId: taskBody.author.id,
               name: body.name,
               size: body.size,
@@ -236,6 +239,7 @@ describe('TaskFiles', () => {
         HttpResponse.json({
           id: fileId,
           channelId: null,
+          taskId: taskBody.id,
           uploaderId: taskBody.author.id,
           name: 'notes.txt',
           size: 512,
@@ -255,8 +259,7 @@ describe('TaskFiles', () => {
     renderWithApi(view(), { locale: 'ru' });
 
     const block = await findFilesBlock();
-    const region = await screen.findByRole('region', { name: 'Файлы' });
-    const zone = within(region).getByTestId('file-drop-zone');
+    const zone = block.getByTestId('file-drop-zone');
     const file = new File(['x'.repeat(512)], 'notes.txt', { type: 'text/plain' });
     fireEvent.drop(zone, { dataTransfer: { files: [file], types: ['Files'] } });
 

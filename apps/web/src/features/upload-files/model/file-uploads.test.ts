@@ -22,6 +22,7 @@ const FILE_ID = '00000000-0000-7000-8000-00000000000f';
 const stored: FileResponse = {
   id: FILE_ID,
   channelId: CHANNEL,
+  taskId: null,
   uploaderId: '00000000-0000-7000-8000-000000000002',
   name: 'notes.txt',
   size: 5,

@@ -77,6 +77,8 @@ export const FileResponse = z.object({
   id: z.uuid(),
   /** The channel the file was uploaded into, `null` for a file uploaded for a task (UL-286). */
   channelId: z.uuid().nullable(),
+  /** The task the file was uploaded for, `null` for a channel upload (UL-286). */
+  taskId: z.uuid().nullable(),
   uploaderId: z.uuid(),
   name: z.string(),
   /** Bytes: declared while `PENDING`, the stored size once `READY`. */

@@ -33,6 +33,7 @@ function toResponse(row: FileRow): FileResponse {
   return {
     id: row.id,
     channelId: row.channelId,
+    taskId: row.taskId,
     uploaderId: row.uploaderId,
     name: row.name,
     size: row.size,

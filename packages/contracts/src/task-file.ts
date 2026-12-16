@@ -27,7 +27,8 @@ export type TaskFile = z.infer<typeof TaskFileSchema>;
  * Body of `POST /workspaces/:slug/projects/:key/tasks/:taskKey/files` (UL-286): attaches a file
  * the caller uploaded for this task. The file must be the caller's own upload made with this
  * task as its owner, settled (`READY`, or a `PENDING` image whose bytes passed the checks) and
- * unattached; anything else answers `404 file.not_found` or `400 task.attachment_invalid`.
+ * unattached. Anything else — a file nobody knows included — answers `400 task.attachment_invalid`,
+ * so the answer never leaks whether a foreign file exists.
  */
 export const AttachTaskFileRequestSchema = z.strictObject({
   fileId: z.uuid(),

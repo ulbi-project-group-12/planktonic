@@ -7441,6 +7441,7 @@ export const getFilesCreateUploadUrlResponseMock = (
   file: {
     id: faker.string.uuid(),
     channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     uploaderId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -7460,6 +7461,7 @@ export const getFilesCreateUploadUrlResponseMock201 = (
   file: {
     id: faker.string.uuid(),
     channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     uploaderId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -7589,6 +7591,7 @@ export const getFilesCompleteResponseMock = (
 ): FilesComplete200 => ({
   id: faker.string.uuid(),
   channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
   uploaderId: faker.string.uuid(),
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -7603,6 +7606,7 @@ export const getFilesCompleteResponseMock200 = (
 ): FilesComplete200 => ({
   id: faker.string.uuid(),
   channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
   uploaderId: faker.string.uuid(),
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   size: faker.number.int({ min: 0, max: 9007199254740991 }),

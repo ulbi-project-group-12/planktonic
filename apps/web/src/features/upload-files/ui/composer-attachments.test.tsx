@@ -44,6 +44,7 @@ describe('ComposerAttachments (UL-270)', () => {
             file: {
               id: '00000000-0000-7000-8000-00000000000f',
               channelId: '00000000-0000-7000-8000-000000000001',
+              taskId: null,
               uploaderId: '00000000-0000-7000-8000-000000000002',
               name: 'notes.txt',
               size: 5,
