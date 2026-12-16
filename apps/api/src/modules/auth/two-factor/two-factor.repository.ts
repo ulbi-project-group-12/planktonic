@@ -6,6 +6,7 @@ import type {
 } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type { LoginChallengeInsert } from './login-challenge.js';
+import { pendingSetupExpired, pendingSetupExpiredBefore } from './two-factor-setup-policy.js';
 
 export interface TwoFactorUser {
   id: string;
@@ -14,6 +15,7 @@ export interface TwoFactorUser {
   locale: string | null;
   passwordHash: string;
   totpSecretEncrypted: string | null;
+  totpPendingAt: Date | null;
   totpEnabledAt: Date | null;
   totpLastStep: bigint | null;
   /** Identity of the setting: equal generation means the very setting verified (UL-482). */
@@ -32,6 +34,18 @@ export interface TwoFactorChallenge {
   consumedAt: Date | null;
   user: { email: string; deactivatedAt: Date | null };
 }
+
+interface LockedPendingSetting {
+  totp_secret_encrypted: string | null;
+  totp_pending_at: Date | null;
+  totp_enabled_at: Date | null;
+  totp_generation: number;
+}
+
+export type EnablePendingSetupResult =
+  | { status: 'enabled'; revokedSessionIds: string[] }
+  | { status: 'changed' }
+  | { status: 'expired' };
 
 const MAX_LIVE_LOGIN_CHALLENGES = 10;
 
@@ -111,6 +125,7 @@ export class TwoFactorRepository {
         locale: true,
         passwordHash: true,
         totpSecretEncrypted: true,
+        totpPendingAt: true,
         totpEnabledAt: true,
         totpLastStep: true,
         totpGeneration: true,
@@ -144,20 +159,60 @@ export class TwoFactorRepository {
   /**
    * Stores a new pending secret only while 2FA is still off: a setup confirmed concurrently after
    * the caller's check must not be silently turned back into a pending one. False when it is on.
+   * The same write is the lazy sweeper of expired drafts (UL-487): there is no scheduler yet, and
+   * every later setup retries this cleanup, so a failed or crashed sweep is recovered by the next one.
    */
   async savePendingSecret(userId: string, ciphertext: string): Promise<boolean> {
+    const expiredBefore = pendingSetupExpiredBefore();
+    return this.prisma.$transaction(async (tx) => {
+      await tx.user.updateMany({
+        where: {
+          totpEnabledAt: null,
+          totpSecretEncrypted: { not: null },
+          OR: [{ totpPendingAt: null }, { totpPendingAt: { lte: expiredBefore } }],
+        },
+        data: { totpSecretEncrypted: null, totpPendingAt: null, totpLastStep: null },
+      });
+      const result = await tx.user.updateMany({
+        where: { id: userId, totpEnabledAt: null },
+        data: {
+          totpSecretEncrypted: ciphertext,
+          totpPendingAt: new Date(),
+          totpLastStep: null,
+          totpGeneration: { increment: 1 },
+        },
+      });
+      return result.count === 1;
+    });
+  }
+
+  /**
+   * Clears exactly the expired pending setting the caller read. The generation, not the ciphertext,
+   * is its identity: re-encryption changes the ciphertext without replacing the setting (UL-482).
+   * It is not bumped here, so a confirmation already in flight still recognizes this setting and
+   * is refused as expired rather than as an unknown setup. A fresh or already replaced draft does
+   * not match, and an enabled setting is never cleared.
+   */
+  async clearExpiredPendingSecret(userId: string, generation: number): Promise<boolean> {
     const result = await this.prisma.user.updateMany({
-      where: { id: userId, totpEnabledAt: null },
-      data: {
-        totpSecretEncrypted: ciphertext,
-        totpLastStep: null,
-        totpGeneration: { increment: 1 },
+      where: {
+        id: userId,
+        totpGeneration: generation,
+        totpEnabledAt: null,
+        totpSecretEncrypted: { not: null },
+        OR: [{ totpPendingAt: null }, { totpPendingAt: { lte: pendingSetupExpiredBefore() } }],
       },
+      data: { totpSecretEncrypted: null, totpPendingAt: null, totpLastStep: null },
     });
     return result.count === 1;
   }
 
-  /** Enables the exact pending setting the caller verified and replaces all recovery codes. */
+  /**
+   * Enables the exact pending setting the caller verified and replaces all recovery codes. The
+   * generation and the TTL are checked again under the user-row lock: a restart, disable, cleanup
+   * or enable that landed while the code was being verified cannot slip through, and a draft never
+   * becomes enabled after fifteen minutes.
+   */
   async enable(
     userId: string,
     generation: number,
@@ -165,17 +220,42 @@ export class TwoFactorRepository {
     backupHashes: string[],
     keepSessionId: string,
     record: (tx: Tx, revokedSessionIds: string[]) => Promise<unknown> = () => Promise.resolve(),
-  ): Promise<string[] | null> {
+  ): Promise<EnablePendingSetupResult> {
     return this.prisma.$transaction(async (tx) => {
-      const enabled = await tx.user.updateMany({
-        where: { id: userId, totpGeneration: generation, totpEnabledAt: null },
+      const rows = await tx.$queryRaw<LockedPendingSetting[]>`
+        SELECT totp_secret_encrypted, totp_pending_at, totp_enabled_at, totp_generation
+        FROM users
+        WHERE id = ${userId}::uuid
+        FOR UPDATE`;
+      const locked = rows[0];
+      if (!locked) return { status: 'changed' };
+      if (locked.totp_enabled_at !== null || locked.totp_generation !== generation) {
+        return { status: 'changed' };
+      }
+
+      const now = new Date();
+      if (locked.totp_secret_encrypted === null) {
+        // The generation still matches, so this is not a restarted setup: a lazy expiry cleanup
+        // won the race while the caller was verifying the code. Report the real refusal reason.
+        return { status: pendingSetupExpired(locked.totp_pending_at, now) ? 'expired' : 'changed' };
+      }
+      if (pendingSetupExpired(locked.totp_pending_at, now)) {
+        await tx.user.updateMany({
+          where: { id: userId, totpGeneration: generation, totpEnabledAt: null },
+          data: { totpSecretEncrypted: null, totpPendingAt: null, totpLastStep: null },
+        });
+        return { status: 'expired' };
+      }
+
+      await tx.user.update({
+        where: { id: userId },
         data: {
-          totpEnabledAt: new Date(),
+          totpEnabledAt: now,
+          totpPendingAt: null,
           totpLastStep: BigInt(step),
           totpGeneration: { increment: 1 },
         },
       });
-      if (enabled.count !== 1) return null;
       await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
       await tx.twoFactorBackupCode.createMany({
         data: backupHashes.map((codeHash) => ({ userId, codeHash })),
@@ -185,14 +265,14 @@ export class TwoFactorRepository {
           userId,
           id: { not: keepSessionId },
           revokedAt: null,
-          expiresAt: { gt: new Date() },
+          expiresAt: { gt: now },
         },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: now },
         select: { id: true },
       });
       const revokedSessionIds = ended.map((session) => session.id);
       await record(tx, revokedSessionIds);
-      return revokedSessionIds;
+      return { status: 'enabled', revokedSessionIds };
     });
   }
 
@@ -259,6 +339,7 @@ export class TwoFactorRepository {
         where: { id: userId },
         data: {
           totpSecretEncrypted: null,
+          totpPendingAt: null,
           totpEnabledAt: null,
           totpLastStep: null,
           totpGeneration: { increment: 1 },

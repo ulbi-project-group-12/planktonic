@@ -94,6 +94,7 @@ export class PlatformAdminRepository {
       where: { id: userId },
       data: {
         totpSecretEncrypted: null,
+        totpPendingAt: null,
         totpEnabledAt: null,
         totpLastStep: null,
         totpGeneration: { increment: 1 },

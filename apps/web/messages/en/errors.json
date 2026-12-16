@@ -123,6 +123,7 @@
       "two_factor_password_required": "Set a password before enabling two-factor authentication.",
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
       "two_factor_setup_not_started": "Start two-factor setup first.",
+      "two_factor_setup_expired": "This two-factor setup has expired. Start it again.",
       "reauth_required": "Confirm it’s you to continue.",
       "reauth_invalid": "Incorrect password or code.",
       "reauth_method_unavailable": "Your account confirms it’s you another way. Reload the page and try again.",

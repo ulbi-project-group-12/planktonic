@@ -89,6 +89,7 @@ export const ErrorCode = {
   authtwo_factor_password_required: 'auth.two_factor_password_required',
   authtwo_factor_not_enabled: 'auth.two_factor_not_enabled',
   authtwo_factor_setup_not_started: 'auth.two_factor_setup_not_started',
+  authtwo_factor_setup_expired: 'auth.two_factor_setup_expired',
   authtoo_many_two_factor_attempts: 'auth.too_many_two_factor_attempts',
   authtwo_factor_recovery_unavailable: 'auth.two_factor_recovery_unavailable',
   authtwo_factor_recovery_completed: 'auth.two_factor_recovery_completed',

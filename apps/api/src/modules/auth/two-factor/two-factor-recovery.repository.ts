@@ -391,6 +391,7 @@ export class TwoFactorRecoveryRepository {
         where: { id: user.id },
         data: {
           totpSecretEncrypted: null,
+          totpPendingAt: null,
           totpEnabledAt: null,
           totpLastStep: null,
           totpGeneration: { increment: 1 },

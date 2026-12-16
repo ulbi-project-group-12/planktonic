@@ -130,6 +130,7 @@ describe('two-factor authentication API', () => {
     // Versioned for the key it was sealed with: v2 is the current key of the test ring.
     expect(pending.totpSecretEncrypted).toMatch(/^v2:/);
     expect(pending.totpSecretEncrypted).not.toContain(setup.secret);
+    expect(pending.totpPendingAt).toBeInstanceOf(Date);
     expect(pending.totpEnabledAt).toBeNull();
 
     const wrong = await post(
@@ -153,6 +154,7 @@ describe('two-factor authentication API', () => {
 
     const enabled = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(enabled.totpEnabledAt).not.toBeNull();
+    expect(enabled.totpPendingAt).toBeNull();
     expect(enabled.totpSecretEncrypted).not.toContain(setup.secret);
     expect(
       await stand.prisma.twoFactorBackupCode.count({ where: { userId: id, usedAt: null } }),
@@ -222,6 +224,152 @@ describe('two-factor authentication API', () => {
       code: totpAt(setup.secret, replayStep),
     });
     expect(replayed.status).toBe(401);
+  });
+
+  it('expires an unconfirmed setup, clears its draft and accepts a fresh setup', async () => {
+    const email = `two-factor-expired-setup-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+    const firstSetup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    const pending = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(pending.totpPendingAt).toBeInstanceOf(Date);
+
+    await stand.prisma.$executeRaw`
+      UPDATE users
+      SET totp_pending_at = totp_pending_at - INTERVAL '15 minutes 1 second'
+      WHERE id = ${id}::uuid`;
+    const expired = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(firstSetup.secret) },
+      accessToken,
+    );
+    expect(expired.status).toBe(409);
+    expect(((await expired.json()) as { code?: string }).code).toBe(
+      'auth.two_factor_setup_expired',
+    );
+
+    const cleared = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(cleared.totpSecretEncrypted).toBeNull();
+    expect(cleared.totpPendingAt).toBeNull();
+    expect(cleared.totpEnabledAt).toBeNull();
+    expect(cleared.totpLastStep).toBeNull();
+
+    const restartedResponse = await post('/api/auth/two-factor/setup', {}, accessToken);
+    expect(restartedResponse.status).toBe(200);
+    const restarted = TwoFactorSetupStartResponseSchema.parse(await restartedResponse.json());
+    expect(restarted.secret).not.toBe(firstSetup.secret);
+    const pendingAgain = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(pendingAgain.totpSecretEncrypted).not.toBeNull();
+    expect(pendingAgain.totpPendingAt).toBeInstanceOf(Date);
+
+    const confirmed = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(restarted.secret) },
+      accessToken,
+    );
+    expect(confirmed.status).toBe(200);
+  });
+
+  it('treats a pending setup without its timestamp as an expired pre-migration draft', async () => {
+    const { id, accessToken } = await registerAndConfirm(
+      `two-factor-legacy-pending-${crypto.randomUUID()}@example.com`,
+    );
+    const setup = TwoFactorSetupStartResponseSchema.parse(
+      await (await post('/api/auth/two-factor/setup', {}, accessToken)).json(),
+    );
+    await stand.prisma.user.update({ where: { id }, data: { totpPendingAt: null } });
+
+    const confirm = await post(
+      '/api/auth/two-factor/confirm',
+      { code: currentTotp(setup.secret) },
+      accessToken,
+    );
+    expect(confirm.status).toBe(409);
+    expect(((await confirm.json()) as { code?: string }).code).toBe(
+      'auth.two_factor_setup_expired',
+    );
+    const cleared = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(cleared.totpSecretEncrypted).toBeNull();
+    expect(cleared.totpPendingAt).toBeNull();
+  });
+
+  it('sweeps expired pending drafts when the next setup starts', async () => {
+    const expiredUser = await registerAndConfirm(
+      `two-factor-swept-${crypto.randomUUID()}@example.com`,
+    );
+    const sweeper = await registerAndConfirm(
+      `two-factor-sweeper-${crypto.randomUUID()}@example.com`,
+    );
+    expect((await post('/api/auth/two-factor/setup', {}, expiredUser.accessToken)).status).toBe(
+      200,
+    );
+    await stand.prisma.$executeRaw`
+      UPDATE users
+      SET totp_pending_at = totp_pending_at - INTERVAL '15 minutes 1 second'
+      WHERE id = ${expiredUser.id}::uuid`;
+
+    expect((await post('/api/auth/two-factor/setup', {}, sweeper.accessToken)).status).toBe(200);
+
+    const swept = await stand.prisma.user.findUniqueOrThrow({ where: { id: expiredUser.id } });
+    expect(swept.totpSecretEncrypted).toBeNull();
+    expect(swept.totpPendingAt).toBeNull();
+    const fresh = await stand.prisma.user.findUniqueOrThrow({ where: { id: sweeper.id } });
+    expect(fresh.totpSecretEncrypted).not.toBeNull();
+    expect(fresh.totpPendingAt).toBeInstanceOf(Date);
+  });
+
+  it('does not clear a restarted setup with the expired-draft cleanup of the old one', async () => {
+    const { id, accessToken } = await registerAndConfirm(
+      `two-factor-cleanup-race-${crypto.randomUUID()}@example.com`,
+    );
+    expect((await post('/api/auth/two-factor/setup', {}, accessToken)).status).toBe(200);
+    const oldGeneration = await generationOf(id);
+    await stand.prisma.$executeRaw`
+      UPDATE users
+      SET totp_pending_at = totp_pending_at - INTERVAL '15 minutes 1 second'
+      WHERE id = ${id}::uuid`;
+
+    // The user starts over while a cleanup of the draft it replaces is still in flight.
+    expect((await post('/api/auth/two-factor/setup', {}, accessToken)).status).toBe(200);
+    const restarted = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(restarted.totpGeneration).toBeGreaterThan(oldGeneration);
+
+    const repository = stand.apps[0]!.get(TwoFactorRepository);
+    await expect(repository.clearExpiredPendingSecret(id, oldGeneration)).resolves.toBe(false);
+    const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(after.totpGeneration).toBe(restarted.totpGeneration);
+    expect(after.totpSecretEncrypted).toBe(restarted.totpSecretEncrypted);
+    expect(after.totpPendingAt).toEqual(restarted.totpPendingAt);
+  });
+
+  it('checks the deadline again in the enabling transaction', async () => {
+    const { id, accessToken } = await registerAndConfirm(
+      `two-factor-expired-under-lock-${crypto.randomUUID()}@example.com`,
+    );
+    expect((await post('/api/auth/two-factor/setup', {}, accessToken)).status).toBe(200);
+    const generation = await generationOf(id);
+    await stand.prisma.$executeRaw`
+      UPDATE users
+      SET totp_pending_at = totp_pending_at - INTERVAL '15 minutes 1 second'
+      WHERE id = ${id}::uuid`;
+
+    // The write of a confirmation that verified the code just before the deadline still finds the
+    // expired timestamp under the user-row lock and cannot turn the draft on after it.
+    const repository = stand.apps[0]!.get(TwoFactorRepository);
+    await expect(repository.enable(id, generation, 1, [], crypto.randomUUID())).resolves.toEqual({
+      status: 'expired',
+    });
+    const cleared = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
+    expect(cleared.totpSecretEncrypted).toBeNull();
+    expect(cleared.totpPendingAt).toBeNull();
+    expect(cleared.totpEnabledAt).toBeNull();
+
+    // A late write that arrives only after that cleanup still learns that the draft expired,
+    // rather than the less precise "setup is gone" conflict.
+    await expect(repository.enable(id, generation, 1, [], crypto.randomUUID())).resolves.toEqual({
+      status: 'expired',
+    });
   });
 
   it('limits wrong second-factor codes and does not let password challenges reset the limit', async () => {
@@ -818,6 +966,7 @@ describe('two-factor authentication API', () => {
     const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(after.passwordHash).toBe('!');
     expect(after.totpEnabledAt).toBeNull();
+    expect(after.totpPendingAt).toBeNull();
     expect(after.totpSecretEncrypted).toBeNull();
     expect(after.totpLastStep).toBeNull();
     expect(await stand.prisma.twoFactorBackupCode.count({ where: { userId: id } })).toBe(0);
@@ -837,9 +986,10 @@ describe('two-factor authentication API', () => {
     const repository = stand.apps[0]!.get(TwoFactorRepository);
     await expect(
       repository.enable(id, pendingGeneration, 1, [], crypto.randomUUID()),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({ status: 'changed' });
     const after = await stand.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(after.totpEnabledAt).toBeNull();
+    expect(after.totpPendingAt).toBeNull();
     expect(after.totpSecretEncrypted).toBeNull();
   });
 
@@ -1037,6 +1187,7 @@ describe('two-factor authentication API', () => {
 
       const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
       expect(user.totpEnabledAt).toBeNull();
+      expect(user.totpPendingAt).toBeNull();
       expect(user.totpSecretEncrypted).toBeNull();
       expect(await stand.prisma.twoFactorBackupCode.count({ where: { userId } })).toBe(0);
       expect(
