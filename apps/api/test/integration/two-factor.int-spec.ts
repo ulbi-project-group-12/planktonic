@@ -8,13 +8,16 @@ import {
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseTwoFactorKeyRing } from '../../src/core/config/env.js';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
+import { TwoFactorRecoveryCompletedPayloadSchema } from '../../src/core/outbox/outbox-events.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
 import { claimEmailOwnership } from '../../src/modules/auth/email-ownership.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import {
   backupCodeHash,
+  decryptRecoveryDraftToken,
   decryptTotpSecret,
+  encryptRecoveryDraftToken,
   encryptTotpSecret,
 } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
 import {
@@ -23,6 +26,11 @@ import {
 } from '../../src/modules/auth/apple/apple.secrets.js';
 import { TwoFactorKeyRotationRepository } from '../../src/modules/auth/two-factor/two-factor-key-rotation.repository.js';
 import { reencryptTwoFactorSecrets } from '../../src/modules/auth/two-factor/two-factor-reencryption.js';
+import {
+  hashRecoveryCancelToken,
+  TwoFactorRecoveryRepository,
+} from '../../src/modules/auth/two-factor/two-factor-recovery.repository.js';
+import { TwoFactorRecoveryService } from '../../src/modules/auth/two-factor/two-factor-recovery.service.js';
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { createMailbox } from './support/mail.js';
@@ -631,6 +639,94 @@ describe('two-factor authentication API', () => {
     expect(rotatedLogin.status).toBe(200);
   });
 
+  it('rotates a DRAFT recovery token from v1 to v2 and enforces CAS (UL-486)', async () => {
+    const email = `two-factor-draft-rotation-${crypto.randomUUID()}@example.com`;
+    const { id } = await registerAndConfirm(email);
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    expect(keyRing?.currentVersion).toBe('v2');
+    const v1Key = keyRing?.keys.get('v1');
+    expect(v1Key).toBeDefined();
+    const legacyRing = { currentVersion: 'v1', keys: new Map([['v1', v1Key!]]) };
+    const rotation = new TwoFactorKeyRotationRepository(stand.prisma as never);
+
+    const draftToken = `draft-cancel-token-${crypto.randomUUID()}`;
+    const legacyCiphertext = encryptRecoveryDraftToken(draftToken, legacyRing);
+    expect(legacyCiphertext).toMatch(/^v1:/);
+    const draft = await stand.prisma.twoFactorRecovery.create({
+      data: {
+        userId: id,
+        cancelTokenHash: hashRecoveryCancelToken(draftToken),
+        draftTokenEncrypted: legacyCiphertext,
+        totpGeneration: 1,
+        status: 'DRAFT',
+        executeAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    const migrated = await reencryptTwoFactorSecrets(rotation, keyRing!);
+    expect(migrated.recoveryDraftTokens).toEqual({
+      total: 1,
+      alreadyCurrent: 0,
+      reencrypted: 1,
+      conflicts: 0,
+      failed: 0,
+    });
+    const rotated = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: draft.id },
+    });
+    expect(rotated.draftTokenEncrypted).toMatch(/^v2:/);
+    expect(decryptRecoveryDraftToken(rotated.draftTokenEncrypted!, keyRing!)).toBe(draftToken);
+
+    // A second run changes nothing: the draft token is already on the current key.
+    const rerun = await reencryptTwoFactorSecrets(rotation, keyRing!);
+    expect(rerun.recoveryDraftTokens).toEqual({
+      total: 1,
+      alreadyCurrent: 1,
+      reencrypted: 0,
+      conflicts: 0,
+      failed: 0,
+    });
+    const afterRerun = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: draft.id },
+    });
+    expect(afterRerun.draftTokenEncrypted).toBe(rotated.draftTokenEncrypted);
+
+    // When a DRAFT row leaves DRAFT between read and write, the CAS update refuses and keeps null.
+    const casToken = `draft-cas-token-${crypto.randomUUID()}`;
+    const casCiphertext = encryptRecoveryDraftToken(casToken, legacyRing);
+    const casDraft = await stand.prisma.twoFactorRecovery.create({
+      data: {
+        userId: id,
+        cancelTokenHash: hashRecoveryCancelToken(casToken),
+        draftTokenEncrypted: casCiphertext,
+        totpGeneration: 1,
+        status: 'DRAFT',
+        executeAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const listed = await rotation.listRecoveryDraftTokens(null, 500);
+    const casRow = listed.find((row) => row.id === casDraft.id);
+    expect(casRow?.draftTokenEncrypted).toBe(casCiphertext);
+    if (!casRow?.draftTokenEncrypted) throw new Error('Expected DRAFT row');
+
+    await stand.prisma.twoFactorRecovery.update({
+      where: { id: casDraft.id },
+      data: { status: 'PENDING', activatedAt: new Date(), draftTokenEncrypted: null },
+    });
+
+    const updated = await rotation.updateRecoveryDraftTokenIfUnchanged(
+      casDraft.id,
+      casRow.draftTokenEncrypted,
+      encryptRecoveryDraftToken(casToken, keyRing!),
+    );
+    expect(updated).toBe(false);
+    const afterConflict = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: casDraft.id },
+    });
+    expect(afterConflict.status).toBe('PENDING');
+    expect(afterConflict.draftTokenEncrypted).toBeNull();
+  });
+
   it('keeps in-flight sign-ins and settings changes valid across a re-encryption', async () => {
     const email = `two-factor-reencrypt-inflight-${crypto.randomUUID()}@example.com`;
     const { id, accessToken } = await registerAndConfirm(email);
@@ -880,5 +976,235 @@ describe('two-factor authentication API', () => {
           letter.to === email && letter.idempotencyKey?.startsWith('two-factor-disabled/'),
       ),
     ).toHaveLength(0);
+  });
+
+  async function startRecovery(email: string): Promise<{
+    userId: string;
+    ticket: string;
+    recoveryId: string;
+    cancelToken: string;
+  }> {
+    const { id, accessToken } = await registerAndConfirm(email);
+    await enableTwoFactor(accessToken);
+    const challenged = await post('/api/auth/login', { email, password });
+    expect(challenged.status).toBe(401);
+    const challenge = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
+
+    const requested = await post('/api/auth/login/two-factor/recovery', {
+      ticket: challenge.twoFactorTicket,
+    });
+    expect(requested.status).toBe(200);
+    const { executeAt } = (await requested.json()) as { executeAt: string };
+    expect(Date.parse(executeAt)).toBeGreaterThan(Date.now() + 23 * 60 * 60 * 1000);
+
+    const started = await mailbox.waitForLetter(
+      (letter) =>
+        letter.to === email &&
+        letter.idempotencyKey?.startsWith('two-factor-recovery-started/') === true,
+      'the two-factor recovery start letter',
+    );
+    expect(started.subject).toContain('Two-factor recovery requested');
+    expect(started.text).toContain('Cancel recovery');
+    const token = /\/login\/two-factor\/recovery\/cancel#(\S+)/.exec(started.text)?.[1];
+    expect(token).toBeTruthy();
+    const recovery = await stand.prisma.twoFactorRecovery.findFirstOrThrow({
+      where: { userId: id, status: 'PENDING' },
+    });
+    return {
+      userId: id,
+      ticket: challenge.twoFactorTicket,
+      recoveryId: recovery.id,
+      cancelToken: token!,
+    };
+  }
+
+  async function makeDue(recoveryId: string): Promise<void> {
+    await stand.prisma.twoFactorRecovery.update({
+      where: { id: recoveryId },
+      data: { executeAt: new Date(Date.now() - 1000) },
+    });
+  }
+
+  it(
+    'completes delayed recovery: disables 2FA, ends every session, mails completion and audits it (UL-486)',
+    async () => {
+      const email = `two-factor-recovery-${crypto.randomUUID()}@example.com`;
+      const { userId, recoveryId } = await startRecovery(email);
+      await makeDue(recoveryId);
+
+      const service = stand.apps[0]!.get(TwoFactorRecoveryService);
+      await expect(service.complete(recoveryId)).resolves.toBe('completed');
+
+      const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+      expect(user.totpEnabledAt).toBeNull();
+      expect(user.totpSecretEncrypted).toBeNull();
+      expect(await stand.prisma.twoFactorBackupCode.count({ where: { userId } })).toBe(0);
+      expect(
+        await stand.prisma.twoFactorLoginChallenge.count({
+          where: { userId, consumedAt: null },
+        }),
+      ).toBe(0);
+      expect(await stand.prisma.session.count({ where: { userId, revokedAt: null } })).toBe(0);
+      expect(
+        (await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: recoveryId } }))
+          .status,
+      ).toBe('COMPLETED');
+
+      // The security letter is not a direct after-commit send: it committed as an outbox row with
+      // the recovery, so a worker or mail outage cannot lose it silently.
+      const outboxRow = await stand.prisma.outbox.findFirstOrThrow({
+        where: { type: 'two_factor.recovery_completed', processedAt: null },
+      });
+      const mailPayload = TwoFactorRecoveryCompletedPayloadSchema.parse(outboxRow.payload);
+      expect(mailPayload).toMatchObject({ recoveryId, email });
+      expect(Date.parse(mailPayload.executeAt)).toBeGreaterThan(0);
+      await expect(service.sendCompletionLetter(mailPayload)).resolves.toBe(true);
+
+      const completedLetter = await mailbox.waitForLetter(
+        (letter) =>
+          letter.to === email &&
+          letter.idempotencyKey === `two-factor-recovery-completed/${recoveryId}`,
+        'the recovery completion letter',
+      );
+      expect(completedLetter.subject).toContain('Two-factor authentication disabled');
+      expect(completedLetter.text).toContain('every session');
+
+      const auditActions = await stand.prisma.auditLog.findMany({
+        where: { targetId: recoveryId },
+        select: { action: true },
+      });
+      expect(auditActions.map(({ action }) => action)).toEqual(
+        expect.arrayContaining(['two_factor.recovery_requested', 'two_factor.recovery_completed']),
+      );
+
+      // The account is recoverable with the first factor again: no second-factor challenge remains.
+      const login = await post('/api/auth/login', { email, password });
+      expect(login.status).toBe(200);
+    },
+    caseTimeout(3),
+  );
+
+  it('cancels recovery through the letter token, idempotently (UL-486)', async () => {
+    const email = `two-factor-recovery-cancel-${crypto.randomUUID()}@example.com`;
+    const { userId, recoveryId, cancelToken } = await startRecovery(email);
+
+    const cancelled = await post('/api/auth/login/two-factor/recovery/cancel', {
+      token: cancelToken,
+    });
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toEqual({ outcome: 'cancelled' });
+    const repeated = await post('/api/auth/login/two-factor/recovery/cancel', {
+      token: cancelToken,
+    });
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toEqual({ outcome: 'already_cancelled' });
+
+    await makeDue(recoveryId);
+    const service = stand.apps[0]!.get(TwoFactorRecoveryService);
+    await expect(service.complete(recoveryId)).resolves.toBe('skipped');
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.totpEnabledAt).not.toBeNull();
+  });
+
+  it('supersedes an older request and refuses completion for a platform admin (UL-486)', async () => {
+    const email = `two-factor-recovery-admin-${crypto.randomUUID()}@example.com`;
+    const first = await startRecovery(email);
+    const challengeTicket = first.ticket;
+
+    const secondResponse = await post('/api/auth/login/two-factor/recovery', {
+      ticket: challengeTicket,
+    });
+    expect(secondResponse.status).toBe(200);
+    const active = await stand.prisma.twoFactorRecovery.findMany({
+      where: { userId: first.userId, status: { in: ['DRAFT', 'PENDING'] } },
+    });
+    expect(active).toHaveLength(1);
+    expect(active[0]!.id).not.toBe(first.recoveryId);
+
+    const oldCancel = await post('/api/auth/login/two-factor/recovery/cancel', {
+      token: first.cancelToken,
+    });
+    expect(oldCancel.status).toBe(200);
+    expect(await oldCancel.json()).toEqual({ outcome: 'superseded' });
+
+    await stand.prisma.user.update({
+      where: { id: first.userId },
+      data: { platformRole: 'PLATFORM_ADMIN' },
+    });
+    await makeDue(active[0]!.id);
+    const service = stand.apps[0]!.get(TwoFactorRecoveryService);
+    await expect(service.complete(active[0]!.id)).resolves.toBe('cancelled');
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: first.userId } });
+    expect(user.totpEnabledAt).not.toBeNull();
+    expect(
+      (await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: active[0]!.id } }))
+        .status,
+    ).toBe('CANCELLED');
+  });
+
+  it('keeps the existing PENDING recovery and its deadline when a superseding mail send fails (UL-486)', async () => {
+    const email = `two-factor-recovery-keep-${crypto.randomUUID()}@example.com`;
+    const first = await startRecovery(email);
+    const before = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: first.recoveryId },
+    });
+
+    send.mockRejectedValueOnce(new Error('smtp unavailable'));
+    const failedReplacement = await post('/api/auth/login/two-factor/recovery', {
+      ticket: first.ticket,
+    });
+    expect(failedReplacement.status).toBe(503);
+
+    const after = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: first.recoveryId },
+    });
+    expect(after.status).toBe('PENDING');
+    expect(after.executeAt.getTime()).toBe(before.executeAt.getTime());
+
+    await makeDue(first.recoveryId);
+    const service = stand.apps[0]!.get(TwoFactorRecoveryService);
+    await expect(service.complete(first.recoveryId)).resolves.toBe('completed');
+  });
+
+  it('re-checks platform role and challenge liveness under the user lock in createDraft (UL-486)', async () => {
+    const email = `two-factor-recovery-lock-${crypto.randomUUID()}@example.com`;
+    const { id, accessToken } = await registerAndConfirm(email);
+    await enableTwoFactor(accessToken);
+    const challenge = await stand.prisma.twoFactorLoginChallenge.create({
+      data: {
+        userId: id,
+        kind: 'EMAIL_LINK',
+        tokenHash: hashRecoveryCancelToken(`ticket-${id}`),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await stand.prisma.user.update({ where: { id }, data: { platformRole: 'PLATFORM_ADMIN' } });
+
+    const repository = stand.apps[0]!.get(TwoFactorRecoveryRepository);
+    const outcome = await repository.createDraft(
+      {
+        userId: id,
+        challengeId: challenge.id,
+        cancelTokenHash: '0'.repeat(64),
+        draftTokenEncrypted: null,
+        executeAt: new Date(Date.now() + 60_000),
+      },
+      () => Promise.resolve(),
+    );
+    expect(outcome).toEqual({ status: 'unavailable' });
+
+    await stand.prisma.user.update({ where: { id }, data: { platformRole: null } });
+    await stand.prisma.twoFactorLoginChallenge.delete({ where: { id: challenge.id } });
+    const removed = await repository.createDraft(
+      {
+        userId: id,
+        challengeId: challenge.id,
+        cancelTokenHash: '1'.repeat(64),
+        draftTokenEncrypted: null,
+        executeAt: new Date(Date.now() + 60_000),
+      },
+      () => Promise.resolve(),
+    );
+    expect(removed).toEqual({ status: 'invalid_challenge' });
   });
 });

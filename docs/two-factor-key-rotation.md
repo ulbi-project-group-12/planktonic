@@ -2,8 +2,9 @@
 
 UL-482. TOTP secrets are encrypted with AES-256-GCM under a versioned master key. The ciphertext
 format is `<version>:<iv>.<tag>.<ciphertext>`; backup-code HMACs written after UL-482 carry the
-same `<version>:` prefix. Stored Apple refresh tokens (UL-522) are sealed under a subkey of the
-same ring in the same `<version>:` format, so they rotate with the TOTP secrets.
+same `<version>:` prefix. Stored Apple refresh tokens (UL-522) and `DRAFT` 2FA recovery cancel
+tokens (UL-486) are sealed under subkeys of the same ring in the same `<version>:` format, so they
+rotate with the TOTP secrets.
 `TWO_FACTOR_ENCRYPTION_KEYS` is a comma-separated key ring:
 
 ```sh
@@ -29,8 +30,8 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
    authenticators keep working; new setup and newly generated recovery codes are written as `v2`.
    Skipping step 2 breaks the rollout window: a replica still on the old ring cannot read the `v2`
    recovery codes or secrets a new replica has just written for another session of the same user.
-4. Re-encrypt the stored TOTP secrets and Apple refresh tokens. Locally, with the same environment exported or in the root
-   `.env`:
+4. Re-encrypt the stored TOTP secrets, Apple refresh tokens and `DRAFT` recovery cancel tokens.
+   Locally, with the same environment exported or in the root `.env`:
 
    ```sh
    pnpm --filter @app/api two-factor:reencrypt
@@ -45,7 +46,8 @@ it. Every entry can read ciphertexts and HMACs of its own version. Generate each
    ```
 
    Before it writes anything, the command checks that the ring holds every key version the stored
-   TOTP secrets and Apple tokens use, and stops with the missing versions otherwise. Data written
+   TOTP secrets, Apple tokens and recovery draft tokens use, and stops with the missing versions
+   otherwise. Data written
    under the legacy singular key is `v1`, so that key must be listed as `v1`. It then works through
    the tables 500 rows at a time. The command is idempotent: rows already at the current version
    are skipped. Each row is updated only if its ciphertext is still the one the command read, so a

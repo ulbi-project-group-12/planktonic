@@ -97,3 +97,13 @@ export async function signInCodeOf(email: string): Promise<string> {
     link.test(letter.Text) ? /^\s*(\d{6})\s*$/m.exec(letter.Text)?.[1] : undefined,
   );
 }
+
+export async function twoFactorRecoveryCancelLinkOf(email: string): Promise<string> {
+  return latestLinkOf(email, '/login/two-factor/recovery/cancel');
+}
+
+export async function twoFactorRecoveryCompletionTextOf(email: string): Promise<string> {
+  return latestOf(email, 'a two-factor recovery completion letter', (letter) =>
+    letter.Text.includes('every session') ? letter.Text : undefined,
+  );
+}

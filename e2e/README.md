@@ -31,8 +31,8 @@ install and the run.
 - pins the api to `MAIL_TRANSPORT=smtp` against the loopback Mailpit of compose (SMTP on 51025),
   so a mail key in your `.env` never sends a real letter, and tests read the letters back through
   the Mailpit API on 58025 (`support/mailpit.ts`);
-- starts the api and web dev servers through Playwright's `webServer` management and stops them
-  after the run.
+- starts the api, its worker and the web dev server through Playwright's `webServer` management
+  and stops them after the run.
 
 If a default port is taken, set `E2E_WEB_PORT` / `E2E_API_PORT`; the run fails fast instead of
 testing whatever already listens there. `E2E_REUSE_SERVERS=true` reuses api and web servers you

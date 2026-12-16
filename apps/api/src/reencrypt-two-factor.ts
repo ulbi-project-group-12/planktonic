@@ -24,6 +24,12 @@ async function main(): Promise<void> {
         `${String(apple.alreadyCurrent)} already current, ${String(apple.conflicts)} changed concurrently, ` +
         `${String(apple.failed)} failed (${String(apple.total)} rows)`,
     );
+    const recoveryDrafts = summary.recoveryDraftTokens;
+    console.log(
+      `2FA recovery draft re-encryption: ${String(recoveryDrafts.reencrypted)} re-encrypted, ` +
+        `${String(recoveryDrafts.alreadyCurrent)} already current, ${String(recoveryDrafts.conflicts)} changed concurrently, ` +
+        `${String(recoveryDrafts.failed)} failed (${String(recoveryDrafts.total)} rows)`,
+    );
     const recoveryCodes = Object.entries(summary.unusedRecoveryCodesByVersion)
       .map(([version, count]) => `${JSON.stringify(version.slice(0, 16))}: ${String(count)}`)
       .join(', ');
@@ -39,7 +45,15 @@ async function main(): Promise<void> {
       );
     }
     for (const error of summary.errors) console.error(`2FA re-encryption error: ${error}`);
-    if (summary.failed + summary.conflicts + apple.failed + apple.conflicts > 0) {
+    if (
+      summary.failed +
+        summary.conflicts +
+        apple.failed +
+        apple.conflicts +
+        recoveryDrafts.failed +
+        recoveryDrafts.conflicts >
+      0
+    ) {
       process.exitCode = 1;
     }
   } finally {

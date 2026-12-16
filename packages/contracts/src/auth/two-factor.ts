@@ -86,3 +86,44 @@ export const LoginTwoFactorRequiredResponseSchema = z.object({
 });
 
 export type LoginTwoFactorRequiredResponse = z.infer<typeof LoginTwoFactorRequiredResponseSchema>;
+
+/** Starts account recovery from the second-factor sign-in step. */
+export const TwoFactorRecoveryRequestSchema = z.object({
+  ticket: z.string().min(32).max(128),
+});
+
+export type TwoFactorRecoveryRequest = z.infer<typeof TwoFactorRecoveryRequestSchema>;
+
+export const TwoFactorRecoveryRequestResponseSchema = z.object({
+  executeAt: z.iso.datetime(),
+});
+
+export type TwoFactorRecoveryRequestResponse = z.infer<
+  typeof TwoFactorRecoveryRequestResponseSchema
+>;
+
+/** Cancels a pending recovery through the link from its notification letter. */
+export const TwoFactorRecoveryCancelRequestSchema = z.object({
+  token: z.string().min(32).max(128),
+});
+
+export type TwoFactorRecoveryCancelRequest = z.infer<typeof TwoFactorRecoveryCancelRequestSchema>;
+
+export const TwoFactorRecoveryCancelResponseSchema = z.object({
+  outcome: z.enum(['cancelled', 'already_cancelled', 'superseded']),
+});
+
+export type TwoFactorRecoveryCancelResponse = z.infer<typeof TwoFactorRecoveryCancelResponseSchema>;
+
+/** 429 of the recovery endpoints. */
+export const TwoFactorRecoveryRateLimitResponseSchema = z.object({
+  statusCode: z.literal(429),
+  code: z.literal('auth.too_many_two_factor_recovery_requests'),
+  message: z.string(),
+  error: z.string(),
+  retryAfterSeconds: z.number().int().positive(),
+});
+
+export type TwoFactorRecoveryRateLimitResponse = z.infer<
+  typeof TwoFactorRecoveryRateLimitResponseSchema
+>;

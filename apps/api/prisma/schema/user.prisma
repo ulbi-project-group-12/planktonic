@@ -84,6 +84,7 @@ model User {
   uploadedFiles             File[]                     @relation("FileUploader")
   twoFactorBackupCodes      TwoFactorBackupCode[]
   twoFactorLoginChallenges  TwoFactorLoginChallenge[]
+  twoFactorRecoveries       TwoFactorRecovery[]
   telegramLinkTokens        TelegramLinkToken[]
   passkeys                  Passkey[]
   reactions                 Reaction[]

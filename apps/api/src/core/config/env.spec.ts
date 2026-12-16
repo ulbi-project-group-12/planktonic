@@ -65,6 +65,7 @@ describe('validateEnv', () => {
       IMPERSONATION_ENABLED: false,
       FILE_MAX_SIZE_MB_CEILING: 100,
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
+      TWO_FACTOR_RECOVERY_DELAY_SECONDS: 24 * 60 * 60,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
@@ -101,6 +102,7 @@ describe('validateEnv', () => {
       IMPERSONATION_ENABLED: false,
       FILE_MAX_SIZE_MB_CEILING: 100,
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
+      TWO_FACTOR_RECOVERY_DELAY_SECONDS: 24 * 60 * 60,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
@@ -1107,6 +1109,22 @@ describe('FILE_DOWNLOAD_URL_TTL_SECONDS (UL-273)', () => {
   it.each(['0', '301', '1.5', 'soon'])('refuses %j', (value) => {
     expect(() => validateEnv({ ...base, FILE_DOWNLOAD_URL_TTL_SECONDS: value })).toThrow(
       /FILE_DOWNLOAD_URL_TTL_SECONDS/,
+    );
+  });
+});
+
+describe('TWO_FACTOR_RECOVERY_DELAY_SECONDS (UL-486)', () => {
+  const base = { DATABASE_URL, REDIS_URL };
+
+  it('takes a short delay for a test stand', () => {
+    expect(validateEnv({ ...base, TWO_FACTOR_RECOVERY_DELAY_SECONDS: '2' })).toMatchObject({
+      TWO_FACTOR_RECOVERY_DELAY_SECONDS: 2,
+    });
+  });
+
+  it.each(['0', '604801', '1.5', 'soon'])('refuses %j', (value) => {
+    expect(() => validateEnv({ ...base, TWO_FACTOR_RECOVERY_DELAY_SECONDS: value })).toThrow(
+      /TWO_FACTOR_RECOVERY_DELAY_SECONDS/,
     );
   });
 });

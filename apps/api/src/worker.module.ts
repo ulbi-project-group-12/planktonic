@@ -19,6 +19,7 @@ import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
+import { TwoFactorRecoveryWorkerModule } from './modules/auth/two-factor/two-factor-recovery.worker-module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
@@ -64,6 +65,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // targets (UL-256), processed here or not.
     QueueModule.forFeature(...Object.values(QUEUES)),
     ScheduledMessagesWorkerModule,
+    TwoFactorRecoveryWorkerModule,
     GithubWorkerModule,
     // Push notifications (UL-497).
     PushWorkerModule,

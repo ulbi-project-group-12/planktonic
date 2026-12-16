@@ -26,6 +26,7 @@ function subkey(masterKey: Buffer, info: string): Buffer {
 
 const TOTP_SECRET_INFO = 'totp-secret-v1';
 const BACKUP_CODES_INFO = 'backup-codes-v1';
+const RECOVERY_DRAFT_TOKEN_INFO = 'two-factor-recovery-draft-v1';
 
 function keyAtVersion(keyRing: TwoFactorKeyRing, version: string, purpose: string): Buffer {
   const key = keyRing.keys.get(version);
@@ -48,35 +49,59 @@ export function ciphertextVersion(ciphertext: string): string | null {
   return separator === -1 ? null : ciphertext.slice(0, separator);
 }
 
-/** AES-256-GCM as `<key version>:base64(iv).base64(tag).base64(ciphertext)`. */
-export function encryptTotpSecret(secret: string, keyRing: TwoFactorKeyRing): string {
+function encryptSecret(plaintext: string, keyRing: TwoFactorKeyRing, info: string): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', subkey(currentKey(keyRing), TOTP_SECRET_INFO), iv);
-  const encrypted = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
+  const cipher = createCipheriv('aes-256-gcm', subkey(currentKey(keyRing), info), iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return `${keyRing.currentVersion}:${iv.toString('base64')}.${cipher.getAuthTag().toString('base64')}.${encrypted.toString('base64')}`;
 }
 
-export function decryptTotpSecret(ciphertext: string, keyRing: TwoFactorKeyRing): string {
+function decryptSecret(
+  ciphertext: string,
+  keyRing: TwoFactorKeyRing,
+  info: string,
+  label: string,
+): string {
   const separator = ciphertext.indexOf(':');
   const version = separator === -1 ? '' : ciphertext.slice(0, separator);
   if (!version) {
-    throw new Error('Unsupported TOTP ciphertext version: none');
+    throw new Error(`Unsupported ${label} ciphertext version: none`);
   }
   const key = keyRing.keys.get(version);
   if (!key) {
     // The version is our own short label, never secret material, but cap it for the log anyway.
-    throw new Error(`No key for TOTP ciphertext version: ${JSON.stringify(version.slice(0, 16))}`);
+    throw new Error(
+      `No key for ${label} ciphertext version: ${JSON.stringify(version.slice(0, 16))}`,
+    );
   }
   const [iv, tag, encrypted, ...rest] = ciphertext
     .slice(separator + 1)
     .split('.')
     .map((part) => Buffer.from(part, 'base64'));
   if (!iv || !tag || !encrypted || rest.length > 0 || iv.length !== 12 || tag.length !== 16) {
-    throw new Error('Invalid TOTP ciphertext');
+    throw new Error(`Invalid ${label} ciphertext`);
   }
-  const decipher = createDecipheriv('aes-256-gcm', subkey(key, TOTP_SECRET_INFO), iv);
+  const decipher = createDecipheriv('aes-256-gcm', subkey(key, info), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+}
+
+/** AES-256-GCM as `<key version>:base64(iv).base64(tag).base64(ciphertext)`. */
+export function encryptTotpSecret(secret: string, keyRing: TwoFactorKeyRing): string {
+  return encryptSecret(secret, keyRing, TOTP_SECRET_INFO);
+}
+
+export function decryptTotpSecret(ciphertext: string, keyRing: TwoFactorKeyRing): string {
+  return decryptSecret(ciphertext, keyRing, TOTP_SECRET_INFO, 'TOTP');
+}
+
+/** Encrypts a DRAFT recovery cancellation token under a dedicated HKDF subkey. */
+export function encryptRecoveryDraftToken(token: string, keyRing: TwoFactorKeyRing): string {
+  return encryptSecret(token, keyRing, RECOVERY_DRAFT_TOKEN_INFO);
+}
+
+export function decryptRecoveryDraftToken(ciphertext: string, keyRing: TwoFactorKeyRing): string {
+  return decryptSecret(ciphertext, keyRing, RECOVERY_DRAFT_TOKEN_INFO, 'recovery draft');
 }
 
 // No 0/O or 1/I: users type these by hand under stress.

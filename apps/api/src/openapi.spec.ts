@@ -149,6 +149,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/login/passkey Auth_passkeyLogin',
       'post /api/auth/login/passkey/options Auth_passkeyLoginOptions',
       'post /api/auth/login/two-factor Auth_twoFactorLogin',
+      'post /api/auth/login/two-factor/recovery Auth_twoFactorRecoveryRequest',
+      'post /api/auth/login/two-factor/recovery/cancel Auth_twoFactorRecoveryCancel',
       'post /api/auth/logout Auth_logout',
       'post /api/auth/passkeys Auth_passkeyRegister',
       'post /api/auth/passkeys/registration-options Auth_passkeyRegistrationOptions',
