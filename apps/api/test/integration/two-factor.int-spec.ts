@@ -15,7 +15,9 @@ import { SessionRepository } from '../../src/modules/auth/session/session.reposi
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import {
   backupCodeHash,
+  decryptRecoveryDraftToken,
   decryptTotpSecret,
+  encryptRecoveryDraftToken,
   encryptTotpSecret,
 } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
 import {
@@ -635,6 +637,94 @@ describe('two-factor authentication API', () => {
       code: currentTotp(secret),
     });
     expect(rotatedLogin.status).toBe(200);
+  });
+
+  it('rotates a DRAFT recovery token from v1 to v2 and enforces CAS (UL-486)', async () => {
+    const email = `two-factor-draft-rotation-${crypto.randomUUID()}@example.com`;
+    const { id } = await registerAndConfirm(email);
+    const keyRing = parseTwoFactorKeyRing(process.env.TWO_FACTOR_ENCRYPTION_KEYS ?? '');
+    expect(keyRing?.currentVersion).toBe('v2');
+    const v1Key = keyRing?.keys.get('v1');
+    expect(v1Key).toBeDefined();
+    const legacyRing = { currentVersion: 'v1', keys: new Map([['v1', v1Key!]]) };
+    const rotation = new TwoFactorKeyRotationRepository(stand.prisma as never);
+
+    const draftToken = `draft-cancel-token-${crypto.randomUUID()}`;
+    const legacyCiphertext = encryptRecoveryDraftToken(draftToken, legacyRing);
+    expect(legacyCiphertext).toMatch(/^v1:/);
+    const draft = await stand.prisma.twoFactorRecovery.create({
+      data: {
+        userId: id,
+        cancelTokenHash: hashRecoveryCancelToken(draftToken),
+        draftTokenEncrypted: legacyCiphertext,
+        totpGeneration: 1,
+        status: 'DRAFT',
+        executeAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    const migrated = await reencryptTwoFactorSecrets(rotation, keyRing!);
+    expect(migrated.recoveryDraftTokens).toEqual({
+      total: 1,
+      alreadyCurrent: 0,
+      reencrypted: 1,
+      conflicts: 0,
+      failed: 0,
+    });
+    const rotated = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: draft.id },
+    });
+    expect(rotated.draftTokenEncrypted).toMatch(/^v2:/);
+    expect(decryptRecoveryDraftToken(rotated.draftTokenEncrypted!, keyRing!)).toBe(draftToken);
+
+    // A second run changes nothing: the draft token is already on the current key.
+    const rerun = await reencryptTwoFactorSecrets(rotation, keyRing!);
+    expect(rerun.recoveryDraftTokens).toEqual({
+      total: 1,
+      alreadyCurrent: 1,
+      reencrypted: 0,
+      conflicts: 0,
+      failed: 0,
+    });
+    const afterRerun = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: draft.id },
+    });
+    expect(afterRerun.draftTokenEncrypted).toBe(rotated.draftTokenEncrypted);
+
+    // When a DRAFT row leaves DRAFT between read and write, the CAS update refuses and keeps null.
+    const casToken = `draft-cas-token-${crypto.randomUUID()}`;
+    const casCiphertext = encryptRecoveryDraftToken(casToken, legacyRing);
+    const casDraft = await stand.prisma.twoFactorRecovery.create({
+      data: {
+        userId: id,
+        cancelTokenHash: hashRecoveryCancelToken(casToken),
+        draftTokenEncrypted: casCiphertext,
+        totpGeneration: 1,
+        status: 'DRAFT',
+        executeAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const listed = await rotation.listRecoveryDraftTokens(null, 500);
+    const casRow = listed.find((row) => row.id === casDraft.id);
+    expect(casRow?.draftTokenEncrypted).toBe(casCiphertext);
+    if (!casRow?.draftTokenEncrypted) throw new Error('Expected DRAFT row');
+
+    await stand.prisma.twoFactorRecovery.update({
+      where: { id: casDraft.id },
+      data: { status: 'PENDING', activatedAt: new Date(), draftTokenEncrypted: null },
+    });
+
+    const updated = await rotation.updateRecoveryDraftTokenIfUnchanged(
+      casDraft.id,
+      casRow.draftTokenEncrypted,
+      encryptRecoveryDraftToken(casToken, keyRing!),
+    );
+    expect(updated).toBe(false);
+    const afterConflict = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: casDraft.id },
+    });
+    expect(afterConflict.status).toBe('PENDING');
+    expect(afterConflict.draftTokenEncrypted).toBeNull();
   });
 
   it('keeps in-flight sign-ins and settings changes valid across a re-encryption', async () => {

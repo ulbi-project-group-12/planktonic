@@ -273,11 +273,16 @@ export class TwoFactorRecoveryRepository {
 
   /**
    * Updates `executeAt` on a still-DRAFT recovery before the sweep sends its notice, so a delayed
-   * sweep never activates an already-due row. Returns false if the row is no longer `DRAFT`.
+   * sweep never activates an already-due row. Compare-and-set on the `executeAt` the sweep read:
+   * returns false if the row is no longer `DRAFT` or another sweep already moved `executeAt`.
    */
-  async updateDraftExecuteAt(id: string, executeAt: Date): Promise<boolean> {
+  async updateDraftExecuteAt(
+    id: string,
+    expectedExecuteAt: Date,
+    executeAt: Date,
+  ): Promise<boolean> {
     const result = await this.prisma.twoFactorRecovery.updateMany({
-      where: { id, status: 'DRAFT' },
+      where: { id, status: 'DRAFT', executeAt: expectedExecuteAt },
       data: { executeAt },
     });
     return result.count > 0;

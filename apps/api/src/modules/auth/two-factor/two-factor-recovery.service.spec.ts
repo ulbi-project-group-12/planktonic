@@ -53,10 +53,12 @@ function setup(delaySeconds = 86_400) {
     executeAt,
     totpGeneration: 1,
   });
-  const updateDraftExecuteAt = vi.fn().mockImplementation((_id: string, nextExecuteAt: Date) => {
-    persistedExecuteAt = nextExecuteAt;
-    return Promise.resolve(true);
-  });
+  const updateDraftExecuteAt = vi
+    .fn()
+    .mockImplementation((_id: string, _expectedExecuteAt: Date, nextExecuteAt: Date) => {
+      persistedExecuteAt = nextExecuteAt;
+      return Promise.resolve(true);
+    });
   const activate = vi.fn().mockImplementation(() =>
     Promise.resolve({
       outcome: 'activated',
@@ -228,7 +230,11 @@ describe('TwoFactorRecoveryService', () => {
     const expectedExecuteAt = new Date('2026-12-15T12:35:00.000Z');
 
     await expect(service.recoverPendingDraft(row, now)).resolves.toBe('activated');
-    expect(updateDraftExecuteAt).toHaveBeenCalledWith(RECOVERY_ID, expectedExecuteAt);
+    expect(updateDraftExecuteAt).toHaveBeenCalledWith(
+      RECOVERY_ID,
+      row.executeAt,
+      expectedExecuteAt,
+    );
     expect(mailSend).toHaveBeenCalledWith(
       'two-factor-recovery-started',
       expect.objectContaining({
@@ -262,7 +268,11 @@ describe('TwoFactorRecoveryService', () => {
     const expectedExecuteAt = new Date('2026-12-15T12:37:00.000Z');
 
     await expect(service.recoverPendingDraft(row, sweepStartedAt)).resolves.toBe('activated');
-    expect(updateDraftExecuteAt).toHaveBeenCalledWith(RECOVERY_ID, expectedExecuteAt);
+    expect(updateDraftExecuteAt).toHaveBeenCalledWith(
+      RECOVERY_ID,
+      row.executeAt,
+      expectedExecuteAt,
+    );
     expect(mailSend).toHaveBeenCalledWith(
       'two-factor-recovery-started',
       expect.objectContaining({
@@ -349,7 +359,11 @@ describe('TwoFactorRecoveryService', () => {
     };
 
     await expect(service.recoverPendingDraft(row, now)).resolves.toBe('activated');
-    expect(updateDraftExecuteAt).toHaveBeenCalledWith(RECOVERY_ID, originalExecuteAt);
+    expect(updateDraftExecuteAt).toHaveBeenCalledWith(
+      RECOVERY_ID,
+      originalExecuteAt,
+      originalExecuteAt,
+    );
     expect(mailSend).toHaveBeenCalledWith(
       'two-factor-recovery-started',
       expect.objectContaining({
@@ -364,7 +378,7 @@ describe('TwoFactorRecoveryService', () => {
     });
   });
 
-  it('stops without sending mail or activating when the draft is no longer DRAFT', async () => {
+  it('stops without sending mail or activating when the draft is no longer DRAFT or executeAt moved', async () => {
     vi.useFakeTimers();
     const now = new Date('2026-12-15T12:30:00.000Z');
     vi.setSystemTime(now);
@@ -382,6 +396,11 @@ describe('TwoFactorRecoveryService', () => {
     updateDraftExecuteAt.mockResolvedValueOnce(false);
 
     await expect(service.recoverPendingDraft(row, now)).resolves.toBe('deferred');
+    expect(updateDraftExecuteAt).toHaveBeenCalledWith(
+      RECOVERY_ID,
+      row.executeAt,
+      new Date('2026-12-15T12:35:00.000Z'),
+    );
     expect(mailSend).not.toHaveBeenCalled();
     expect(activate).not.toHaveBeenCalled();
     expect(enqueueOrLeaveToSweep).not.toHaveBeenCalled();

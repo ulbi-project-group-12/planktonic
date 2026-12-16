@@ -267,7 +267,7 @@ export class TwoFactorRecoveryService {
     if (!this.mail.enabled) return 'deferred';
     const delayMs = this.config.get('TWO_FACTOR_RECOVERY_DELAY_SECONDS', { infer: true }) * 1000;
     const executeAt = new Date(Math.max(row.executeAt.getTime(), Date.now() + delayMs));
-    if (!(await this.repository.updateDraftExecuteAt(row.id, executeAt))) {
+    if (!(await this.repository.updateDraftExecuteAt(row.id, row.executeAt, executeAt))) {
       return 'deferred';
     }
     const sent = await this.sendStartedLetter(row.user, token, executeAt, undefined);
