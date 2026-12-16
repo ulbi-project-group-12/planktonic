@@ -78,8 +78,10 @@ model Task {
   events        TaskEvent[]
   checklist     ChecklistItem[]
   messageLinks  TaskMessageLink[]
-  /// Files attached to the task (UL-263 creates the table; task attachments come later).
+  /// Files attached to the task (UL-286).
   attachments   Attachment[]
+  /// Files uploaded for this task (UL-286), attached or not.
+  files         File[]
 
   @@unique([projectId, number])
   @@unique([columnId, position])

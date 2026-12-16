@@ -8,6 +8,7 @@ import type { TaskMove200Assignee } from './taskMove200Assignee';
 import type { TaskMove200Author } from './taskMove200Author';
 import type { TaskMove200ChecklistItem } from './taskMove200ChecklistItem';
 import type { TaskMove200Column } from './taskMove200Column';
+import type { TaskMove200FilesItem } from './taskMove200FilesItem';
 import type { TaskMove200Priority } from './taskMove200Priority';
 import type { TaskMove200SourceMessage } from './taskMove200SourceMessage';
 import type { TaskMove200Status } from './taskMove200Status';
@@ -47,6 +48,7 @@ export type TaskMove200 = {
   sourceMessage?: TaskMove200SourceMessage;
   checklist?: TaskMove200ChecklistItem[];
   thread?: TaskMove200Thread;
+  files?: TaskMove200FilesItem[];
   /** @minLength 1 */
   position: string;
 };

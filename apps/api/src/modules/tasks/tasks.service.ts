@@ -28,6 +28,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { ChecklistRepository } from './checklist.repository.js';
+import { TaskFilesRepository, type TaskFileRow } from './task-files.repository.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -63,12 +64,28 @@ function toPlaque(task: TaskRow): MessageTask {
   };
 }
 
+/** A file of the task as the detail answer lists it (UL-286). */
+function toTaskFile(row: TaskFileRow) {
+  return {
+    id: row.fileId,
+    uploaderId: row.uploaderId,
+    name: row.name,
+    size: row.size,
+    mime: row.mime,
+    status: row.status as 'PENDING' | 'READY' | 'REJECTED',
+    width: row.width,
+    height: row.height,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 @Injectable()
 export class TasksService {
   constructor(
     private readonly repository: TasksRepository,
     private readonly access: AccessService,
     private readonly checklist: ChecklistRepository,
+    private readonly taskFiles: TaskFilesRepository,
     private readonly realtime: RealtimePublisher,
   ) {}
 
@@ -114,10 +131,12 @@ export class TasksService {
         ? null
         : await this.resolveSourceMessage(task.sourceMessageId, user);
     const checklist = await this.checklist.listForTask(task.id);
+    const files = (await this.taskFiles.listForTask(task.id)).map((file) => toTaskFile(file));
     return {
       ...toResponse(task),
       sourceMessage,
       checklist,
+      files,
       thread: await this.resolveThread(task, user),
     };
   }

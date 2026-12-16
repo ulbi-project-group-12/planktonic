@@ -14,7 +14,13 @@ import type { AccessService } from '../../core/access/access.service.js';
 import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
 import type { DownloadTargetRow, FileRow, FilesRepository } from './files.repository.js';
-import { FilesService, previewKeyOf, storageKeyOf, uploadKeyOf } from './files.service.js';
+import {
+  channelOwnerOf,
+  FilesService,
+  previewKeyOf,
+  storageKeyOf,
+  uploadKeyOf,
+} from './files.service.js';
 
 const WS = '00000000-0000-7000-8000-000000000005';
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -37,6 +43,7 @@ function fileRow(overrides: Partial<FileRow> = {}): FileRow {
     id: FILE,
     workspaceId: WS,
     channelId: CHANNEL,
+    taskId: null,
     uploaderId: USER,
     storageKey: `ws/${WS}/ch/${CHANNEL}/${FILE}/random`,
     name: 'report.pdf',
@@ -123,8 +130,8 @@ beforeEach(() => {
 
 describe('storageKeyOf', () => {
   it('builds ws/{ws}/ch/{ch}/{file}/{random} with a fresh random tail', () => {
-    const first = storageKeyOf(WS, CHANNEL, FILE);
-    const second = storageKeyOf(WS, CHANNEL, FILE);
+    const first = storageKeyOf(WS, channelOwnerOf(CHANNEL), FILE);
+    const second = storageKeyOf(WS, channelOwnerOf(CHANNEL), FILE);
     expect(first).toMatch(new RegExp(`^ws/${WS}/ch/${CHANNEL}/${FILE}/[A-Za-z0-9_-]{22}$`));
     expect(first).not.toBe(second);
   });
@@ -598,6 +605,7 @@ function attached(overrides: Partial<DownloadTargetRow> = {}): DownloadTargetRow
     ...fileRow({ status: 'READY' }),
     width: null,
     message: { channelId: CHANNEL, deletedAt: null },
+    task: null,
     ...overrides,
   };
 }

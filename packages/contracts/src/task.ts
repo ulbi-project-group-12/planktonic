@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HttpErrorResponse } from './errors.js';
 import { ProjectKeyParamsSchema } from './project.js';
 import { ChecklistItemSchema } from './task-checklist.js';
+import { TaskFileSchema } from './task-file.js';
 
 export const TASK_TITLE_MAX_LENGTH = 80;
 export const TASK_DESCRIPTION_MAX_LENGTH = 1_000;
@@ -228,6 +229,11 @@ export const TaskResponseSchema = z.object({
    * single-task route resolves it for the requesting user.
    */
   thread: TaskThreadSchema.nullable().optional(),
+  /**
+   * Files attached to the task (UL-286), in the attach order. Like `checklist`, only the
+   * single-task answers fill it (`Task_getByKey`); the list leaves it out.
+   */
+  files: z.array(TaskFileSchema).optional(),
 });
 
 export type TaskResponse = z.infer<typeof TaskResponseSchema>;
@@ -332,6 +338,14 @@ export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;
 export const ChecklistItemParamsSchema = TaskKeyParamsSchema.extend({ itemId: z.uuidv7() });
 
 export type ChecklistItemParams = z.infer<typeof ChecklistItemParamsSchema>;
+
+/**
+ * Path params of the task file routes (UL-286):
+ * `/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId`.
+ */
+export const TaskFileParamsSchema = TaskKeyParamsSchema.extend({ fileId: z.uuid() });
+
+export type TaskFileParams = z.infer<typeof TaskFileParamsSchema>;
 
 /**
  * Path params of the linked-message routes (UL-287):

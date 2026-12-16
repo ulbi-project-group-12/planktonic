@@ -8,6 +8,7 @@ import type { TaskMove409TaskAssignee } from './taskMove409TaskAssignee';
 import type { TaskMove409TaskAuthor } from './taskMove409TaskAuthor';
 import type { TaskMove409TaskChecklistItem } from './taskMove409TaskChecklistItem';
 import type { TaskMove409TaskColumn } from './taskMove409TaskColumn';
+import type { TaskMove409TaskFilesItem } from './taskMove409TaskFilesItem';
 import type { TaskMove409TaskPriority } from './taskMove409TaskPriority';
 import type { TaskMove409TaskSourceMessage } from './taskMove409TaskSourceMessage';
 import type { TaskMove409TaskStatus } from './taskMove409TaskStatus';
@@ -47,4 +48,5 @@ export type TaskMove409Task = {
   sourceMessage?: TaskMove409TaskSourceMessage;
   checklist?: TaskMove409TaskChecklistItem[];
   thread?: TaskMove409TaskThread;
+  files?: TaskMove409TaskFilesItem[];
 };

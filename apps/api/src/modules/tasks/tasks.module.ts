@@ -5,6 +5,9 @@ import { ChecklistController } from './checklist.controller.js';
 import { ChecklistRepository } from './checklist.repository.js';
 import { ChecklistService } from './checklist.service.js';
 import { TaskEventsController } from './task-events.controller.js';
+import { TaskFilesController } from './task-files.controller.js';
+import { TaskFilesRepository } from './task-files.repository.js';
+import { TaskFilesService } from './task-files.service.js';
 import { TaskEventsRepository } from './task-events.repository.js';
 import { TaskEventsService } from './task-events.service.js';
 import { TaskLinkedMessagesController } from './task-message-links.controller.js';
@@ -21,6 +24,7 @@ import { TasksService } from './tasks.service.js';
     ChecklistController,
     TaskEventsController,
     TaskLinkedMessagesController,
+    TaskFilesController,
   ],
   providers: [
     TasksService,
@@ -31,6 +35,8 @@ import { TasksService } from './tasks.service.js';
     TaskEventsRepository,
     TaskMessageLinksService,
     TaskMessageLinksRepository,
+    TaskFilesService,
+    TaskFilesRepository,
   ],
   exports: [TasksRepository],
 })

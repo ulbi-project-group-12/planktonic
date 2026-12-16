@@ -56,19 +56,27 @@ export const FileMime = z
  * size is checked against `FILE_MAX_SIZE_BYTES` by the api (413 `file.too_large`), not here, so
  * the client gets the dedicated code with the limit in its params.
  */
-export const CreateUploadUrlBody = z.object({
-  channelId: z.uuid(),
-  name: FileName,
-  size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  mime: FileMime,
-});
+export const CreateUploadUrlBody = z
+  .object({
+    /** Upload into a channel (UL-261): the file may then be attached to its messages. */
+    channelId: z.uuid().optional(),
+    /** Upload for a task (UL-286): the file may then be attached to that task only. */
+    taskId: z.uuid().optional(),
+    name: FileName,
+    size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    mime: FileMime,
+  })
+  .refine((body) => (body.channelId === undefined) !== (body.taskId === undefined), {
+    message: 'exactly one of channelId and taskId',
+  });
 
 export type CreateUploadUrlBody = z.infer<typeof CreateUploadUrlBody>;
 
 /** A file as the api returns it. The storage key stays on the server. */
 export const FileResponse = z.object({
   id: z.uuid(),
-  channelId: z.uuid(),
+  /** The channel the file was uploaded into, `null` for a file uploaded for a task (UL-286). */
+  channelId: z.uuid().nullable(),
   uploaderId: z.uuid(),
   name: z.string(),
   /** Bytes: declared while `PENDING`, the stored size once `READY`. */
