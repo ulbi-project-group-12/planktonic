@@ -288,6 +288,26 @@ describe('POST /files/sign', () => {
     }
   });
 
+  it('keeps the task files of the batch when the channel look-up throws (UL-765)', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const [message] = await attachedFiles(channelId, 1, { mime: 'text/plain', body: 'mine' });
+    const { fileId } = await attachedTaskFile();
+    if (message === undefined) throw new Error('no files');
+    const api = app();
+    vi.spyOn(api.get(AccessService), 'listAllReadableChannelIds').mockRejectedValue(
+      new Error('database hiccup'),
+    );
+    try {
+      const result = await signed([message, fileId]);
+      expect(result.files.map((file) => [file.id, file.status])).toEqual([
+        [message, 'unavailable'],
+        [fileId, 'signed'],
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it(`refuses more than ${String(FILE_SIGN_MAX_IDS)} ids, an empty list and a malformed id`, async () => {
     const tooMany = Array.from({ length: FILE_SIGN_MAX_IDS + 1 }, () => randomUUIDv7());
     expect((await sign(tooMany)).status).toBe(400);
