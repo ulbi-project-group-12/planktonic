@@ -28,6 +28,8 @@ import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { ChecklistRepository } from './checklist.repository.js';
+import { TaskFilesRepository } from './task-files.repository.js';
+import { toTaskFile } from './task-files.service.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -69,6 +71,7 @@ export class TasksService {
     private readonly repository: TasksRepository,
     private readonly access: AccessService,
     private readonly checklist: ChecklistRepository,
+    private readonly taskFiles: TaskFilesRepository,
     private readonly realtime: RealtimePublisher,
   ) {}
 
@@ -114,10 +117,12 @@ export class TasksService {
         ? null
         : await this.resolveSourceMessage(task.sourceMessageId, user);
     const checklist = await this.checklist.listForTask(task.id);
+    const files = (await this.taskFiles.listForTask(task.id)).map((file) => toTaskFile(file));
     return {
       ...toResponse(task),
       sourceMessage,
       checklist,
+      files,
       thread: await this.resolveThread(task, user),
     };
   }

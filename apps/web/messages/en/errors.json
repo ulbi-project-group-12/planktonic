@@ -213,7 +213,7 @@
     "file": {
       "not_found": "File not found.",
       "too_large": "The file is larger than 25 MB.",
-      "upload_forbidden": "You cannot upload files to this channel.",
+      "upload_forbidden": "You cannot upload files here.",
       "not_uploaded": "The file has not finished uploading. Try again.",
       "size_mismatch": "The uploaded file does not match the one you picked. Try again.",
       "rejected": "The file was rejected.",
@@ -257,7 +257,9 @@
       "link_message_forbidden": "You cannot link this message to the task.",
       "linked_message_not_found": "This message is not linked to the task.",
       "move_neighbor_invalid": "The place where the card should land changed. Reload the board.",
-      "move_neighbors_not_adjacent": "The place where the card should land changed. Reload the board."
+      "move_neighbors_not_adjacent": "The place where the card should land changed. Reload the board.",
+      "attachment_invalid": "This file cannot be attached: it was not uploaded by you for this task, is not ready yet or is already attached.",
+      "attachment_not_found": "The file is not attached to the task."
     },
     "voice": {
       "unavailable": "Voice rooms are not available on this server.",

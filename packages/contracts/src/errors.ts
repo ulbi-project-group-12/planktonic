@@ -191,6 +191,8 @@ export const ERROR_MESSAGES = {
   'task.linked_message_not_found': 'Linked message not found',
   'task.move_neighbor_invalid': 'A move neighbor is not a task of the target column',
   'task.move_neighbors_not_adjacent': 'The move neighbors are not next to each other',
+  'task.attachment_invalid': 'The file cannot be attached to the task',
+  'task.attachment_not_found': 'The file is not attached to the task',
 
   'decision.not_found': 'Decision not found',
   'decision.read_forbidden': 'Decision read forbidden',
@@ -237,7 +239,7 @@ export const ERROR_MESSAGES = {
   'scheduled_message.expired': 'The server could not send the message in time',
   'file.not_found': 'File not found',
   'file.too_large': 'Files may be at most {maximum} bytes',
-  'file.upload_forbidden': 'File upload to this channel is forbidden',
+  'file.upload_forbidden': 'File upload is forbidden',
   'file.not_uploaded': 'The file has not been uploaded yet',
   'file.size_mismatch': 'The uploaded file does not match its declared size',
   'file.rejected': 'The file was rejected',

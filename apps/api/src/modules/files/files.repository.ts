@@ -5,7 +5,9 @@ import type { FileStatus, Prisma } from '../../generated/prisma/client.js';
 export interface FileRow {
   id: string;
   workspaceId: string;
-  channelId: string;
+  /** Exactly one of `channelId` (UL-261) and `taskId` (UL-286): the upload owner. */
+  channelId: string | null;
+  taskId: string | null;
   uploaderId: string;
   storageKey: string;
   name: string;
@@ -24,6 +26,7 @@ const fileSelect = {
   id: true,
   workspaceId: true,
   channelId: true,
+  taskId: true,
   uploaderId: true,
   storageKey: true,
   name: true,
@@ -36,20 +39,31 @@ const fileSelect = {
   height: true,
 } as const;
 
-/** A file with the message it is attached to: what a download checks (UL-264). */
+/**
+ * A file with the owner it is attached to: what a download checks (UL-264, UL-286). Exactly one
+ * of `message` and `task` is set for an attached file; both are null for one not attached yet.
+ */
 export interface DownloadTargetRow extends FileRow {
   message: { channelId: string; deletedAt: Date | null } | null;
+  task: { projectId: string } | null;
 }
 
 const downloadTargetSelect = {
   ...fileSelect,
-  attachment: { select: { message: { select: { channelId: true, deletedAt: true } } } },
+  attachment: {
+    select: {
+      message: { select: { channelId: true, deletedAt: true } },
+      task: { select: { projectId: true } },
+    },
+  },
 } as const;
 
 export interface NewFile {
   id: string;
   workspaceId: string;
-  channelId: string;
+  /** Exactly one of the two is set: the upload owner (UL-286). */
+  channelId: string | null;
+  taskId: string | null;
   uploaderId: string;
   storageKey: string;
   name: string;
@@ -86,12 +100,25 @@ export class FilesRepository {
     return this.prisma.file.findUnique({ where: { id }, select: fileSelect });
   }
 
-  /** The file and the message that owns it; `message` is null for a file not attached to one. */
+  /**
+   * The project scope of a task an upload is declared for (UL-286), with the workspace the file
+   * row copies. Null when no such task exists.
+   */
+  async findTaskScope(taskId: string): Promise<{ workspaceId: string; projectId: string } | null> {
+    const task = await this.prisma.task.findUnique({
+      where: { id: taskId },
+      select: { project: { select: { id: true, workspaceId: true } } },
+    });
+    if (task === null) return null;
+    return { workspaceId: task.project.workspaceId, projectId: task.project.id };
+  }
+
+  /** The file and the owner that owns it; both owners are null for a file not attached yet. */
   async findDownloadTarget(id: string): Promise<DownloadTargetRow | null> {
     const row = await this.prisma.file.findUnique({ where: { id }, select: downloadTargetSelect });
     if (row === null) return null;
     const { attachment, ...file } = row;
-    return { ...file, message: attachment?.message ?? null };
+    return { ...file, message: attachment?.message ?? null, task: attachment?.task ?? null };
   }
 
   /**
@@ -106,6 +133,7 @@ export class FilesRepository {
     return rows.map(({ attachment, ...file }) => ({
       ...file,
       message: attachment?.message ?? null,
+      task: attachment?.task ?? null,
     }));
   }
 

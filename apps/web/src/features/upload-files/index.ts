@@ -8,6 +8,7 @@ export {
   StorageUploadError,
   UploadAbortedError,
   type PutOptions,
+  type UploadOwner,
   type UploadTransport,
   uploadFile,
   useFileUploads,

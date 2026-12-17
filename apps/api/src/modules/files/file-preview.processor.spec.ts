@@ -19,6 +19,7 @@ function fileRow(overrides: Partial<FileRow> = {}): FileRow {
     id: FILE,
     workspaceId: '00000000-0000-7000-8000-000000000005',
     channelId: '00000000-0000-7000-8000-000000000001',
+    taskId: null,
     uploaderId: '00000000-0000-7000-8000-000000000002',
     storageKey: KEY,
     name: 'cat.png',

@@ -212,5 +212,12 @@
     "linked": "The message is linked to {key}.",
     "openTask": "Open task",
     "failed": "Couldn’t link the message"
+  },
+  "files": {
+    "title": "Files",
+    "attach": "Attach files",
+    "empty": "No files yet",
+    "download": "Download {name}",
+    "detach": "Detach {name}"
   }
 }
