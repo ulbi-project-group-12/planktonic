@@ -14,6 +14,8 @@ export const QUEUES = {
   outboxRelay: 'outbox.relay',
   /** Image previews and dimensions after `complete` (UL-266, modules/files). */
   filesProcess: 'files.process',
+  /** Hourly sweep of orphaned files (UL-766): objects and rows of files never attached. */
+  filesSweep: 'files.sweep',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
   /** Mention notifications (UL-341): a `mention.created` outbox event → `notify()` per person. */
