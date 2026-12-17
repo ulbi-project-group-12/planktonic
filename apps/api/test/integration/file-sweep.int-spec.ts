@@ -17,9 +17,10 @@ import { FilesRepository } from '../../src/modules/files/files.repository.js';
 import { uploadKeyOf } from '../../src/modules/files/files.service.js';
 import { previewKeyOf } from '../../src/modules/files/image-previews.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { authorization, createChannel } from './support/http.js';
+import { authorization, createChannel, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { ensureBucket } from './support/storage.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const config = new ConfigService<Env, true>(validateEnv(process.env));
@@ -171,4 +172,48 @@ describe('files.sweep on the real store', () => {
     expect((await sweep()).reaped).toBeGreaterThanOrEqual(1);
     expect((await sweep()).reaped).toBe(0);
   });
+
+  it(
+    'keeps a file attached while its delete waited on the row lock',
+    async () => {
+      const api = stand.apps[0];
+      if (!api) throw new Error('the stand has no api instance');
+      const channelId = await createChannel(stand.prisma);
+      const file = await orphanFile(channelId, { ageHours: 25 });
+      const sent = await postMessage(api, channelId, 'the attach that races the sweep');
+      expect(sent.status).toBe(201);
+      const { id: messageId } = (await sent.json()) as { id: string };
+      const repository = new FilesRepository(stand.prisma as unknown as PrismaService);
+      const olderThan = new Date(Date.now() - 24 * HOUR_MS);
+      expect((await repository.findOrphaned(olderThan, 1000)).map((row) => row.id)).toContain(
+        file.id,
+      );
+
+      // The attach of a send, held open: it locks the file row and adds the attachment, and the
+      // sweep's delete of that file queues on the lock before the attach commits.
+      const deleted = await stand.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM files WHERE id = ${file.id}::uuid FOR UPDATE`;
+          await tx.attachment.create({ data: { fileId: file.id, messageId } });
+          const pending = repository.deleteIfOrphaned(file.id, olderThan);
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: number }[]>`
+              SELECT count(*)::int AS waiting FROM pg_stat_activity
+              WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+            expect(blocked?.waiting).toBe(1);
+          });
+          return [pending];
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      expect(await deleted[0]).toBe(false);
+      expect(await stand.prisma.file.findUnique({ where: { id: file.id } })).not.toBeNull();
+      expect(
+        await stand.prisma.attachment.findUnique({ where: { fileId: file.id } }),
+      ).toMatchObject({ messageId });
+      expect(await exists(file.storageKey)).toBe(true);
+    },
+    caseTimeout(1),
+  );
 });

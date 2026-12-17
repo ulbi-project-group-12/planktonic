@@ -34,8 +34,8 @@ export interface FileSweepResult {
  * rule covers only the `uploads/` prefix, while `complete` copies the bytes out of it.
  *
  * Per file the row goes first and the objects after, and never the other way round. The row's
- * DELETE is guarded by the absence of the attachment in the same statement, so a file attached
- * since the read survives untouched; a file whose row is gone can no longer be attached, so no
+ * DELETE runs under the file row's lock, after a fresh check for an attachment
+ * (`FilesRepository.deleteIfOrphaned`), so a file attached since the read survives untouched; a file whose row is gone can no longer be attached, so no
  * attachment can ever point at bytes the sweep removed. A storage failure after the row is gone
  * leaks the object — invisible waste, logged — where the reverse order would corrupt a visible
  * attachment. One file's failure never stops the batch.

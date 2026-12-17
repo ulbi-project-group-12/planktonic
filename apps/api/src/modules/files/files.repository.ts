@@ -256,7 +256,6 @@ export class FilesRepository {
     return { messageId: message.id, channelId: message.channelId };
   }
 
-  /** An image the worker cannot decode, or one with too many pixels (UL-266). */
   /**
    * The orphans a sweep reaps (UL-766), oldest first: rows no `Attachment` points to, older than
    * `olderThan`, any status. A file that young may still sit in an open composer or wait for its
@@ -272,17 +271,33 @@ export class FilesRepository {
   }
 
   /**
-   * Deletes the row of an orphan, atomically guarded (UL-766): the `attachment: null` condition is
-   * part of the DELETE, so a file attached since `findOrphaned` read it survives and the sweep
-   * leaves its objects alone. True = the row is gone and the objects must go with it.
+   * Deletes the row of an orphan (UL-766). True = the row is gone and the objects must go with it.
+   *
+   * The file row is locked first, `FOR UPDATE` like every attach path locks it, and the attachment
+   * is checked by a statement of its own after the lock wait. One guarded DELETE would not do: in
+   * READ COMMITTED it keeps the snapshot it took before waiting, and an attach only locks the file
+   * row without changing it, so Postgres would not re-check the condition and the cascade would
+   * remove the attachment just committed. Here a racing attach either commits first (the fresh
+   * statement sees its attachment: false) or waits and then finds no file row.
    */
   async deleteIfOrphaned(id: string, olderThan: Date): Promise<boolean> {
-    const { count } = await this.prisma.file.deleteMany({
-      where: { id, createdAt: { lt: olderThan }, attachment: null },
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id::text AS id FROM files
+        WHERE id = ${id}::uuid AND created_at < ${olderThan}
+        FOR UPDATE
+      `;
+      if (locked.length === 0) return false;
+      const attachments = await tx.$queryRaw<{ file_id: string }[]>`
+        SELECT file_id::text AS file_id FROM attachments WHERE file_id = ${id}::uuid
+      `;
+      if (attachments.length > 0) return false;
+      const { count } = await tx.file.deleteMany({ where: { id } });
+      return count > 0;
     });
-    return count > 0;
   }
 
+  /** An image the worker cannot decode, or one with too many pixels (UL-266). */
   async rejectImage(id: string): Promise<boolean> {
     const { count } = await this.prisma.file.updateMany({
       where: { id, status: 'PENDING', completedAt: { not: null } },
