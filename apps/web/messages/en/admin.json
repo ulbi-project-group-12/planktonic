@@ -1,0 +1,155 @@
+{
+  "gate": {
+    "signIn": "Sign in",
+    "checkFailed": "Could not check admin access"
+  },
+  "mode": {
+    "title": "Platform administration",
+    "subtitle": "Admin Mode opens for one hour and is written to the audit journal. Enter the authenticator code or a recovery code.",
+    "code": "Authentication code",
+    "hint": "Enter the 6-digit code from your authenticator app, or a recovery code in the XXXX-XXXX format.",
+    "placeholder": "123456",
+    "submit": "Enter Admin Mode",
+    "failed": "Could not open Admin Mode",
+    "rateLimited": "Too many attempts",
+    "retryIn": "Try again in {seconds, plural, =60 {a minute} one {# second} other {# seconds}}.",
+    "remaining": "Admin Mode: {time} left",
+    "exit": "Exit Admin Mode"
+  },
+  "nav": {
+    "title": "Admin sections",
+    "settings": "Settings",
+    "journal": "Journal",
+    "models": "AI models",
+    "users": "Users"
+  },
+  "settings": {
+    "title": "System settings",
+    "subtitle": "The platform-wide settings registry. Changes apply immediately and are written to the audit journal.",
+    "loading": "Loading settings",
+    "loadFailed": "Could not load settings",
+    "unset": "Not set (null)",
+    "envLocked": "Set in the environment",
+    "envLockedVar": "Set via {name}",
+    "secret": "Secret",
+    "secretSet": "Secret is set",
+    "secretNotSet": "Secret is not set",
+    "overridden": "Overridden",
+    "invalidJson": "The text is not valid JSON",
+    "invalidNumber": "Enter a whole number",
+    "saveFailed": "Could not update the setting",
+    "confirmTitle": "Confirm the change",
+    "confirmNote": "The change applies immediately and is written to the audit journal.",
+    "warningTitle": "Consequences",
+    "warnings": {
+      "ai": {
+        "enabled": "Turning this off disables the AI assistant for every workspace at once.",
+        "byok_enabled": "Workspaces' own AI keys stop working immediately."
+      },
+      "maintenance": {
+        "enabled": "Turning this on puts the platform in maintenance mode: users cannot sign in or work."
+      },
+      "impersonation": {
+        "enabled": "Support staff will be able to sign in as any user."
+      },
+      "legal": {
+        "tos_version": "Every user will have to accept the new terms before they can continue."
+      },
+      "retention": {
+        "message_days": "Shortening the period — or setting one where there was none — permanently deletes messages older than the limit.",
+        "file_days": "Shortening the period — or setting one where there was none — permanently deletes files older than the limit.",
+        "keep_pinned": "Pinned items stop being protected and can be deleted by retention."
+      }
+    },
+    "reason": "Reason",
+    "reasonHint": "At least 3 characters — written to the audit journal.",
+    "reasonPlaceholder": "Why is this change needed?",
+    "reasonTooShort": "Enter a reason of at least 3 characters",
+    "confirmApply": "Apply",
+    "options": {
+      "access": {
+        "registration_mode": {
+          "open": "Open — anyone can register",
+          "invite_only": "Invite only",
+          "closed": "Closed — nobody can register"
+        },
+        "workspace_creation": {
+          "everyone": "Everyone",
+          "nobody": "Nobody"
+        }
+      },
+      "mail": {
+        "transport": {
+          "resend": "Resend",
+          "smtp": "SMTP",
+          "log": "Log only",
+          "disabled": "Disabled"
+        }
+      }
+    }
+  },
+  "journal": {
+    "title": "Audit journal",
+    "subtitle": "Every platform-admin action, newest first. Exports are journaled too.",
+    "loading": "Loading the journal",
+    "loadFailed": "Could not load the journal",
+    "empty": "No journal records match the filters.",
+    "export": "Export CSV",
+    "exporting": "Exporting…",
+    "exportFailed": "Could not export the journal",
+    "filters": {
+      "title": "Filters",
+      "actorKind": "Actor kind",
+      "all": "All",
+      "actor": "Actor (user id)",
+      "actorPlaceholder": "00000000-0000-…",
+      "actorInvalid": "Enter a user id (UUID).",
+      "action": "Action",
+      "actionPlaceholder": "settings.update, admin_mode.*",
+      "targetType": "Object type",
+      "targetTypePlaceholder": "setting",
+      "targetId": "Object id",
+      "targetIdPlaceholder": "files.max_size_mb",
+      "from": "From",
+      "to": "To",
+      "periodInvalid": "“From” must be earlier than “to”.",
+      "invalid": "Check the filters",
+      "apply": "Apply",
+      "reset": "Reset"
+    },
+    "columns": {
+      "time": "Time",
+      "actor": "Actor",
+      "action": "Action",
+      "target": "Object",
+      "reason": "Reason",
+      "actions": "Row actions"
+    },
+    "session": {
+      "title": "Impersonation {id}",
+      "meta": "{actor} as {subject} · since {started} · {count, plural, one {# record} other {# records}}"
+    },
+    "details": {
+      "expand": "Show details",
+      "collapse": "Hide details",
+      "before": "Before",
+      "after": "After",
+      "meta": "Meta",
+      "request": "Request id",
+      "ip": "IP",
+      "userAgent": "User-Agent",
+      "subject": "Subject",
+      "session": "Session"
+    },
+    "restore": {
+      "action": "Restore value",
+      "title": "Restore the value",
+      "text": "The journal's “before” state of {key} is written back as the current value.",
+      "reason": "Reason (optional)",
+      "reasonHint": "Written to the audit journal. Required for keys that demand a reason.",
+      "reasonTooShort": "Enter a reason of at least 3 characters",
+      "submit": "Restore",
+      "failed": "Could not restore the value"
+    }
+  }
+}

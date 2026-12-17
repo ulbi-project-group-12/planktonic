@@ -42,6 +42,7 @@ import {
 import { TZDate } from '@date-fns/tz';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
+import { createAdminHandlers, type MockAdminOptions } from './admin';
 import {
   getAuthLoginMockHandler,
   getAuthMeMockHandler,
@@ -2366,7 +2367,15 @@ function createAuthSessionHandlers() {
  * NEXT_PUBLIC_API_MOCKING=true) all start from this set. Responses that screens show by default
  * are fixed here; the rest come from the generated faker factories.
  */
-export function createApiHandlers() {
+export interface CreateApiHandlersOptions {
+  /**
+   * Admin mock state for the whole handler set (UL-546): a dev run or a story can start as a
+   * platform admin (`role: 'platform_admin'`) instead of re-entering the default set's 404s.
+   */
+  admin?: MockAdminOptions;
+}
+
+export function createApiHandlers(options: CreateApiHandlersOptions = {}) {
   // A copy per handler set (like the workspace list): a PATCH in one test or story must not
   // rename the user for every set created after it.
   const user = { ...currentUser };
@@ -2412,6 +2421,8 @@ export function createApiHandlers() {
     ...createEmailVerificationHandlers(),
     ...createEmailLinkHandlers(),
     ...createUserHandlers(user),
+    // The default caller is no platform admin: /api/admin/* answers 404 like the api (UL-546).
+    ...createAdminHandlers(options.admin ?? {}),
   ];
 }
 

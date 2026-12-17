@@ -25,6 +25,11 @@ import type {
   AdminAudit400,
   AdminAudit401,
   AdminAudit403,
+  AdminAuditExport200,
+  AdminAuditExport400,
+  AdminAuditExport401,
+  AdminAuditExport403,
+  AdminAuditExportBody,
   AdminAuditParams,
   AdminEnterMode200,
   AdminEnterMode400,
@@ -4749,6 +4754,115 @@ export function useAdminAudit<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getAdminAuditExportUrl = () => {
+  return `/api/admin/audit/export`;
+};
+
+/**
+ * @summary Export the filtered journal as CSV
+ */
+export const adminAuditExport = async (
+  adminAuditExportBody: AdminAuditExportBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminAuditExport200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AdminAuditExport200>(getAdminAuditExportUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(adminAuditExportBody),
+  });
+};
+
+export const getAdminAuditExportMutationKey = () => ['adminAuditExport'] as const;
+
+export const getAdminAuditExportMutationOptions = <
+  TError = ErrorType<AdminAuditExport400 | AdminAuditExport401 | AdminAuditExport403>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminAuditExport>>,
+    TError,
+    AdminAuditExportMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminAuditExport>>,
+  TError,
+  AdminAuditExportMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAdminAuditExportMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminAuditExport>>,
+    AdminAuditExportMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminAuditExport(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminAuditExportMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminAuditExport>>
+>;
+export type AdminAuditExportMutationBody = AdminAuditExportBody;
+export type AdminAuditExportMutationError = ErrorType<
+  AdminAuditExport400 | AdminAuditExport401 | AdminAuditExport403
+>;
+export type AdminAuditExportMutationVariables = { data: AdminAuditExportBody };
+
+/** @summary Export the filtered journal as CSV */
+export const useAdminAuditExport = <
+  TError = ErrorType<AdminAuditExport400 | AdminAuditExport401 | AdminAuditExport403>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminAuditExport>>,
+      TError,
+      AdminAuditExportMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminAuditExport>>,
+  TError,
+  AdminAuditExportMutationVariables,
+  TContext
+> => {
+  return useMutation(getAdminAuditExportMutationOptions(options), queryClient);
+};
 
 export const getAdminSettingsUrl = () => {
   return `/api/admin/settings`;

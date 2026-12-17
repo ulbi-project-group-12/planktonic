@@ -29,6 +29,29 @@ export const AuditActorKind = z.enum(['USER', 'CLI', 'SYSTEM']);
 
 export type AuditActorKind = z.infer<typeof AuditActorKind>;
 
+/** Dotted lower-case target type (`setting`, `session`, `user`, `impersonation`). */
+const AUDIT_TARGET_TYPE_FILTER = /^[a-z][a-z0-9_]*$/;
+
+/** The filters `GET /api/admin/audit` and `POST /api/admin/audit/export` share. */
+const auditLogFilters = {
+  actor: z.uuid().optional(),
+  actorKind: AuditActorKind.optional(),
+  action: z.string().max(128).regex(AUDIT_ACTION_FILTER).optional(),
+  /** Rows about this kind of object (the `setting` of `settings.update`, …). */
+  targetType: z.string().max(64).regex(AUDIT_TARGET_TYPE_FILTER).optional(),
+  /** Rows about this object; only read together with `targetType`. */
+  targetId: z.string().min(1).max(256).optional(),
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
+} as const;
+
+const auditPeriodOrdered = (query: { from?: string; to?: string }) =>
+  query.from === undefined ||
+  query.to === undefined ||
+  new Date(query.from).getTime() < new Date(query.to).getTime();
+
+const auditPeriodIssue = { message: 'from must be earlier than to', path: ['to'] };
+
 /**
  * Query of `GET /api/admin/audit` (UL-542): read-only, newest first, keyset-paged. Every field
  * arrives as a string; unknown keys are dropped, not rejected (caches and proxies add their own).
@@ -36,17 +59,14 @@ export type AuditActorKind = z.infer<typeof AuditActorKind>;
  * - `actor`: rows by this user (the real admin, even inside an impersonation).
  * - `actorKind`: `USER`, `CLI` or `SYSTEM`.
  * - `action`: an exact action (`admin_mode.enter`) or a prefix ending in `.*` (`admin_mode.*`).
+ * - `targetType` + `targetId`: rows about one object (e.g. `setting` + `files.max_size_mb`).
  * - `from` (inclusive) and `to` (exclusive): the period, ISO 8601 with an offset.
  * - `before`: the `nextCursor` of the previous page.
  * - `limit`: page size, `1..AUDIT_LOG_PAGE_LIMIT`, default `AUDIT_LOG_DEFAULT_PAGE_SIZE`.
  */
 export const AuditLogQuerySchema = z
   .object({
-    actor: z.uuid().optional(),
-    actorKind: AuditActorKind.optional(),
-    action: z.string().max(128).regex(AUDIT_ACTION_FILTER).optional(),
-    from: z.iso.datetime({ offset: true }).optional(),
-    to: z.iso.datetime({ offset: true }).optional(),
+    ...auditLogFilters,
     before: z.uuid().optional(),
     limit: z
       .string()
@@ -56,18 +76,35 @@ export const AuditLogQuerySchema = z
       .pipe(z.number().max(AUDIT_LOG_PAGE_LIMIT))
       .default(AUDIT_LOG_DEFAULT_PAGE_SIZE),
   })
-  .refine(
-    (query) =>
-      query.from === undefined ||
-      query.to === undefined ||
-      new Date(query.from).getTime() < new Date(query.to).getTime(),
-    { message: 'from must be earlier than to', path: ['to'] },
-  );
+  .refine(auditPeriodOrdered, auditPeriodIssue);
 
 /** The query as the client writes it (strings), before parsing. */
 export type AuditLogQueryInput = z.input<typeof AuditLogQuerySchema>;
 /** The parsed query: `limit` is a number with its default applied. */
 export type AuditLogQuery = z.output<typeof AuditLogQuerySchema>;
+
+/** At most this many rows in one export file, newest first. */
+export const AUDIT_LOG_EXPORT_LIMIT = 10_000;
+
+/**
+ * Body of `POST /api/admin/audit/export` (UL-546): the same filters as the journal page, the
+ * whole result set back as one file. The export itself is journaled (`audit.export`).
+ */
+export const AuditLogExportRequestSchema = z
+  .object(auditLogFilters)
+  .refine(auditPeriodOrdered, auditPeriodIssue);
+
+export type AuditLogExportRequest = z.infer<typeof AuditLogExportRequestSchema>;
+
+/** The file body travels inside JSON: the client's fetch layer has no text/csv path. */
+export const AuditLogExportResponseSchema = z.object({
+  csv: z.string().meta({
+    description: `The filtered journal as CSV, newest first, at most AUDIT_LOG_EXPORT_LIMIT rows.`,
+  }),
+  filename: z.string().meta({ description: 'Suggested download name, e.g. audit-2026-12-17.csv' }),
+});
+
+export type AuditLogExportResponse = z.infer<typeof AuditLogExportResponseSchema>;
 
 /** One journal row. `before`, `after` and `meta` were masked when written (no secrets, no texts). */
 export const AuditLogEntrySchema = z.object({

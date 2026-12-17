@@ -1,0 +1,58 @@
+import type { ReactElement } from 'react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { createAdminHandlers } from '@/shared/api-mocks';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
+import { AdminAccess } from './admin-access';
+
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/admin/settings',
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
+
+function renderAdmin() {
+  return renderRu(<AdminAccess>Admin content</AdminAccess>);
+}
+
+describe('AdminModeTimer', () => {
+  it('exits the mode and drops back to the code screen', async () => {
+    server.use(...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }));
+    const user = userEvent.setup();
+
+    renderAdmin();
+    await user.click(await screen.findByRole('button', { name: 'Выйти из Admin Mode' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Администрирование платформы' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Admin content')).not.toBeInTheDocument();
+  });
+
+  it('returns to the code screen when the deadline passes', async () => {
+    server.use(
+      ...createAdminHandlers({
+        role: 'platform_admin',
+        modeUntil: new Date(Date.now() + 1300),
+      }),
+    );
+
+    renderAdmin();
+    expect(await screen.findByText('Admin content')).toBeVisible();
+
+    // The countdown reaches zero, the probe is re-fetched and the mock answers active:false.
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Администрирование платформы' })).toBeVisible();
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.queryByText('Admin content')).not.toBeInTheDocument();
+  });
+});

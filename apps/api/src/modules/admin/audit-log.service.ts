@@ -1,5 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import type { AuditLogEntry, AuditLogPageResponse, AuditLogQuery } from '@app/contracts';
+import {
+  AUDIT_LOG_EXPORT_LIMIT,
+  type AuditLogEntry,
+  type AuditLogExportRequest,
+  type AuditLogExportResponse,
+  type AuditLogPageResponse,
+  type AuditLogQuery,
+} from '@app/contracts';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { AdminRequestFacts } from './admin-mode.service.js';
 import { AuditLogRepository } from './audit-log.repository.js';
 
 type AuditRow = Awaited<ReturnType<AuditLogRepository['page']>>[number];
@@ -26,10 +35,93 @@ function entry(row: AuditRow): AuditLogEntry {
   };
 }
 
-/** Reading the journal is not itself journaled (ADR-0007 §6: reading is not a change). */
+interface ExportCaller {
+  userId: string;
+  sessionId: string;
+  request: AdminRequestFacts;
+}
+
+const CSV_COLUMNS = [
+  'id',
+  'created_at',
+  'actor_kind',
+  'actor_user_id',
+  'subject_user_id',
+  'impersonation_id',
+  'session_id',
+  'action',
+  'target_type',
+  'target_id',
+  'reason',
+  'request_id',
+  'ip',
+  'user_agent',
+  'before',
+  'after',
+  'meta',
+] as const;
+
+/** One CSV cell: JSON for values that are not text already, `"` escaped the RFC 4180 way. */
+function cell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+function toCsv(rows: readonly AuditRow[]): string {
+  const lines = [
+    CSV_COLUMNS.map(cell).join(','),
+    ...rows.map((row) =>
+      [
+        row.id,
+        row.createdAt.toISOString(),
+        row.actorKind,
+        row.actorUserId,
+        row.subjectUserId,
+        row.impersonationId,
+        row.sessionId,
+        row.action,
+        row.targetType,
+        row.targetId,
+        row.reason,
+        row.requestId,
+        row.ip,
+        row.userAgent,
+        row.before,
+        row.after,
+        row.meta,
+      ]
+        .map(cell)
+        .join(','),
+    ),
+  ];
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+/** The filters the export actually ran with, for its audit record — set fields only. */
+function appliedFilters(query: AuditLogExportRequest): Record<string, string> {
+  const filters: Record<string, string> = {};
+  for (const key of [
+    'actor',
+    'actorKind',
+    'action',
+    'targetType',
+    'targetId',
+    'from',
+    'to',
+  ] as const) {
+    if (query[key] !== undefined) filters[key] = query[key];
+  }
+  return filters;
+}
+
+/** Reading the journal is not itself journaled; exporting it is (ADR-0007 §6: `audit.export`). */
 @Injectable()
 export class AuditLogService {
-  constructor(private readonly repository: AuditLogRepository) {}
+  constructor(
+    private readonly repository: AuditLogRepository,
+    private readonly audit: AuditService,
+  ) {}
 
   async page(query: AuditLogQuery): Promise<AuditLogPageResponse> {
     const rows = await this.repository.page(query);
@@ -39,5 +131,22 @@ export class AuditLogService {
       entries: page.map(entry),
       nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null,
     };
+  }
+
+  async export(
+    query: AuditLogExportRequest,
+    { userId, sessionId, request }: ExportCaller,
+  ): Promise<AuditLogExportResponse> {
+    const rows = await this.repository.list(query, AUDIT_LOG_EXPORT_LIMIT);
+    await this.repository.transaction((tx) =>
+      this.audit.record(tx, {
+        actor: { kind: 'user', userId, sessionId },
+        action: 'audit.export',
+        request,
+        meta: { filters: appliedFilters(query), count: rows.length },
+      }),
+    );
+    const date = new Date().toISOString().slice(0, 10);
+    return { csv: toCsv(rows), filename: `audit-${date}.csv` };
   }
 }

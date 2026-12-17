@@ -101,6 +101,7 @@ describe('pnpm openapi:export', () => {
       'patch /api/workspaces/{slug}/members/{userId}/role Workspace_changeMemberRole',
       'patch /api/workspaces/{slug}/projects/{key} Project_update',
       'patch /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_update',
+      'post /api/admin/audit/export Admin_auditExport',
       'post /api/admin/impersonations Admin_startImpersonation',
       'post /api/admin/mode Admin_enterMode',
       'post /api/admin/settings/restore Admin_restoreSetting',
