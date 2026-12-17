@@ -69,6 +69,25 @@ const loadLink = createLinkBatcher(async (ids) =>
  */
 const LINK_FRESH_MS = (FILE_SIGN_URL_TTL_SECONDS - 120) * 1000;
 
+/**
+ * `unavailable` is also what one element of a batch degrades to when its check throws on the
+ * server (UL-765), so it may be transient: ask again a couple of times a few seconds apart, and
+ * never hold it as fresh for a link's lifetime. A foreign id costs those two extra (batched) asks.
+ */
+const UNAVAILABLE_RETRIES = 2;
+const UNAVAILABLE_RETRY_MS = 5_000;
+
+export function linkStaleTime(data: SignedFile | undefined): number {
+  return data?.status === 'unavailable' ? 0 : LINK_FRESH_MS;
+}
+
+/** `fetches` is how many answers the query has had (the first one included). */
+export function linkRefetchInterval(data: SignedFile | undefined, fetches: number): number | false {
+  return data?.status === 'unavailable' && fetches <= UNAVAILABLE_RETRIES
+    ? UNAVAILABLE_RETRY_MS
+    : false;
+}
+
 export function fileLinkQueryKey(fileId: string) {
   return ['files', 'link', fileId] as const;
 }
@@ -79,7 +98,8 @@ export function useFileLink(fileId: string, enabled = true) {
     queryKey: fileLinkQueryKey(fileId),
     queryFn: () => loadLink(fileId),
     enabled,
-    staleTime: LINK_FRESH_MS,
+    staleTime: (query) => linkStaleTime(query.state.data),
+    refetchInterval: (query) => linkRefetchInterval(query.state.data, query.state.dataUpdateCount),
     gcTime: FILE_SIGN_URL_TTL_SECONDS * 1000,
     retry: 1,
   });
