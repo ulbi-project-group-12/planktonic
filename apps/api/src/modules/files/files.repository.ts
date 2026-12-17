@@ -271,7 +271,9 @@ export class FilesRepository {
   }
 
   /**
-   * Deletes the row of an orphan (UL-766). True = the row is gone and the objects must go with it.
+   * Deletes the row of an orphan (UL-766) and returns the storage key and mime of the row it
+   * deleted, read under the lock (a `complete` that settled since `findOrphaned` wrote a new key),
+   * or null when the file is attached, younger, or already gone. Its objects must go with it.
    *
    * The file row is locked first, `FOR UPDATE` like every attach path locks it, and the attachment
    * is checked by a statement of its own after the lock wait. One guarded DELETE would not do: in
@@ -280,20 +282,23 @@ export class FilesRepository {
    * remove the attachment just committed. Here a racing attach either commits first (the fresh
    * statement sees its attachment: false) or waits and then finds no file row.
    */
-  async deleteIfOrphaned(id: string, olderThan: Date): Promise<boolean> {
+  async deleteIfOrphaned(
+    id: string,
+    olderThan: Date,
+  ): Promise<{ storageKey: string; mime: string } | null> {
     return this.prisma.$transaction(async (tx) => {
-      const locked = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id::text AS id FROM files
+      const [locked] = await tx.$queryRaw<{ storage_key: string; mime: string }[]>`
+        SELECT storage_key, mime FROM files
         WHERE id = ${id}::uuid AND created_at < ${olderThan}
         FOR UPDATE
       `;
-      if (locked.length === 0) return false;
+      if (locked === undefined) return null;
       const attachments = await tx.$queryRaw<{ file_id: string }[]>`
         SELECT file_id::text AS file_id FROM attachments WHERE file_id = ${id}::uuid
       `;
-      if (attachments.length > 0) return false;
+      if (attachments.length > 0) return null;
       const { count } = await tx.file.deleteMany({ where: { id } });
-      return count > 0;
+      return count > 0 ? { storageKey: locked.storage_key, mime: locked.mime } : null;
     });
   }
 

@@ -78,8 +78,11 @@ export class FileSweepProcessor extends QueueProcessor implements OnApplicationB
     let reaped = 0;
     for (const orphan of orphans) {
       try {
-        if (await this.files.deleteIfOrphaned(orphan.id, olderThan)) {
-          await this.removeObjects(orphan.storageKey, orphan.mime);
+        // The key of the row as it was deleted, not as it was read: a `complete` in between
+        // settles a new one.
+        const deleted = await this.files.deleteIfOrphaned(orphan.id, olderThan);
+        if (deleted !== null) {
+          await this.removeObjects(deleted.storageKey, deleted.mime);
           reaped += 1;
         }
       } catch (error) {

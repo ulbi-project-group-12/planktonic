@@ -10,6 +10,7 @@ import {
   ImageRejectedError,
   isImage,
   PREVIEW_CONTENT_TYPE,
+  PREVIEW_VARIANTS,
   type PreviewVariant,
   previewKeyOf,
   renderPreviews,
@@ -81,8 +82,14 @@ export class FilePreviewProcessor extends QueueProcessor {
     for (const [variant, body] of Object.entries(rendered.files) as [PreviewVariant, Buffer][]) {
       await this.storage.write(previewKeyOf(file.storageKey, variant), body, PREVIEW_CONTENT_TYPE);
     }
-    // false: a duplicate run of this job settled the file first and announced it.
+    // false: a duplicate run of this job settled the file first and announced it, or the sweep
+    // (UL-766) deleted the row while the previews rendered. Then it may have removed the objects
+    // before this run wrote them, and nothing would ever remove these previews again.
     if (!(await this.files.markImageReady(file.id, rendered.width, rendered.height))) {
+      if ((await this.files.findById(file.id)) === null) {
+        await this.removePreviews(file);
+        return { outcome: 'skipped', reason: 'no such file' };
+      }
       return { outcome: 'skipped', reason: 'settled by another run' };
     }
     await this.announce({
@@ -92,6 +99,19 @@ export class FilePreviewProcessor extends QueueProcessor {
       height: rendered.height,
     });
     return { outcome: 'ready', width: rendered.width, height: rendered.height };
+  }
+
+  /** Best effort: a failure leaks the previews of a deleted file, which a retry could not fix. */
+  private async removePreviews(file: FileRow): Promise<void> {
+    await Promise.all(
+      (Object.keys(PREVIEW_VARIANTS) as PreviewVariant[]).map((variant) =>
+        this.storage.remove(previewKeyOf(file.storageKey, variant)).catch((error: unknown) => {
+          this.logger.warn(
+            `Preview ${variant} of swept file ${file.id} not removed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }),
+      ),
+    );
   }
 
   /**

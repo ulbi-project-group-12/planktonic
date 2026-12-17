@@ -207,7 +207,7 @@ describe('files.sweep on the real store', () => {
         { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
 
-      expect(await deleted[0]).toBe(false);
+      expect(await deleted[0]).toBeNull();
       expect(await stand.prisma.file.findUnique({ where: { id: file.id } })).not.toBeNull();
       expect(
         await stand.prisma.attachment.findUnique({ where: { fileId: file.id } }),
@@ -216,4 +216,23 @@ describe('files.sweep on the real store', () => {
     },
     caseTimeout(1),
   );
+
+  it('deletes the objects of the key the row holds when deleted, not the one first read', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const file = await orphanFile(channelId, { ageHours: 25 });
+    const repository = new FilesRepository(stand.prisma as unknown as PrismaService);
+    const olderThan = new Date(Date.now() - 24 * HOUR_MS);
+    const [read] = (await repository.findOrphaned(olderThan, 1000)).filter(
+      (row) => row.id === file.id,
+    );
+    expect(read?.storageKey).toBe(file.storageKey);
+    // A `complete` settled between the read and the delete: the row now holds the attempt's key.
+    const settledKey = `${file.storageKey}-settled`;
+    await stand.prisma.file.update({ where: { id: file.id }, data: { storageKey: settledKey } });
+
+    expect(await repository.deleteIfOrphaned(file.id, olderThan)).toEqual({
+      storageKey: settledKey,
+      mime: 'text/plain',
+    });
+  });
 });
