@@ -138,7 +138,8 @@ describe('AdminJournalPage', () => {
     const realRevoke = URL.revokeObjectURL;
     const createUrl = vi.fn(() => 'blob:audit');
     URL.createObjectURL = createUrl;
-    URL.revokeObjectURL = vi.fn();
+    const revokeUrl = vi.fn();
+    URL.revokeObjectURL = revokeUrl;
     const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     renderPage();
@@ -149,6 +150,10 @@ describe('AdminJournalPage', () => {
       expect(clicks).toHaveBeenCalled();
     });
     expect(createUrl).toHaveBeenCalled();
+    // Revoked only after the click has started the download.
+    await waitFor(() => {
+      expect(revokeUrl).toHaveBeenCalledWith('blob:audit');
+    });
     URL.createObjectURL = realCreate;
     URL.revokeObjectURL = realRevoke;
   });

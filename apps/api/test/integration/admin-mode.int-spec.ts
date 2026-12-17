@@ -593,6 +593,24 @@ describe('POST /api/admin/audit/export (UL-546)', () => {
     expect(csv).toContain('admin_mode.enter');
   });
 
+  it('defuses spreadsheet formulas in free-text cells', async () => {
+    const admin = await createAdmin();
+    expect((await enter(admin, nextTotp(admin))).status).toBe(200);
+    await stand.prisma.auditLog.create({
+      data: {
+        actorKind: 'USER',
+        actorUserId: admin.id,
+        action: 'settings.update',
+        reason: '=HYPERLINK("http://example.test","x")',
+      },
+    });
+
+    const response = await exportJournal(admin, { action: 'settings.*' });
+    expect(response.status).toBe(200);
+    const { csv } = AuditLogExportResponseSchema.parse(await response.json());
+    expect(csv).toContain(`"'=HYPERLINK(""http://example.test"",""x"")"`);
+  });
+
   it('rejects invalid filters with 400', async () => {
     const admin = await createAdmin();
     expect((await enter(admin, nextTotp(admin))).status).toBe(200);

@@ -61,10 +61,18 @@ const CSV_COLUMNS = [
   'meta',
 ] as const;
 
-/** One CSV cell: JSON for values that are not text already, `"` escaped the RFC 4180 way. */
+/** A leading `=`, `+`, `-`, `@`, tab or CR makes a spreadsheet read the cell as a formula. */
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+/**
+ * One CSV cell: JSON for values that are not text already, `"` escaped the RFC 4180 way. Text
+ * that a spreadsheet would run as a formula (a reason or a user agent is free text) gets a `'`
+ * in front, the OWASP CSV-injection defence.
+ */
 function cell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  const raw = typeof value === 'string' ? value : JSON.stringify(value);
+  const text = FORMULA_START.test(raw) ? `'${raw}` : raw;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
@@ -137,15 +145,17 @@ export class AuditLogService {
     query: AuditLogExportRequest,
     { userId, sessionId, request }: ExportCaller,
   ): Promise<AuditLogExportResponse> {
-    const rows = await this.repository.list(query, AUDIT_LOG_EXPORT_LIMIT);
-    await this.repository.transaction((tx) =>
-      this.audit.record(tx, {
+    // The read and its audit record share one transaction: no file leaves without its record.
+    const rows = await this.repository.transaction(async (tx) => {
+      const found = await this.repository.list(query, AUDIT_LOG_EXPORT_LIMIT, tx);
+      await this.audit.record(tx, {
         actor: { kind: 'user', userId, sessionId },
         action: 'audit.export',
         request,
-        meta: { filters: appliedFilters(query), count: rows.length },
-      }),
-    );
+        meta: { filters: appliedFilters(query), count: found.length },
+      });
+      return found;
+    });
     const date = new Date().toISOString().slice(0, 10);
     return { csv: toCsv(rows), filename: `audit-${date}.csv` };
   }

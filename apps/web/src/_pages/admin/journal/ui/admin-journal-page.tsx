@@ -18,14 +18,20 @@ import { AuditFiltersBar } from './audit-filters-bar';
 import { AuditTable } from './audit-table';
 import { RestoreModal } from './restore-modal';
 
-/** Saves the export body the api returned under its suggested name (UL-546). */
+/**
+ * Saves the export body the api returned under its suggested name (UL-546). The BOM makes Excel
+ * read the file as UTF-8 (Cyrillic reasons); the URL is revoked after the click has started the
+ * download, not synchronously.
+ */
 function downloadCsv(csv: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
 }
 
 /**

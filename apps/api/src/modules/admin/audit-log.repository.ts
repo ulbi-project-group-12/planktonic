@@ -65,8 +65,8 @@ export class AuditLogRepository {
   }
 
   /** The export's row set: the same filters, no cursor, capped by the caller. */
-  list(filters: AuditLogFilters, limit: number) {
-    return this.prisma.auditLog.findMany({
+  list(filters: AuditLogFilters, limit: number, client: Prisma.TransactionClient = this.prisma) {
+    return client.auditLog.findMany({
       where: this.where(filters),
       orderBy: { id: 'desc' },
       take: limit,

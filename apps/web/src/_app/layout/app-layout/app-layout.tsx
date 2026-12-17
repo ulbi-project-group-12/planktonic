@@ -18,7 +18,7 @@ function getLayoutVariant(pathname: string): LayoutVariant {
   if (/^\/workspaces\/[^/]+\/settings$/.test(pathname)) return 'headonly';
   if (/^\/workspaces\/[^/]+\/projects\/create$/.test(pathname)) return 'headonly';
   // The admin area is platform-wide, not workspace-wide: no workspace sidebar there.
-  if (pathname.startsWith('/admin')) return 'headonly';
+  if (pathname === routes.admin() || pathname.startsWith(`${routes.admin()}/`)) return 'headonly';
   return 'full';
 }
 
