@@ -16,11 +16,12 @@ export const SWEEP_FILES_EVERY_MS = 60 * 60_000;
 /** Most orphans one sweep reaps; the next hour takes the rest. */
 export const SWEEP_FILES_BATCH = 100;
 /**
- * A file without an attachment older than this can never become visible again the honest way:
- * a day covers a composer left open over night, an upload completed but never sent, and any
- * retry window of a failed attach. The same order as the `uploads/` lifecycle rule (a day).
+ * A file without an attachment older than this can never become visible again the honest way.
+ * A week, not a day: the web keeps an unconfirmed send with its `attachmentIds` in IndexedDB
+ * until the server takes it (UL-194), so a laptop closed over a weekend still sends its files.
+ * A send retried later than that loses its message to `message.attachment_invalid`.
  */
-export const FILE_ORPHAN_MAX_AGE_MS = 24 * 60 * 60_000;
+export const FILE_ORPHAN_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 
 export interface FileSweepResult {
   outcome: 'swept';

@@ -173,6 +173,18 @@ describe('FilePreviewProcessor', () => {
     expect(realtime.publishToChannel).not.toHaveBeenCalled();
   });
 
+  it('removes a preview written before a failed write when the file was swept (UL-766)', async () => {
+    storage.write.mockResolvedValueOnce().mockRejectedValueOnce(new Error('store down'));
+    files.findById.mockResolvedValueOnce(fileRow()).mockResolvedValueOnce(null);
+
+    await expect(processor.process(job())).resolves.toEqual({
+      outcome: 'skipped',
+      reason: 'no such file',
+    });
+    expect(storage.remove).toHaveBeenCalledTimes(2);
+    expect(files.markImageReady).not.toHaveBeenCalled();
+  });
+
   it('rethrows a store failure so BullMQ retries, and leaves the file PENDING', async () => {
     const outage = new Error('S3 unavailable');
     storage.read.mockRejectedValue(outage);

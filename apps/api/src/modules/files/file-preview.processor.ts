@@ -79,17 +79,26 @@ export class FilePreviewProcessor extends QueueProcessor {
       throw new UnrecoverableError(error.message);
     }
 
-    for (const [variant, body] of Object.entries(rendered.files) as [PreviewVariant, Buffer][]) {
-      await this.storage.write(previewKeyOf(file.storageKey, variant), body, PREVIEW_CONTENT_TYPE);
-    }
-    // false: a duplicate run of this job settled the file first and announced it, or the sweep
-    // (UL-766) deleted the row while the previews rendered. Then it may have removed the objects
-    // before this run wrote them, and nothing would ever remove these previews again.
-    if (!(await this.files.markImageReady(file.id, rendered.width, rendered.height))) {
-      if ((await this.files.findById(file.id)) === null) {
-        await this.removePreviews(file);
-        return { outcome: 'skipped', reason: 'no such file' };
+    // A run whose file the sweep (UL-766) deleted while the previews rendered may write them after
+    // the sweep removed the objects, and nothing would ever remove them again: such a run removes
+    // what it wrote, whether its writes failed halfway or `markImageReady` found no row.
+    let ready: boolean;
+    try {
+      for (const [variant, body] of Object.entries(rendered.files) as [PreviewVariant, Buffer][]) {
+        await this.storage.write(
+          previewKeyOf(file.storageKey, variant),
+          body,
+          PREVIEW_CONTENT_TYPE,
+        );
       }
+      ready = await this.files.markImageReady(file.id, rendered.width, rendered.height);
+    } catch (error) {
+      if (await this.sweptMeanwhile(file)) return { outcome: 'skipped', reason: 'no such file' };
+      throw error;
+    }
+    if (!ready) {
+      if (await this.sweptMeanwhile(file)) return { outcome: 'skipped', reason: 'no such file' };
+      // A duplicate run of this job settled the file first and announced it.
       return { outcome: 'skipped', reason: 'settled by another run' };
     }
     await this.announce({
@@ -101,8 +110,12 @@ export class FilePreviewProcessor extends QueueProcessor {
     return { outcome: 'ready', width: rendered.width, height: rendered.height };
   }
 
-  /** Best effort: a failure leaks the previews of a deleted file, which a retry could not fix. */
-  private async removePreviews(file: FileRow): Promise<void> {
+  /**
+   * Whether the row is gone; if so, the previews of this run are removed. Best effort: a failure
+   * leaks them, which a retry could not fix (it finds no row).
+   */
+  private async sweptMeanwhile(file: FileRow): Promise<boolean> {
+    if ((await this.files.findById(file.id)) !== null) return false;
     await Promise.all(
       (Object.keys(PREVIEW_VARIANTS) as PreviewVariant[]).map((variant) =>
         this.storage.remove(previewKeyOf(file.storageKey, variant)).catch((error: unknown) => {
@@ -112,6 +125,7 @@ export class FilePreviewProcessor extends QueueProcessor {
         }),
       ),
     );
+    return true;
   }
 
   /**

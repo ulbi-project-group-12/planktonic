@@ -1,4 +1,4 @@
-// UL-766: the hourly sweep against real Postgres and S3. An orphaned file older than a day loses
+// UL-766: the hourly sweep against real Postgres and S3. An orphaned file older than a week loses
 // its row and every object (the final one, the upload under `uploads/`, the previews); a younger
 // orphan and an attached file however old survive untouched; a repeated run finds nothing.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
@@ -10,6 +10,7 @@ import { validateEnv, type Env } from '../../src/core/config/env.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { s3SettingsFrom, StorageService } from '../../src/core/storage/storage.service.js';
 import {
+  FILE_ORPHAN_MAX_AGE_MS,
   FileSweepProcessor,
   type FileSweepResult,
 } from '../../src/modules/files/file-sweep.processor.js';
@@ -48,6 +49,8 @@ async function sweep(): Promise<FileSweepResult> {
 }
 
 const HOUR_MS = 60 * 60_000;
+/** The sweep's age limit in hours: an orphan one hour older is reaped, one hour younger kept. */
+const MAX_AGE_HOURS = FILE_ORPHAN_MAX_AGE_MS / HOUR_MS;
 
 /**
  * A file row as the composer leaves it, aged `ageHours` into the past, with its object really in
@@ -102,10 +105,10 @@ async function orphanFile(
 const exists = (key: string) => storage.head(key).then((head) => head !== null);
 
 describe('files.sweep on the real store', () => {
-  it('reaps an orphaned file older than a day: the row and every object are gone', async () => {
+  it('reaps an orphaned file older than a week: the row and every object are gone', async () => {
     const channelId = await createChannel(stand.prisma);
     const file = await orphanFile(channelId, {
-      ageHours: 25,
+      ageHours: MAX_AGE_HOURS + 1,
       mime: 'image/png',
       withUploadObject: true,
       withPreviews: true,
@@ -123,7 +126,7 @@ describe('files.sweep on the real store', () => {
 
   it('keeps a younger orphan and its objects', async () => {
     const channelId = await createChannel(stand.prisma);
-    const file = await orphanFile(channelId, { ageHours: 23 });
+    const file = await orphanFile(channelId, { ageHours: MAX_AGE_HOURS - 1 });
 
     await sweep();
 
@@ -135,7 +138,7 @@ describe('files.sweep on the real store', () => {
     const api = stand.apps[0];
     if (!api) throw new Error('the stand has no api instance');
     const channelId = await createChannel(stand.prisma);
-    const file = await orphanFile(channelId, { ageHours: 25 });
+    const file = await orphanFile(channelId, { ageHours: MAX_AGE_HOURS + 1 });
     // Attached the way the composer does it: a send with the file's id (UL-263).
     const response = await fetch(`${await api.getUrl()}/api/channels/${channelId}/messages`, {
       method: 'POST',
@@ -153,7 +156,7 @@ describe('files.sweep on the real store', () => {
   it('reaps a file that was never completed, upload object included', async () => {
     const channelId = await createChannel(stand.prisma);
     const file = await orphanFile(channelId, {
-      ageHours: 48,
+      ageHours: MAX_AGE_HOURS * 2,
       status: 'PENDING',
       withUploadObject: true,
     });
@@ -167,7 +170,7 @@ describe('files.sweep on the real store', () => {
 
   it('a repeated run finds nothing to reap', async () => {
     const channelId = await createChannel(stand.prisma);
-    await orphanFile(channelId, { ageHours: 25 });
+    await orphanFile(channelId, { ageHours: MAX_AGE_HOURS + 1 });
 
     expect((await sweep()).reaped).toBeGreaterThanOrEqual(1);
     expect((await sweep()).reaped).toBe(0);
@@ -179,12 +182,12 @@ describe('files.sweep on the real store', () => {
       const api = stand.apps[0];
       if (!api) throw new Error('the stand has no api instance');
       const channelId = await createChannel(stand.prisma);
-      const file = await orphanFile(channelId, { ageHours: 25 });
+      const file = await orphanFile(channelId, { ageHours: MAX_AGE_HOURS + 1 });
       const sent = await postMessage(api, channelId, 'the attach that races the sweep');
       expect(sent.status).toBe(201);
       const { id: messageId } = (await sent.json()) as { id: string };
       const repository = new FilesRepository(stand.prisma as unknown as PrismaService);
-      const olderThan = new Date(Date.now() - 24 * HOUR_MS);
+      const olderThan = new Date(Date.now() - FILE_ORPHAN_MAX_AGE_MS);
       expect((await repository.findOrphaned(olderThan, 1000)).map((row) => row.id)).toContain(
         file.id,
       );
@@ -219,9 +222,9 @@ describe('files.sweep on the real store', () => {
 
   it('deletes the objects of the key the row holds when deleted, not the one first read', async () => {
     const channelId = await createChannel(stand.prisma);
-    const file = await orphanFile(channelId, { ageHours: 25 });
+    const file = await orphanFile(channelId, { ageHours: MAX_AGE_HOURS + 1 });
     const repository = new FilesRepository(stand.prisma as unknown as PrismaService);
-    const olderThan = new Date(Date.now() - 24 * HOUR_MS);
+    const olderThan = new Date(Date.now() - FILE_ORPHAN_MAX_AGE_MS);
     const [read] = (await repository.findOrphaned(olderThan, 1000)).filter(
       (row) => row.id === file.id,
     );
