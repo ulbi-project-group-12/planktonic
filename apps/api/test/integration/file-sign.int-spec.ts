@@ -12,6 +12,7 @@ import { FILE_SIGN_MAX_IDS, MessageResponse, SignFilesResponse } from '@app/cont
 import { describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../src/core/access/access.service.js';
 import type { Env } from '../../src/core/config/env.js';
+import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { s3SettingsFrom, StorageService } from '../../src/core/storage/storage.service.js';
 import { FilesRepository } from '../../src/modules/files/files.repository.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
@@ -122,6 +123,64 @@ async function attachedFiles(
   return ids;
 }
 
+/**
+ * A READY file attached to a task (UL-286), owned by the default author who is a member of the
+ * task's project: the other branch of the batch's access rule.
+ */
+async function attachedTaskFile(): Promise<{ fileId: string; projectId: string }> {
+  const api = await ready();
+  const unique = randomUUID().replaceAll('-', '').slice(0, 12);
+  const slug = `sign-${unique}`;
+  const workspace = await stand.prisma.workspace.create({
+    data: {
+      name: slug,
+      slug,
+      members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+      projects: {
+        create: {
+          key: 'WEB',
+          name: 'Website',
+          taskSeq: 1,
+          members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+          boardColumns: { create: [...BASE_BOARD_COLUMNS] },
+        },
+      },
+    },
+    include: { projects: { include: { boardColumns: true } } },
+  });
+  const project = workspace.projects[0]!;
+  const todo = project.boardColumns.find((column) => column.category === 'TODO')!;
+  const task = await stand.prisma.task.create({
+    data: {
+      projectId: project.id,
+      number: 1,
+      title: 'Sign me',
+      authorId: DEFAULT_AUTHOR_ID,
+      columnId: todo.id,
+      position: 'a0',
+    },
+  });
+  const fileId = randomUUIDv7();
+  const storageKey = `ws/${workspace.id}/task/${task.id}/${fileId}/${randomUUID()}`;
+  const bytes = new TextEncoder().encode('task file');
+  await api.get(StorageService).write(storageKey, bytes, 'text/plain');
+  await stand.prisma.file.create({
+    data: {
+      id: fileId,
+      workspaceId: workspace.id,
+      taskId: task.id,
+      uploaderId: DEFAULT_AUTHOR_ID,
+      storageKey,
+      name: 'task.txt',
+      size: bytes.byteLength,
+      mime: 'text/plain',
+      status: 'READY',
+    },
+  });
+  await stand.prisma.attachment.create({ data: { fileId, taskId: task.id } });
+  return { fileId, projectId: project.id };
+}
+
 describe('POST /files/sign', () => {
   it('signs a mixed list: links for readable files, unavailable for foreign and unknown ones', async () => {
     const mine = await createChannel(stand.prisma);
@@ -188,6 +247,42 @@ describe('POST /files/sign', () => {
       ]);
       expect(one).not.toHaveBeenCalled();
       expect(can).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('does not read the channel list for a batch of task files only (UL-765)', async () => {
+    const { fileId } = await attachedTaskFile();
+    const api = app();
+    const readable = vi.spyOn(api.get(AccessService), 'listAllReadableChannelIds');
+    try {
+      const result = await signed([fileId]);
+      expect(result.files[0]?.status).toBe('signed');
+      expect(readable).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("keeps the rest of the batch when one element's access check throws (UL-765)", async () => {
+    const channelId = await createChannel(stand.prisma);
+    const [readable] = await attachedFiles(channelId, 1, { mime: 'text/plain', body: 'mine' });
+    const { fileId } = await attachedTaskFile();
+    if (readable === undefined) throw new Error('no files');
+    const api = app();
+    // The project check of the task file drops its database connection, say; the channel file
+    // of the same batch must keep its link rather than share the 500.
+    vi.spyOn(api.get(AccessService), 'can').mockImplementation((user, permission) => {
+      if (permission === 'project.task.read') throw new Error('database hiccup');
+      return Promise.resolve(false);
+    });
+    try {
+      const result = await signed([readable, fileId]);
+      expect(result.files.map((file) => [file.id, file.status])).toEqual([
+        [readable, 'signed'],
+        [fileId, 'unavailable'],
+      ]);
     } finally {
       vi.restoreAllMocks();
     }
