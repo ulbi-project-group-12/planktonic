@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateTaskRequest, TaskAssigneeEventValue, UpdateTaskRequest } from '@app/contracts';
+import type {
+  CreateTaskRequest,
+  MoveTaskRequest,
+  TaskAssigneeEventValue,
+  UpdateTaskRequest,
+} from '@app/contracts';
+import { generateKeyBetween } from 'fractional-indexing';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
@@ -12,6 +18,7 @@ import {
 } from '../../generated/prisma/client.js';
 import { TASK_PATCH_FIELDS, type TaskPatchData, type TaskPatchValue } from './task-patch-fields.js';
 import {
+  endOfColumnTaskPosition,
   findProjectColumnForMove,
   recordTaskStatusChange,
   type TaskStatusColumn,
@@ -35,6 +42,7 @@ export interface TaskRow {
   title: string;
   description: string;
   version: number;
+  position: string;
   createdAt: Date;
   sourceMessageId: string | null;
   threadRootId: string | null;
@@ -68,6 +76,19 @@ export type UpdateTaskRepositoryResult =
   | { status: 'forbidden' }
   | { status: 'assignee_not_member' };
 
+export type MoveTaskRepositoryResult =
+  | { status: 'moved'; task: TaskRow; columnChanged: boolean }
+  | { status: 'conflict'; task: TaskRow }
+  | { status: 'project_not_found' }
+  | { status: 'task_not_found' }
+  | { status: 'column_not_in_project' }
+  | { status: 'move_neighbor_invalid' }
+  | { status: 'move_neighbors_not_adjacent' }
+  | { status: 'forbidden' };
+
+/** fraci's default: five attempts at a free key, then the collision is an error. */
+const MOVE_POSITION_MAX_ATTEMPTS = 5;
+
 export interface UpdateTaskAccess {
   canRead: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
   canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
@@ -98,14 +119,44 @@ export class TasksRepository {
   }
 
   /**
-   * The board columns of a project (UL-280), in board order: by category until column positions
-   * arrive (UL-293), then by id — uuidv7 grows with creation time, so the order is stable.
+   * The board columns of a project (UL-280) in board order (UL-293). `position` collates as "C"
+   * and is unique per project, so the order is the byte-wise key order and needs no tie-breaker.
    */
   listColumns(projectId: string): Promise<TaskStatusColumn[]> {
     return this.prisma.boardColumn.findMany({
       where: { projectId },
       select: { id: true, name: true, category: true },
-      orderBy: [{ category: 'asc' }, { id: 'asc' }],
+      orderBy: { position: 'asc' },
+    });
+  }
+
+  /**
+   * The board of a project (UL-293): its columns and each column's tasks, both in `position`
+   * order — byte-wise, because the keys collate as "C"; unique per parent, so no tie-breaker.
+   * One query: the nested `tasks` relation is loaded with the columns.
+   */
+  findBoard(projectId: string) {
+    return this.prisma.boardColumn.findMany({
+      where: { projectId },
+      orderBy: { position: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        category: true,
+        position: true,
+        tasks: {
+          orderBy: { position: 'asc' },
+          select: {
+            id: true,
+            number: true,
+            title: true,
+            position: true,
+            priority: true,
+            dueAt: true,
+            assignee: { select: { id: true, name: true } },
+          },
+        },
+      },
     });
   }
 
@@ -267,10 +318,12 @@ export class TasksRepository {
   }
 
   /**
-   * Creates a task in the TODO column. The membership facts are re-read under row locks, then
-   * the project row itself hands out the number (`UPDATE ... RETURNING task_seq`) in the same
-   * transaction — concurrent creators serialize on that one row and can neither reuse nor skip a
-   * number because a validation or permission failure happens before the increment.
+   * Creates a task at the end of the TODO column (UL-293). The membership facts are re-read under
+   * row locks, then the project row itself hands out the number (`UPDATE ... RETURNING task_seq`)
+   * in the same transaction — concurrent creators serialize on that one row and can neither reuse
+   * nor skip a number because a validation or permission failure happens before the increment.
+   * The TODO column row is then locked like a status change locks its target column, so a create
+   * and a move into TODO cannot hand out the same end-of-column key.
    *
    * Returns `undefined` when the workspace membership is gone (404), `'forbidden'` when the
    * project membership or task write rule no longer holds (403), and the created row otherwise.
@@ -305,6 +358,7 @@ export class TasksRepository {
           WHERE project_id = ${projectId}::uuid AND category = 'TODO'
           ORDER BY id
           LIMIT 1
+          FOR NO KEY UPDATE
         `;
         return column;
       };
@@ -317,14 +371,21 @@ export class TasksRepository {
         // same category arrive in UL-306, so restore exactly the missing base rows.
         const existing = await tx.boardColumn.findMany({
           where: { projectId },
-          select: { category: true },
+          select: { category: true, position: true },
+          orderBy: { position: 'asc' },
         });
         const missing = BASE_BOARD_COLUMNS.filter(
           (column) => !existing.some((row) => row.category === column.category),
         );
         if (missing.length > 0) {
+          // The base keys may already be taken by the surviving columns: the restored ones go
+          // after the last column, in base order (UL-293).
+          let previous = existing.at(-1)?.position ?? null;
           await tx.boardColumn.createMany({
-            data: missing.map((column) => ({ projectId, ...column })),
+            data: missing.map(({ name, category }) => {
+              previous = generateKeyBetween(previous, null);
+              return { projectId, name, category, position: previous };
+            }),
           });
         }
         todo = await findTodoColumn();
@@ -339,6 +400,7 @@ export class TasksRepository {
           description,
           authorId: userId,
           columnId: todo.id,
+          position: await endOfColumnTaskPosition(tx, todo.id),
           ...(sourceMessageId === undefined ? {} : { sourceMessageId }),
           ...(threadRootId === undefined ? {} : { threadRootId }),
         },
@@ -400,11 +462,21 @@ export class TasksRepository {
       // is refused before anything is written, the same way for both. Postgres renders uuids in
       // lower case while the contract accepts any case: compare in lower case, or the current
       // column spelled in capitals would bump the version for an event with equal sides.
-      let statusChange: { from: TaskStatusColumn; to: TaskStatusColumn } | null = null;
+      // UL-293: the moved task goes to the end of its new column; the column row lock taken by
+      // `findProjectColumnForMove` serializes the appends to that column.
+      let statusChange: {
+        from: TaskStatusColumn;
+        to: TaskStatusColumn;
+        position: string;
+      } | null = null;
       if (input.columnId !== undefined && input.columnId.toLowerCase() !== task.column.id) {
         const to = await findProjectColumnForMove(tx, projectId, input.columnId);
         if (to === null) return { status: 'column_not_in_project' };
-        statusChange = { from: task.column, to };
+        statusChange = {
+          from: task.column,
+          to,
+          position: await endOfColumnTaskPosition(tx, to.id),
+        };
       }
       // UL-278: the assignee is a reference, so its event carries the id and the name shown at
       // the time of the change (Jira's from/fromString), and a new one must be an active project
@@ -442,7 +514,9 @@ export class TasksRepository {
         where: { id: task.id, projectId, number, version: input.version },
         data: {
           ...patch,
-          ...(statusChange === null ? {} : { columnId: statusChange.to.id }),
+          ...(statusChange === null
+            ? {}
+            : { columnId: statusChange.to.id, position: statusChange.position }),
           ...(assignee === null ? {} : { assigneeId: assignee.id }),
           version: { increment: 1 },
         },
@@ -460,7 +534,8 @@ export class TasksRepository {
         await recordTaskStatusChange(tx, {
           taskId: task.id,
           actor: { type: 'USER', id: userId },
-          ...statusChange,
+          from: statusChange.from,
+          to: statusChange.to,
         });
       }
       const events: { kind: string; before: TaskEventValue; after: TaskEventValue }[] = changes.map(
@@ -516,5 +591,152 @@ export class TasksRepository {
       }
       return { status: 'updated', task: updated };
     });
+  }
+
+  /**
+   * Moves a card to the slot the client names by its neighbours (UL-295). Locks go in the write
+   * path's order — membership facts, the task row, the target column — so a mover never waits on
+   * a lock behind a column it already holds. The task row lock and the version-guarded update
+   * arbitrate two movers over one card; the target column row lock serializes the inserts into
+   * it with creates and status changes, so neighbours are read and the key computed under the
+   * same lock every other writer into the column waits on. That lock does not stop a card from
+   * leaving the column, so the neighbours and the gap between them are read in one statement.
+   * Should the unique
+   * `(column_id, position)` index still fire (P2002 over Postgres 23505), the whole transaction
+   * is retried from scratch like fraci does: re-read the neighbours, recompute the key, at most
+   * {@link MOVE_POSITION_MAX_ATTEMPTS} times.
+   */
+  async moveTask(
+    workspaceId: string,
+    projectId: string,
+    number: number,
+    input: MoveTaskRequest,
+    userId: string,
+    access: UpdateTaskAccess,
+  ): Promise<MoveTaskRepositoryResult> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const facts = await this.readMembershipFacts(tx, workspaceId, projectId, userId);
+          if (facts === null || !access.canRead(facts.workspaceRole, facts.projectRole)) {
+            return { status: 'project_not_found' };
+          }
+          if (!access.canWrite(facts.workspaceRole, facts.projectRole)) {
+            return { status: 'forbidden' };
+          }
+
+          const lockedRows = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM tasks
+            WHERE project_id = ${projectId}::uuid AND number = ${number}
+            FOR UPDATE
+          `;
+          const locked = lockedRows[0];
+          if (locked === undefined) return { status: 'task_not_found' };
+          const task = await tx.task.findUniqueOrThrow({
+            where: { id: locked.id },
+            include: taskInclude,
+          });
+          if (task.version !== input.version) return { status: 'conflict', task };
+
+          const column = await findProjectColumnForMove(tx, projectId, input.toColumnId);
+          if (column === null) return { status: 'column_not_in_project' };
+
+          // The client names the slot by the cards around it; each id must be a task that still
+          // sits in the target column — a card of another column, a deleted one or an id that
+          // never was a task is the same unusable neighbour. The moving card cannot be its own
+          // neighbour either: the slot is named by the cards around it.
+          // Ids are compared in lower case: the contract accepts any uuid spelling, Postgres
+          // returns the canonical one.
+          const isSelf = (id: string | null) => id !== null && id.toLowerCase() === task.id;
+          if (isSelf(input.beforeId) || isSelf(input.afterId)) {
+            return { status: 'move_neighbor_invalid' };
+          }
+          // One statement, one snapshot: under READ COMMITTED a neighbour read and a separate
+          // count could see different columns (a PATCH may take a neighbour out of the column in
+          // between, and the column lock does not stop a card from leaving). The slot exists
+          // only when the named neighbours really stand next to each other: with the moving card
+          // itself ignored (it may sit between them today), no other key lies strictly between
+          // theirs. A null side is the column edge, so the one named neighbour must then be the
+          // column's first or last card. `position` is `COLLATE "C"`, the order of the keys.
+          const [slot] = await tx.$queryRaw<
+            { before: string | null; after: string | null; between: number }[]
+          >`
+            WITH b AS (
+              SELECT position FROM tasks
+              WHERE id = ${input.beforeId}::uuid AND column_id = ${column.id}::uuid
+            ), a AS (
+              SELECT position FROM tasks
+              WHERE id = ${input.afterId}::uuid AND column_id = ${column.id}::uuid
+            )
+            SELECT
+              (SELECT position FROM b) AS "before",
+              (SELECT position FROM a) AS "after",
+              (
+                SELECT count(*)::int FROM tasks t
+                WHERE t.column_id = ${column.id}::uuid AND t.id <> ${task.id}::uuid
+                  AND (NOT EXISTS (SELECT 1 FROM b) OR t.position > (SELECT position FROM b))
+                  AND (NOT EXISTS (SELECT 1 FROM a) OR t.position < (SELECT position FROM a))
+              ) AS "between"
+          `;
+          const before = slot?.before ?? null;
+          const after = slot?.after ?? null;
+          if (
+            (input.beforeId !== null && before === null) ||
+            (input.afterId !== null && after === null)
+          ) {
+            return { status: 'move_neighbor_invalid' };
+          }
+          if (before !== null && after !== null && before >= after) {
+            return { status: 'move_neighbors_not_adjacent' };
+          }
+          if (slot?.between !== 0) return { status: 'move_neighbors_not_adjacent' };
+
+          // A neighbour may still leave the column after this read; the card then lands between
+          // the keys it read, which is still a free key of the column (the unique index guards
+          // it), so the order stays whole.
+          //
+          // The UL-293 rollout guard `tasks_fill_position_on_move` stays while a release older than
+          // UL-293 may still run or be rolled back to: it sends a row whose column changes and
+          // whose key does not to the end of the new column. So a column change never keeps the
+          // old key — should the slot's key equal it, the key between it and `after` is taken,
+          // which lies in the same slot.
+          const columnChanged = task.column.id !== column.id;
+          let position = generateKeyBetween(before, after);
+          if (columnChanged && position === task.position) {
+            position = generateKeyBetween(position, after);
+          }
+          const { count } = await tx.task.updateMany({
+            where: { id: task.id, version: input.version },
+            data: { columnId: column.id, position, version: { increment: 1 } },
+          });
+          if (count !== 1) {
+            const current = await tx.task.findUnique({
+              where: { projectId_number: { projectId, number } },
+              include: taskInclude,
+            });
+            if (current === null) return { status: 'task_not_found' };
+            return { status: 'conflict', task: current };
+          }
+
+          if (columnChanged) {
+            await recordTaskStatusChange(tx, {
+              taskId: task.id,
+              actor: { type: 'USER', id: userId },
+              from: task.column,
+              to: column,
+            });
+          }
+          const updated = await tx.task.findUniqueOrThrow({
+            where: { id: task.id },
+            include: taskInclude,
+          });
+          return { status: 'moved', task: updated, columnChanged };
+        });
+      } catch (error) {
+        const keyTaken =
+          error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+        if (!keyTaken || attempt >= MOVE_POSITION_MAX_ATTEMPTS) throw error;
+      }
+    }
   }
 }

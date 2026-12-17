@@ -1,0 +1,55 @@
+# Push notifications (UL-496, UL-497)
+
+The native apps register their APNs / FCM token with `POST /api/me/push-devices` (UL-496). The
+**worker** process sends the notifications straight to Apple and Google (UL-497). There is no push
+proxy: there is one server and our own apps, so the self-hosting reason Mattermost and Zulip have
+for one doesn't apply.
+
+## Flow
+
+1. `MessagesService.create` saves a message, publishes it over the socket and enqueues
+   `push.message` (job id `message-<id>`, 5 s delay, `PUSH_DELAY_MS`). An enqueue error is logged
+   and never fails the send.
+2. `PushMessageProcessor` (worker) loads the message. It skips a message that has been deleted or
+   is in an archived channel, then picks the recipients:
+   - DM and group conversations: every other member with an active account;
+   - channels: nobody yet. Mentions arrive with UL-234.
+3. `PUSH_SUPPRESSION` removes recipients who have already read the message or have the channel open.
+   The current implementation (`NoPushSuppression`) suppresses nobody. Read state (UL-229) and
+   presence (UL-237) will plug in here.
+4. `PushSender` sends to every device whose session is still live (not revoked, not expired) and
+   deletes the tokens the push service called dead.
+
+A device disappears with its session: the `push_devices_drop_on_session_revoke` trigger (UL-496)
+deletes it on sign-out and on any revoke.
+
+## Dead tokens
+
+| Service | Deleted on                                 | Kept on                                                                                                                           |
+| ------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| APNs    | `410 Unregistered`                         | everything else, including `400 BadDeviceToken` (also caused by a wrong `APNS_ENVIRONMENT`, which must not wipe every iOS device) |
+| FCM     | `404 UNREGISTERED`, `400 INVALID_ARGUMENT` | everything else (`THIRD_PARTY_AUTH_ERROR`, `SENDER_ID_MISMATCH`, quota, 5xx)                                                      |
+
+`INVALID_ARGUMENT` counts as "dead token" only because our payload is fixed and the body is cut to
+200 characters, as the Firebase token-management guide requires.
+
+## Server variables (worker)
+
+No keys live in git. Each platform needs all of its variables or none. A partial set stops the
+process at startup, and no set at all turns that platform's push off.
+
+| Variable           | What                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `APNS_KEY_ID`      | Key ID of the APNs auth key (`.p8`), 10 characters                                                                            |
+| `APNS_TEAM_ID`     | Apple Developer Team ID, 10 characters                                                                                        |
+| `APNS_BUNDLE_ID`   | The iOS app's bundle id (sent as `apns-topic`)                                                                                |
+| `APNS_PRIVATE_KEY` | Contents of the `.p8` file (PEM). One line with literal `\n` also works                                                       |
+| `APNS_ENVIRONMENT` | `production` (App Store, TestFlight) or `sandbox` (Xcode builds). Unset: production under `NODE_ENV=production`, else sandbox |
+| `FCM_PROJECT_ID`   | Firebase project id (`project_id` of the service-account JSON)                                                                |
+| `FCM_CLIENT_EMAIL` | Service account `client_email`; the account needs the "Firebase Cloud Messaging API Admin" role                               |
+| `FCM_PRIVATE_KEY`  | Service account `private_key` (PEM, `\n` allowed)                                                                             |
+
+The clients use Node built-ins only (`node:http2`, `node:crypto`, `fetch`), so there are no new
+dependencies. APNs uses token-based auth with one long-lived HTTP/2 connection, and the provider
+token is re-signed every 45 minutes. FCM uses HTTP v1 with an OAuth token from a signed
+service-account assertion, cached until 5 minutes before it expires.

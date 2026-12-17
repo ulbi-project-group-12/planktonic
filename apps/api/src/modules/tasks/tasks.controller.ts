@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
+  type BoardResponse,
+  BoardResponseSchema,
   type CreateTaskRequest,
   CreateTaskRequestSchema,
   HttpErrorResponse,
@@ -11,6 +13,10 @@ import {
   ListTaskAssigneesResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
+  type MoveTaskRequest,
+  MoveTaskRequestSchema,
+  type MoveTaskResponse,
+  MoveTaskResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
   type TaskKeyParams,
@@ -117,6 +123,42 @@ export class TasksController {
     return this.tasksService.updateTask(slug, key, taskKey, body, user.id);
   }
 
+  // A move relocates a card instead of creating one: the answer is 200, not the POST default.
+  @Post('projects/:key/tasks/:taskKey/move')
+  @HttpCode(200)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Move a task on the board to the slot between the given neighbours',
+    description:
+      'The server computes the position key itself; a stale version gets a 409 and changes nothing.',
+    operationId: 'Task_move',
+  })
+  @ApiZodResponse(200, 'The moved task with its computed position', MoveTaskResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid fields or path params, a column of another project, or a slot that does not exist',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
+  )
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Task move forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or task not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'The task has been changed by someone else',
+    TaskVersionConflictResponseSchema,
+  )
+  moveTask(
+    @Param({ schema: TaskKeyParamsSchema }) { slug, key, taskKey }: TaskKeyParams,
+    @Body({ schema: MoveTaskRequestSchema }) body: MoveTaskRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<MoveTaskResponse> {
+    return this.tasksService.moveTask(slug, key, taskKey, body, user.id);
+  }
+
   @Get('projects/:key/tasks/:taskKey')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Get a task by its project key', operationId: 'Task_getByKey' })
@@ -156,6 +198,28 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ListBoardColumnsResponse> {
     return this.tasksService.listColumns(slug, key, user.id);
+  }
+
+  @Get('projects/:key/board')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'The board of a project: columns and their tasks in board order',
+    operationId: 'Board_get',
+  })
+  @ApiZodResponse(200, 'The board', BoardResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Board read forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  getBoard(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<BoardResponse> {
+    return this.tasksService.getBoard(slug, key, user.id);
   }
 
   @Get('projects/:key/tasks')

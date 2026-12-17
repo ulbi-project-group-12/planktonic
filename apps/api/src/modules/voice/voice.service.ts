@@ -84,7 +84,8 @@ export class VoiceService {
     const apiSecret = this.config.get('LIVEKIT_API_SECRET', { infer: true });
     // Staging and prod share one LiveKit server, so every room name starts with this env prefix.
     const roomPrefix = this.config.get('LIVEKIT_ROOM_PREFIX', { infer: true });
-    // `ConfigService.get` may return a raw blank process.env value; blank means voice is off.
+    // Blank still means voice is off (defence in depth; ConfigService reads only the validated
+    // env since UL-585).
     if (!url?.trim() || !apiKey?.trim() || !apiSecret?.trim() || !roomPrefix?.trim()) {
       throw apiError(503, 'voice.unavailable');
     }

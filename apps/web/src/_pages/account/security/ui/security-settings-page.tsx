@@ -9,6 +9,7 @@ import {
   useRegenerateRecoveryCodes,
   useTwoFactorStatus,
 } from '../api/two-factor';
+import { PasskeysSection } from './passkeys-section';
 import { TwoFactorSetupWizard } from './two-factor-setup-wizard';
 
 type ConfirmAction = 'disable' | 'regenerate';
@@ -144,6 +145,8 @@ export function SecuritySettingsPage() {
           )}
         </section>
       )}
+
+      <PasskeysSection />
 
       {wizardOpen ? (
         <TwoFactorSetupWizard

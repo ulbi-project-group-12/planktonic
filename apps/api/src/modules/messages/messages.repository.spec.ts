@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { type MessageRow, MessagesRepository } from './messages.repository.js';
@@ -36,9 +37,12 @@ const uniqueViolation = new Prisma.PrismaClientKnownRequestError('Unique constra
   clientVersion: 'test',
 });
 
+/** The outbox the mentions write their `mention.created` event to (UL-341). */
+const outbox = { add: vi.fn().mockResolvedValue({ id: 'outbox-id' }) };
+
 function setup(findUnique: ReturnType<typeof vi.fn>, $transaction: ReturnType<typeof vi.fn>) {
   const prisma = { message: { findUnique }, $transaction } as unknown as PrismaService;
-  return new MessagesRepository(prisma);
+  return new MessagesRepository(prisma, outbox as unknown as OutboxService);
 }
 
 /** Mocks `$queryRaw` to return queued responses in order. */
@@ -135,6 +139,155 @@ describe('MessagesRepository.update', () => {
       return callback(tx);
     });
   }
+
+  describe('mentions (UL-235)', () => {
+    const ANN = '00000000-0000-7000-8000-0000000000a1';
+    const BOB = '00000000-0000-7000-8000-0000000000b2';
+    const CAT = '00000000-0000-7000-8000-0000000000c3';
+
+    beforeEach(() => {
+      outbox.add.mockClear();
+    });
+
+    function mentionTransaction(
+      had: { userId: string; kind: 'USER' | 'HERE' }[],
+      bodyBefore = 'before',
+    ) {
+      const mention = {
+        findMany: vi.fn().mockResolvedValue(had),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      };
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          $queryRaw: mockQueryRaw([...publicChannelFacts, [{ body: bodyBefore }]]),
+          message: {
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+            findUnique: vi.fn().mockResolvedValue(updatedRow),
+          },
+          mention,
+        }),
+      );
+      return { mention, repository: setup(vi.fn(), $transaction) };
+    }
+
+    it('drops rows no longer mentioned, adds the new, updates a changed kind, returns the new', async () => {
+      // Before: ANN named, BOB by <!here>. After: BOB named, CAT by <!here>.
+      const { mention, repository } = mentionTransaction([
+        { userId: ANN, kind: 'USER' },
+        { userId: BOB, kind: 'HERE' },
+      ]);
+      const resolve = vi.fn().mockResolvedValue([
+        { userId: BOB, kind: 'USER' },
+        { userId: CAT, kind: 'HERE' },
+      ]);
+
+      const result = await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        resolve,
+      );
+
+      expect(result).toEqual({ ...updatedRow, newMentions: [{ userId: CAT, kind: 'HERE' }] });
+      expect(mention.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: row.id, userId: { in: [ANN] } },
+      });
+      expect(mention.updateMany).toHaveBeenCalledTimes(1);
+      expect(mention.updateMany).toHaveBeenCalledWith({
+        where: { messageId: row.id, userId: { in: [BOB] } },
+        data: { kind: 'USER' },
+      });
+      expect(mention.createMany).toHaveBeenCalledWith({
+        data: [{ userId: CAT, messageId: row.id, channelId: CHANNEL, seq: row.seq, kind: 'HERE' }],
+      });
+      // Only the newly mentioned get a notification event, in the edit's transaction (UL-341).
+      expect(outbox.add).toHaveBeenCalledWith(expect.anything(), 'mention.created', {
+        messageId: row.id,
+        channelId: CHANNEL,
+        workspaceId: WORKSPACE,
+        parentId: null,
+        authorId: updatedRow.authorId,
+        recipients: [{ userId: CAT, kind: 'HERE' }],
+      });
+    });
+
+    it('writes nothing and reports nobody new when the mentions are unchanged', async () => {
+      const { mention, repository } = mentionTransaction([{ userId: ANN, kind: 'USER' }]);
+      const resolve = vi.fn().mockResolvedValue([{ userId: ANN, kind: 'USER' }]);
+
+      const result = await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        resolve,
+      );
+
+      expect(result).toEqual({ ...updatedRow, newMentions: [] });
+      expect(outbox.add).not.toHaveBeenCalled();
+      expect(mention.deleteMany).not.toHaveBeenCalled();
+      expect(mention.updateMany).not.toHaveBeenCalled();
+      expect(mention.createMany).not.toHaveBeenCalled();
+    });
+
+    it('adds no HERE row when the text already said <!here>, only a newly named one', async () => {
+      // ANN had the send's <!here>; CAT became a reader since; BOB is named by the edit.
+      const { mention, repository } = mentionTransaction(
+        [{ userId: ANN, kind: 'HERE' }],
+        '<!here> before',
+      );
+      const resolve = vi.fn().mockResolvedValue([
+        { userId: ANN, kind: 'HERE' },
+        { userId: BOB, kind: 'USER' },
+        { userId: CAT, kind: 'HERE' },
+      ]);
+
+      const result = await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        resolve,
+      );
+
+      expect(result).toEqual({ ...updatedRow, newMentions: [{ userId: BOB, kind: 'USER' }] });
+      expect(mention.createMany).toHaveBeenCalledWith({
+        data: [{ userId: BOB, messageId: row.id, channelId: CHANNEL, seq: row.seq, kind: 'USER' }],
+      });
+      expect(mention.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('removes every row when the edit mentions nobody', async () => {
+      const { mention, repository } = mentionTransaction([{ userId: ANN, kind: 'HERE' }]);
+
+      await repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        allowed,
+        null,
+        vi.fn().mockResolvedValue([]),
+      );
+
+      expect(mention.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: row.id, userId: { in: [ANN] } },
+      });
+    });
+  });
 
   it('returns the updated row when the conditional update matches', async () => {
     const repository = setup(vi.fn(), mockTransaction({ count: 1 }, updatedRow));
@@ -308,6 +461,7 @@ describe('MessagesRepository.delete', () => {
         $queryRaw: mockQueryRaw(publicChannelFacts),
         message: { updateMany, findUnique },
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(tx);
     });
@@ -325,6 +479,7 @@ describe('MessagesRepository.delete', () => {
           $queryRaw: ReturnType<typeof vi.fn>;
           message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
           pin: { deleteMany: ReturnType<typeof vi.fn> };
+          mention: { deleteMany: ReturnType<typeof vi.fn> };
         }
       | undefined;
     const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
@@ -334,6 +489,7 @@ describe('MessagesRepository.delete', () => {
         $queryRaw: vi.fn().mockImplementation(mockQueryRaw(publicChannelFacts)),
         message: { updateMany, findUnique },
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(capturedTx);
     });
@@ -361,6 +517,8 @@ describe('MessagesRepository.delete', () => {
     });
     // The pins of the deleted message go in the same transaction (UL-248).
     expect(capturedTx?.pin.deleteMany).toHaveBeenCalledWith({ where: { messageId: row.id } });
+    // And its mentions (UL-235), so no mention counter keeps counting it.
+    expect(capturedTx?.mention.deleteMany).toHaveBeenCalledWith({ where: { messageId: row.id } });
   });
 
   it('returns the existing tombstone idempotently when already deleted by the author', async () => {
@@ -433,6 +591,7 @@ describe('MessagesRepository.delete', () => {
           $queryRaw: mockQueryRaw(publicChannelFacts),
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(currentRow) },
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       return { updateMany, repository: setup(vi.fn(), $transaction) };
@@ -476,6 +635,7 @@ describe('MessagesRepository.delete', () => {
           $queryRaw: mockQueryRaw([...publicChannelFacts, [{ role: 'ADMIN' }]]),
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(deletedRow) },
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       const repository = setup(vi.fn(), $transaction);

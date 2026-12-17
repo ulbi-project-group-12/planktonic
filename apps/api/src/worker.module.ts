@@ -3,6 +3,7 @@ import { DiscoveryModule } from '@nestjs/core';
 import { SentryModule } from '@sentry/nestjs/setup';
 import { AuditModule } from './core/audit/audit.module.js';
 import { appConfigModule } from './core/config/config.module.js';
+import { validateWorkerEnv } from './core/config/worker-env.js';
 import { InstanceModule } from './core/instance/instance.module.js';
 import { LoggingModule } from './core/logging/logging.module.js';
 import { MetricsModule } from './core/metrics/metrics.module.js';
@@ -17,10 +18,21 @@ import { QueueModule } from './core/queue/queue.module.js';
 import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
+import { AiWorkerModule } from './modules/ai/ai.module.js';
+import { TwoFactorRecoveryWorkerModule } from './modules/auth/two-factor/two-factor-recovery.worker-module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
+import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
+import { NotificationsWorkerModule } from './modules/notifications/notifications.worker-module.js';
+import { PushWorkerModule } from './modules/push/push.module.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
+import { ScheduledMessagesWorkerModule } from './modules/scheduled-messages/scheduled-messages.worker-module.js';
+import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
+import { StandupRunRepository } from './modules/standups/standup-run.repository.js';
+import { StandupScheduleRepository } from './modules/standups/standup-schedule.repository.js';
+import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
+import { StandupSchedulerService } from './modules/standups/standup-scheduler.service.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
 
 /**
@@ -36,7 +48,8 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
 @Module({
   imports: [
     SentryModule.forRoot(),
-    appConfigModule(),
+    // The shared env plus the worker-only variables (the LLM key, UL-382).
+    appConfigModule(validateWorkerEnv),
     InstanceModule,
     LoggingModule,
     MetricsModule,
@@ -52,7 +65,15 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // Every queue: QueueMetrics counts each one (UL-258), and the outbox relay writes to its
     // targets (UL-256), processed here or not.
     QueueModule.forFeature(...Object.values(QUEUES)),
+    ScheduledMessagesWorkerModule,
+    TwoFactorRecoveryWorkerModule,
     GithubWorkerModule,
+    // Push notifications (UL-497).
+    PushWorkerModule,
+    // The notification center's writer and its source handlers (UL-341).
+    NotificationsWorkerModule,
+    // The chat client (UL-382): only the worker calls the model.
+    AiWorkerModule,
   ],
   providers: [
     WorkerMaintenance,
@@ -60,10 +81,16 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     TaskAssignedProcessor,
     OutboxRelayService,
     OutboxRelayProcessor,
-    // Image previews (UL-266).
+    // Image previews (UL-266) and the hourly sweep of orphaned files (UL-766).
     FilesRepository,
     FilePreviewProcessor,
+    FileSweepProcessor,
     QueueMetrics,
+    StandupRemindProcessor,
+    StandupRunRepository,
+    StandupScheduleRepository,
+    StandupSchedulerService,
+    StandupSchedulerReconciler,
   ],
 })
 export class WorkerModule {}

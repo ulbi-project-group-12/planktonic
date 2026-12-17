@@ -37,8 +37,15 @@ export class RealtimeRelaySubscriber {
       this.logger.warn(`Dropped a ${RT_RELAY_CHANNEL} message: ${parsed.reason}`);
       return;
     }
-    const { target, event, payload } = parsed.message;
+    const message = parsed.message;
+    let eventName = 'unknown';
     try {
+      if ('action' in message) {
+        this.emitter.disconnectLocalSession(message.sessionId);
+        return;
+      }
+      const { target, event, payload } = message;
+      eventName = event;
       if ('room' in target) {
         this.emitter.emitLocal(target.room, event, payload);
       } else if ('projectId' in target) {
@@ -48,7 +55,7 @@ export class RealtimeRelaySubscriber {
       }
     } catch (error) {
       this.logger.error(
-        `Failed to emit relayed ${event}`,
+        `Failed to emit relayed ${eventName}`,
         error instanceof Error ? error.stack : String(error),
       );
     }

@@ -127,9 +127,13 @@ describe('GoogleSignIn', () => {
       expect.objectContaining({ client_id: CLIENT_ID, nonce: nonceFor(1) }),
     );
     expect(gis.renderButton.mock.calls[0]?.[1]).toMatchObject({ text: 'signup_with' });
-    expect(
-      screen.getByText('By continuing with Google, you accept the terms of use'),
-    ).toBeInTheDocument();
+    const terms = screen.getByRole('link', { name: 'terms of use' });
+    expect(terms).toHaveAttribute('href', 'https://policies.google.com/terms');
+    expect(terms).toHaveAttribute('target', '_blank');
+    expect(terms).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(terms.parentElement).toHaveTextContent(
+      'By continuing with Google, you accept the terms of use',
+    );
   });
 
   it('reuses an unspent nonce on the next page instead of asking the api again', async () => {

@@ -8,6 +8,7 @@ import { recordEvents, waitForEvent } from './support/events.js';
 import { createChannel } from './support/http.js';
 import { assertTestDatabase, assertTestRedis } from './support/reset.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['stand-1', 'stand-2'] });
 
@@ -47,7 +48,7 @@ describe('integration stand', () => {
 
   it('closes clients a test opened once that test ends (part 2: gone)', async () => {
     // The server notices the disconnect a moment after the client sends it.
-    await expect.poll(sockets, { timeout: 2_000 }).toBe(0);
+    await expect.poll(sockets, WAIT).toBe(0);
   });
 
   it('waitForEvent names the event, the client and its instance on timeout', async () => {

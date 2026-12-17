@@ -44,7 +44,10 @@ x-node-healthcheck: &node-healthcheck
   start_interval: 2s
   timeout: 5s
   retries: 3
-  start_period: 30s
+  # Failed probes do not count for this long. On a busy server the api needed more than 50 s to
+  # start (2026-12-12), and with 30 s the deploy rolled a good version back. A healthy container
+  # still gets traffic at once. Keep it below HEALTH_TIMEOUT of scripts/deploy.sh (180 s).
+  start_period: 90s
 
 services:
   traefik:
@@ -173,8 +176,12 @@ services:
       API_LOG_LEVEL: ${API_LOG_LEVEL:-}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
-      # 2FA master key (UL-161): openssl rand -base64 32. Never rotate it once users enrolled.
-      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:?set TWO_FACTOR_ENCRYPTION_KEY}
+      # Versioned 2FA keys (UL-482): v<N>:<base64-of-32-bytes>, comma-separated, current first.
+      # A deployment not yet migrated keeps the legacy singular TWO_FACTOR_ENCRYPTION_KEY, which the
+      # api reads as v1. Both are passed as they are, so the api's startup check refuses a stack that
+      # sets both and, in production, one that sets neither. Rotation: docs/two-factor-key-rotation.md.
+      TWO_FACTOR_ENCRYPTION_KEYS: ${TWO_FACTOR_ENCRYPTION_KEYS:-}
+      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:-}
       # Mail (UL-458, docs/mail.md). Unset means disabled: email sign-in answers 503 until the
       # stack's .env sets MAIL_TRANSPORT=resend with the key, the sender and APP_PUBLIC_URL.
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-disabled}
@@ -185,6 +192,11 @@ services:
       # Production needs APP_PUBLIC_URL set for the flow to start (validated at boot).
       GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
       GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      # Passkeys (UL-530, docs/passkeys.md). The rp id defaults to APP_PUBLIC_URL's host; set
+      # example.com so the web app and the native apps share keys. Extra origins add the Android
+      # app as android:apk-key-hash:<base64url sha256 of the signing certificate>.
+      PASSKEY_RP_ID: ${PASSKEY_RP_ID:-}
+      PASSKEY_EXTRA_ORIGINS: ${PASSKEY_EXTRA_ORIGINS:-}
       # GitHub sign-in from the native apps (UL-495): the app's redirect (custom scheme or
       # universal link). A custom scheme needs its own OAuth App pair in the NATIVE_ variables.
       GITHUB_OAUTH_NATIVE_REDIRECT_URI: ${GITHUB_OAUTH_NATIVE_REDIRECT_URI:-}
@@ -216,6 +228,10 @@ services:
       MOBILE_MIN_VERSION_ANDROID: ${MOBILE_MIN_VERSION_ANDROID:-}
       MOBILE_STORE_URL_IOS: ${MOBILE_STORE_URL_IOS:-}
       MOBILE_STORE_URL_ANDROID: ${MOBILE_STORE_URL_ANDROID:-}
+      # Telegram bot (UL-353, docs/telegram.md). Both empty means no bot (the webhook answers 404);
+      # the api refuses to start with only one of them.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       # Web push (UL-361): the VAPID pair (npx web-push generate-vapid-keys) and a contact,
       # mailto: or https. All three or none; empty turns web push off. Never rotate the pair once
       # browsers subscribed: every subscription is bound to the public key.
@@ -328,6 +344,21 @@ services:
       # After SIGTERM the worker waits this long for its active jobs, then exits (UL-255);
       # below stop_grace_period, so it never ends in SIGKILL.
       WORKER_SHUTDOWN_TIMEOUT_MS: ${WORKER_SHUTDOWN_TIMEOUT_MS:-25000}
+      # Push notifications (UL-497, docs/push.md): the worker sends them, the api never needs the
+      # keys. Empty means unset: iOS or Android push is off until its whole set is there.
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-}
+      APNS_PRIVATE_KEY: ${APNS_PRIVATE_KEY:-}
+      APNS_ENVIRONMENT: ${APNS_ENVIRONMENT:-}
+      FCM_PROJECT_ID: ${FCM_PROJECT_ID:-}
+      FCM_CLIENT_EMAIL: ${FCM_CLIENT_EMAIL:-}
+      FCM_PRIVATE_KEY: ${FCM_PRIVATE_KEY:-}
+      # The chat model (UL-382): only the worker calls it, so the api never holds the key.
+      # Empty means unset: AI is off until all three are there.
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
     depends_on:
       postgres:
         condition: service_healthy

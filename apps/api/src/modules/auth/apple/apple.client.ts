@@ -50,9 +50,12 @@ export class AppleAuthClient implements OnModuleInit {
   /**
    * A configured key is imported at startup: a truncated or wrong PEM stops the deploy instead
    * of silently failing every code exchange (sign-ins would work, nothing could be revoked).
+   * A blank value is still "not configured" (defence in depth): compose passes
+   * `${APPLE_SIGNIN_PRIVATE_KEY:-}`, which the schema maps to unset, and ConfigService reads only
+   * the validated env since UL-585.
    */
   async onModuleInit(): Promise<void> {
-    if (this.config.get('APPLE_SIGNIN_PRIVATE_KEY', { infer: true }) === undefined) return;
+    if (!this.config.get('APPLE_SIGNIN_PRIVATE_KEY', { infer: true })?.trim()) return;
     try {
       await this.key();
     } catch {

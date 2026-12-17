@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type CreateUploadUrlBody,
@@ -33,6 +33,7 @@ function toResponse(row: FileRow): FileResponse {
   return {
     id: row.id,
     channelId: row.channelId,
+    taskId: row.taskId,
     uploaderId: row.uploaderId,
     name: row.name,
     size: row.size,
@@ -44,10 +45,41 @@ function toResponse(row: FileRow): FileResponse {
 
 /**
  * The object key of a file: made here, never from the user's input. The random tail keeps a key
- * unguessable even to someone who knows the ids, so a leaked prefix lists nothing useful.
+ * unguessable even to someone who knows the ids, so a leaked prefix lists nothing useful. The
+ * owner segment is `ch/{channelId}` for a channel upload (UL-261) and `task/{taskId}` for a task
+ * one (UL-286), so a prefix never mixes the two kinds.
  */
-export function storageKeyOf(workspaceId: string, channelId: string, fileId: string): string {
-  return `ws/${workspaceId}/ch/${channelId}/${fileId}/${randomBytes(16).toString('base64url')}`;
+export function storageKeyOf(workspaceId: string, owner: string, fileId: string): string {
+  return `ws/${workspaceId}/${owner}/${fileId}/${randomBytes(16).toString('base64url')}`;
+}
+
+/** The owner segment of a channel upload's object key. */
+export function channelOwnerOf(channelId: string): string {
+  return `ch/${channelId}`;
+}
+
+/** The owner segment of a task upload's object key (UL-286). */
+export function taskOwnerOf(taskId: string): string {
+  return `task/${taskId}`;
+}
+
+/**
+ * The task id of an upload body known to carry no channel: the contract's exactly-one refinement
+ * makes it defined, so the fall-through never happens for a body that passed validation.
+ */
+function taskIdOf(body: CreateUploadUrlBody): string {
+  if (body.taskId === undefined) throw new Error('upload body without an owner');
+  return body.taskId;
+}
+
+/**
+ * The owner segment of a file row's object key. The `files_one_upload_owner` CHECK keeps exactly
+ * one of the two ids, so the fall-through is a broken invariant, never user input.
+ */
+function ownerOf(file: FileRow): string {
+  if (file.channelId !== null) return channelOwnerOf(file.channelId);
+  if (file.taskId !== null) return taskOwnerOf(file.taskId);
+  throw new Error('file row without an upload owner');
 }
 
 /**
@@ -64,11 +96,18 @@ export function uploadKeyOf(storageKey: string): string {
 // Where the preview worker stores a preview (UL-266); the feed signs the same keys (UL-265).
 export { previewKeyOf };
 
-/** An attached, READY file of a live message: the only kind a download or a batch link serves. */
+/**
+ * An attached, READY file with a live owner: the only kind a download or a batch link serves.
+ * The owner is a live message (UL-264) or a task (UL-286): a deleted task drops the attachment
+ * row itself, so a task owner in hand is always live.
+ */
 function isServable(
   file: DownloadTargetRow | null | undefined,
-): file is DownloadTargetRow & { message: { channelId: string; deletedAt: null } } {
-  return file?.message != null && file.status === 'READY' && file.message.deletedAt === null;
+): file is DownloadTargetRow &
+  ({ message: { channelId: string; deletedAt: null } } | { task: { projectId: string } }) {
+  if (file?.status !== 'READY') return false;
+  if (file.message !== null) return file.message.deletedAt === null;
+  return file.task !== null;
 }
 
 /**
@@ -113,6 +152,8 @@ function tooLarge() {
  */
 @Injectable()
 export class FilesService {
+  private readonly logger = new Logger(FilesService.name);
+
   constructor(
     private readonly repository: FilesRepository,
     private readonly access: AccessService,
@@ -122,16 +163,66 @@ export class FilesService {
   ) {}
 
   /**
-   * A PENDING file and a presigned PUT for it. 404 for a channel the user cannot read (no
-   * existence leak), 403 when they may read but not write there (archived, DM with a deactivated
-   * peer), 413 over the limit.
+   * The channel owner of an upload (UL-261): read access decides 404 vs 403 exactly as a message
+   * send would. `assertCanRead` answers 404 for a channel the user may not even see.
    */
-  async createUploadUrl(userId: string, body: CreateUploadUrlBody): Promise<UploadUrlResponse> {
-    const user = { id: userId };
-    const channel = await this.access.assertCanRead(user, body.channelId);
+  private async channelUploadOwner(
+    user: { id: string },
+    channelId: string,
+  ): Promise<{ workspaceId: string; channelId: string; taskId: null; key: string }> {
+    const channel = await this.access.assertCanRead(user, channelId);
     if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
       throw apiError(403, 'file.upload_forbidden');
     }
+    return {
+      workspaceId: channel.workspaceId,
+      channelId: channel.id,
+      taskId: null,
+      key: channelOwnerOf(channel.id),
+    };
+  }
+
+  /**
+   * The task owner of an upload (UL-286): the write right of the task's project, like editing
+   * the task itself. A task in a project whose tasks the user may not read is "not found".
+   */
+  private async taskUploadOwner(
+    user: { id: string },
+    taskId: string,
+  ): Promise<{ workspaceId: string; channelId: null; taskId: string; key: string }> {
+    const scope = await this.repository.findTaskScope(taskId);
+    if (
+      scope === null ||
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: scope.workspaceId,
+        projectId: scope.projectId,
+      }))
+    ) {
+      throw apiError(404, 'task.not_found');
+    }
+    if (!(await this.access.can(user, 'project.task.write', scope))) {
+      throw apiError(403, 'file.upload_forbidden');
+    }
+    return {
+      workspaceId: scope.workspaceId,
+      channelId: null,
+      taskId,
+      key: taskOwnerOf(taskId),
+    };
+  }
+
+  /**
+   * A PENDING file and a presigned PUT for it, for exactly one upload owner (UL-286): a channel
+   * or a task. 404 for a channel the user cannot read or a task whose project they cannot read
+   * tasks of (no existence leak), 403 when they may read but not write there (archived, DM with
+   * a deactivated peer, or a project they only read), 413 over the limit.
+   */
+  async createUploadUrl(userId: string, body: CreateUploadUrlBody): Promise<UploadUrlResponse> {
+    const user = { id: userId };
+    const owner =
+      body.channelId !== undefined
+        ? await this.channelUploadOwner(user, body.channelId)
+        : await this.taskUploadOwner(user, taskIdOf(body));
     if (body.size > FILE_MAX_SIZE_BYTES) throw tooLarge();
     const mime = canonicalType(body.mime);
     if (!isAllowedFileType(mime)) throw apiError(415, 'file.type_not_allowed');
@@ -139,10 +230,11 @@ export class FilesService {
     const id = await this.repository.nextId();
     const row = await this.repository.create({
       id,
-      workspaceId: channel.workspaceId,
-      channelId: channel.id,
+      workspaceId: owner.workspaceId,
+      channelId: owner.channelId,
+      taskId: owner.taskId,
       uploaderId: userId,
-      storageKey: storageKeyOf(channel.workspaceId, channel.id, id),
+      storageKey: storageKeyOf(owner.workspaceId, owner.key, id),
       name: body.name,
       size: body.size,
       mime,
@@ -187,9 +279,22 @@ export class FilesService {
     if (finished !== null) return finished;
 
     const user = { id: userId };
-    const channel = await this.access.assertCanRead(user, file.channelId);
-    if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
-      throw apiError(403, 'file.upload_forbidden');
+    if (file.channelId !== null) {
+      const channel = await this.access.assertCanRead(user, file.channelId);
+      if (!(await this.access.can(user, 'channel.message.send', { channel }))) {
+        throw apiError(403, 'file.upload_forbidden');
+      }
+    } else if (file.taskId !== null) {
+      const scope = await this.repository.findTaskScope(file.taskId);
+      if (
+        scope === null ||
+        !(await this.access.can(user, 'project.task.write', {
+          workspaceId: scope.workspaceId,
+          projectId: scope.projectId,
+        }))
+      ) {
+        throw apiError(403, 'file.upload_forbidden');
+      }
     }
 
     const lease = await this.repository.claimCompletion(file.id);
@@ -231,7 +336,7 @@ export class FilesService {
   ): Promise<FileResponse> {
     // Before any settle the row still holds the key the upload link was made for (uploadKeyOf).
     const upload = uploadKeyOf(file.storageKey);
-    const attempt = storageKeyOf(file.workspaceId, file.channelId, file.id);
+    const attempt = storageKeyOf(file.workspaceId, ownerOf(file), file.id);
     // No upload object: nothing was PUT yet (or the TTL of uploads/ removed it).
     if (!(await this.storage.copy(upload, attempt, signal))) {
       throw apiError(409, 'file.not_uploaded');
@@ -286,6 +391,25 @@ export class FilesService {
   }
 
   /**
+   * The one rule of who may read an attached file (architecture §9 "Download", UL-286): a file of
+   * a message follows its channel (`channel.read`, ADR-0006), a file of a task follows the task's
+   * project (`project.task.read`). Both `download` and the batch `sign` go through here, so the
+   * two branches live in exactly one place.
+   */
+  private async canReadAttachment(user: { id: string }, file: DownloadTargetRow): Promise<boolean> {
+    if (file.message !== null) {
+      return this.access.can(user, 'channel.read', { channelId: file.message.channelId });
+    }
+    if (file.task !== null) {
+      return this.access.can(user, 'project.task.read', {
+        workspaceId: file.workspaceId,
+        projectId: file.task.projectId,
+      });
+    }
+    return false;
+  }
+
+  /**
    * A short presigned GET of an attached file (UL-264, architecture §9 "Download"). The rights
    * are checked on every call, because the link itself cannot be revoked: the file's message must
    * be in a channel the caller may read, otherwise 403. A file that is not attached to a live
@@ -299,9 +423,10 @@ export class FilesService {
     as?: FileDownloadQuery['as'],
   ): Promise<FileDownloadResponse> {
     const file = await this.repository.findDownloadTarget(fileId);
-    if (file?.message == null) throw apiError(404, 'file.not_found');
-    const channelId = file.message.channelId;
-    if (!(await this.access.can({ id: userId }, 'channel.read', { channelId }))) {
+    if (file == null || (file.message === null && file.task === null)) {
+      throw apiError(404, 'file.not_found');
+    }
+    if (!(await this.canReadAttachment({ id: userId }, file))) {
       throw apiError(403, 'file.download_forbidden');
     }
     if (!isServable(file)) throw apiError(404, 'file.not_found');
@@ -326,19 +451,54 @@ export class FilesService {
       (await this.repository.findDownloadTargets(unique)).map((file) => [file.id, file]),
     );
     const servable = [...files.values()].filter(isServable);
-    const readable =
-      servable.length === 0
-        ? new Set<string>()
-        : new Set(await this.access.listAllReadableChannelIds({ id: userId }));
+    const user = { id: userId };
+    // One look-up of the readable channels covers every message file (ADR-0002 §4) — and runs
+    // only when the batch has any: a batch of task files never waits for a list it does not
+    // use, just as `download` skips it for a task file (UL-765). Task files check
+    // `canReadAttachment` once per distinct project, memoized, so a feed page of one
+    // project costs one pair of role reads, not one per file. Kept as a promise and awaited inside
+    // each element, so a failed look-up degrades the message files only, never the task files.
+    const readableChannels: Promise<Set<string>> = servable.some((file) => file.message !== null)
+      ? this.access.listAllReadableChannelIds(user).then((channelIds) => new Set(channelIds))
+      : Promise.resolve(new Set<string>());
+    // Handled per element below; this keeps a batch without message waiters from an unhandled
+    // rejection.
+    readableChannels.catch(() => undefined);
+    // The promise is memoized, not its result: the files are signed in parallel, so a stored
+    // boolean would still let every file of one project start its own check before any ended.
+    const readableProjects = new Map<string, Promise<boolean>>();
+    const taskReadable = (file: DownloadTargetRow & { task: { projectId: string } }) => {
+      const key = `${file.workspaceId}/${file.task.projectId}`;
+      let readable = readableProjects.get(key);
+      if (readable === undefined) {
+        readable = this.canReadAttachment(user, file);
+        readableProjects.set(key, readable);
+      }
+      return readable;
+    };
 
     const expiresAt = new Date(Date.now() + FILE_SIGN_URL_TTL_SECONDS * 1000);
     const signed = await Promise.all(
       unique.map(async (id): Promise<SignedFile> => {
-        const file = files.get(id);
-        if (!isServable(file) || !readable.has(file.message.channelId)) {
+        // Every element is isolated (UL-765): an exception inside one — a dropped connection in
+        // the channel or project check, a race with a deleted row — degrades that id to the same answer a
+        // foreign one gives instead of failing the whole batch and stripping the other files of
+        // their links.
+        try {
+          const file = files.get(id);
+          if (!isServable(file)) return { id, status: 'unavailable' };
+          const readable =
+            file.message !== null
+              ? (await readableChannels).has(file.message.channelId)
+              : await taskReadable(file as DownloadTargetRow & { task: { projectId: string } });
+          if (!readable) return { id, status: 'unavailable' };
+          return { id, status: 'signed', ...(await this.signWithPreviews(file)) };
+        } catch (error) {
+          this.logger.warn(
+            `sign: file ${id} degraded to unavailable: ${error instanceof Error ? error.message : String(error)}`,
+          );
           return { id, status: 'unavailable' };
         }
-        return { id, status: 'signed', ...(await this.signWithPreviews(file)) };
       }),
     );
     return { files: signed, expiresAt: expiresAt.toISOString() };

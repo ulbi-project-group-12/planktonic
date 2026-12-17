@@ -1,6 +1,9 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
+  type AddProjectMemberRequest,
+  AddProjectMemberRequestSchema,
+  type AddProjectMemberResponse,
   type ChangeWorkspaceMemberRoleRequest,
   ChangeWorkspaceMemberRoleRequestSchema,
   type CreateInviteRequest,
@@ -14,6 +17,10 @@ import {
   HttpErrorResponse,
   type ListInvitesResponse,
   ListInvitesResponseSchema,
+  type ListProjectMemberCandidatesResponse,
+  ListProjectMemberCandidatesResponseSchema,
+  type ListProjectMembersResponse,
+  ListProjectMembersResponseSchema,
   type ListProjectsResponse,
   ListProjectsResponseSchema,
   type ListWorkspaceMembersResponse,
@@ -25,6 +32,7 @@ import {
   ProjectDetailsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  ProjectMemberSchema,
   type ProjectResponse,
   ProjectResponseSchema,
   type UpdateProjectRequest,
@@ -211,6 +219,71 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ProjectDetailsResponse> {
     return this.workspaceService.getProject(slug, key, user.id);
+  }
+
+  @Get(':slug/projects/:key/members')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'List project members', operationId: 'Project_listMembers' })
+  @ApiZodResponse(200, 'List project members', ListProjectMembersResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Permission denied', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listProjectMembers(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListProjectMembersResponse> {
+    return this.workspaceService.listProjectMembers(slug, key, user.id);
+  }
+
+  @Get(':slug/projects/:key/member-candidates')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'List project member candidates',
+    operationId: 'Project_listMemberCandidates',
+  })
+  @ApiZodResponse(200, 'List project member candidates', ListProjectMemberCandidatesResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Permission denied', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  listProjectMemberCandidates(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListProjectMemberCandidatesResponse> {
+    return this.workspaceService.listProjectMemberCandidates(slug, key, user.id);
+  }
+
+  @Post(':slug/projects/:key/members')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Add a workspace member to a project',
+    operationId: 'Project_addMember',
+  })
+  @ApiZodResponse(201, 'Member added', ProjectMemberSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or user ID', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Adding project members forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or target workspace member not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'User is already a project member', HttpErrorResponse)
+  addProjectMember(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @Body({ schema: AddProjectMemberRequestSchema }) { userId }: AddProjectMemberRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<AddProjectMemberResponse> {
+    return this.workspaceService.addProjectMember(slug, key, user.id, userId);
   }
 
   @Patch(':slug/projects/:key')

@@ -219,12 +219,12 @@ join the `edge` network, add its name to `EDGE_STACKS`, set `<NAME>_HOSTS` and
 `umask 077 && cp .env.prod.example .env` and generate every secret there, e.g.
 `sed -i "s/^POSTGRES_PASSWORD=\$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env`, for
 `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`,
-`S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. `TWO_FACTOR_ENCRYPTION_KEY` (UL-161, the
-two-factor master key) is base64 instead, exactly 32 bytes:
-`sed -i "s|^TWO_FACTOR_ENCRYPTION_KEY=\$|TWO_FACTOR_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env`
-(`|` as the separator, since base64 may contain `/`). The api refuses to start without it, and
-it must never change once users have enrolled: every authenticator would stop working. Each
-stack gets its own. The rest:
+`S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. `TWO_FACTOR_ENCRYPTION_KEYS` (UL-161, UL-482: the
+two-factor key ring) is base64 instead, exactly 32 bytes per key, prefixed with its version:
+`sed -i "s|^TWO_FACTOR_ENCRYPTION_KEYS=\$|TWO_FACTOR_ENCRYPTION_KEYS=v1:$(openssl rand -base64 32)|" .env`
+(`|` as the separator, since base64 may contain `/`). The api refuses to start without it. Never
+drop or edit a key once users have enrolled: change keys only by rotation, as described in
+[Two-factor key rotation](two-factor-key-rotation.md). Each stack gets its own. The rest:
 
 | Variable                | staging                                                      | prod                            |
 | ----------------------- | ------------------------------------------------------------ | ------------------------------- |
@@ -242,6 +242,10 @@ stack gets its own. The rest:
 | `S3_PUBLIC_ENDPOINT`    | `https://files-staging.<domain>`                             | `https://files.<domain>`        |
 | `S3_ALLOWED_ORIGINS`    | `https://staging.<domain>`                                   | `https://app.<domain>`          |
 | `CLOUDFLARE_IPS`        | the same line as in the edge `.env` (UL-476)                 | the same                        |
+
+The root of `APP_HOST` opens the app: `/` redirects to `/workspaces`, which sends a guest to the
+login. The landing is at the root of `LANDING_HOST` only; a stack with an empty `LANDING_HOST` has no
+landing page.
 
 The `.well-known` app-link files (UL-494) are served on `LANDING_HOST` by whichever stack owns it:
 while the apex is in the staging stack it publishes staging's `APPLE_TEAM_ID`,
@@ -526,6 +530,13 @@ sed -i "s/^GRAFANA_ADMIN_PASSWORD=\$/GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 
 # and GRAFANA_HOST=grafana.<domain>
 ```
 
+Alerts (UL-429) are sent with the Telegram bot's token and the chat id in the same `.env`,
+`ALERT_TELEGRAM_BOT_TOKEN` and `ALERT_TELEGRAM_CHAT_ID`; `ALERT_TELEGRAM_THREAD_ID`, the forum
+topic "alerts" of the group, is optional. Until the real values are in, keep the placeholders of
+`.env.prod.example` (`0:none` and `0`): Grafana starts and evaluates the rules, and the sends
+fail in its log. An empty or missing token stops Grafana (`could not find Bot Token`). Creating the bot
+and finding the ids: [prod-compose.md](prod-compose.md#alerts).
+
 Add the two overlay files to `COMPOSE_FILE` in `.env` (after GlitchTip's), so every plain
 `docker compose` command of this stack passes them:
 
@@ -563,9 +574,10 @@ The checks are `scripts/check-metrics.sh` and `scripts/check-logs.sh`; see prod-
 
 ## Known gaps
 
-- **The landing host is a full copy of the app** for now: `/api` and `/socket.io` are routed on
-  `LANDING_HOST` too, because the landing's CTA links to the same host. Once web serves only the
-  landing there and links to `APP_HOST`, drop that router rule in `compose.prod.server.yml`.
+- **The landing host is a full copy of the app** for now. The landing's "Log in" and "Sign up" lead
+  to `APP_HOST`, but `LANDING_HOST` still serves every page, for old links and sessions opened
+  there, so `/api` and `/socket.io` are routed on it too. Once web serves only the landing and the
+  app links there, drop that router rule in `compose.prod.server.yml`.
 
 - **`CLOUDFLARE_IPS` is not refreshed** in the `.env` files the way the firewall refreshes its
   list (see "The visitor's address"). A stale line only coarsens the per-IP limits for visitors

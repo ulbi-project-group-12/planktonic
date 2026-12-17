@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BoardResponseSchema,
   CreateTaskRequestSchema,
   ListBoardColumnsResponseSchema,
   ListTasksResponseSchema,
+  MoveTaskRequestSchema,
+  MoveTaskResponseSchema,
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_KEY_PATTERN,
   TASK_TITLE_MAX_LENGTH,
@@ -264,5 +267,93 @@ describe('task contracts', () => {
       TaskResponseSchema.parse({ ...task, priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' }),
     ).toMatchObject({ priority: 'HIGH', dueAt: '2026-12-20T15:00:00.000Z' });
     expect(TaskResponseSchema.safeParse({ ...task, priority: undefined }).success).toBe(false);
+  });
+
+  it('accepts a board with columns and tasks and rejects an empty position (UL-293)', () => {
+    const board = {
+      columns: [
+        {
+          ...task.column,
+          position: 'a0',
+          tasks: [
+            {
+              id: task.id,
+              key: task.key,
+              number: task.number,
+              title: task.title,
+              position: 'a0',
+              priority: task.priority,
+              assignee: null,
+              dueAt: null,
+            },
+          ],
+        },
+      ],
+    };
+    expect(BoardResponseSchema.parse(board)).toEqual(board);
+    expect(BoardResponseSchema.parse({ columns: [] })).toEqual({ columns: [] });
+    expect(
+      BoardResponseSchema.safeParse({ columns: [{ ...board.columns[0], position: '' }] }).success,
+    ).toBe(false);
+    const [card] = board.columns[0]?.tasks ?? [];
+    expect(
+      BoardResponseSchema.safeParse({
+        columns: [{ ...board.columns[0], tasks: [{ ...card, key: 'web-12' }] }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a move between two neighbours, at an edge and into an empty column (UL-295)', () => {
+    const columnId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
+    const beforeId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec4';
+    const afterId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec5';
+    expect(
+      MoveTaskRequestSchema.parse({ toColumnId: columnId, beforeId, afterId, version: 3 }),
+    ).toEqual({ toColumnId: columnId, beforeId, afterId, version: 3 });
+    expect(
+      MoveTaskRequestSchema.parse({ toColumnId: columnId, beforeId, afterId: null, version: 1 }),
+    ).toEqual({ toColumnId: columnId, beforeId, afterId: null, version: 1 });
+    expect(
+      MoveTaskRequestSchema.parse({ toColumnId: columnId, beforeId: null, afterId, version: 1 }),
+    ).toEqual({ toColumnId: columnId, beforeId: null, afterId, version: 1 });
+    expect(
+      MoveTaskRequestSchema.parse({
+        toColumnId: columnId,
+        beforeId: null,
+        afterId: null,
+        version: 1,
+      }),
+    ).toEqual({ toColumnId: columnId, beforeId: null, afterId: null, version: 1 });
+  });
+
+  it('rejects a move request without the neighbours or with a stale-shaped version', () => {
+    const columnId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec3';
+    const beforeId = '0198e99f-5b4d-7b3f-b58f-0e675c876ec4';
+    expect(
+      MoveTaskRequestSchema.safeParse({ toColumnId: columnId, beforeId, version: 1 }).success,
+    ).toBe(false);
+    expect(
+      MoveTaskRequestSchema.safeParse({
+        toColumnId: columnId,
+        beforeId,
+        afterId: null,
+        version: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      MoveTaskRequestSchema.safeParse({
+        toColumnId: 'not-a-uuid',
+        beforeId,
+        afterId: null,
+        version: 1,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('answers a move with the task plus its computed position key (UL-295)', () => {
+    const moved = { ...task, position: 'a0V' };
+    expect(MoveTaskResponseSchema.parse(moved)).toEqual(moved);
+    expect(MoveTaskResponseSchema.safeParse({ ...task, position: '' }).success).toBe(false);
+    expect(MoveTaskResponseSchema.safeParse(task).success).toBe(false);
   });
 });

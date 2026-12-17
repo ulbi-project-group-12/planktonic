@@ -40,6 +40,54 @@ export const TaskAssignedPayloadSchema = z.object({
 
 export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
 
+/**
+ * `mention.created` (UL-341): the people a message newly mentions (on send, or on an edit that
+ * names someone new), written with their `mentions` rows in the message's transaction. The
+ * worker calls `NotificationService.notify()` once per recipient with `dedupeKey =
+ * mention:<messageId>` (docs/notifications.md), so a retried job or a later edit that mentions the
+ * same person again writes no second row. `authorId` is the actor: never notified (rule A1).
+ */
+export const MentionCreatedPayloadSchema = z.object({
+  messageId: z.uuid(),
+  channelId: z.uuid(),
+  workspaceId: z.uuid(),
+  /** The thread root of a reply; `null` for a channel message. */
+  parentId: z.uuid().nullable(),
+  authorId: z.uuid(),
+  recipients: z.array(z.object({ userId: z.uuid(), kind: z.enum(['USER', 'HERE']) })).min(1),
+});
+
+export type MentionCreatedPayload = z.infer<typeof MentionCreatedPayloadSchema>;
+
+/**
+ * `two_factor.recovery_completed` (UL-486): everything the completion letter needs, written in
+ * the transaction that disabled 2FA. The recovery row is already final when the job runs, so the
+ * letter is a pure notification; the idempotency key deduplicates a retried send.
+ */
+export const TwoFactorRecoveryCompletedPayloadSchema = z.object({
+  recoveryId: z.uuid(),
+  email: z.string().min(3).max(320),
+  locale: z.string().min(2).nullable(),
+  executeAt: z.iso.datetime(),
+});
+
+export type TwoFactorRecoveryCompletedPayload = z.infer<
+  typeof TwoFactorRecoveryCompletedPayloadSchema
+>;
+
+/**
+ * `two_factor.recovery_disconnect_sessions` (UL-486): the session IDs revoked when recovery
+ * completed, written in the same transaction so every api replica still drops their sockets even
+ * if Redis was down or the worker restarted before publishing the relay disconnect.
+ */
+export const TwoFactorRecoveryDisconnectSessionsPayloadSchema = z.object({
+  sessionIds: z.array(z.uuid()).min(1),
+});
+
+export type TwoFactorRecoveryDisconnectSessionsPayload = z.infer<
+  typeof TwoFactorRecoveryDisconnectSessionsPayloadSchema
+>;
+
 function route<Schema extends z.ZodType>(r: OutboxRoute<Schema>): OutboxRoute<Schema> {
   return r;
 }
@@ -66,6 +114,36 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.taskAssigned,
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
+  }),
+  /**
+   * A message mentioned people (UL-341): their notifications. Retried with backoff for a database
+   * hiccup; the unique `(user_id, dedupe_key)` makes a retry write nothing twice.
+   */
+  'mention.created': route({
+    queue: QUEUES.notifyMention,
+    job: 'mention',
+    payload: MentionCreatedPayloadSchema,
+    options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * Delayed two-factor recovery finished (UL-486): the owner must hear that the account's second
+   * factor is off and every session ended, so the letter is retried like every security notice.
+   */
+  'two_factor.recovery_completed': route({
+    queue: QUEUES.twoFactorRecovery,
+    job: 'completed-mail',
+    payload: TwoFactorRecoveryCompletedPayloadSchema,
+    options: { attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * Sessions revoked by completed recovery (UL-486): retried until Redis accepts the disconnect
+   * command for each session; the api relay subscriber handles duplicates idempotently.
+   */
+  'two_factor.recovery_disconnect_sessions': route({
+    queue: QUEUES.twoFactorRecovery,
+    job: 'disconnect-sessions',
+    payload: TwoFactorRecoveryDisconnectSessionsPayloadSchema,
+    options: { attempts: 10, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * An image passed `complete` (UL-266): the worker writes its previews and sets it READY. Three

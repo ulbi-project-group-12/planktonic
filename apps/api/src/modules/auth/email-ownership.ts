@@ -35,13 +35,17 @@ export async function claimEmailOwnership(
       emailVerifiedAt: now,
       passwordHash: UNUSABLE_PASSWORD_HASH,
       totpSecretEncrypted: null,
+      totpPendingAt: null,
       totpEnabledAt: null,
       totpLastStep: null,
+      totpGeneration: { increment: 1 },
     },
   });
   if (firstProof.count === 0) return false;
   await tx.twoFactorBackupCode.deleteMany({ where: { userId } });
   await tx.twoFactorLoginChallenge.deleteMany({ where: { userId } });
+  // A passkey of whoever pre-registered the address would outlive the password reset (UL-530).
+  await tx.passkey.deleteMany({ where: { userId } });
   await tx.session.updateMany({
     where: { userId, revokedAt: null },
     data: { revokedAt: now },

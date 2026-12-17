@@ -19,6 +19,7 @@ function fileRow(overrides: Partial<FileRow> = {}): FileRow {
     id: FILE,
     workspaceId: '00000000-0000-7000-8000-000000000005',
     channelId: '00000000-0000-7000-8000-000000000001',
+    taskId: null,
     uploaderId: '00000000-0000-7000-8000-000000000002',
     storageKey: KEY,
     name: 'cat.png',
@@ -47,6 +48,7 @@ const MESSAGE = '00000000-0000-7000-8000-000000000003';
 const storage = {
   read: vi.fn<StorageService['read']>(),
   write: vi.fn<StorageService['write']>(),
+  remove: vi.fn<StorageService['remove']>(),
 };
 
 const processor = new FilePreviewProcessor(
@@ -82,6 +84,7 @@ beforeEach(async () => {
   files.rejectImage.mockResolvedValue(true);
   storage.read.mockResolvedValue(photo);
   storage.write.mockResolvedValue();
+  storage.remove.mockResolvedValue();
   files.findLiveMessageOf.mockResolvedValue({ messageId: MESSAGE, channelId: CHANNEL });
   realtime.publishToChannel.mockResolvedValue();
 });
@@ -149,7 +152,37 @@ describe('FilePreviewProcessor', () => {
 
   it('reports a skip when a duplicate run settled the file first', async () => {
     files.markImageReady.mockResolvedValue(false);
+    files.findById
+      .mockResolvedValueOnce(fileRow())
+      .mockResolvedValueOnce(fileRow({ status: 'READY' }));
     await expect(processor.process(job())).resolves.toMatchObject({ outcome: 'skipped' });
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('removes the previews it wrote when the sweep deleted the file meanwhile (UL-766)', async () => {
+    files.markImageReady.mockResolvedValue(false);
+    files.findById.mockResolvedValueOnce(fileRow()).mockResolvedValueOnce(null);
+
+    await expect(processor.process(job())).resolves.toEqual({
+      outcome: 'skipped',
+      reason: 'no such file',
+    });
+    expect(storage.remove.mock.calls.map(([key]) => key).sort()).toEqual(
+      storage.write.mock.calls.map(([key]) => key).sort(),
+    );
+    expect(realtime.publishToChannel).not.toHaveBeenCalled();
+  });
+
+  it('removes a preview written before a failed write when the file was swept (UL-766)', async () => {
+    storage.write.mockResolvedValueOnce().mockRejectedValueOnce(new Error('store down'));
+    files.findById.mockResolvedValueOnce(fileRow()).mockResolvedValueOnce(null);
+
+    await expect(processor.process(job())).resolves.toEqual({
+      outcome: 'skipped',
+      reason: 'no such file',
+    });
+    expect(storage.remove).toHaveBeenCalledTimes(2);
+    expect(files.markImageReady).not.toHaveBeenCalled();
   });
 
   it('rethrows a store failure so BullMQ retries, and leaves the file PENDING', async () => {

@@ -1,5 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  type BoardResponse,
+  BoardResponseSchema,
   type CreateTaskRequest,
   type MessageTask,
   TASK_CREATED_EVENT,
@@ -12,6 +14,8 @@ import {
   ListTasksResponseSchema,
   type TaskResponse,
   TaskResponseSchema,
+  type MoveTaskRequest,
+  type MoveTaskResponse,
   type TaskMentionsResponse,
   TaskMentionsResponseSchema,
   type TaskSourceMessage,
@@ -23,6 +27,9 @@ import {
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { ChecklistRepository } from './checklist.repository.js';
+import { TaskFilesRepository } from './task-files.repository.js';
+import { toTaskFile } from './task-files.service.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -63,6 +70,8 @@ export class TasksService {
   constructor(
     private readonly repository: TasksRepository,
     private readonly access: AccessService,
+    private readonly checklist: ChecklistRepository,
+    private readonly taskFiles: TaskFilesRepository,
     private readonly realtime: RealtimePublisher,
   ) {}
 
@@ -100,14 +109,22 @@ export class TasksService {
   /**
    * The canonical task-detail representation: unlike the list and create responses, it always
    * resolves the source-message block (`null` when there is no linked message) for the requesting
-   * user. PATCH answers reuse it because clients replace their canonical card state with them.
+   * user and carries the checklist (UL-281). PATCH answers reuse it because clients replace their canonical card state with them.
    */
   private async toDetailedResponse(task: TaskRow, user: { id: string }): Promise<TaskResponse> {
     const sourceMessage =
       task.sourceMessageId === null
         ? null
         : await this.resolveSourceMessage(task.sourceMessageId, user);
-    return { ...toResponse(task), sourceMessage, thread: await this.resolveThread(task, user) };
+    const checklist = await this.checklist.listForTask(task.id);
+    const files = (await this.taskFiles.listForTask(task.id)).map((file) => toTaskFile(file));
+    return {
+      ...toResponse(task),
+      sourceMessage,
+      checklist,
+      files,
+      thread: await this.resolveThread(task, user),
+    };
   }
 
   /**
@@ -184,6 +201,34 @@ export class TasksService {
       throw apiError(403, 'task.read_forbidden');
     }
     return ListBoardColumnsResponseSchema.parse(await this.repository.listColumns(project.id));
+  }
+
+  /**
+   * The board of a project (UL-293): columns and their tasks in `position` order. Same gates as
+   * the task list: an invisible project is 404, a project the caller sees but whose tasks they
+   * may not read (not a member) is 403.
+   */
+  async getBoard(slug: string, key: string, userId: string): Promise<BoardResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.read', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.read_forbidden');
+    }
+    const columns = await this.repository.findBoard(project.id);
+    return BoardResponseSchema.parse({
+      columns: columns.map(({ tasks, ...column }) => ({
+        ...column,
+        tasks: tasks.map(({ dueAt, ...task }) => ({
+          ...task,
+          key: `${project.key}-${String(task.number)}`,
+          dueAt: dueAt?.toISOString() ?? null,
+        })),
+      })),
+    });
   }
 
   /**
@@ -355,6 +400,68 @@ export class TasksService {
       });
     }
     return TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
+  }
+
+  /**
+   * Moves a card to the slot between the two neighbours the client saw (UL-295). The rules sit
+   * in the repository transaction; here its outcome is mapped onto the route contract and, when
+   * the card changed columns, the plaques of the task in open feeds are told like the PATCH's
+   * status change does. A same-column reorder changes no plaque, so it publishes nothing.
+   */
+  async moveTask(
+    slug: WorkspaceSlug,
+    key: string,
+    taskKey: string,
+    input: MoveTaskRequest,
+    userId: string,
+  ): Promise<MoveTaskResponse> {
+    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
+    if (
+      !(await this.access.can(user, 'project.task.write', {
+        workspaceId: workspace.id,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'task.write_forbidden');
+    }
+    const number = this.taskNumberForProject(project.key, taskKey);
+    const result = await this.repository.moveTask(workspace.id, project.id, number, input, userId, {
+      canRead: (workspaceRole, projectRole) =>
+        this.access.canReadTaskFacts(workspaceRole, projectRole),
+      canWrite: (workspaceRole, projectRole) =>
+        this.access.canWriteTaskFacts(workspaceRole, projectRole),
+    });
+
+    if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');
+    if (result.status === 'task_not_found') throw apiError(404, 'task.not_found');
+    if (result.status === 'forbidden') throw apiError(403, 'task.write_forbidden');
+    if (result.status === 'column_not_in_project') {
+      throw apiError(400, 'task.column_not_in_project');
+    }
+    if (result.status === 'move_neighbor_invalid') {
+      throw apiError(400, 'task.move_neighbor_invalid');
+    }
+    if (result.status === 'move_neighbors_not_adjacent') {
+      throw apiError(400, 'task.move_neighbors_not_adjacent');
+    }
+    if (result.status === 'conflict') {
+      throw new ConflictException(
+        TaskVersionConflictResponseSchema.parse({
+          ...errorBody(409, 'task.version_conflict'),
+          task: await this.toDetailedResponse(result.task, user),
+        }),
+      );
+    }
+
+    if (result.columnChanged) {
+      await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
+        workspaceSlug: slug,
+        task: toPlaque(result.task),
+        version: result.task.version,
+      });
+    }
+    const task = TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
+    return { ...task, position: result.task.position };
   }
 
   async createTask(

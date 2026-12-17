@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MailModule } from '../../core/mail/mail.module.js';
+import { QUEUES } from '../../core/queue/queue-names.js';
+import { QueueModule } from '../../core/queue/queue.module.js';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
@@ -40,6 +42,18 @@ import { RefreshService } from './refresh/refresh.service.js';
 import { SessionIssuer } from './session/session-issuer.js';
 import { SessionRepository } from './session/session.repository.js';
 import { SessionsController } from './session/sessions.controller.js';
+import { ReauthController } from './reauth/reauth.controller.js';
+import { ReauthRepository } from './reauth/reauth.repository.js';
+import { ReauthService } from './reauth/reauth.service.js';
+import { RecentAuthGuard } from './reauth/recent-auth.guard.js';
+import { TwoFactorSetupAllowedGuard } from './two-factor/two-factor-setup-allowed.guard.js';
+import { PasskeyChallengeConnection } from './passkey/passkey.connection.js';
+import { PasskeyController } from './passkey/passkey.controller.js';
+import { PasskeyRepository } from './passkey/passkey.repository.js';
+import { PasskeyService } from './passkey/passkey.service.js';
+import { TwoFactorRecoveryQueue } from './two-factor/two-factor-recovery.queue.js';
+import { TwoFactorRecoveryRepository } from './two-factor/two-factor-recovery.repository.js';
+import { TwoFactorRecoveryService } from './two-factor/two-factor-recovery.service.js';
 import { TwoFactorController } from './two-factor/two-factor.controller.js';
 import { TwoFactorRepository } from './two-factor/two-factor.repository.js';
 import { TwoFactorService } from './two-factor/two-factor.service.js';
@@ -50,7 +64,13 @@ import { RegisterRepository } from './register/register.repository.js';
 import { RegisterService } from './register/register.service.js';
 
 @Module({
-  imports: [ConfigModule, JwtModule.register({}), MailModule, RateLimitModule],
+  imports: [
+    ConfigModule,
+    JwtModule.register({}),
+    MailModule,
+    RateLimitModule,
+    QueueModule.forFeature(QUEUES.twoFactorRecovery),
+  ],
   controllers: [
     RegisterController,
     LoginController,
@@ -61,6 +81,8 @@ import { RegisterService } from './register/register.service.js';
     EmailVerificationController,
     SessionsController,
     TwoFactorController,
+    ReauthController,
+    PasskeyController,
     GithubController,
     GoogleController,
     AppleController,
@@ -82,6 +104,16 @@ import { RegisterService } from './register/register.service.js';
     SessionIssuer,
     TwoFactorService,
     TwoFactorRepository,
+    TwoFactorRecoveryService,
+    TwoFactorRecoveryRepository,
+    TwoFactorRecoveryQueue,
+    TwoFactorSetupAllowedGuard,
+    ReauthService,
+    ReauthRepository,
+    RecentAuthGuard,
+    PasskeyChallengeConnection,
+    PasskeyRepository,
+    PasskeyService,
     EmailLinkService,
     EmailLinkRepository,
     EmailVerificationService,

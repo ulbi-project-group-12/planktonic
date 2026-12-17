@@ -15,9 +15,15 @@ enum FileStatus {
 model File {
   id              String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
   workspaceId     String     @map("workspace_id") @db.Uuid
-  channelId       String     @map("channel_id") @db.Uuid
+  /// Where the file was uploaded: exactly one of `channelId` (UL-261) and `taskId` (UL-286),
+  /// enforced by the `files_one_upload_owner` CHECK in the migration (raw SQL, Prisma cannot
+  /// express it). The upload owner only gates `complete` and attaching; the owner a download
+  /// checks is the `Attachment` row.
+  channelId       String?    @map("channel_id") @db.Uuid
+  taskId          String?    @map("task_id") @db.Uuid
   uploaderId      String     @map("uploader_id") @db.Uuid
-  /// Object key in the bucket, made by the server: `ws/{ws}/ch/{ch}/{fileId}/{random}`. The
+  /// Object key in the bucket, made by the server: `ws/{ws}/ch/{ch}/{fileId}/{random}` for a
+  /// channel upload, `ws/{ws}/task/{task}/{fileId}/{random}` for a task one. The
   /// user's file name never goes into it. Until `complete` it names the upload (`uploads/` +
   /// this key); the settle replaces it with the key of the copy that `complete` checked (UL-261).
   storageKey      String     @unique @map("storage_key")
@@ -42,13 +48,15 @@ model File {
   completingUntil DateTime?  @map("completing_until") @db.Timestamptz(3)
 
   workspace  Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  channel    Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channel    Channel?    @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  task       Task?       @relation(fields: [taskId], references: [id], onDelete: Cascade)
   uploader   User        @relation("FileUploader", fields: [uploaderId], references: [id], onDelete: Restrict)
   /// The owner of the file once it is sent: at most one (ADR-0003). Downloads check access
   /// through it (UL-264).
   attachment Attachment?
 
   @@index([channelId])
+  @@index([taskId])
   @@index([uploaderId])
   // A later cleanup of abandoned uploads reads PENDING rows by age.
   @@index([status, createdAt])

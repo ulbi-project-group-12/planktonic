@@ -1,6 +1,10 @@
 import { CHANNEL_CHANGED_EVENT, ChannelChangedEvent } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { encodeRelayMessage, parseRelayMessage } from './relay-message.js';
+import {
+  encodeRelayDisconnectSession,
+  encodeRelayMessage,
+  parseRelayMessage,
+} from './relay-message.js';
 
 const USER = '01936b2e-0000-7000-8000-0000000000aa';
 const payload = ChannelChangedEvent.parse({
@@ -17,6 +21,13 @@ describe('relay messages', () => {
     });
   });
 
+  it('round-trips a session disconnect control message', () => {
+    expect(parseRelayMessage(encodeRelayDisconnectSession(USER))).toEqual({
+      ok: true,
+      message: { v: 1, action: 'disconnect-session', sessionId: USER },
+    });
+  });
+
   it('round-trips a channel event', () => {
     const raw = encodeRelayMessage(
       { channelId: payload.channelId },
@@ -24,7 +35,9 @@ describe('relay messages', () => {
       payload,
     );
     const parsed = parseRelayMessage(raw);
-    expect(parsed.ok && parsed.message.target).toEqual({ channelId: payload.channelId });
+    expect(parsed.ok && 'event' in parsed.message && parsed.message.target).toEqual({
+      channelId: payload.channelId,
+    });
   });
 
   it('round-trips a task readers event (UL-285), with and without a channel', () => {
@@ -34,7 +47,7 @@ describe('relay messages', () => {
       { projectId: project, channelId: payload.channelId },
     ]) {
       const parsed = parseRelayMessage(encodeRelayMessage(target, CHANNEL_CHANGED_EVENT, payload));
-      expect(parsed.ok && parsed.message.target).toEqual(target);
+      expect(parsed.ok && 'event' in parsed.message && parsed.message.target).toEqual(target);
     }
   });
 
@@ -46,7 +59,7 @@ describe('relay messages', () => {
       payload: { ...payload, extra: 'dropped' },
     });
     const parsed = parseRelayMessage(raw);
-    expect(parsed.ok && parsed.message.payload).toEqual(payload);
+    expect(parsed.ok && 'event' in parsed.message && parsed.message.payload).toEqual(payload);
   });
 
   it.each([

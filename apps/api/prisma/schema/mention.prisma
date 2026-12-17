@@ -1,14 +1,18 @@
-// Mentions table (UL-234). One row per person a message names with `<@userId>` who could read the
-// channel when it was sent; never the author. Written by the server in the message's own insert
-// transaction, so a message and its mentions commit or roll back together.
+// Mentions table (UL-234). One row per person a message names with `<@userId>` (or, for `<!here>`,
+// per reader of the channel, UL-235) who could read the channel when it was sent; never the author.
+// Written by the server in the message's own insert transaction, so a message and its mentions
+// commit or roll back together. An edit re-syncs the rows and a delete removes them, each in its own
+// transaction (UL-235).
 //
 // A separate table rather than a per-recipient flag: reading is tracked by one `lastReadSeq`
 // pointer per channel, not per message, so "unread mentions" are the rows with `seq` above it
 // (UL-236), served by the (user_id, channel_id, seq) index. `channel_id` and `seq` repeat the
 // message's on purpose, so that count needs no join.
 enum MentionKind {
-  /// Named with `<@userId>`. `@here` and the like come with UL-235.
+  /// Named with `<@userId>`.
   USER
+  /// The body says `<!here>`: every reader of the channel but the author (UL-235).
+  HERE
 
   @@map("mention_kind")
 }

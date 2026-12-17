@@ -58,6 +58,23 @@
       "testSent": "Test notification sent to {count, plural, one {# device} other {# devices}}",
       "testNoDevices": "No device is subscribed to push notifications",
       "failed": "Could not change push notifications"
+    },
+    "telegram": {
+      "name": "Telegram",
+      "loading": "Loading Telegram status",
+      "loadFailed": "Couldn’t load the Telegram status",
+      "notLinked": "Not linked: notifications stay in {product}",
+      "linkedAt": "Linked {date}",
+      "unavailable": "Telegram isn’t set up on this server",
+      "link": "Link Telegram",
+      "relink": "Link another account",
+      "linkFailed": "Couldn’t create a link",
+      "openTitle": "Open the bot and press Start",
+      "openHint": "The link works once, until {time}. This page updates as soon as Telegram is linked.",
+      "open": "Open Telegram",
+      "linkedNow": "Telegram is linked",
+      "unlink": "Unlink",
+      "unlinkFailed": "Couldn’t unlink Telegram"
     }
   },
   "profile": {
@@ -153,7 +170,7 @@
   },
   "security": {
     "title": "Security",
-    "subtitle": "Two-factor authentication and recovery access",
+    "subtitle": "Two-factor authentication, passkeys and recovery access",
     "loading": "Loading security settings",
     "loadFailed": "Couldn’t load security settings",
     "actionFailed": "The action failed",
@@ -237,6 +254,52 @@
         "recovery": "Recovery"
       },
       "progress": "Step {step} of 4"
+    },
+    "reauth": {
+      "title": "Confirm it’s you",
+      "failed": "Could not confirm",
+      "submit": "Confirm",
+      "passwordBody": "Enter your password to change your security settings. You won’t be asked again for 10 minutes.",
+      "password": "Password",
+      "emailBody": "Your account has no password, so we’ll email you a 6-digit code to confirm it’s you.",
+      "codeSentBody": "We emailed you a 6-digit code. It works once, for 10 minutes.",
+      "code": "Code from the email",
+      "codeHint": "Didn’t get it? Check spam, or send a new code in a minute.",
+      "sendCode": "Email me a code",
+      "resendCode": "Send a new code"
+    },
+    "passkeys": {
+      "title": "Passkeys",
+      "body": "Sign in with Face ID, Touch ID, Windows Hello or a security key instead of a password and code.",
+      "loadFailed": "Couldn’t load passkeys",
+      "actionFailed": "The action failed",
+      "empty": "No passkeys yet.",
+      "created": "Added {date}",
+      "lastUsed": "last used {date}",
+      "neverUsed": "not used yet",
+      "synced": "synced",
+      "add": "Add a passkey",
+      "remove": "Remove",
+      "removeLabel": "Remove the passkey {name}",
+      "limit": "This account has the maximum number of passkeys. Remove one to add another.",
+      "unsupported": "This browser can’t create passkeys.",
+      "added": "Passkey “{name}” added",
+      "removed": "Passkey “{name}” removed",
+      "cancelled": "The passkey prompt was closed. Try again when you’re ready.",
+      "ceremonyFailed": "The browser couldn’t create the passkey. It may already exist on this device.",
+      "confirm": {
+        "addTitle": "Add a passkey?",
+        "addBody": "Confirm it’s you, then follow your browser’s prompt.",
+        "removeTitle": "Remove this passkey?",
+        "removeBody": "“{name}” will no longer sign in to this account. Also delete it from your device or password manager.",
+        "addSubmit": "Continue",
+        "removeSubmit": "Remove",
+        "recentSignIn": "Your account has no password or two-factor authentication, so this works only within 10 minutes of signing in. If it fails, sign out and sign in again.",
+        "password": "Password",
+        "code": "Authentication code",
+        "codeHint": "Use the authenticator code or one recovery code",
+        "alreadyConfirmed": "You’re confirmed. Continue to open the browser’s prompt again."
+      }
     }
   }
 }

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HERE_MENTION,
   MENTION_NEW_EVENT,
   MentionKind,
   MentionNewEvent,
   mentionedUserIds,
+  mentionsHere,
   mentionToken,
 } from './index.js';
 
@@ -44,10 +46,34 @@ describe('mentionedUserIds', () => {
   });
 });
 
+describe('@here (UL-235)', () => {
+  it('is the token <!here>', () => {
+    expect(HERE_MENTION).toBe('<!here>');
+    expect(mentionsHere('heads up <!here>, release at 5')).toBe(true);
+  });
+
+  it('is not a hand-typed @here or a lookalike', () => {
+    expect(mentionsHere('@here <here> <!HERE> <! here> <@here>')).toBe(false);
+  });
+
+  it('is not a user mention', () => {
+    expect(mentionedUserIds(HERE_MENTION)).toEqual([]);
+  });
+});
+
 describe('MentionNewEvent', () => {
   it('names the event and accepts the payload', () => {
     expect(MENTION_NEW_EVENT).toBe('mention:new');
-    expect(MentionKind.options).toEqual(['USER']);
+    expect(MentionKind.options).toEqual(['USER', 'HERE']);
+    expect(
+      MentionNewEvent.parse({
+        channelId: ANN,
+        messageId: BOB,
+        seq: '1',
+        authorId: ANN,
+        kind: 'HERE',
+      }).kind,
+    ).toBe('HERE');
     const event = {
       channelId: ANN,
       messageId: BOB,

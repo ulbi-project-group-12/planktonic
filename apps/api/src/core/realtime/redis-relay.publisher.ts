@@ -5,8 +5,14 @@ import { createClient } from 'redis';
 import type { Env } from '../config/env.js';
 import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import { RealtimePublisher } from './realtime-publisher.js';
-import { encodeRelayMessage, RT_RELAY_CHANNEL, type RelayTarget } from './relay-message.js';
+import {
+  encodeRelayDisconnectSession,
+  encodeRelayMessage,
+  RT_RELAY_CHANNEL,
+  type RelayTarget,
+} from './relay-message.js';
 import { userRoom } from './rooms.js';
+import { SessionSockets } from './session-sockets.js';
 
 const REDIS_SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -36,9 +42,13 @@ export const defaultRelayClientFactory: RelayClientFactory = (url, name) =>
  * have the sessions.
  */
 @Injectable()
-export class RedisRelayPublisher extends RealtimePublisher implements OnApplicationShutdown {
+export class RedisRelayPublisher
+  extends RealtimePublisher
+  implements SessionSockets, OnApplicationShutdown
+{
   private readonly logger = new Logger(RedisRelayPublisher.name);
   private readonly client: RelayClient;
+  private shuttingDown = false;
 
   constructor(
     config: ConfigService<Env, true>,
@@ -54,7 +64,7 @@ export class RedisRelayPublisher extends RealtimePublisher implements OnApplicat
       this.logger.error(`Redis error: ${error.message}`);
     });
     // Connects in the background: the worker starts without Redis (BullMQ waits for it too), and
-    // until the connection is ready a publish is dropped.
+    // until the connection is ready a best-effort publish is dropped.
     this.client.connect().catch((error: unknown) => {
       this.logger.error(
         `Could not connect: ${error instanceof Error ? error.message : String(error)}`,
@@ -106,6 +116,36 @@ export class RedisRelayPublisher extends RealtimePublisher implements OnApplicat
     return Promise.resolve();
   }
 
+  /**
+   * Best-effort fire-and-forget session disconnect through the relay. Durable session disconnects
+   * go through the outbox (`disconnectSessionNow`) so they survive Redis outages and worker stops.
+   */
+  disconnectSession(sessionId: string): void {
+    if (this.shuttingDown) return;
+    if (!this.client.isReady) {
+      this.logger.warn('Dropped session disconnect: Redis is not connected');
+      return;
+    }
+    this.client
+      .publish(RT_RELAY_CHANNEL, encodeRelayDisconnectSession(sessionId))
+      .catch((error: unknown) => {
+        this.logger.error(
+          `Dropped session disconnect: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+  }
+
+  /**
+   * Reliable disconnect for outbox-backed worker jobs: rejects if Redis is not ready or the
+   * publish fails so BullMQ retries instead of holding pending state in process memory.
+   */
+  async disconnectSessionNow(sessionId: string): Promise<void> {
+    if (this.shuttingDown || !this.client.isReady) {
+      throw new Error('Redis relay is not ready to disconnect session');
+    }
+    await this.client.publish(RT_RELAY_CHANNEL, encodeRelayDisconnectSession(sessionId));
+  }
+
   private send<E extends keyof ServerToClientEvents>(
     target: RelayTarget,
     event: E,
@@ -140,6 +180,7 @@ export class RedisRelayPublisher extends RealtimePublisher implements OnApplicat
    * reach Redis must not hold the worker's shutdown (UL-255).
    */
   async onApplicationShutdown(): Promise<void> {
+    this.shuttingDown = true;
     if (!this.client.isOpen) return;
     let timer: NodeJS.Timeout | undefined;
     try {

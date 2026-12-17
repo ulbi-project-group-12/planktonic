@@ -16,7 +16,12 @@ import {
   type Locale,
   type LoginTwoFactorRequiredResponse,
 } from '@app/contracts';
-import { appPublicUrl, decodeTwoFactorKey, type Env } from '../../../core/config/env.js';
+import {
+  appPublicUrl,
+  twoFactorKeyRingFromEnv,
+  type Env,
+  type TwoFactorKeyRing,
+} from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { type ExternalLoginRefusal, resolveExternalLogin } from '../external/external-signin.js';
@@ -429,7 +434,7 @@ export class AppleSignInService {
     for (const stored of tokens) {
       let outcome: 'revoked' | 'failed';
       try {
-        if (!key) throw new Error('TWO_FACTOR_ENCRYPTION_KEY is not configured');
+        if (!key) throw new Error('TWO_FACTOR_ENCRYPTION_KEYS is not configured');
         const token = decryptAppleToken(stored.tokenEncrypted, key);
         outcome = await this.client.revoke(token, stored.clientId);
       } catch (error) {
@@ -480,7 +485,7 @@ export class AppleSignInService {
   ): Promise<void> {
     const key = this.encryptionKey();
     if (!key) {
-      this.logger.warn('Apple refresh token not stored: TWO_FACTOR_ENCRYPTION_KEY is not set');
+      this.logger.warn('Apple refresh token not stored: TWO_FACTOR_ENCRYPTION_KEYS is not set');
       return;
     }
     try {
@@ -503,9 +508,11 @@ export class AppleSignInService {
     return value ?? null;
   }
 
-  private encryptionKey(): Buffer | null {
-    const encoded = this.config.get('TWO_FACTOR_ENCRYPTION_KEY', { infer: true });
-    return encoded ? decodeTwoFactorKey(encoded) : null;
+  private encryptionKey(): TwoFactorKeyRing | null {
+    return twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEY: this.config.get('TWO_FACTOR_ENCRYPTION_KEY', { infer: true }),
+      TWO_FACTOR_ENCRYPTION_KEYS: this.config.get('TWO_FACTOR_ENCRYPTION_KEYS', { infer: true }),
+    });
   }
 
   private requireConfigured(): void {

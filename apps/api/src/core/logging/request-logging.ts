@@ -132,6 +132,10 @@ const SENSITIVE_LOG_KEYS = [
   'content',
   'prompt',
   'completion',
+  // An OpenAI-style chat request or response (UL-382), should one ever reach a log call: the
+  // conversation sent to the model and the answers it gave.
+  'messages',
+  'choices',
 ] as const;
 
 // Credential headers in their lowercase wire form (Node lowercases every incoming name).
@@ -205,9 +209,9 @@ export function generateRequestId(request: LoggingRequest, response: GenReqIdRes
 }
 
 /**
- * The pino level: API_LOG_LEVEL when set, else info, and silent in tests. An empty value counts
- * as unset here too: the env schema maps `API_LOG_LEVEL=` to undefined, and ConfigService then
- * falls back to process.env and hands out the empty string, which pino refuses at startup.
+ * The pino level: API_LOG_LEVEL when set, else info, and silent in tests. An empty value still
+ * counts as unset (defence in depth): the env schema maps `API_LOG_LEVEL=` to undefined and
+ * ConfigService reads only the validated env since UL-585, but pino refuses '' at startup.
  */
 export function resolveLogLevel(
   configured: LevelWithSilent | '' | undefined,

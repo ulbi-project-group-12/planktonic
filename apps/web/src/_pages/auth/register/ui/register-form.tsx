@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -17,6 +17,7 @@ import {
 import { routes, saveVerificationContinuation } from '@/shared/config';
 import { Alert, Button, Checkbox, Field, Input } from '@/shared/ui';
 import { validationMessage, type RegisterField } from '../model/messages';
+import { TermsDialog } from './terms-dialog';
 
 const FIELDS: readonly RegisterField[] = ['name', 'email', 'password', 'confirmPassword'];
 
@@ -68,6 +69,18 @@ export function RegisterForm({ next }: { next?: string } = {}) {
   const [submitError, setSubmitError] = useState<string>();
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsError, setTermsError] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
+  const termsCheckboxId = useId();
+  const termsPrefixId = `${termsCheckboxId}-prefix`;
+  const termsLinkId = `${termsCheckboxId}-link`;
+  const termsLinkRef = useRef<HTMLButtonElement>(null);
+  const wasTermsOpenRef = useRef(false);
+  useEffect(() => {
+    if (wasTermsOpenRef.current && !termsOpen) {
+      termsLinkRef.current?.focus();
+    }
+    wasTermsOpenRef.current = termsOpen;
+  }, [termsOpen]);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const {
@@ -225,16 +238,39 @@ export function RegisterForm({ next }: { next?: string } = {}) {
         />
       </Field>
       <div className="flex flex-col gap-1.5">
-        <Checkbox
-          label={t('register.form.terms')}
-          checked={termsAccepted}
-          onCheckedChange={(checked) => {
-            setTermsAccepted(checked);
-            if (checked) setTermsError(false);
-          }}
-          aria-invalid={termsError || undefined}
-          aria-describedby={termsError ? 'register-terms-error' : undefined}
-        />
+        <div className="flex items-start gap-2.5">
+          <Checkbox
+            id={termsCheckboxId}
+            aria-labelledby={`${termsPrefixId} ${termsLinkId}`}
+            checked={termsAccepted}
+            onCheckedChange={(checked) => {
+              setTermsAccepted(checked);
+              if (checked) setTermsError(false);
+            }}
+            aria-invalid={termsError || undefined}
+            aria-describedby={termsError ? 'register-terms-error' : undefined}
+          />
+          <div className="min-w-0 flex-1 text-body-s leading-5 text-fg-primary">
+            <label
+              htmlFor={termsCheckboxId}
+              id={termsPrefixId}
+              className="cursor-pointer select-none"
+            >
+              {t('register.form.termsPrefix')}
+            </label>{' '}
+            <button
+              type="button"
+              id={termsLinkId}
+              ref={termsLinkRef}
+              onClick={() => {
+                setTermsOpen(true);
+              }}
+              className="cursor-pointer text-brand-primary underline-offset-2 outline-none transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-brand-ring dark:text-brand-text"
+            >
+              {t('register.form.termsLink')}
+            </button>
+          </div>
+        </div>
         {termsError ? (
           <p id="register-terms-error" className="text-caption text-danger">
             {t('register.form.termsRequired')}
@@ -250,6 +286,17 @@ export function RegisterForm({ next }: { next?: string } = {}) {
       >
         {t('register.form.submit')}
       </Button>
+      <TermsDialog
+        isShown={termsOpen}
+        onClose={() => {
+          setTermsOpen(false);
+        }}
+        onAccept={() => {
+          setTermsAccepted(true);
+          setTermsError(false);
+          setTermsOpen(false);
+        }}
+      />
     </form>
   );
 }

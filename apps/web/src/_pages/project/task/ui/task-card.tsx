@@ -5,6 +5,8 @@ import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskChecklist } from './task-checklist';
+import { TaskFiles } from './task-files';
 import { TaskStatusField } from './task-status-field';
 import { TaskTextField } from './task-text-field';
 import { TaskAssigneeField } from './task-assignee-field';
@@ -121,6 +123,10 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
           </Typography>
         </TaskTextField>
       </section>
+
+      <TaskChecklist task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
+
+      <TaskFiles task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
     </article>
   );
 }

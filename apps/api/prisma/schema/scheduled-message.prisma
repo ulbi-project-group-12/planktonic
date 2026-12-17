@@ -1,0 +1,44 @@
+// Scheduled messages (UL-201): a message the author wrote now and the worker sends at `sendAt`.
+
+/// Where a scheduled message is in its life. Only PENDING and FAILED ones are listed to the author.
+enum ScheduledMessageStatus {
+  /// Waiting for `sendAt`; the author may still edit, move, send now or delete it.
+  PENDING
+  /// The worker or a "send now" claimed it and is sending; neither edit nor delete applies.
+  SENDING
+  /// Sent: `messageId` is the message it became. Kept, not deleted, so a late duplicate job finds it.
+  SENT
+  /// Could not be sent (`failureCode` says why); the author sees it and may move it or delete it.
+  FAILED
+
+  @@map("scheduled_message_status")
+}
+
+model ScheduledMessage {
+  id          String                 @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  channelId   String                 @map("channel_id") @db.Uuid
+  channel     Channel                @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  authorId    String                 @map("author_id") @db.Uuid
+  author      User                   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  /// The message's idempotency key: scheduling with it twice keeps one row, and the send reuses it
+  /// as `messages.client_msg_id`, so a second run of the job finds the stored message (UL-126).
+  clientMsgId String                 @map("client_msg_id") @db.Uuid
+  body        String
+  /// When to send, UTC. The client turns the author's local "tomorrow at 9:00" into this instant.
+  sendAt      DateTime               @map("send_at") @db.Timestamptz(3)
+  status      ScheduledMessageStatus @default(PENDING)
+  /// Error code (`ErrorCode` of the contracts) of the last failed send; null unless FAILED.
+  failureCode String?                @map("failure_code")
+  /// The message the send created; null until SENT.
+  messageId   String?                @map("message_id") @db.Uuid
+  /// Bumped by every edit, move and claim: a queued job of an older version is stale and does nothing.
+  version     Int                    @default(1)
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([authorId, clientMsgId])
+  // The author's list, and the sweep of due PENDING rows.
+  @@index([authorId, status, sendAt])
+  @@index([status, sendAt])
+  @@map("scheduled_messages")
+}

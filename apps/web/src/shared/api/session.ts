@@ -9,6 +9,7 @@ import {
   LoginResponseSchema,
   LoginTwoFactorRequiredResponseSchema,
   LogoutResponseSchema,
+  type PasskeyAuthenticationCredential,
   RefreshResponseSchema,
 } from '@app/contracts';
 import { PRODUCT_SLUG } from '@app/config/product';
@@ -19,6 +20,7 @@ import {
   authAppleSignIn,
   authGoogleSignIn,
   authLogin,
+  authPasskeyLogin,
   authTwoFactorLogin,
   authVerifyEmailLink,
   getAuthLogoutUrl,
@@ -317,6 +319,18 @@ export type EmailLinkSignIn =
   | { accepted: true; kind?: undefined; next?: string }
   | { accepted: true; kind: 'two_factor_required'; ticket: string }
   | { accepted: false };
+
+/**
+ * Signs in with a passkey's assertion (UL-531). A passkey with user verification covers both
+ * factors, so there is no second-factor step. `accepted: false`: a sign-out in another tab or a
+ * newer sign-in won the race.
+ */
+export async function signInWithPasskey(
+  credential: PasskeyAuthenticationCredential,
+): Promise<{ accepted: boolean }> {
+  const result = await startSession(() => authPasskeyLogin({ credential }));
+  return { accepted: result.accepted };
+}
 
 /**
  * Signs in with the one-time ticket of the GitHub flow's redirect (UL-160). Resolves with the

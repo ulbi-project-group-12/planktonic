@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
 import { type RenderTwoFactorStep, useFinishSignIn, useTwoFactorStep } from '@/shared/lib';
-import { Alert, Button, Typography } from '@/shared/ui';
+import { Alert, Button, Link, Typography } from '@/shared/ui';
 import { loadGoogleIdentity } from '../model/google-identity';
 import { GOOGLE_NONCE_MAX_AGE_MS, getGoogleNonce, spendGoogleNonce } from '../model/google-nonce';
 
@@ -197,7 +197,19 @@ export function GoogleSignIn({
       {/* Like the GitHub button, a Google sign-in creates the account when none matches: the
           click is the consent, named by this line. */}
       <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
-        {t('google.terms')}
+        {t.rich('google.terms', {
+          terms: (chunks) => (
+            <Link
+              href="https://policies.google.com/terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="inline"
+              className="text-body-xs"
+            >
+              {chunks}
+            </Link>
+          ),
+        })}
       </Typography>
     </div>
   );

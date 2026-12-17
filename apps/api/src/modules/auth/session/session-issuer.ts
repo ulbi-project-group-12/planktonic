@@ -7,7 +7,11 @@ import type { Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import { SessionClient } from './session-client.js';
-import { type CreateSessionData, SessionRepository } from './session.repository.js';
+import {
+  type CreateSessionData,
+  type PasskeyUse,
+  SessionRepository,
+} from './session.repository.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -93,7 +97,7 @@ export class SessionIssuer {
     verifiedPasswordHash: string,
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
-    verifiedTwoFactorSecret: string | null,
+    verifiedTwoFactorGeneration: number | null,
     client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
     const { row, ...session } = await this.prepare(userId, userAgent, client);
@@ -101,7 +105,7 @@ export class SessionIssuer {
       row,
       verifiedPasswordHash,
       fillLocale,
-      verifiedTwoFactorSecret,
+      verifiedTwoFactorGeneration,
     );
     return created ? session : null;
   }
@@ -114,15 +118,32 @@ export class SessionIssuer {
     userId: string,
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
-    verifiedTwoFactorSecret: string,
+    verifiedTwoFactorGeneration: number,
     client: SessionClient = SessionClient.WEB,
   ): Promise<IssuedSession | null> {
     const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfTwoFactorUnchanged(
       row,
       fillLocale,
-      verifiedTwoFactorSecret,
+      verifiedTwoFactorGeneration,
     );
+    return created ? session : null;
+  }
+
+  /**
+   * A passkey sign-in's session, written in one transaction with the passkey's use
+   * (SessionRepository.createIfPasskeyRecorded). `null` when the passkey was removed, used again
+   * with the same counter, or the account deactivated after the verification.
+   */
+  async issueForPasskey(
+    userId: string,
+    use: PasskeyUse,
+    userAgent: string | undefined,
+    fillLocale: Locale | undefined,
+    client: SessionClient = SessionClient.WEB,
+  ): Promise<IssuedSession | null> {
+    const { row, ...session } = await this.prepare(userId, userAgent, client);
+    const created = await this.sessionRepository.createIfPasskeyRecorded(row, use, fillLocale);
     return created ? session : null;
   }
 

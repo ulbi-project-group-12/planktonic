@@ -368,6 +368,48 @@ describe('MessageRow task plaques (UL-284)', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
+  describe('reaction chips (UL-246)', () => {
+    const reactions = [
+      { emoji: '👍', count: 2, mine: true },
+      { emoji: '🎉', count: 1, mine: false },
+    ];
+
+    it('shows each chip with its count and marks the reader’s own as pressed', () => {
+      renderWithIntl(row({ message: { ...message, reactions } }));
+
+      const mine = screen.getByRole('button', { name: /👍 2 reactions, including yours/ });
+      const others = screen.getByRole('button', { name: /🎉 1 reaction\. React too/ });
+      expect(mine).toHaveAttribute('aria-pressed', 'true');
+      expect(mine).toHaveTextContent('👍2');
+      expect(others).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('toggles by the message id: a click on the own chip takes it back, on another puts it', async () => {
+      const onToggleReaction = vi.fn();
+      const onAddReaction = vi.fn();
+      renderWithIntl(row({ message: { ...message, reactions }, onToggleReaction, onAddReaction }));
+
+      await userEvent.click(screen.getByRole('button', { name: /👍/ }));
+      await userEvent.click(screen.getByRole('button', { name: /🎉/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Add reaction' }));
+
+      expect(onToggleReaction.mock.calls).toEqual([
+        [message.id, '👍', false],
+        [message.id, '🎉', true],
+      ]);
+      expect(onAddReaction).toHaveBeenCalledWith(message.id);
+    });
+
+    it('keeps the chips read-only without a toggle handler and hides them on a tombstone', () => {
+      const { rerender } = renderWithIntl(row({ message: { ...message, reactions } }));
+      expect(screen.getByRole('button', { name: /👍/ })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Add reaction' })).not.toBeInTheDocument();
+
+      rerender(row({ message: { ...message, reactions, deletedAt: '2026-11-30T11:00:00.000Z' } }));
+      expect(screen.queryByRole('group', { name: 'Reactions' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('forwarded copy (UL-200)', () => {
     const forwarded = {
       messageId: '019a8f00-0000-7000-8000-000000000399',

@@ -9,7 +9,8 @@ export class MobileConfigService {
   constructor(private readonly config: ConfigService<Env, true>) {}
 
   platform(platform: MobilePlatform): MobilePlatformConfig {
-    // `ConfigService.get` can return the raw process.env value, so blank still means unset here.
+    // Blank is still treated as unset (defence in depth; ConfigService reads only the validated
+    // env since UL-585).
     const read = (name: keyof Env): string | undefined => {
       const value: unknown = this.config.get(name, { infer: true });
       return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;

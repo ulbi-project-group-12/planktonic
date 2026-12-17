@@ -1,0 +1,23 @@
+// WebAuthn passkeys (UL-530). Only the public key is stored: a dump of this table cannot sign in.
+// The credential id is the authenticator's handle for the key (base64url), unique across accounts.
+model Passkey {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  credentialId String    @unique @map("credential_id")
+  /// COSE public key from the attestation.
+  publicKey    Bytes     @map("public_key")
+  /// The authenticator's signature counter (unsigned 32-bit, so BigInt); 0 for synced passkeys.
+  counter      BigInt    @default(0)
+  transports   String[]  @default([])
+  /// Synced by a passkey provider (multi-device credential).
+  backedUp     Boolean   @map("backed_up")
+  aaguid       String?
+  name         String
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt   DateTime? @map("last_used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("passkeys")
+}

@@ -40,7 +40,70 @@
     "noDescription": "No description",
     "edit": "Edit",
     "tasks": "Tasks",
+    "standups": "Standup",
     "decisions": "Decisions"
+  },
+  "standups": {
+    "loading": "Loading the standup settings",
+    "notFound": "Project not found",
+    "loadFailed": "Couldn’t load the standup settings",
+    "backToProject": "Back to project",
+    "title": "Standup",
+    "description": "On each chosen day the bot opens a thread in the channel and asks the project members the questions.",
+    "readOnly": "Only project and workspace admins can change the standup settings.",
+    "enabled": "Standup is on",
+    "channel": "Channel",
+    "channelHint": "A public channel of the project: the day’s thread goes there.",
+    "channelPlaceholder": "Choose a channel",
+    "noChannels": "The project has no public channels yet: create one first.",
+    "channelArchived": "# {name} (archived)",
+    "channelArchivedHint": "The standup channel is archived: the standup will not start until another channel is chosen.",
+    "days": "Days of the week",
+    "weekdays": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    },
+    "time": "Time",
+    "timeDaylightSaving": "Clocks change between 01:00 and 03:00: on that night the standup may be skipped or run twice. Better pick another time.",
+    "timeZone": "Time zone",
+    "timeZoneHint": "One zone for the whole team: the standup time is counted in it.",
+    "questions": "Questions",
+    "questionLabel": "Question {n}",
+    "moveUp": "Move question {n} up",
+    "moveDown": "Move question {n} down",
+    "remove": "Remove question {n}",
+    "addQuestion": "Add question",
+    "defaultQuestions": {
+      "done": "What did you do?",
+      "plan": "What are you planning?",
+      "blockers": "What’s blocking you?"
+    },
+    "saved": "Standup settings saved",
+    "saveFailed": "Couldn’t save the standup settings",
+    "validation": {
+      "channelRequired": "Choose a channel",
+      "timeInvalid": "Enter a time like 09:30",
+      "daysRequired": "Choose at least one day",
+      "timeZoneRequired": "Choose a time zone",
+      "questionRequired": "Enter a question",
+      "questionTooLong": "A question can be at most {max} characters",
+      "questionsRequired": "Add at least one question",
+      "questionsTooMany": "At most {max} questions"
+    },
+    "history": {
+      "title": "History",
+      "loading": "Loading the standup history",
+      "loadFailed": "Couldn’t load the standup history",
+      "empty": "No standup days yet: the first one appears after the scheduled time.",
+      "answers": "{count, plural, =0 {No answers} one {# answer} other {# answers}}",
+      "answersHidden": "The standup channel is closed to you",
+      "loadMore": "Show earlier days"
+    }
   },
   "decisions": {
     "list": {
@@ -82,5 +145,19 @@
         "bodyTooLong": "The description must be {max} characters or fewer"
       }
     }
+  },
+  "standupDay": {
+    "loading": "Loading the standup day",
+    "notFound": "No standup on this day",
+    "loadFailed": "Couldn’t load the standup day",
+    "backToStandup": "Back to the standup",
+    "questions": "Questions",
+    "answers": "Answers",
+    "noAnswers": "Nobody has answered yet.",
+    "answersHidden": "The standup channel is closed to you, so its answers are hidden.",
+    "answersFailed": "Couldn’t load the answers",
+    "moreInThread": "More answers are in the thread",
+    "openThread": "Open the thread in the channel",
+    "unknownAuthor": "Unknown member"
   }
 }

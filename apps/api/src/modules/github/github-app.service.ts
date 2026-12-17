@@ -35,8 +35,8 @@ export class GithubAppService {
   private readonly webhookSecret: string | null;
 
   constructor(config: ConfigService<Env, true>) {
-    // `ConfigService.get` can return the raw process.env value, so blank still means unset and
-    // the key is normalized again (the schema already did it for the validated copy).
+    // Blank is still treated as unset (defence in depth; ConfigService reads only the validated
+    // env since UL-585, where the schema already normalized the key).
     const read = (name: keyof Env): string | undefined => {
       const value: unknown = config.get(name, { infer: true });
       return typeof value === 'string' && value.trim() !== '' ? value : undefined;

@@ -20,6 +20,8 @@ describe('theme init script', () => {
   const root = document.documentElement;
 
   beforeEach(() => {
+    // jsdom starts at the domain root, which is the landing; the app paths honour the choice.
+    window.history.replaceState(null, '', '/workspaces');
     localStorage.clear();
     root.classList.remove('dark');
     root.style.colorScheme = '';
@@ -45,6 +47,16 @@ describe('theme init script', () => {
     runInitScript();
     expect(root.classList.contains('dark')).toBe(false);
     expect(root.style.colorScheme).toBe('light');
+  });
+
+  it('ignores a stored theme on the landing and follows the OS preference', () => {
+    stubSystemTheme(true);
+    localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    window.history.replaceState(null, '', '/');
+    runInitScript();
+    expect(root.classList.contains('dark')).toBe(true);
+    expect(root.style.colorScheme).toBe('dark');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
   });
 
   it.each([['system'], ['invalid'], [null]])(

@@ -163,7 +163,7 @@ variable and the rule, never the value, and the process exits 1.
 | `REDIS_URL`                                                                   | Redis connection URL (`redis://` or `rediss://`)                                                                                                                                                                                    | required                                                  |
 | `JWT_ACCESS_SECRET`                                                           | at least 32 characters, signs access tokens                                                                                                                                                                                         | required                                                  |
 | `JWT_REFRESH_SECRET`                                                          | at least 32 characters, not the access secret                                                                                                                                                                                       | required                                                  |
-| `TWO_FACTOR_ENCRYPTION_KEY`                                                   | 32 bytes, base64: `openssl rand -base64 32`; 2FA master key                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
+| `TWO_FACTOR_ENCRYPTION_KEYS`                                                  | comma-separated `v<N>:<base64>` 32-byte keys, first current                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`), the key pair that signs join tokens (secret ≥ 32 chars) and the environment prefix of room names (`staging` → `staging:ch_<id>`; lowercase letters, digits, `-`, up to 32) | all four or none; unset: `POST …/voice/token` answers 503 |
 | `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
 | `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
@@ -172,6 +172,7 @@ variable and the rule, never the value, and the process exits 1.
 | `REALTIME_DEBUG`                                                              | `true` or `false`: diagnostic room and ping endpoint                                                                                                                                                                                | `false`                                                   |
 | `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
 | `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
+| `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CHAT_MODEL`                          | worker only (`worker-env.ts`, UL-382): any OpenAI-compatible endpoint, its key and the default chat model; all three or none. The api's schema drops them                                                                           | off (AI disabled)                                         |
 | `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
 | `MOBILE_MIN_VERSION_ANDROID`                                                  | `major.minor.patch`: lowest Android app version served                                                                                                                                                                              | `0.0.0` (no minimum)                                      |
 | `MOBILE_STORE_URL_IOS`                                                        | `https://` App Store page sent with the 426                                                                                                                                                                                         | none                                                      |
@@ -180,8 +181,12 @@ variable and the rule, never the value, and the process exits 1.
 | `VAPID_PRIVATE_KEY`                                                           | the matching base64url private key; a secret                                                                                                                                                                                        | none                                                      |
 | `VAPID_SUBJECT`                                                               | `mailto:` address or `https://` URL the push services may contact                                                                                                                                                                   | none                                                      |
 
-An empty value counts as unset. In development the api reads the repo-root `.env` only, found from
-the module's location rather than the current directory, so it works however the api is started.
+An empty value counts as unset. `TWO_FACTOR_ENCRYPTION_KEYS` writes new 2FA secrets with its first
+key and reads every listed version; the legacy singular `TWO_FACTOR_ENCRYPTION_KEY` is still
+accepted alone as `v1` for migration, but setting both is a startup error. Rotation is documented
+in [docs/two-factor-key-rotation.md](../../docs/two-factor-key-rotation.md). In development the api
+reads the repo-root `.env` only, found from the module's location rather than the current
+directory, so it works however the api is started.
 There is no per-package `.env`: the api and the Prisma CLI always read the same file. Under
 `NODE_ENV` `test` or `production` it reads no env file, only the process environment. The root
 README lists every variable.
@@ -667,8 +672,11 @@ renders `thumb_320.webp` and `preview_1280.webp` with sharp next to it
 - The runtime connects through `@prisma/adapter-pg` (a `pg` pool). `PrismaService` never connects
   at startup; the first query does.
 - Migrations: `pnpm db:migrate` (`prisma migrate deploy`) applies the committed ones; the README
-  quick start and later deploys use it. `pnpm db:migrate:dev` (`prisma migrate dev`) creates a new
-  migration after a schema change; it is interactive, so run it in a terminal.
+  quick start and later deploys use it. Create a new migration only with `pnpm db:new <name>`
+  (UL-582): it names the folder `<UTC YYYYMMDDHHMMSS>_<name>` from the current time, and the CI
+  `lint` job fails a migration that does not sort after every one on `main` (CONTRIBUTING
+  "Database migrations"). `pnpm db:migrate:dev` (`prisma migrate dev`) applies them to your local
+  database; it is interactive, so run it in a terminal.
 - The first migration, `init`, only runs `CREATE EXTENSION IF NOT EXISTS vector`. Product tables
   arrive with their features.
 - Models live in `prisma/schema/*.prisma` (one file per model). Names are `camelCase` in Prisma and
@@ -830,11 +838,13 @@ An `unhealthy` status alone does not trigger `restart: unless-stopped`. Phase 4 
 | `start:worker`          | `node dist/worker.js`                                           |
 | `generate`              | `prisma generate`                                               |
 | `db:migrate`            | `prisma migrate deploy` (committed migrations)                  |
-| `db:migrate:dev`        | `prisma migrate dev` (new migration, interactive)               |
+| `db:migrate:dev`        | `prisma migrate dev` (interactive, local database)              |
+| `db:new`                | `db:new <name>`: an empty `<UTC stamp>_<name>/migration.sql`    |
 | `db:seed`               | `prisma generate`, then `prisma db seed` (development fixtures) |
 | `db:seed:long-history`  | the `long-history` channel, 5000 messages (UL-188)              |
 | `db:seed:load`          | the same channel with 10 000 messages and 50 users (UL-425)     |
 | `db:backfill:body-text` | re-projects `bodyText` of messages sent before UL-363           |
+| `two-factor:reencrypt`  | re-encrypt stored TOTP secrets under the current 2FA key        |
 | `typecheck`             | `tsc --noEmit`                                                  |
 | `lint`                  | ESLint with the `nest()` preset, `--max-warnings=0`             |
 | `test`                  | `vitest run`                                                    |
@@ -948,6 +958,19 @@ it('A on instance 1 sends, B on instance 2 receives message:new', async () => {
   `Timed out after 5000 ms waiting for "message:new" on client "B" (instance test-api-2)`. It also
   fails at once if the client disconnects. `recordEvents` keeps the full list for tests that prove
   "this and nothing else" with a control event, and `waitForCount(n)` says how many arrived.
+- Every other wait has a deadline (UL-470): `vi.waitFor` and `expect.poll` give up after 1000 ms
+  by default, which a loaded machine overshoots. Use `waitFor(callback)` or pass `WAIT`
+  (`{ timeout: 10_000, interval: 50 }`) from `support/wait.ts`, or explicit options where a spec
+  bounds the time on purpose; ESLint refuses either call without a `timeout` (no options, or an
+  options object without one) in `test/integration/`. A test whose waits may add up past the 15 s
+  `testTimeout` takes `caseTimeout(waits)` as its third argument.
+  A transaction that holds a lock while the spec waits for a request to queue on it
+  (`pg_stat_activity`) takes `{ timeout: LOCK_HOLD_TIMEOUT_MS }`, so the wait's own error wins.
+- Letters: `createMailbox()` from `support/mail.ts` stands in for `LogMailTransport.send`
+  (`vi.spyOn(...).mockImplementation(mailbox.capture)`, `mailbox.reset()` before each test). Its
+  waits settle on the letter's arrival: start `const letter = mailbox.nextMail()` before the
+  request that sends it and await it after; `waitForCount(n)` and `waitForLetter(match, what)`
+  cover the rest.
 - `support/http.ts` has `createChannel`, `postMessage` and `getMessages`.
 - The stand's hooks run around the spec's own (Vitest's `stack` order). A spec `afterEach` or
   `afterAll` that throws stops the hooks after it, the stand's cleanup included, so keep them
@@ -968,6 +991,9 @@ The specs:
 - `message-changes.int-spec.ts` (UL-460): an edit and a soft delete on instance 1 reach the author
   on instance 2 as `message:updated` and `message:deleted` after the commit; failed edits/deletes
   publish nothing.
+- `reactions-realtime.int-spec.ts` (UL-247): a put and a take-back reach readers on both instances
+  as `reaction:changed` (actor, emoji, the message's full counts) after the commit, once each; a
+  repeated put and a take-back of a missing reaction publish nothing.
 - `catch-up.int-spec.ts` (UL-130): `afterSeq`/`limit` pages and `hasMore` at the limit boundary;
   then a client that missed five messages while disconnected runs the web client's own `catchUp`
   (`@app/contracts`) over HTTP and gets all five once, in order, and `hasMore` resets it to the

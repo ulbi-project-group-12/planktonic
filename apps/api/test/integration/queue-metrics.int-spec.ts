@@ -8,6 +8,7 @@ import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { WorkerModule } from '../../src/worker.module.js';
+import { caseTimeout } from './support/wait.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'] });
@@ -35,36 +36,40 @@ function sample(text: string, queue: string, state: string): number | undefined 
 }
 
 describe('bullmq_queue_jobs (worker)', () => {
-  it('changes when jobs are enqueued', async () => {
-    const metrics = await workerMetrics();
-    const queue = stand.apps[0]!.get<Queue>(getQueueToken(QUEUES.debugPing));
+  it(
+    'changes when jobs are enqueued',
+    async () => {
+      const metrics = await workerMetrics();
+      const queue = stand.apps[0]!.get<Queue>(getQueueToken(QUEUES.debugPing));
 
-    // Polled: a scrape whose Redis read fails carries no queue series (QueueMetrics), so one
-    // made while the worker's queue connection is still coming up reads as missing, not 0.
-    const counts = async (): Promise<Record<string, number | undefined>> => {
-      const text = await metrics.metrics();
-      return Object.fromEntries(
-        ['waiting', 'delayed', 'active', 'failed'].map((state) => [
-          state,
-          sample(text, QUEUES.debugPing, state),
-        ]),
+      // Polled: a scrape whose Redis read fails carries no queue series (QueueMetrics), so one
+      // made while the worker's queue connection is still coming up reads as missing, not 0.
+      const counts = async (): Promise<Record<string, number | undefined>> => {
+        const text = await metrics.metrics();
+        return Object.fromEntries(
+          ['waiting', 'delayed', 'active', 'failed'].map((state) => [
+            state,
+            sample(text, QUEUES.debugPing, state),
+          ]),
+        );
+      };
+      await expect
+        .poll(counts, { timeout: 10_000 })
+        .toEqual({ waiting: 0, delayed: 0, active: 0, failed: 0 });
+
+      await queue.add('ping', { requestedBy: 'test', requestedAt: new Date().toISOString() });
+      await queue.add(
+        'ping',
+        { requestedBy: 'test', requestedAt: new Date().toISOString() },
+        { delay: 60_000 },
       );
-    };
-    await expect
-      .poll(counts, { timeout: 10_000 })
-      .toEqual({ waiting: 0, delayed: 0, active: 0, failed: 0 });
 
-    await queue.add('ping', { requestedBy: 'test', requestedAt: new Date().toISOString() });
-    await queue.add(
-      'ping',
-      { requestedBy: 'test', requestedAt: new Date().toISOString() },
-      { delay: 60_000 },
-    );
-
-    await expect
-      .poll(counts, { timeout: 10_000 })
-      .toEqual({ waiting: 1, delayed: 1, active: 0, failed: 0 });
-  });
+      await expect
+        .poll(counts, { timeout: 10_000 })
+        .toEqual({ waiting: 1, delayed: 1, active: 0, failed: 0 });
+    },
+    caseTimeout(2),
+  );
 
   it('is not reported by the api', async () => {
     const text = await stand.apps[0]!.get(MetricsService).metrics();

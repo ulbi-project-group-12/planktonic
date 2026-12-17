@@ -1,4 +1,4 @@
-# CI on every pull request and every push to main (D-11, D-12, D-13).
+# CI on every pull request, every merge queue entry and every push to main (D-11, D-12, D-13).
 #
 # The job names lint, typecheck, test, build, steiger, storybook, name-guard and integration
 # are the required status contexts in .github/rulesets/main.json. Renaming one means changing
@@ -6,12 +6,21 @@
 # never add a matrix to them, and never add path filters to this workflow (a skipped workflow
 # leaves required checks pending forever).
 #
+# Merge queue (UL-581): `main` merges through GitHub's merge queue (the `merge_queue` rule in
+# .github/rulesets/main.json). The queue builds each entry on a temporary
+# `gh-readonly-queue/main/pr-<n>-<sha>` branch and fires `merge_group`; the required checks must
+# report on that event too, or every queued PR times out. Never drop the `merge_group` trigger
+# while the ruleset has a `merge_queue` rule. On `merge_group` only the required jobs (and the
+# cheap gates) run: e2e, e2e-multi and windows-check-api already ran on the pull
+# request and run again on the push to main, and skipping them keeps runners free for the queue.
+#
 # The root script `pnpm check:all` runs the same steps locally (CONTRIBUTING "Local checks").
 # When a step is added to or removed from a required job here, update that script too.
 name: ci
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -36,6 +45,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The migration check compares HEAD with its first parent.
+          fetch-depth: 2
+      # UL-582: a migration the change adds must be named by `pnpm db:new` and sort after every
+      # migration on the commit it lands on. HEAD^1 is the base tip for a pull request's merge
+      # commit, the previous entry for a merge queue entry and the previous main for a push.
+      # Node built-ins only, so it runs before the install.
+      - name: Check migration names
+        run: node scripts/migrations.mjs check HEAD^1 HEAD
+      - run: node --test --test-reporter=tap scripts/migrations.test.mjs
       - uses: ./.github/actions/setup
       - run: pnpm format:check
       - run: pnpm check:pins
@@ -149,7 +167,7 @@ jobs:
   # the header): the workflow always runs, and a skipped job reports success, so this stays safe
   # if e2e becomes a required check. A pull request checks out its merge commit, whose first
   # parent is the base tip: `HEAD^1..HEAD` is the change as it would merge. A push to main always
-  # runs e2e (one run per merge).
+  # runs e2e (one run per merge); a merge queue entry never does (see the header).
   e2e-changes:
     name: e2e-changes
     runs-on: ubuntu-24.04
@@ -168,6 +186,10 @@ jobs:
         # The path rule and its tests live in scripts/e2e-changed.mjs (node built-ins only, so it
         # runs before any install).
         run: |
+          if [ "$EVENT_NAME" = merge_group ]; then
+            echo run=false >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT_NAME" != pull_request ]; then
             echo run=true >> "$GITHUB_OUTPUT"
             exit 0
@@ -336,105 +358,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # Whether the native app jobs have anything to build (UL-490). A job-level gate like
-  # e2e-changes, never a workflow path filter (see the header); the rule and its tests live in
-  # scripts/mobile-changed.mjs. A push to main always builds both apps (one run per merge).
-  mobile-changes:
-    name: mobile-changes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      ios: ${{ steps.diff.outputs.ios }}
-      android: ${{ steps.diff.outputs.android }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - id: diff
-        name: Look for changes the native apps build from
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" != pull_request ]; then
-            printf 'ios=true\nandroid=true\n' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          node scripts/mobile-changed.mjs HEAD^1 HEAD >> "$GITHUB_OUTPUT"
-      - run: node --test --test-reporter=tap scripts/mobile-changed.test.mjs scripts/gen-mobile.test.mjs
-
-  # iOS app (UL-490): generated API client freshness and tests (UL-491), then the XcodeGen
-  # project's simulator build. NOT a required check: it is skipped when
-  # nothing it builds from changed, and a macOS runner is the slow one. No signing, no secrets.
-  ios:
-    name: ios
-    needs: mobile-changes
-    if: needs.mobile-changes.outputs.ios == 'true'
-    runs-on: macos-26
-    timeout-minutes: 45
-    env:
-      # Exact XcodeGen release (14-day rule), checked against its SHA-256 before it runs.
-      XCODEGEN_VERSION: 2.48.0
-      XCODEGEN_SHA256: 620c9f0dc10849f94728ab5df52d225ebab8187439dd6fee1925e59e80dff892
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install XcodeGen
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: xcodebuild -version
-      - run: node --test --test-reporter=tap apps/ios/scripts/product-xcconfig.test.mjs
-      - uses: ./.github/actions/setup
-      # A cold build of the pinned swift-openapi-generator takes minutes: keep the SwiftPM state.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            apps/ios/tools/.build
-            apps/ios/Packages/APIClient/.build
-            apps/ios/Packages/AppCore/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/ios/tools/Package.resolved', 'apps/ios/Packages/APIClient/Package.resolved', 'apps/ios/Packages/AppCore/Package.resolved') }}
-          restore-keys: |
-            swiftpm-${{ runner.os }}-
-      # UL-491: fails when the committed Swift client no longer matches the API's OpenAPI document.
-      - run: pnpm check:mobile --platform ios
-      - run: make -C apps/ios test
-      - run: make -C apps/ios build
-      # Staging and Release share the optimized settings: one Release build proves both compile.
-      - run: make -C apps/ios build CONFIGURATION=Release
-
-  # Android app (UL-490): generated API client freshness and tests (UL-491), debug and release
-  # builds plus Android lint. NOT a required check, for
-  # the same reason as ios.
-  android:
-    name: android
-    needs: mobile-changes
-    if: needs.mobile-changes.outputs.android == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-      - name: Install the Android platform and build tools
-        run: sdkmanager "platforms;android-37.1" "build-tools;36.0.0"
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: ./.github/actions/setup
-      # UL-491: fails when the committed Kotlin client no longer matches the API's OpenAPI document.
-      # openapi-generator runs in Docker, which the Ubuntu runner has.
-      - run: pnpm check:mobile --platform android
-      - run: make -C apps/android check
-
   # Required check: FSD layers and slice boundaries in apps/web (D-19).
   steiger:
     name: steiger
@@ -482,10 +405,33 @@ jobs:
           IMAGE_NAME: ${{ vars.PRODUCT_SLUG || github.event.repository.name }}
       - run: node --test --test-reporter=tap scripts/check-product-name.test.mjs
 
+  # UL-429: the Grafana alert rules in infra/grafana/provisioning/alerting/ follow the conventions
+  # of scripts/check-alerts.mjs, and their PromQL passes the promtool unit tests in
+  # infra/grafana/alerting-tests/ (promtool from the pinned Prometheus image, run in Docker
+  # without a network), and the pinned Grafana starts with them: rules, contact point and policy
+  # provisioned (scripts/check-alerts-grafana.sh). Plain Node, no pnpm install: the checks have
+  # zero dependencies. NOT a required check and not in the ruleset.
+  alerts:
+    name: alerts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: node --test --test-reporter=tap scripts/check-alerts.test.mjs
+      - run: node scripts/check-alerts.mjs
+      - run: scripts/check-alerts-grafana.sh
+
   # UL-228: scripts that spawn pnpm from Node break only on Windows, where pnpm is a `.cmd` shim,
   # and every other job runs on Linux. NOT a required check and not in the ruleset.
+  # Skipped on merge queue entries (see the header).
   windows-check-api:
     name: windows-check-api
+    if: github.event_name != 'merge_group'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

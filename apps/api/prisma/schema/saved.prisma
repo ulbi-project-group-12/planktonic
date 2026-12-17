@@ -1,0 +1,17 @@
+/// A message one user saved for themself (UL-250). Personal: nobody else reads these rows. The
+/// list filters by the channels the user may read now, so a row from a channel they left stays
+/// and shows up again if they come back.
+model SavedMessage {
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messageId String   @map("message_id") @db.Uuid
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // Saving twice is one row (ADR-0003-style natural key).
+  @@id([userId, messageId])
+  // The list: one user's saves, newest first.
+  @@index([userId, createdAt(sort: Desc), messageId(sort: Desc)])
+  @@index([messageId])
+  @@map("saved_messages")
+}

@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { QueryObserver } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type ListChannelsResponse,
   type ListDirectMessagesResponse,
   MENTION_NEW_EVENT,
+  MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
   READ_UPDATED_EVENT,
 } from '@app/contracts';
 import {
@@ -233,5 +236,108 @@ describe('unread mentions (UL-236)', () => {
     expect(list()?.[1]).toMatchObject({ mentionCount: 0 });
     unsubscribe();
     expect(socket.handlers.has(MENTION_NEW_EVENT)).toBe(false);
+  });
+});
+
+/** The tombstone `message:deleted` carries: empty body, `deletedAt` set, version up. */
+function deleted(channelId: string, seq: string) {
+  const { message: row } = message(channelId, seq);
+  return {
+    message: { ...row, body: '', version: 2, deletedAt: '2026-12-10T10:05:00.000Z' },
+  };
+}
+
+/** `message:updated` after an edit: new body, `editedAt` set, version up. */
+function edited(channelId: string, seq: string) {
+  const { message: row } = message(channelId, seq);
+  return {
+    message: { ...row, body: 'hi all', version: 2, editedAt: '2026-12-10T10:05:00.000Z' },
+  };
+}
+
+describe('mentions taken away by a delete or an edit (UL-587)', () => {
+  /** The sidebar list mounted as the app has it, its next load answering with `server`. */
+  function mounted(server: ListChannelsResponse) {
+    const context = setup();
+    const queryFn = vi.fn(() => Promise.resolve(server));
+    const observer = new QueryObserver(context.queryClient, {
+      queryKey: getChannelListQueryKey('team', 'WEB'),
+      queryFn,
+      staleTime: Infinity,
+    });
+    const stop = observer.subscribe(() => undefined);
+    return { ...context, queryFn, stop };
+  }
+
+  it.each([
+    ['message:deleted', MESSAGE_DELETED_EVENT, deleted],
+    ['message:updated', MESSAGE_UPDATED_EVENT, edited],
+  ])('%s: the mention badge clears without a reload of the page', async (_name, event, payload) => {
+    // RANDOM shows one unread message that mentions the user; the server has since dropped the
+    // mention with the delete or the edit, and its next list load says so.
+    const { socket, list, queryClient, queryFn, stop } = mounted([
+      channel(GENERAL, '10', 5),
+      channel(RANDOM, '4', 1, 0),
+    ]);
+    // Cached and fresh: mounting it loads nothing.
+    expect(queryFn).not.toHaveBeenCalled();
+    queryClient.setQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB'), [
+      channel(GENERAL, '10', 5),
+      channel(RANDOM, '4', 1, 1),
+    ]);
+    expect(list()?.[1]).toMatchObject({ mentionCount: 1 });
+
+    socket.emit(event, payload(RANDOM, '5'));
+    await vi.waitFor(() => {
+      expect(list()?.[1]).toMatchObject({ unreadCount: 1, mentionCount: 0 });
+    });
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('reloads nothing when no mention badge could change', () => {
+    const { socket, queryClient } = setup();
+    const state = () => queryClient.getQueryState(getChannelListQueryKey('team', 'WEB'));
+    // GENERAL has unread messages but no mentions; RANDOM has none at all.
+    socket.emit(MESSAGE_DELETED_EVENT, deleted(GENERAL, '12'));
+    socket.emit(MESSAGE_UPDATED_EVENT, edited(RANDOM, '2'));
+    expect(state()?.isInvalidated).toBe(false);
+  });
+
+  it('reloads nothing for a message at or below the read pointer', () => {
+    const { socket, queryClient } = setup();
+    const key = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(key, [
+      channel(GENERAL, '10', 5, 2),
+      channel(RANDOM, '3', 0),
+    ]);
+    socket.emit(MESSAGE_DELETED_EVENT, deleted(GENERAL, '10'));
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    socket.emit(MESSAGE_DELETED_EVENT, deleted(GENERAL, '11'));
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
+  it('reloads only the list that has the channel', () => {
+    const { socket, queryClient } = setup();
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    const dmKey = getChannelListDirectMessagesQueryKey('team');
+    queryClient.setQueryData<ListDirectMessagesResponse>(dmKey, (cached) =>
+      cached?.map((entry) => ({ ...entry, mentionCount: 1 })),
+    );
+    socket.emit(MESSAGE_UPDATED_EVENT, edited(DM, '2'));
+    expect(queryClient.getQueryState(dmKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+  });
+
+  it('ignores malformed payloads and stops listening on unsubscribe', () => {
+    const { socket, queryClient, unsubscribe } = setup();
+    const key = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(key, [channel(GENERAL, '10', 5, 2)]);
+    socket.emit(MESSAGE_DELETED_EVENT, { message: { channelId: GENERAL, seq: 'x' } });
+    socket.emit(MESSAGE_UPDATED_EVENT, { message: {} });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    unsubscribe();
+    expect(socket.handlers.has(MESSAGE_DELETED_EVENT)).toBe(false);
+    expect(socket.handlers.has(MESSAGE_UPDATED_EVENT)).toBe(false);
   });
 });

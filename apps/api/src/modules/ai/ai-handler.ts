@@ -1,0 +1,35 @@
+import type { AiResult } from '@app/contracts';
+import type { AiRequestRow } from './ai-requests.repository.js';
+
+/** What a handler gets for one run of one request. */
+export interface AiHandlerContext {
+  request: AiRequestRow;
+  /** Aborted on timeout or cancel: pass it to `AiProvider.chat`. */
+  signal: AbortSignal;
+  /** The next piece of answer text, a preview for the author (`ai:delta`); never stored. */
+  emitDelta(text: string): void;
+}
+
+export interface AiHandlerOutput {
+  result: AiResult;
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+}
+
+/**
+ * One scenario of the assistant (catch-up, Q&A, task drafts, ...), registered by its `kind`. The
+ * pipeline around it (claim, access re-check, timeout, cancel, events, storing the outcome) is
+ * `AiGenerateProcessor`'s; a handler only reads what the author may read and calls the model. It
+ * throws on failure: provider errors as the SDK raised them, the pipeline classifies them.
+ */
+export interface AiHandler {
+  readonly kind: AiRequestRow['kind'];
+  run(context: AiHandlerContext): Promise<AiHandlerOutput>;
+}
+
+/**
+ * The handlers the worker knows, provided by `AiWorkerModule`. Empty until the scenarios land
+ * (UL-397 and later): a request of a kind without a handler ends `ai.generation_failed`.
+ */
+export const AI_HANDLERS = Symbol('AI_HANDLERS');

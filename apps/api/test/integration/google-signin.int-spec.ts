@@ -175,6 +175,8 @@ it('asks an account with two-factor authentication for its code, then signs it i
   await stand.prisma.user.updateMany({ where: { email }, data: { emailVerifiedAt: new Date() } });
   const login = await post('/auth/login', { email, password });
   const { accessToken } = LoginResponseSchema.parse(await login.json());
+  // UL-484: enabling 2FA needs a recent re-authentication of the session.
+  expect((await post('/auth/reauth', { password }, {}, accessToken)).status).toBe(200);
   const setup = TwoFactorSetupStartResponseSchema.parse(
     await (await post('/auth/two-factor/setup', {}, {}, accessToken)).json(),
   );

@@ -27,6 +27,23 @@
     "cancel": "Cancel",
     "saveFailed": "Couldn’t change “Do not disturb”. Try again."
   },
+  "notifications": {
+    "trigger": "Notifications",
+    "title": "Notifications",
+    "loading": "Loading notifications",
+    "loadFailed": "Could not load notifications.",
+    "retry": "Try again",
+    "empty": "No notifications yet. When someone mentions you, it shows up here.",
+    "loadMore": "Show older",
+    "fallback": "New notification",
+    "mention": {
+      "someone": "Someone",
+      "inChannel": "{name} mentioned you in #{channel}",
+      "direct": "{name} mentioned you in a direct message",
+      "deleted": "{name} mentioned you in a message that was deleted",
+      "hidden": "{name} mentioned you in a channel you can no longer see"
+    }
+  },
   "header": {
     "openMenu": "Open menu",
     "workspace": {
@@ -59,7 +76,8 @@
     "directMessagesLoading": "Loading direct messages",
     "directMessagesLoadFailed": "Could not load direct messages.",
     "noWorkspaceHint": "Sections appear once you choose a workspace",
-    "resize": "Sidebar width"
+    "resize": "Sidebar width",
+    "saved": "Saved"
   },
   "projects": {
     "section": "Workspace projects",
@@ -71,7 +89,9 @@
     "empty": "No projects yet",
     "notAdded": "You haven’t been added to any project yet",
     "createChannel": "Create channel",
-    "createChannelIn": "Create a channel in {project}"
+    "createChannelIn": "Create a channel in {project}",
+    "board": "Board",
+    "boardOf": "Board of {project}"
   },
   "workspaceSwitcher": {
     "choose": "Choose a workspace",

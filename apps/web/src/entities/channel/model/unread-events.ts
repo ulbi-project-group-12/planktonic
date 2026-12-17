@@ -4,8 +4,12 @@ import { useStore } from 'zustand';
 import {
   MENTION_NEW_EVENT,
   MentionNewEvent,
+  MESSAGE_DELETED_EVENT,
   MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
+  MessageDeletedEvent,
   MessageNewEvent,
+  MessageUpdatedEvent,
   READ_UPDATED_EVENT,
   ReadUpdatedEvent,
 } from '@app/contracts';
@@ -16,6 +20,7 @@ import {
   applyChannelRead,
   isUnreadListKey,
   refetchLoadingUnreadLists,
+  reloadMentionedUnreadLists,
 } from './unread-cache';
 
 /**
@@ -25,7 +30,10 @@ import {
  *   is read only once it has been on screen in an active tab (UL-231), and then the mark's reply
  *   brings the counter down. The user's own message counts as read, as it does on the server;
  * - `mention:new` raises the channel's mention counter (UL-236), the open channel's too, for the
- *   same reason; the mark's reply brings it down with the unread count.
+ *   same reason; the mark's reply brings it down with the unread count;
+ * - `message:updated` / `message:deleted` may take a mention away (the server drops it with the
+ *   message or with the edit that removed it, UL-587): a channel still showing mentions above its
+ *   pointer reloads its lists. Seqs stay gapless, so the unread count does not change.
  * Events are at most once: a reconnect refetches the lists (the channel access catch-up), and the
  * refetched counts win. A malformed payload is ignored.
  */
@@ -63,13 +71,25 @@ export function subscribeToUnread(
     // mentions are rare, so the lists are simply reloaded and the server count wins.
     void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
   };
+  const onMessageUpdated = (payload: unknown) => {
+    const parsed = MessageUpdatedEvent.safeParse(payload);
+    if (parsed.success) reloadMentionedUnreadLists(queryClient, parsed.data.message);
+  };
+  const onMessageDeleted = (payload: unknown) => {
+    const parsed = MessageDeletedEvent.safeParse(payload);
+    if (parsed.success) reloadMentionedUnreadLists(queryClient, parsed.data.message);
+  };
   socket.on(READ_UPDATED_EVENT, onReadUpdated);
   socket.on(MESSAGE_NEW_EVENT, onMessageNew);
   socket.on(MENTION_NEW_EVENT, onMentionNew);
+  socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
+  socket.on(MESSAGE_DELETED_EVENT, onMessageDeleted);
   return () => {
     socket.off(READ_UPDATED_EVENT, onReadUpdated);
     socket.off(MESSAGE_NEW_EVENT, onMessageNew);
     socket.off(MENTION_NEW_EVENT, onMentionNew);
+    socket.off(MESSAGE_UPDATED_EVENT, onMessageUpdated);
+    socket.off(MESSAGE_DELETED_EVENT, onMessageDeleted);
   };
 }
 

@@ -28,3 +28,14 @@ export async function loginAsSeedUser(page: Page, user: SeedUser): Promise<void>
   await expect(page).toHaveURL(/\/workspaces/);
   await expect(userMenu(page, user.name)).toBeVisible();
 }
+
+export async function expectSignedIn(page: Page, name: string): Promise<void> {
+  await expect(page).toHaveURL(/\/workspaces\/create/);
+  await expect(userMenu(page, name)).toBeVisible();
+}
+
+export async function signOut(page: Page, name: string): Promise<void> {
+  await userMenu(page, name).click();
+  await page.getByRole('menuitem', { name: english('layout.header.userMenu.signOut') }).click();
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+}

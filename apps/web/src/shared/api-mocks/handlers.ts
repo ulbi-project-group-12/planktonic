@@ -1,7 +1,9 @@
 import {
   type BoardColumn,
+  type BoardResponse,
   type AuthSession,
   ChannelMessageParams,
+  MessageReactionParams,
   EMAIL_LINK_TTL_MINUTES,
   EmailLinkRequestSchema,
   EmailLinkVerifyRequestSchema,
@@ -10,6 +12,9 @@ import {
   CreateGroupConversationRequestSchema,
   CreateInviteRequestSchema,
   CreateMessageBody,
+  CreateScheduledMessageBody,
+  type ScheduledMessageResponse,
+  UpdateScheduledMessageBody,
   MarkChannelReadParams,
   MarkChannelReadRequestSchema,
   GetMessagesQuery,
@@ -22,6 +27,7 @@ import {
   ProjectKeyParamsSchema,
   ChangeWorkspaceMemberRoleRequestSchema,
   TaskKeyParamsSchema,
+  type TaskLinkedMessage,
   TaskMentionsQuerySchema,
   type TaskResponse,
   type TaskStatus,
@@ -35,6 +41,9 @@ import {
   UpdateProjectRequestSchema,
   UpdateTaskRequestSchema,
   UpdateMessageBody,
+  AttachTaskFileRequestSchema,
+  TaskFileParamsSchema,
+  type TaskFile,
   toValidationIssue,
   type ValidationErrorResponse,
   type WorkspaceMember,
@@ -553,6 +562,10 @@ function createProjectHandlers(
         return HttpResponse.json({
           ...toProjectResponse(project),
           canEditProject: !isMember(request),
+          memberRole: isMember(request) ? 'MEMBER' : 'ADMIN',
+          canManageMembers: !isMember(request),
+          canReadTasks: true,
+          canLeaveProject: true,
         });
       },
     ),
@@ -725,6 +738,7 @@ function createTaskHandlers(
   const toDetailedTaskResponse = (task: MockTask): TaskResponse => ({
     ...toTaskResponse(task),
     sourceMessage: null,
+    files: task.files ?? [],
   });
   /**
    * The project-local number part of a composite task key under this route's project, like the
@@ -794,6 +808,41 @@ function createTaskHandlers(
         const { slug, key } = parsedParams.data;
         if (!findProject(slug, key)) return projectNotFound();
         return HttpResponse.json(mockColumns(storeId(slug, key)));
+      },
+    ),
+    // UL-293: the board in board order. The mock keeps no positions: a column lists its tasks
+    // by number, which is the api's order until a task changes status.
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/board',
+      ({ params }) => {
+        const parsedParams = ProjectKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const tasks = [...(tasksByProject.get(storeId(slug, key)) ?? [])]
+          .sort((a, b) => a.number - b.number)
+          .map(toTaskResponse);
+        const board: BoardResponse = {
+          columns: mockColumns(storeId(slug, key)).map((column, index) => ({
+            ...column,
+            position: `a${String(index)}`,
+            tasks: tasks
+              .filter((task) => task.column.id === column.id)
+              .map((task, taskIndex) => ({
+                id: task.id,
+                key: task.key,
+                number: task.number,
+                title: task.title,
+                position: `a${String(taskIndex)}`,
+                priority: task.priority,
+                assignee: task.assignee,
+                dueAt: task.dueAt,
+              })),
+          })),
+        };
+        return HttpResponse.json(board);
       },
     ),
     http.get<{ slug: string; key: string }>(
@@ -974,6 +1023,89 @@ function createTaskHandlers(
         );
         saveTasks();
         return HttpResponse.json(toDetailedTaskResponse(updated));
+      },
+    ),
+    // Task files (UL-286): the mock attaches any well-formed file id and answers the row the
+    // card lists; a repeated attach answers the stored row, like the api's idempotent attach.
+    http.post<{ slug: string; key: string; taskKey: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+      async ({ params, request }) => {
+        const parsedParams = TaskKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsed = AttachTaskFileRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) {
+          return validationFailed(parsed.error.issues);
+        }
+        const { slug, key, taskKey } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const task = findTask(slug, key, taskKey);
+        if (!task) return taskNotFound();
+        const existing = (task.files ?? []).find((file) => file.id === parsed.data.fileId);
+        const file: TaskFile =
+          existing ??
+          ({
+            id: parsed.data.fileId,
+            uploaderId: user.id,
+            name: 'attachment.bin',
+            size: 1024,
+            mime: 'application/octet-stream',
+            status: 'READY',
+            width: null,
+            height: null,
+            createdAt: new Date().toISOString(),
+          } satisfies TaskFile);
+        if (!existing) {
+          const updated: MockTask = { ...task, files: [...(task.files ?? []), file] };
+          tasksByProject.set(
+            storeId(slug, key),
+            (tasksByProject.get(storeId(slug, key)) ?? []).map((item) =>
+              item.number === task.number ? updated : item,
+            ),
+          );
+          saveTasks();
+        }
+        return HttpResponse.json(file, { status: 201 });
+      },
+    ),
+    http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+      ({ params }) => {
+        const parsedParams = TaskFileParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key, taskKey, fileId } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const task = findTask(slug, key, taskKey);
+        if (!task) return taskNotFound();
+        const files = task.files ?? [];
+        if (!files.some((file) => file.id === fileId)) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'task.attachment_not_found',
+              message: 'The file is not attached to the task',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const updated: MockTask = {
+          ...task,
+          files: files.filter((file) => file.id !== fileId),
+        };
+        tasksByProject.set(
+          storeId(slug, key),
+          (tasksByProject.get(storeId(slug, key)) ?? []).map((item) =>
+            item.number === task.number ? updated : item,
+          ),
+        );
+        saveTasks();
+        return new HttpResponse(null, { status: 204 });
       },
     ),
   ];
@@ -1855,6 +1987,20 @@ interface MockMessage {
   deletedByModerator: boolean;
 }
 
+/**
+ * Reactions of the mock feed (UL-246), in memory only: message id → emoji → user ids, in the
+ * order each emoji was first put. Same rules as the api: idempotent put and take-back.
+ */
+const mockReactions = new Map<string, Map<string, Set<string>>>();
+
+function reactionChips(messageId: string) {
+  const byEmoji = mockReactions.get(messageId);
+  if (!byEmoji) return [];
+  return [...byEmoji]
+    .filter(([, users]) => users.size > 0)
+    .map(([emoji, users]) => ({ emoji, count: users.size, mine: users.has(currentUser.id) }));
+}
+
 function toMessageResponse(message: MockMessage) {
   return {
     ...message,
@@ -1920,6 +2066,7 @@ function createMessageHandlers(
     messagesByChannel.set(channelId, list.map(normalizeMessage));
   }
   readState.lastSeq = (channelId) => messagesByChannel.get(channelId)?.at(-1)?.seq ?? 0;
+  const saved = new Map<string, { channelId: string; savedAt: string }>();
   const saveMessages = () => {
     saveMap(MESSAGES_KEY, messagesByChannel);
   };
@@ -2046,7 +2193,12 @@ function createMessageHandlers(
           ? rows.slice(rows.length - limit)
           : rows.slice(0, limit);
       return HttpResponse.json({
-        messages: page.map(toMessageResponse),
+        messages: page.map((message) => {
+          const reactions = message.deletedAt === null ? reactionChips(message.id) : [];
+          return reactions.length > 0
+            ? { ...toMessageResponse(message), reactions }
+            : toMessageResponse(message);
+        }),
         hasMore: rows.length > limit,
       });
     }),
@@ -2101,6 +2253,71 @@ function createMessageHandlers(
         return HttpResponse.json(toMessageResponse(message), { status: 201 });
       },
     ),
+
+    // Personal saves (UL-250), in memory: a reload forgets them, like the read pointers.
+    http.get<{ channelId: string }>('*/api/channels/:channelId/saved-messages', ({ params }) => {
+      const channel = channels.get(params.channelId);
+      if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+      const messageIds = [...saved]
+        .filter(([, entry]) => entry.channelId === params.channelId)
+        .map(([messageId]) => messageId);
+      return HttpResponse.json({ messageIds });
+    }),
+
+    http.put<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/messages/:messageId/saved',
+      ({ params }) => {
+        const channel = channels.get(params.channelId);
+        if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+        const message = messagesByChannel
+          .get(params.channelId)
+          ?.find((candidate) => candidate.id === params.messageId);
+        if (message?.deletedAt !== null) return channelNotFound();
+        if (!saved.has(message.id)) {
+          saved.set(message.id, { channelId: params.channelId, savedAt: new Date().toISOString() });
+        }
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+
+    http.delete<{ channelId: string; messageId: string }>(
+      '*/api/channels/:channelId/messages/:messageId/saved',
+      ({ params }) => {
+        const channel = channels.get(params.channelId);
+        if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+        saved.delete(params.messageId);
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+
+    http.get<{ slug: string }>('*/api/workspaces/:slug/saved-messages', ({ params }) => {
+      const items = [...saved]
+        .flatMap(([messageId, entry]) => {
+          const channel = channels.get(entry.channelId);
+          if (channel?.workspaceSlug !== params.slug || !canReadMockChannel(channel)) {
+            return [];
+          }
+          const message = messagesByChannel
+            .get(entry.channelId)
+            ?.find((candidate) => candidate.id === messageId);
+          if (!message) return [];
+          const direct = channel.type === 'DM' || channel.type === 'GROUP';
+          return [
+            {
+              savedAt: entry.savedAt,
+              message: toMessageResponse(message),
+              channel: {
+                id: channel.id,
+                type: channel.type,
+                name: direct ? null : channel.name,
+                projectKey: direct ? null : channel.projectKey,
+              },
+            },
+          ];
+        })
+        .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+      return HttpResponse.json({ items, nextCursor: null });
+    }),
 
     http.post<{ channelId: string }>(
       '*/api/channels/:channelId/read',
@@ -2275,6 +2492,64 @@ function createMessageHandlers(
         return HttpResponse.json(toMessageResponse(deleted));
       },
     ),
+
+    ...(['put', 'delete'] as const).map((method) =>
+      http[method]<{ channelId: string; messageId: string; emoji: string }>(
+        '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+        ({ params }) => {
+          const parsedParams = MessageReactionParams.safeParse(params);
+          if (!parsedParams.success) {
+            return validationFailed(parsedParams.error.issues);
+          }
+          const { channelId, messageId, emoji } = parsedParams.data;
+          const channel = channels.get(channelId);
+          if (!channel || !canReadMockChannel(channel)) return channelNotFound();
+          // A PRIVATE channel is read by its members only, as the server's ACL says. A channel with
+          // no roster yet has only its creator, the current user.
+          const roster = rosters.get(channelId);
+          if (
+            channel.type === 'PRIVATE' &&
+            roster !== undefined &&
+            !roster.some(({ userId }) => userId === currentUser.id)
+          ) {
+            return channelNotFound();
+          }
+          const message = (messagesByChannel.get(channelId) ?? []).find(
+            (item) => item.id === messageId,
+          );
+          if (message?.deletedAt !== null) {
+            return HttpResponse.json(
+              {
+                statusCode: 404,
+                code: 'message.not_found',
+                message: 'Message not found',
+                error: 'Not Found',
+              },
+              { status: 404 },
+            );
+          }
+          if (channel.archivedAt !== null) {
+            return HttpResponse.json(
+              {
+                statusCode: 403,
+                code: 'message.react_forbidden',
+                message: 'Reacting to messages in this channel is forbidden',
+                error: 'Forbidden',
+              },
+              { status: 403 },
+            );
+          }
+          const byEmoji = mockReactions.get(messageId) ?? new Map<string, Set<string>>();
+          mockReactions.set(messageId, byEmoji);
+          const users = byEmoji.get(emoji) ?? new Set<string>();
+          if (method === 'put') users.add(currentUser.id);
+          else users.delete(currentUser.id);
+          if (users.size > 0) byEmoji.set(emoji, users);
+          else byEmoji.delete(emoji);
+          return HttpResponse.json({ messageId: message.id, reactions: reactionChips(messageId) });
+        },
+      ),
+    ),
   ];
 }
 
@@ -2363,6 +2638,96 @@ function createAuthSessionHandlers() {
 }
 
 /**
+ * Scheduled messages (UL-201), kept in memory: schedule, list (soonest first), edit or move, send
+ * now (the mock answers with the message but leaves the feed alone) and delete.
+ */
+function createScheduledMessageHandlers() {
+  const scheduled = new Map<string, ScheduledMessageResponse>();
+  const notFound = () =>
+    HttpResponse.json(
+      {
+        statusCode: 404,
+        code: 'scheduled_message.not_found',
+        message: 'Scheduled message not found',
+        error: 'Not Found',
+      },
+      { status: 404 },
+    );
+  return [
+    http.get('*/api/scheduled-messages', ({ request }) => {
+      const channelId = new URL(request.url).searchParams.get('channelId');
+      const scheduledMessages = [...scheduled.values()]
+        .filter((item) => channelId === null || item.channelId === channelId)
+        .sort((a, b) => a.sendAt.localeCompare(b.sendAt));
+      return HttpResponse.json({ scheduledMessages });
+    }),
+    http.post<{ channelId: string }>(
+      '*/api/channels/:channelId/scheduled-messages',
+      async ({ params, request }) => {
+        const parsed = CreateScheduledMessageBody.safeParse(await request.json());
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        const item: ScheduledMessageResponse = {
+          id: uuidv7(),
+          channelId: params.channelId,
+          clientMsgId: parsed.data.clientMsgId,
+          body: parsed.data.body,
+          sendAt: new Date(parsed.data.sendAt).toISOString(),
+          status: 'pending',
+          failureCode: null,
+          createdAt: new Date().toISOString(),
+        };
+        scheduled.set(item.id, item);
+        return HttpResponse.json(item, { status: 201 });
+      },
+    ),
+    http.patch<{ id: string }>('*/api/scheduled-messages/:id', async ({ params, request }) => {
+      const item = scheduled.get(params.id);
+      if (!item) return notFound();
+      const parsed = UpdateScheduledMessageBody.safeParse(await request.json());
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const next: ScheduledMessageResponse = {
+        ...item,
+        ...(parsed.data.body === undefined ? {} : { body: parsed.data.body }),
+        ...(parsed.data.sendAt === undefined
+          ? {}
+          : {
+              sendAt: new Date(parsed.data.sendAt).toISOString(),
+              status: 'pending',
+              failureCode: null,
+            }),
+      };
+      scheduled.set(item.id, next);
+      return HttpResponse.json(next);
+    }),
+    http.post<{ id: string }>('*/api/scheduled-messages/:id/send', ({ params }) => {
+      const item = scheduled.get(params.id);
+      if (!item) return notFound();
+      scheduled.delete(item.id);
+      return HttpResponse.json(
+        {
+          id: uuidv7(),
+          seq: '1',
+          channelId: item.channelId,
+          authorId: currentUser.id,
+          clientMsgId: item.clientMsgId,
+          body: item.body,
+          createdAt: new Date().toISOString(),
+          version: 1,
+          editedAt: null,
+          deletedAt: null,
+          deletedByModerator: false,
+        },
+        { status: 201 },
+      );
+    }),
+    http.delete<{ id: string }>('*/api/scheduled-messages/:id', ({ params }) => {
+      if (!scheduled.delete(params.id)) return notFound();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ];
+}
+
+/**
  * The default mock of every REST operation: Vitest, Storybook and the dev app (with
  * NEXT_PUBLIC_API_MOCKING=true) all start from this set. Responses that screens show by default
  * are fixed here; the rest come from the generated faker factories.
@@ -2413,9 +2778,11 @@ export function createApiHandlers(options: CreateApiHandlersOptions = {}) {
     ...createWorkspaceHandlers(workspaces),
     ...createProjectHandlers(workspaces, projects),
     ...createTaskHandlers(workspaces, projects, user),
+    ...createTaskLinkHandlers(user),
     ...createChannelHandlers(workspaces, projects, channels, channelRosters, readState),
     ...createChannelMemberHandlers(workspaces, channels, channelRosters),
     ...createMessageHandlers(channels, channelRosters, readState),
+    ...createScheduledMessageHandlers(),
     ...createMemberHandlers(workspaces),
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
@@ -2423,6 +2790,66 @@ export function createApiHandlers(options: CreateApiHandlersOptions = {}) {
     ...createUserHandlers(user),
     // The default caller is no platform admin: /api/admin/* answers 404 like the api (UL-546).
     ...createAdminHandlers(options.admin ?? {}),
+  ];
+}
+
+/**
+ * Messages linked to a task (UL-287), in memory. The message is looked up in the persisted mock
+ * feed at link time; an unknown id is the api's undistinguishable 403. The mock has one reader
+ * who reads every channel, so the list needs no channel filter.
+ */
+function createTaskLinkHandlers(user: { id: string; name: string }) {
+  const links = new Map<string, TaskLinkedMessage[]>();
+  const linksPath = '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages';
+  interface Params {
+    slug: string;
+    key: string;
+    taskKey: string;
+    messageId: string;
+  }
+  const linkKey = ({ slug, key, taskKey }: Omit<Params, 'messageId'>) =>
+    `${slug}/${key}/${taskKey}`;
+  return [
+    http.get<Omit<Params, 'messageId'>>(linksPath, ({ params }) =>
+      HttpResponse.json(links.get(linkKey(params)) ?? []),
+    ),
+    http.put<Params>(`${linksPath}/:messageId`, ({ params }) => {
+      const list = links.get(linkKey(params)) ?? [];
+      const existing = list.find((link) => link.messageId === params.messageId);
+      if (existing) return HttpResponse.json(existing);
+      const message = [...loadMap<MockMessage[]>(MESSAGES_KEY).values()]
+        .flat()
+        .find((item) => item.id === params.messageId && item.deletedAt == null);
+      if (!message) {
+        return HttpResponse.json(
+          {
+            statusCode: 403,
+            code: 'task.link_message_forbidden',
+            message: 'Linking this message to the task is forbidden',
+            error: 'Forbidden',
+          },
+          { status: 403 },
+        );
+      }
+      const link: TaskLinkedMessage = {
+        messageId: message.id,
+        channelId: message.channelId,
+        authorName: message.authorId === user.id ? user.name : 'Teammate',
+        preview: Array.from(message.body).slice(0, 200).join(''),
+        deleted: false,
+        linkedAt: new Date().toISOString(),
+      };
+      links.set(linkKey(params), [...list, link]);
+      return HttpResponse.json(link);
+    }),
+    http.delete<Params>(`${linksPath}/:messageId`, ({ params }) => {
+      const list = links.get(linkKey(params)) ?? [];
+      links.set(
+        linkKey(params),
+        list.filter((link) => link.messageId !== params.messageId),
+      );
+      return new HttpResponse(null, { status: 204 });
+    }),
   ];
 }
 

@@ -1,0 +1,62 @@
+import type { LucideIcon } from 'lucide-react';
+import { AtSign, Bell } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import type { NotificationItem, NotificationType } from '@app/contracts';
+import { routes } from '@/shared/config';
+
+/** How one notification type looks in the center: its icon, its text and where it leads. */
+export interface NotificationView {
+  icon: LucideIcon;
+  Text: (props: { item: NotificationItem }) => string;
+  /** Where clicking the row goes; `undefined` when there is nothing to open. */
+  href: (item: NotificationItem) => string | undefined;
+}
+
+function MentionText({ item }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications.mention');
+  const name = item.actor?.name ?? t('someone');
+  const { message } = item;
+  if (message === null) return t('hidden', { name });
+  if (message.deleted) return t('deleted', { name });
+  if (message.channel.type === 'DM' || message.channel.type === 'GROUP') {
+    return t('direct', { name });
+  }
+  return t('inChannel', { name, channel: message.channel.name ?? '' });
+}
+
+function FallbackText(): string {
+  return useTranslations('layout.notifications')('fallback');
+}
+
+/**
+ * Type → row view (UL-341). A ticket that adds a type adds one entry here; the list itself does
+ * not change. A type this build does not know (a newer server) gets `fallbackNotificationView`.
+ */
+export const notificationViews: Partial<Record<NotificationType, NotificationView>> = {
+  mention: {
+    icon: AtSign,
+    Text: MentionText,
+    href: ({ message }) =>
+      message === null || message.deleted
+        ? undefined
+        : routes.channel(
+            message.channel.workspaceSlug,
+            message.channelId,
+            message.parentId === null
+              ? { message: message.id }
+              : { thread: message.parentId, message: message.id },
+          ),
+  },
+};
+
+export const fallbackNotificationView: NotificationView = {
+  icon: Bell,
+  Text: FallbackText,
+  href: () => undefined,
+};
+
+export function notificationView(type: string): NotificationView {
+  return Object.hasOwn(notificationViews, type)
+    ? (notificationViews[type as NotificationType] ?? fallbackNotificationView)
+    : fallbackNotificationView;
+}

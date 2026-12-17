@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { HttpErrorResponse } from './errors.js';
 import { ProjectKeyParamsSchema } from './project.js';
+import { ChecklistItemSchema } from './task-checklist.js';
+import { TaskFileSchema } from './task-file.js';
 
 export const TASK_TITLE_MAX_LENGTH = 80;
 export const TASK_DESCRIPTION_MAX_LENGTH = 1_000;
@@ -125,7 +127,7 @@ export type BoardColumn = z.infer<typeof BoardColumnSchema>;
 
 /**
  * `GET /workspaces/:slug/projects/:key/columns` (UL-280): the columns a task of the project may
- * be moved to, in board order (by category until UL-293 adds column positions).
+ * be moved to, in board order (by `position`, UL-293).
  */
 export const ListBoardColumnsResponseSchema = z.array(BoardColumnSchema);
 
@@ -218,13 +220,89 @@ export const TaskResponseSchema = z.object({
    */
   sourceMessage: TaskSourceMessageSchema.nullable().optional(),
   /**
+   * The checklist in its display order (UL-281). Like `sourceMessage`, only the single-task
+   * answers fill it (`Task_getByKey` and `Task_update`); the list leaves it out.
+   */
+  checklist: z.array(ChecklistItemSchema).optional(),
+  /**
    * The task's discussion thread (UL-288), `null` when it has none. Like `sourceMessage`, only the
    * single-task route resolves it for the requesting user.
    */
   thread: TaskThreadSchema.nullable().optional(),
+  /**
+   * Files attached to the task (UL-286), in the attach order. Like `checklist`, only the
+   * single-task answers fill it (`Task_getByKey`); the list leaves it out.
+   */
+  files: z.array(TaskFileSchema).optional(),
 });
 
 export type TaskResponse = z.infer<typeof TaskResponseSchema>;
+
+/**
+ * A board position (UL-293): a fractional-indexing key. Keys compare byte-wise (`COLLATE "C"`,
+ * ADR-0003); the board answer is already in that order, so a client never sorts by it. It is
+ * exposed for the moving slices that come later (UL-295).
+ */
+export const BoardPositionSchema = z.string().min(1);
+
+/** A task as a board card shows it (UL-293): what the card needs, without the full task. */
+export const BoardTaskSchema = z.object({
+  id: z.uuidv7(),
+  key: z.string().regex(TASK_KEY_PATTERN),
+  number: z.number().int().positive(),
+  title: z.string(),
+  position: BoardPositionSchema,
+  priority: TaskPrioritySchema,
+  assignee: TaskPersonSchema.nullable(),
+  dueAt: z.iso.datetime().nullable(),
+});
+
+export type BoardTask = z.infer<typeof BoardTaskSchema>;
+
+/** A board column with its tasks, in `position` order (UL-293). */
+export const BoardColumnWithTasksSchema = BoardColumnSchema.extend({
+  position: BoardPositionSchema,
+  tasks: z.array(BoardTaskSchema),
+});
+
+export type BoardColumnWithTasks = z.infer<typeof BoardColumnWithTasksSchema>;
+
+/**
+ * `GET /workspaces/:slug/projects/:key/board` (UL-293): the project's columns in `position`
+ * order, each with its tasks in `position` order.
+ */
+export const BoardResponseSchema = z.object({
+  columns: z.array(BoardColumnWithTasksSchema),
+});
+
+export type BoardResponse = z.infer<typeof BoardResponseSchema>;
+
+/**
+ * Body of `POST /workspaces/:slug/projects/:key/tasks/:taskKey/move` (UL-295): the card lands
+ * in `toColumnId` between the `beforeId` and `afterId` task rows — a null side is the start or
+ * the end of the column, both nulls mean an empty column. The client names the slot by the
+ * neighbours it saw; the server computes the `position` key itself, so a client never writes a
+ * key. `version` is the optimistic lock, the same rule as the PATCH: a stale value gets a 409
+ * and changes nothing.
+ */
+export const MoveTaskRequestSchema = z.strictObject({
+  toColumnId: z.uuidv7(),
+  beforeId: z.uuidv7().nullable(),
+  afterId: z.uuidv7().nullable(),
+  version: z.number().int().min(1).max(2_147_483_647),
+});
+
+export type MoveTaskRequest = z.infer<typeof MoveTaskRequestSchema>;
+
+/**
+ * The answer to a move (UL-295): the detail-quality task plus the `position` key the server
+ * placed it at, so the board can order the card without refetching it.
+ */
+export const MoveTaskResponseSchema = TaskResponseSchema.extend({
+  position: BoardPositionSchema,
+});
+
+export type MoveTaskResponse = z.infer<typeof MoveTaskResponseSchema>;
 
 export const ListTasksResponseSchema = z.array(TaskResponseSchema);
 
@@ -255,6 +333,51 @@ export const TaskKeySchema = z.string().regex(TASK_KEY_PATTERN, {
 export const TaskKeyParamsSchema = ProjectKeyParamsSchema.extend({ taskKey: TaskKeySchema });
 
 export type TaskKeyParams = z.infer<typeof TaskKeyParamsSchema>;
+
+/** Path params of one checklist item route (UL-281): the task key plus the item id. */
+export const ChecklistItemParamsSchema = TaskKeyParamsSchema.extend({ itemId: z.uuidv7() });
+
+export type ChecklistItemParams = z.infer<typeof ChecklistItemParamsSchema>;
+
+/**
+ * Path params of the task file routes (UL-286):
+ * `/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId`.
+ */
+export const TaskFileParamsSchema = TaskKeyParamsSchema.extend({ fileId: z.uuid() });
+
+export type TaskFileParams = z.infer<typeof TaskFileParamsSchema>;
+
+/**
+ * Path params of the linked-message routes (UL-287):
+ * `/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId`.
+ */
+export const TaskLinkedMessageParamsSchema = TaskKeyParamsSchema.extend({
+  messageId: z.uuidv7(),
+});
+
+export type TaskLinkedMessageParams = z.infer<typeof TaskLinkedMessageParamsSchema>;
+
+/**
+ * One message linked to a task (UL-287), as the requesting user may see it. The link stores
+ * only the ids; the author and the text are read at request time, so an edit shows up on the
+ * card and a soft delete turns the row into a tombstone (`deleted`, no author, no preview). A
+ * message in a channel the user cannot read is never part of a response — not even as a count.
+ */
+export const TaskLinkedMessageSchema = z.object({
+  messageId: z.uuidv7(),
+  channelId: z.uuidv7(),
+  authorName: z.string().nullable(),
+  preview: z.string().nullable(),
+  deleted: z.boolean(),
+  linkedAt: z.iso.datetime(),
+});
+
+export type TaskLinkedMessage = z.infer<typeof TaskLinkedMessageSchema>;
+
+/** `GET …/tasks/:taskKey/linked-messages`: the readable links, oldest link first. */
+export const ListTaskLinkedMessagesResponseSchema = z.array(TaskLinkedMessageSchema);
+
+export type ListTaskLinkedMessagesResponse = z.infer<typeof ListTaskLinkedMessagesResponseSchema>;
 
 /** The most task keys one mention lookup may ask for (UL-291): a screenful of messages. */
 export const TASK_MENTIONS_MAX_KEYS = 100;

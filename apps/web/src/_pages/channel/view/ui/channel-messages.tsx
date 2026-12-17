@@ -11,13 +11,17 @@ import {
 } from 'react';
 import {
   ArrowDown,
+  Bookmark,
+  BookmarkX,
   CornerUpRight,
   Landmark,
+  Link2,
   ListTodo,
   MessageSquareReply,
   Pencil,
   Pin,
   PinOff,
+  SmilePlus,
   Trash2,
 } from 'lucide-react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
@@ -25,6 +29,7 @@ import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
+import { LinkMessageToTaskDialog } from '@/features/link-message-to-task';
 import { SaveDecisionDialog } from '@/features/save-decision';
 import { ForwardMessageDialog } from '@/features/forward-message';
 import {
@@ -33,9 +38,11 @@ import {
   usePinActions,
   usePinnedMessageIds,
 } from '@/features/pin-message';
+import { ReactionPicker } from '@/features/react';
+import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-message';
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
-import { hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
+import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import {
   Button,
   MentionsProvider,
@@ -71,6 +78,7 @@ import {
   useOutbox,
   usePendingChannelSends,
 } from '../model/composer-drafts';
+import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
 import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { MessageEditor } from './message-editor';
@@ -82,6 +90,12 @@ interface ChannelMessagesProps {
   channelId: string;
   /** The channel's type: a closed channel never forwards to a public one (UL-200). */
   channelType?: ChannelType;
+  /**
+   * A message to scroll to and highlight once it is in the loaded pages (`?message=`, UL-250).
+   * Older than the loaded window, it is not fetched: that needs the window around a `seq`
+   * (UL-233), and until then the feed stays at its newest messages.
+   */
+  targetMessageId?: string;
   /**
    * The key of the project the channel belongs to, `null` for a DM or a group: the
    * create-task dialog prefills its project selector with it (UL-283), and the feed links
@@ -145,12 +159,19 @@ interface ReadingPosition {
   top: number;
 }
 
+/**
+ * The first message row on screen. A virtual list renders the rows of a new scroll offset a frame
+ * or more after the scroll: until then the rows in the DOM can all lie outside the viewport, and
+ * none of them is where the reader is, so there is no position to read.
+ */
 function readPosition(scroller: HTMLElement, channelId: string): ReadingPosition | undefined {
-  const top = scroller.getBoundingClientRect().top;
+  const { top, bottom } = scroller.getBoundingClientRect();
   for (const row of scroller.querySelectorAll<HTMLElement>('[data-message-seq]')) {
     const rect = row.getBoundingClientRect();
     const seq = row.dataset.messageSeq;
-    if (seq && rect.bottom > top) return { channelId, seq, top: rect.top - top };
+    if (seq && rect.bottom > top) {
+      return rect.top < bottom ? { channelId, seq, top: rect.top - top } : undefined;
+    }
   }
   return undefined;
 }
@@ -189,6 +210,7 @@ const EMPTY_MESSAGES: readonly never[] = [];
 export function ChannelMessages({
   workspaceSlug,
   channelId,
+  targetMessageId,
   channelProjectKey = null,
   channelType = 'PUBLIC',
   sendCount = 0,
@@ -210,6 +232,7 @@ export function ChannelMessages({
   const currentUserId = me.data?.id;
   const messages = useChannelMessages(channelId, currentUserId);
   useLiveChannelMessages(channelId, currentUserId);
+  useLiveChannelReactions(channelId, currentUserId);
   useLiveThreads(channelId);
   // A channel whose unread messages do not fit on the live page opens on the first of them, in a
   // window of its own (UL-233); the live feed keeps loading and listening underneath.
@@ -274,6 +297,26 @@ export function ChannelMessages({
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
+  // The message the «link to task» dialog is open for (UL-287); null while it is closed.
+  const [linkSource, setLinkSource] = useState<string | null>(null);
+  // The message the reaction picker is open for (UL-246); null while it is closed.
+  const [reactingTo, setReactingTo] = useState<string | null>(null);
+  const tReactions = useTranslations('chat.reactions');
+  const toggleReaction = useToggleReaction(channelId, {
+    onError: (error) => {
+      // A coded refusal (403 `message.react_forbidden`, …) says why; anything else is "try again".
+      toast({
+        palette: 'danger',
+        title: getApiErrorCode(error) ? errorText(error) : tReactions('failed'),
+      });
+    },
+  });
+  // Stable for the memoized rows: `mutate` is read through a ref at click time.
+  const toggleReactionRef = useRef(toggleReaction.mutate);
+  toggleReactionRef.current = toggleReaction.mutate;
+  const handleToggleReaction = useCallback((messageId: string, emoji: string, on: boolean) => {
+    toggleReactionRef.current({ messageId, emoji, on });
+  }, []);
   // The message the save-decision window is open for (UL-377); null while it is closed.
   const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The message the forward dialog is open for (UL-200); null while it is closed.
@@ -286,6 +329,8 @@ export function ChannelMessages({
     setDeletingIn(channelId);
     setDeletingMessage(null);
     setTaskSource(null);
+    setLinkSource(null);
+    setReactingTo(null);
     setDecisionSource(null);
     setForwardSource(null);
   }
@@ -344,6 +389,15 @@ export function ChannelMessages({
   startEditRef.current = editing.start;
   const confirmedRef = useRef<readonly MessageResponse[]>(confirmed);
   confirmedRef.current = inUnreadWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed;
+  // Personal saves (UL-250): the menu offers save or remove, the row shows a mark.
+  const savedIds = useSavedMessageIds(channelId);
+  // Read through a ref by the menu, so a save does not rebuild the shared actions array and
+  // re-render every row; the toggled row re-renders anyway, its mark (timeAccessories) changed.
+  const savedIdsRef = useRef(savedIds);
+  savedIdsRef.current = savedIds;
+  const toggleSaved = useToggleSavedMessage();
+  const toggleSavedRef = useRef(toggleSaved.mutate);
+  toggleSavedRef.current = toggleSaved.mutate;
   const messageActions = useMemo<MessageRowAction[]>(
     () => [
       {
@@ -371,6 +425,42 @@ export function ChannelMessages({
         },
       },
       {
+        id: 'react',
+        label: t('reactAction'),
+        icon: <SmilePlus className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          setReactingTo(message.id);
+        },
+      },
+      {
+        id: 'save',
+        label: t('saveAction'),
+        icon: <Bookmark className="size-3.5 text-fg-muted" />,
+        // An archived channel is read-only: its menu stays closed, Saved still removes.
+        visible: ({ message }) =>
+          !isArchived && message.deletedAt == null && !savedIdsRef.current.has(message.id),
+        onSelect: ({ message }) => {
+          toggleSavedRef.current(
+            { channelId, messageId: message.id, saved: true },
+            { onError: () => toast({ palette: 'danger', title: t('saveToggleFailed') }) },
+          );
+        },
+      },
+      {
+        id: 'unsave',
+        label: t('unsaveAction'),
+        icon: <BookmarkX className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) =>
+          !isArchived && message.deletedAt == null && savedIdsRef.current.has(message.id),
+        onSelect: ({ message }) => {
+          toggleSavedRef.current(
+            { channelId, messageId: message.id, saved: false },
+            { onError: () => toast({ palette: 'danger', title: t('saveToggleFailed') }) },
+          );
+        },
+      },
+      {
         id: 'forward',
         label: t('forwardAction'),
         icon: <CornerUpRight className="size-3.5 text-fg-muted" />,
@@ -388,6 +478,15 @@ export function ChannelMessages({
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
           if (full) setTaskSource(full);
+        },
+      },
+      {
+        id: 'link-task',
+        label: tTask('linkMessage.action'),
+        icon: <Link2 className="size-3.5 text-fg-muted" />,
+        visible: ({ message }) => message.deletedAt == null && !isArchived,
+        onSelect: ({ message }) => {
+          setLinkSource(message.id);
         },
       },
       {
@@ -480,18 +579,17 @@ export function ChannelMessages({
     },
     [channelId],
   );
-  const editedBadge = useMemo(
-    () => (
-      <Typography as="span" size="caption" color="text-muted">
+  // Stable accessories per combination of "edited", pinned (UL-248) and saved (UL-250), so the
+  // memoized rows keep skipping re-renders.
+  const accessories = useMemo(() => {
+    const edited = (
+      <Typography key="edited" as="span" size="caption" color="text-muted">
         {t('edited')}
       </Typography>
-    ),
-    [t],
-  );
-  // The pinned mark (UL-248), alone or next to "edited". Stable elements keep the rows memoized.
-  const pinnedBadge = useMemo(
-    () => (
+    );
+    const pinned = (
       <Typography
+        key="pinned"
         as="span"
         size="caption"
         color="text-muted"
@@ -500,18 +598,22 @@ export function ChannelMessages({
         <Pin className="size-3" aria-hidden />
         {tPins('pinned')}
       </Typography>
-    ),
-    [tPins],
-  );
-  const editedPinnedBadge = useMemo(
-    () => (
-      <>
-        {editedBadge}
-        {pinnedBadge}
-      </>
-    ),
-    [editedBadge, pinnedBadge],
-  );
+    );
+    const saved = (
+      <span key="saved" className="inline-flex items-center gap-1 text-caption text-brand-text">
+        <Bookmark className="size-3 fill-current" aria-hidden />
+        {t('saved')}
+      </span>
+    );
+    // Indexed by edited (4) + pinned (2) + saved (1).
+    return [0, 1, 2, 3, 4, 5, 6, 7].map((index): ReactNode => {
+      const parts = [edited, pinned, saved].filter(
+        (_, bit) => Math.floor(index / 2 ** (2 - bit)) % 2 === 1,
+      );
+      if (parts.length === 0) return null;
+      return parts.length === 1 ? parts[0] : parts;
+    });
+  }, [t, tPins]);
 
   // Screen-reader announcements derived from outgoing changes, so a late failure after delivery
   // is never announced and a confirmed failed row is announced as sent. The tracked history is
@@ -566,6 +668,25 @@ export function ChannelMessages({
       loadOlder();
     }
   }, [channelId, isFetching, isFetchNextPageError, loadOlder]);
+
+  // The position kept across a prepend is the one the reader sees when the older page lands. The
+  // one read when the request starts can be stale: Home or a fling reaches the top before the list
+  // renders the rows there, and no scroll event follows to read it again. So while an older page
+  // loads, the position is read on every frame; the last one before the page commits is kept.
+  useLayoutEffect(() => {
+    if (!messages.isFetchingNextPage) return;
+    let frame = 0;
+    const track = () => {
+      const scroller = scrollerRef.current;
+      const position = scroller ? readPosition(scroller, channelId) : undefined;
+      if (position) readingPositionRef.current = position;
+      frame = requestAnimationFrame(track);
+    };
+    frame = requestAnimationFrame(track);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [channelId, messages.isFetchingNextPage]);
 
   const oldestSeq = messages.data?.messages[0]?.seq;
   const previousOldestRef = useRef<{ channelId: string; seq: string | undefined } | undefined>(
@@ -780,10 +901,37 @@ export function ChannelMessages({
 
   const timeAccessoriesOf = (message: MessageResponse) => {
     if (message.deletedAt !== null) return null;
-    const pinned = pinnedIds.has(message.id);
-    if (message.editedAt !== null) return pinned ? editedPinnedBadge : editedBadge;
-    return pinned ? pinnedBadge : null;
+    const index =
+      (message.editedAt !== null ? 4 : 0) +
+      (pinnedIds.has(message.id) ? 2 : 0) +
+      (savedIds.has(message.id) ? 1 : 0);
+    return accessories[index];
   };
+
+  // `?message=` (UL-250): once the target is in the loaded rows, bring it to the middle of the
+  // viewport and highlight it, once per channel and target.
+  const [highlightedId, setHighlightedId] = useState<string | undefined>(undefined);
+  const jumpedToRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (targetMessageId === undefined) return;
+    const jumpKey = `${channelId}:${targetMessageId}`;
+    if (jumpedToRef.current === jumpKey) return;
+    const index = rows.findIndex(
+      (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
+    );
+    if (index < 0) return;
+    const frame = requestAnimationFrame(() => {
+      // Marked done only when the frame runs: a frame cancelled by a re-run (Strict Mode, new
+      // rows) leaves the jump to the next run.
+      jumpedToRef.current = jumpKey;
+      listRef.current?.scrollToIndex({ index, align: 'center' });
+      atBottomRef.current = false;
+      setHighlightedId(targetMessageId);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [channelId, rows, targetMessageId]);
 
   // A pin chosen in the panel: scroll to it in the loaded pages and focus the row (UL-248). A
   // message older than the loaded history is not fetched here: that needs a window around its
@@ -832,12 +980,18 @@ export function ChannelMessages({
         <MessageRow
           message={message}
           tabIndex={-1}
-          className="focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
+          className={
+            message.id === highlightedId
+              ? 'bg-brand-subtle focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset'
+              : 'focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset'
+          }
           workspaceSlug={workspaceSlug}
           projectKey={channelProjectKey}
           authorName={memberNames.get(message.authorId) ?? t('unknownAuthor')}
           isOwnMessage={message.authorId === me.data?.id}
           actions={messageActions}
+          onToggleReaction={isArchived ? undefined : handleToggleReaction}
+          onAddReaction={isArchived ? undefined : setReactingTo}
           onOpenThread={openThreadOf}
           authorNames={memberNames}
           timeAccessories={timeAccessoriesOf(message)}
@@ -991,6 +1145,21 @@ export function ChannelMessages({
           }
         }}
       />
+      <ReactionPicker
+        isShown={reactingTo !== null}
+        mine={
+          (inUnreadWindow ? (windowMessages ?? EMPTY_MESSAGES) : confirmed)
+            .find((message) => message.id === reactingTo)
+            ?.reactions?.filter((chip) => chip.mine)
+            .map((chip) => chip.emoji) ?? []
+        }
+        onPick={(emoji, on) => {
+          if (reactingTo !== null) handleToggleReaction(reactingTo, emoji, on);
+        }}
+        onClose={() => {
+          setReactingTo(null);
+        }}
+      />
       {taskSource ? (
         <CreateTaskFromMessageDialog
           // Keyed per message: a new source message reinitializes the prefilled form.
@@ -1004,6 +1173,18 @@ export function ChannelMessages({
           }}
           onCreated={(task) => {
             void appendTaskToMessage(queryClient, channelId, taskSource.id, task);
+          }}
+        />
+      ) : null}
+      {linkSource ? (
+        <LinkMessageToTaskDialog
+          key={linkSource}
+          workspaceSlug={workspaceSlug}
+          messageId={linkSource}
+          channelProjectKey={channelProjectKey}
+          isShown
+          onClose={() => {
+            setLinkSource(null);
           }}
         />
       ) : null}
@@ -1137,7 +1318,8 @@ export function ChannelMessages({
         }}
         onScroll={(event) => {
           if (messages.isFetchingNextPage) {
-            readingPositionRef.current = readPosition(event.currentTarget, channelId);
+            const position = readPosition(event.currentTarget, channelId);
+            if (position) readingPositionRef.current = position;
           }
           atBottomRef.current = isAtBottom(event.currentTarget);
           const isReadingHistory = !atBottomRef.current;

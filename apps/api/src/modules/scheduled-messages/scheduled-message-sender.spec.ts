@@ -1,0 +1,189 @@
+import { describe, expect, it, vi } from 'vitest';
+import { apiError } from '../../core/errors/api-error.js';
+import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import type { MessageRow, MessagesRepository } from '../messages/messages.repository.js';
+import type { MessagesService } from '../messages/messages.service.js';
+import { ScheduledMessageSender } from './scheduled-message-sender.js';
+import type {
+  ScheduledMessageRow,
+  ScheduledMessagesRepository,
+} from './scheduled-messages.repository.js';
+
+const CHANNEL = '00000000-0000-7000-8000-000000000001';
+const AUTHOR = '00000000-0000-7000-8000-000000000002';
+const KEY = '019a8f00-0000-7000-8000-000000000004';
+const SEND_AT = new Date('2026-12-11T09:00:00.000Z');
+
+const scheduled: ScheduledMessageRow = {
+  id: '019a8f00-0000-7000-8000-0000000000aa',
+  channelId: CHANNEL,
+  authorId: AUTHOR,
+  clientMsgId: KEY,
+  body: 'good morning',
+  sendAt: SEND_AT,
+  status: 'SENDING',
+  failureCode: null,
+  messageId: null,
+  version: 2,
+  createdAt: new Date('2026-12-10T18:00:00.000Z'),
+};
+
+const stored: MessageRow = {
+  id: '00000000-0000-7000-8000-000000000003',
+  seq: 7n,
+  channelId: CHANNEL,
+  authorId: AUTHOR,
+  clientMsgId: KEY,
+  body: 'good morning',
+  createdAt: SEND_AT,
+  editedAt: null,
+  version: 1,
+  deletedAt: null,
+  deletedById: null,
+  forwardedFromId: null,
+  forwardedChannelId: null,
+  forwardedBody: null,
+  forwardedCreatedAt: null,
+  parentId: null,
+  threadSeq: null,
+  replyCount: 0,
+  lastReplyAt: null,
+};
+
+function setup(create: MessagesService['create'], earlier: MessageRow | null = null) {
+  const messages = { create: vi.fn(create) };
+  const findByKey = vi.fn().mockResolvedValue(earlier);
+  const repository = { markSent: vi.fn(), markFailed: vi.fn() };
+  const publish = vi.fn();
+  const sender = new ScheduledMessageSender(
+    messages as unknown as MessagesService,
+    { findByKey } as unknown as MessagesRepository,
+    repository as unknown as ScheduledMessagesRepository,
+    { publish } as unknown as RealtimePublisher,
+  );
+  return { sender, messages, repository, publish };
+}
+
+const onTime = { now: new Date(SEND_AT.getTime() + 1_000), enforceLateness: true };
+
+describe('ScheduledMessageSender', () => {
+  it('sends through MessagesService with the scheduled clientMsgId and marks it sent', async () => {
+    const message = { id: stored.id } as never;
+    const { sender, messages, repository, publish } = setup(() =>
+      Promise.resolve({ message, created: true }),
+    );
+
+    await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'sent', message });
+
+    expect(messages.create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'good morning');
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
+    expect(publish).toHaveBeenCalledWith(`user:${AUTHOR}`, 'scheduled-messages:changed', {
+      channelId: CHANNEL,
+    });
+  });
+
+  it('finds the message an earlier run already sent and does not send again', async () => {
+    const { sender, messages, repository } = setup(
+      () => Promise.reject(new Error('unused')),
+      stored,
+    );
+
+    const result = await sender.send(scheduled, onTime);
+
+    expect(result).toMatchObject({ outcome: 'sent', message: { id: stored.id, seq: '7' } });
+    expect(messages.create).not.toHaveBeenCalled();
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
+  });
+
+  it.each([
+    ['in another channel', { channelId: '00000000-0000-7000-8000-0000000000ff' }],
+    ['as a thread reply', { parentId: '00000000-0000-7000-8000-0000000000ee', threadSeq: 1 }],
+  ])('does not take a message with the same key %s for this one', async (_where, change) => {
+    const elsewhere = { ...stored, ...change };
+    const { sender, messages, repository } = setup(
+      () => Promise.reject(apiError(409, 'message.client_msg_id_reused')),
+      elsewhere,
+    );
+
+    await expect(sender.send(scheduled, onTime)).resolves.toEqual({
+      outcome: 'failed',
+      status: 409,
+      code: 'message.client_msg_id_reused',
+    });
+    expect(messages.create).toHaveBeenCalledOnce();
+    expect(repository.markSent).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      scheduled.id,
+      'message.client_msg_id_reused',
+    );
+  });
+
+  it.each([
+    [403, 'message.send_forbidden'],
+    [404, 'channel.not_found'],
+  ] as const)(
+    'fails it for good with the refusal (%i %s) and tells the author',
+    async (status, code) => {
+      const { sender, repository, publish } = setup(() => Promise.reject(apiError(status, code)));
+
+      await expect(sender.send(scheduled, onTime)).resolves.toEqual({
+        outcome: 'failed',
+        status,
+        code,
+      });
+      expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, code);
+      expect(repository.markSent).not.toHaveBeenCalled();
+      expect(publish).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('throws a transient error, so the job retries', async () => {
+    const { sender, repository } = setup(() => Promise.reject(new Error('connection reset')));
+
+    await expect(sender.send(scheduled, onTime)).rejects.toThrow('connection reset');
+    expect(repository.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('expires a message more than a day late instead of posting it', async () => {
+    const { sender, messages, repository } = setup(() => Promise.reject(new Error('unused')));
+    const late = { now: new Date(SEND_AT.getTime() + 25 * 60 * 60 * 1000), enforceLateness: true };
+
+    await expect(sender.send(scheduled, late)).resolves.toMatchObject({
+      outcome: 'failed',
+      code: 'scheduled_message.expired',
+    });
+    expect(messages.create).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 'scheduled_message.expired');
+  });
+
+  it('sends a late one when the author asks to send it now', async () => {
+    const message = { id: stored.id } as never;
+    const { sender } = setup(() => Promise.resolve({ message, created: true }));
+
+    await expect(
+      sender.send(scheduled, {
+        now: new Date(SEND_AT.getTime() + 48 * 60 * 60 * 1000),
+        enforceLateness: false,
+      }),
+    ).resolves.toMatchObject({ outcome: 'sent' });
+  });
+
+  it('gives up by failing it when nothing was sent', async () => {
+    const { sender, repository, publish } = setup(() => Promise.reject(new Error('unused')));
+
+    await sender.giveUp(scheduled);
+
+    expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 'server.internal');
+    expect(repository.markSent).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalled();
+  });
+
+  it('gives up by marking it sent when only recording the send failed', async () => {
+    const { sender, repository } = setup(() => Promise.reject(new Error('unused')), stored);
+
+    await sender.giveUp(scheduled);
+
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
+    expect(repository.markFailed).not.toHaveBeenCalled();
+  });
+});

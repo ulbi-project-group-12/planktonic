@@ -6,7 +6,9 @@
  */
 import type { TaskUpdate200Assignee } from './taskUpdate200Assignee';
 import type { TaskUpdate200Author } from './taskUpdate200Author';
+import type { TaskUpdate200ChecklistItem } from './taskUpdate200ChecklistItem';
 import type { TaskUpdate200Column } from './taskUpdate200Column';
+import type { TaskUpdate200FilesItem } from './taskUpdate200FilesItem';
 import type { TaskUpdate200Priority } from './taskUpdate200Priority';
 import type { TaskUpdate200SourceMessage } from './taskUpdate200SourceMessage';
 import type { TaskUpdate200Status } from './taskUpdate200Status';
@@ -44,5 +46,7 @@ export type TaskUpdate200 = {
   dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskUpdate200SourceMessage;
+  checklist?: TaskUpdate200ChecklistItem[];
   thread?: TaskUpdate200Thread;
+  files?: TaskUpdate200FilesItem[];
 };

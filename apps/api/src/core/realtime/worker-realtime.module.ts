@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { InstanceModule } from '../instance/instance.module.js';
 import { RealtimePublisher } from './realtime-publisher.js';
+import { SessionSockets } from './session-sockets.js';
 import {
   defaultRelayClientFactory,
   RELAY_CLIENT_FACTORY,
@@ -19,7 +20,8 @@ import {
     { provide: RELAY_CLIENT_FACTORY, useValue: defaultRelayClientFactory },
     RedisRelayPublisher,
     { provide: RealtimePublisher, useExisting: RedisRelayPublisher },
+    { provide: SessionSockets, useExisting: RedisRelayPublisher },
   ],
-  exports: [RealtimePublisher],
+  exports: [RealtimePublisher, SessionSockets],
 })
 export class WorkerRealtimeModule {}

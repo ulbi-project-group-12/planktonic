@@ -8,6 +8,7 @@ import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { MessageAttachments } from './message-attachments';
 import { TaskMentionLink } from '@/entities/task/@x/message';
+import { MessageReactions } from './message-reactions';
 import { MessageTasks } from './message-tasks';
 import { MessageThreadLine } from './message-thread-line';
 import {
@@ -34,6 +35,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   thread?: MessageResponse['thread'];
   /** The original's snapshot of a forwarded copy (UL-200); the row's body is then the note. */
   forwarded?: MessageResponse['forwarded'];
+  /** Reaction chips (UL-246); only the history and the reaction routes carry them. */
+  reactions?: MessageResponse['reactions'];
 };
 
 interface MessageActionContext {
@@ -66,6 +69,13 @@ interface MessageRowProps {
   isOwnMessage?: boolean;
   permissions?: Readonly<Record<string, unknown>>;
   actions?: readonly MessageRowAction[];
+  /**
+   * A click on a reaction chip (UL-246). Keyed by the message id so one stable callback serves
+   * every memoized row. Without it the chips are read-only.
+   */
+  onToggleReaction?: (messageId: string, emoji: string, on: boolean) => void;
+  /** The chips' trailing "add" button, keyed by the message id like `onToggleReaction`. */
+  onAddReaction?: (messageId: string) => void;
   timeAccessories?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -99,6 +109,8 @@ const MessageRow = memo(function MessageRow({
   isOwnMessage = false,
   permissions = {},
   actions = [],
+  onToggleReaction,
+  onAddReaction,
   timeAccessories,
   children,
   className,
@@ -216,6 +228,25 @@ const MessageRow = memo(function MessageRow({
         ) : null}
         {message.tasks !== undefined && workspaceSlug !== undefined ? (
           <MessageTasks workspaceSlug={workspaceSlug} tasks={message.tasks} />
+        ) : null}
+        {message.reactions !== undefined && !isDeleted ? (
+          <MessageReactions
+            reactions={message.reactions}
+            onToggle={
+              onToggleReaction
+                ? (emoji, on) => {
+                    onToggleReaction(message.id, emoji, on);
+                  }
+                : undefined
+            }
+            onAdd={
+              onAddReaction
+                ? () => {
+                    onAddReaction(message.id);
+                  }
+                : undefined
+            }
+          />
         ) : null}
         {message.thread !== undefined && onOpenThread !== undefined ? (
           <MessageThreadLine

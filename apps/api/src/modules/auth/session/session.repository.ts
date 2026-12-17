@@ -80,6 +80,15 @@ export interface CreateSessionData {
   client?: SessionClient;
 }
 
+/** A verified passkey sign-in to record with its session (createIfPasskeyRecorded). */
+export interface PasskeyUse {
+  passkeyId: string;
+  /** The signature counter the verification read. */
+  verifiedCounter: bigint;
+  newCounter: bigint;
+  backedUp: boolean;
+}
+
 @Injectable()
 export class SessionRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -129,10 +138,10 @@ export class SessionRepository {
    * under the same lock, so a login that verified the old password just before that sign-in cannot
    * add a session the sweep never saw. The two-factor check closes the narrower race where a
    * password-only login started before setup and wrote its session just after it.
-   * `verifiedTwoFactorSecret` is null for a password-only login (2FA must still be off) or the
-   * ciphertext of the enabled setting whose factor was verified: a login that checked setting A
-   * is refused if A was disabled and a new setting B enabled meanwhile (every setup seals a fresh
-   * secret with a random nonce, so B never equals A). Confirming from the registration letter
+   * `verifiedTwoFactorGeneration` is null for a password-only login (2FA must still be off) or the
+   * generation of the enabled setting whose factor was verified: a login that checked setting A
+   * is refused if A was disabled and a new setting B enabled meanwhile (each step bumps the
+   * generation), while re-encrypting A under a new key (UL-482) keeps it and refuses nothing. Confirming from the registration letter
    * keeps the hash and the two-factor state, so it never refuses a login.
    * Returns false, and writes nothing, when either value changed meanwhile.
    */
@@ -140,24 +149,24 @@ export class SessionRepository {
     data: CreateSessionData,
     verifiedPasswordHash: string,
     fillLocale: Locale | undefined,
-    verifiedTwoFactorSecret: string | null,
+    verifiedTwoFactorGeneration: number | null,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const [user] = await tx.$queryRaw<
         {
           password_hash: string;
           totp_enabled_at: Date | null;
-          totp_secret_encrypted: string | null;
+          totp_generation: number;
         }[]
       >`
-        SELECT password_hash, totp_enabled_at, totp_secret_encrypted FROM users
+        SELECT password_hash, totp_enabled_at, totp_generation FROM users
         WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
       if (user?.password_hash !== verifiedPasswordHash) return false;
-      if (verifiedTwoFactorSecret === null) {
+      if (verifiedTwoFactorGeneration === null) {
         if (user.totp_enabled_at !== null) return false;
       } else if (
         user.totp_enabled_at === null ||
-        user.totp_secret_encrypted !== verifiedTwoFactorSecret
+        user.totp_generation !== verifiedTwoFactorGeneration
       ) {
         return false;
       }
@@ -176,24 +185,59 @@ export class SessionRepository {
    * Inserts an email-link sign-in's second-factor session only while the exact enabled setting
    * whose factor was verified is still enabled, read under the user-row lock. Unlike a password
    * login there is no verified password hash to bind to: possession of the mailbox was the first
-   * factor, and the ciphertext check is what prevents a concurrent disable/re-enable race from
-   * turning a factor verified for the old setting into a session under the new one.
+   * factor, and the generation check is what prevents a concurrent disable/re-enable race from
+   * turning a factor verified for the old setting into a session under the new one. It compares the
+   * setting's generation, not its ciphertext, so a re-encryption (UL-482) refuses nothing.
    */
   async createIfTwoFactorUnchanged(
     data: CreateSessionData,
     fillLocale: Locale | undefined,
-    verifiedTwoFactorSecret: string,
+    verifiedTwoFactorGeneration: number,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const [user] = await tx.$queryRaw<
-        { totp_enabled_at: Date | null; totp_secret_encrypted: string | null }[]
+        { totp_enabled_at: Date | null; totp_generation: number }[]
       >`
-        SELECT totp_enabled_at, totp_secret_encrypted FROM users
+        SELECT totp_enabled_at, totp_generation FROM users
         WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
       if (!user) return false;
-      if (user.totp_enabled_at === null || user.totp_secret_encrypted !== verifiedTwoFactorSecret) {
+      if (user.totp_enabled_at === null || user.totp_generation !== verifiedTwoFactorGeneration) {
         return false;
       }
+      if (fillLocale) {
+        await tx.user.updateMany({
+          where: { id: data.userId, locale: null },
+          data: { locale: fillLocale },
+        });
+      }
+      await tx.session.create({ data });
+      return true;
+    });
+  }
+
+  /**
+   * Inserts a passkey sign-in's session in the same transaction that records the passkey's use
+   * (UL-530). The use is bound to the counter the verification read and to the passkey still
+   * belonging to this active user, and the UPDATE holds the passkey row lock until the session is
+   * written: a removal is ordered either before (no row, nothing is written) or after (the session
+   * exists, so revoking the other sessions afterwards reaches it). Of two parallel sign-ins with one
+   * counter value only one is recorded. Returns false, and writes nothing, otherwise.
+   */
+  async createIfPasskeyRecorded(
+    data: CreateSessionData,
+    use: PasskeyUse,
+    fillLocale?: Locale,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [user] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users
+        WHERE id = ${data.userId}::uuid AND deactivated_at IS NULL FOR UPDATE`;
+      if (!user) return false;
+      const { count } = await tx.passkey.updateMany({
+        where: { id: use.passkeyId, userId: data.userId, counter: use.verifiedCounter },
+        data: { counter: use.newCounter, backedUp: use.backedUp, lastUsedAt: new Date() },
+      });
+      if (count !== 1) return false;
       if (fillLocale) {
         await tx.user.updateMany({
           where: { id: data.userId, locale: null },

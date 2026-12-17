@@ -15,11 +15,14 @@ model BoardColumn {
   projectId String         @map("project_id") @db.Uuid
   name      String
   category  ColumnCategory
+  /// UL-293: the column's place on the board, a fractional-indexing key. The database column
+  /// collates as "C" (raw SQL in the migration), so ORDER BY matches the byte-wise key order.
+  position  String
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks   Task[]
 
-  @@index([projectId])
+  @@unique([projectId, position])
   @@map("board_columns")
 }
 
@@ -62,6 +65,9 @@ model Task {
   /// `due_at < now()` and needs no time zone; the deadline scheduler (UL-309) selects
   /// `due_at` within the next 24 hours.
   dueAt           DateTime?    @map("due_at") @db.Timestamptz(3)
+  /// UL-293: the task's place in its column, a fractional-indexing key collated as "C" (see
+  /// `BoardColumn.position`). Every write that puts a task into a column also writes its key.
+  position        String
 
   project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   author        User         @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: Restrict)
@@ -70,11 +76,15 @@ model Task {
   sourceMessage Message?     @relation("TaskSourceMessage", fields: [sourceMessageId], references: [id], onDelete: Restrict)
   threadRoot    Message?     @relation("TaskThreadRoot", fields: [threadRootId], references: [id], onDelete: Restrict)
   events        TaskEvent[]
-  /// Files attached to the task (UL-263 creates the table; task attachments come later).
+  checklist     ChecklistItem[]
+  messageLinks  TaskMessageLink[]
+  /// Files attached to the task (UL-286).
   attachments   Attachment[]
+  /// Files uploaded for this task (UL-286), attached or not.
+  files         File[]
 
   @@unique([projectId, number])
-  @@index([columnId])
+  @@unique([columnId, position])
   @@index([sourceMessageId])
   @@index([threadRootId])
   @@index([assigneeId])
@@ -105,4 +115,41 @@ model TaskEvent {
 
   @@index([taskId, id])
   @@map("task_events")
+}
+
+/// UL-281: one item of a task's checklist. `position` is a fractional-indexing key; the column
+/// collates as "C" (raw SQL in the migration, ADR-0003) so Postgres orders it byte-wise exactly
+/// like the library compares keys. Checklist changes write no task events.
+model ChecklistItem {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  text      String
+  done      Boolean  @default(false)
+  position  String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, position])
+  @@map("checklist_items")
+}
+
+/// UL-287: a message linked to a task by hand («Link to task»). Unlike `Task.sourceMessageId` it
+/// is many-to-many and creates nothing in the channel. Only the ids are stored: the author and
+/// the text are read when the card asks, behind the reader's channel access. A link is a plain
+/// relation with no history (ADR-0003, hard deletion of relations), so unlinking deletes the row and both
+/// parents cascade; messages are only soft-deleted, so the message side cascades in theory only.
+model TaskMessageLink {
+  taskId     String   @map("task_id") @db.Uuid
+  messageId  String   @map("message_id") @db.Uuid
+  linkedById String   @map("linked_by_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task     Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  message  Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  linkedBy User    @relation(fields: [linkedById], references: [id], onDelete: Restrict)
+
+  @@id([taskId, messageId])
+  @@index([messageId])
+  @@map("task_message_links")
 }

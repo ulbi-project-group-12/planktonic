@@ -105,9 +105,29 @@ export const ERROR_MESSAGES = {
   'auth.two_factor_password_required': 'Set a password before enabling two-factor authentication',
   'auth.two_factor_not_enabled': 'Two-factor authentication is not enabled',
   'auth.two_factor_setup_not_started': 'Two-factor setup has not been started',
+  'auth.two_factor_setup_expired': 'Two-factor setup has expired; start it again',
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
+  'auth.two_factor_recovery_unavailable': 'Account recovery is not available for this account',
+  'auth.two_factor_recovery_completed': 'This recovery has already finished',
+  'auth.two_factor_recovery_cancel_invalid': 'This cancellation link is invalid or has expired',
+  'auth.too_many_two_factor_recovery_requests': 'Too many recovery requests',
+  // Re-authentication of the current session (UL-484).
+  'auth.reauth_required': 'Confirm it is you to continue',
+  'auth.reauth_invalid': 'Incorrect password or code',
+  'auth.reauth_method_unavailable': 'This account confirms it is you another way',
+  'auth.reauth_code_unavailable': 'Confirmation codes by email are unavailable',
+  'auth.too_many_reauth_attempts': 'Too many confirmation attempts',
+  'auth.too_many_reauth_codes': 'Too many confirmation codes requested',
+  'auth.passkey_invalid': 'The passkey could not be verified',
+  'auth.recent_sign_in_required': 'Sign in again to continue',
+  'auth.passkey_not_found': 'Passkey not found',
+  'auth.passkey_limit_reached': 'Too many passkeys on this account',
+  'auth.passkeys_unavailable': 'Passkeys are unavailable',
+  'auth.too_many_passkey_requests': 'Too many passkey attempts',
 
   'user.time_zone_invalid': 'Expected an IANA time zone like Europe/Berlin',
+  // Telegram (UL-354): linking needs the bot, which a server may not run.
+  'telegram.unavailable': 'Telegram is unavailable on this server',
 
   // "Do not disturb" for a period (UL-351).
   'dnd.until_in_past': 'Must be in the future',
@@ -138,6 +158,8 @@ export const ERROR_MESSAGES = {
   'platform.two_factor_locked':
     'Two-factor authentication cannot be turned off while the account is a platform admin',
 
+  'push_device.not_found': 'Push device not found',
+
   'workspace.not_found': 'Workspace not found',
   'workspace.slug_invalid': 'Expected a workspace slug like my-team',
   'workspace.slug_reserved': 'This slug is reserved',
@@ -151,6 +173,9 @@ export const ERROR_MESSAGES = {
   'project.key_invalid': 'Expected a project key like WEB',
   'project.key_taken': 'This key is already taken',
   'project.create_forbidden': 'Project creation forbidden',
+  'project.member_list_forbidden': 'Project member list forbidden',
+  'project.member_add_forbidden': 'Adding project members forbidden',
+  'project.already_member': 'This user is already a project member',
   'project.update_forbidden': 'Project update forbidden',
 
   'task.not_found': 'Task not found',
@@ -158,8 +183,16 @@ export const ERROR_MESSAGES = {
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
+  'task.checklist_item_not_found': 'Checklist item not found',
+  'task.checklist_full': 'The checklist has reached its item limit',
   'task.column_not_in_project': 'The column does not belong to the project of the task',
   'task.assignee_not_member': 'The assignee must be a member of the project',
+  'task.link_message_forbidden': 'Linking this message to the task is forbidden',
+  'task.linked_message_not_found': 'Linked message not found',
+  'task.move_neighbor_invalid': 'A move neighbor is not a task of the target column',
+  'task.move_neighbors_not_adjacent': 'The move neighbors are not next to each other',
+  'task.attachment_invalid': 'The file cannot be attached to the task',
+  'task.attachment_not_found': 'The file is not attached to the task',
 
   'decision.not_found': 'Decision not found',
   'decision.read_forbidden': 'Decision read forbidden',
@@ -167,6 +200,12 @@ export const ERROR_MESSAGES = {
   'decision.source_message_forbidden': 'A decision cannot be saved from this message',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
+
+  'standup.manage_forbidden': 'Standup settings change forbidden',
+  'standup.channel_invalid': 'Pick an active public channel of this project',
+  'standup.local_time_invalid': 'Expected a time like 09:30',
+  'standup.days_duplicate': 'Days must not repeat',
+  'standup.run_not_found': 'Standup day not found',
 
   'channel.not_found': 'Channel not found',
   'channel.dm_self': 'You cannot open a direct message with yourself',
@@ -189,12 +228,18 @@ export const ERROR_MESSAGES = {
   'message.version_conflict': 'The message has been edited by someone else',
   'message.attachment_invalid':
     'A file cannot be attached: it is not yours, not uploaded, from another channel or already sent',
+  'message.react_forbidden': 'Reacting to messages in this channel is forbidden',
   'message.forward_forbidden': 'Forwarding this message there is forbidden',
   'pin.forbidden': 'Pinning messages in this channel is forbidden',
 
+  'scheduled_message.not_found': 'Scheduled message not found',
+  'scheduled_message.send_at_invalid':
+    'The send time must be in the future and at most a year ahead',
+  'scheduled_message.sending': 'The scheduled message is being sent right now',
+  'scheduled_message.expired': 'The server could not send the message in time',
   'file.not_found': 'File not found',
   'file.too_large': 'Files may be at most {maximum} bytes',
-  'file.upload_forbidden': 'File upload to this channel is forbidden',
+  'file.upload_forbidden': 'File upload is forbidden',
   'file.not_uploaded': 'The file has not been uploaded yet',
   'file.size_mismatch': 'The uploaded file does not match its declared size',
   'file.rejected': 'The file was rejected',
@@ -216,6 +261,21 @@ export const ERROR_MESSAGES = {
 
   'voice.unavailable': 'Voice rooms are unavailable',
   'voice.channel_archived': 'The channel is archived: its voice room is closed',
+
+  // The AI assistant (UL-383). `ai.queue_timeout`, `ai.generation_failed` and `ai.provider_*` end
+  // a request in ERROR (`AiRequest.error`); the others are answers of the `/ai/requests` routes.
+  'ai.request_not_found': 'AI request not found',
+  'ai.request_already_finished': 'The AI request has already finished',
+  // The shared daily quota of the server (body: `AiQuotaExhaustedResponse`), not the per-user
+  // limit `request.rate_limited`: clients show the two with different texts.
+  'ai.quota_exhausted': 'The daily AI limit is reached',
+  'ai.queue_timeout': 'The AI request waited too long in the queue',
+  'ai.generation_failed': 'The AI could not prepare an answer',
+  // The workspace's own provider (UL-537).
+  'ai.provider_unauthorized': 'The AI provider rejected the access key',
+  'ai.provider_unreachable': 'The AI provider is unreachable',
+  'ai.provider_model_not_found': 'The AI provider has no such model',
+  'ai.provider_timeout': 'The AI provider did not answer in time',
 } as const satisfies Record<string, string>;
 
 export type ErrorCode = keyof typeof ERROR_MESSAGES;

@@ -10,7 +10,7 @@ import {
   useFinishSignIn,
   useTwoFactorStep,
 } from '@/shared/lib';
-import { Alert, Button, Typography } from '@/shared/ui';
+import { Alert, Button, Link, Typography } from '@/shared/ui';
 import {
   type AppleAuth,
   type AppleSignInSuccess,
@@ -270,7 +270,19 @@ export function AppleSignIn({
       {/* Like the GitHub and Google buttons, an Apple sign-in creates the account when none
           matches: the click is the consent, named by this line. */}
       <Typography as="p" size="body-xs" color="text-secondary" className="text-center">
-        {t('apple.terms')}
+        {t.rich('apple.terms', {
+          terms: (chunks) => (
+            <Link
+              href="https://www.apple.com/legal/internet-services/itunes/"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="inline"
+              className="text-body-xs"
+            >
+              {chunks}
+            </Link>
+          ),
+        })}
       </Typography>
     </div>
   );

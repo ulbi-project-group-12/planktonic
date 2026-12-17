@@ -64,7 +64,11 @@ test('sign-in and the main screens are in Russian', async ({ page }) => {
   await page
     .getByLabel(ru('auth.register.form.confirmPassword'), { exact: true })
     .fill(user.password);
-  await page.getByRole('checkbox', { name: ru('auth.register.form.terms') }).click();
+  await page
+    .getByRole('checkbox', {
+      name: `${ru('auth.register.form.termsPrefix')} ${ru('auth.register.form.termsLink')}`,
+    })
+    .click();
   await page.getByRole('button', { name: ru('auth.register.form.submit'), exact: true }).click();
   await expect(page).toHaveURL(/\/login/);
 

@@ -110,6 +110,15 @@ describe('AppleAuthClient', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('starts when the key is an empty string, as compose passes an unset one', async () => {
+    await expect(
+      new TestClient({ APPLE_SIGNIN_PRIVATE_KEY: '' }, () => Response.json({})).onModuleInit(),
+    ).resolves.toBeUndefined();
+    await expect(
+      new TestClient({ APPLE_SIGNIN_PRIVATE_KEY: '  ' }, () => Response.json({})).onModuleInit(),
+    ).resolves.toBeUndefined();
+  });
+
   it('revokes a refresh token', async () => {
     const apple = client(() => new Response(null, { status: 200 }));
 

@@ -14,6 +14,7 @@ import { userRoom } from '../../src/core/realtime/rooms.js';
 import { DEBUG_EVENT, RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 import { recordEvents, waitForEvent } from './support/events.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const [one, two] = [() => stand.apps[0]!, () => stand.apps[1]!];
@@ -35,7 +36,7 @@ async function createUser(name: string): Promise<string> {
 
 /** Resolves once the publisher is connected (the api subscriptions are up once the stand is). */
 async function connected(): Promise<void> {
-  await expect.poll(() => publisher.ready, { timeout: 5_000 }).toBe(true);
+  await expect.poll(() => publisher.ready, WAIT).toBe(true);
 }
 
 /**

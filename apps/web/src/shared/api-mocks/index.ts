@@ -3,6 +3,14 @@
 // The Vitest server is a separate segment, `@/shared/api-mocks-node`: it needs `msw/node`,
 // which a browser bundle (Storybook) cannot load.
 export * from '../api/generated/api.msw';
+export {
+  AI_REQUEST_MOCK_ID,
+  AI_REQUEST_MOCK_SCENARIOS,
+  aiQuotaExhaustedMock,
+  aiRequestHandlers,
+  aiRequestMock,
+  type AiRequestMockScenario,
+} from './ai-requests';
 export { startApiMocks, type StartApiMocksOptions } from './browser';
 export {
   createApiHandlers,

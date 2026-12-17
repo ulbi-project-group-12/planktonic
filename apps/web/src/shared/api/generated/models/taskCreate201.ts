@@ -6,7 +6,9 @@
  */
 import type { TaskCreate201Assignee } from './taskCreate201Assignee';
 import type { TaskCreate201Author } from './taskCreate201Author';
+import type { TaskCreate201ChecklistItem } from './taskCreate201ChecklistItem';
 import type { TaskCreate201Column } from './taskCreate201Column';
+import type { TaskCreate201FilesItem } from './taskCreate201FilesItem';
 import type { TaskCreate201Priority } from './taskCreate201Priority';
 import type { TaskCreate201SourceMessage } from './taskCreate201SourceMessage';
 import type { TaskCreate201Status } from './taskCreate201Status';
@@ -44,5 +46,7 @@ export type TaskCreate201 = {
   dueAt: string | null;
   /** @nullable */
   sourceMessage?: TaskCreate201SourceMessage;
+  checklist?: TaskCreate201ChecklistItem[];
   thread?: TaskCreate201Thread;
+  files?: TaskCreate201FilesItem[];
 };

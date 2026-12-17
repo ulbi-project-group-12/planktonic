@@ -18,6 +18,7 @@ import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { DEBUG_ROOM, RealtimeService } from './realtime.service.js';
+import { TypingHandlers } from './typing.gateway-handlers.js';
 
 /** What the handshake leaves on an accepted socket (`socket.data`). */
 export interface SocketData {
@@ -63,6 +64,7 @@ export class RealtimeGateway implements OnGatewayInit {
     private readonly realtime: RealtimeService,
     private readonly verifier: AccessTokenVerifier,
     private readonly metrics: MetricsService,
+    private readonly typing: TypingHandlers,
     private readonly presence: PresenceService,
     private readonly limits: UserRateLimits,
   ) {}
@@ -100,6 +102,9 @@ export class RealtimeGateway implements OnGatewayInit {
       // Per-user limits on client events (UL-417), before any handler sees them.
       socket.use(socketRateLimit(this.limits, socket.data.userId));
       this.countConnection(socket);
+      // Client events are bound synchronously here, before the client can have seen `connect`,
+      // so none of its events arrives unhandled. Each handler checks access on its own.
+      this.typing.bind(socket);
       // Presence starts only once the re-check has kept the socket (UL-237): a socket it drops
       // never makes its user online, and presence's own reads cannot delay the re-check.
       void this.confirm(socket).then((live) => {

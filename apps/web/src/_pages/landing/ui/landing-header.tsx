@@ -2,16 +2,17 @@ import Link from 'next/link';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { useTranslations } from 'next-intl';
 import { LocaleSwitcher } from '@/features/locale-switch';
-import { ThemeSwitcher } from '@/features/theme-switch';
 import { routes } from '@/shared/config';
 import { BrandMark, Link as UiLink } from '@/shared/ui';
+import type { LandingLinks } from '../model/links';
 import { LandingCta, LandingLoginButton } from './landing-cta';
 
 /**
- * The landing header: the logo, anchors to the sections, the language and theme switches
- * and the entry actions. Sticky, so the sign-up button is always at hand while scrolling.
+ * The landing header: the logo, anchors to the sections, the language switch and the entry
+ * actions. There is no theme switch: the landing follows the system theme (UL-584). Sticky,
+ * so the sign-up button is always at hand while scrolling.
  */
-export function LandingHeader() {
+export function LandingHeader({ links }: Readonly<{ links: LandingLinks }>) {
   const t = useTranslations('landing.header');
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-surface">
@@ -37,9 +38,8 @@ export function LandingHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <LocaleSwitcher />
-          <ThemeSwitcher />
-          <LandingLoginButton size="m" />
-          <LandingCta size="m" className="hidden mobile-xl:inline-flex" />
+          <LandingLoginButton links={links} size="m" />
+          <LandingCta links={links} size="m" className="hidden mobile-xl:inline-flex" />
         </div>
       </div>
     </header>

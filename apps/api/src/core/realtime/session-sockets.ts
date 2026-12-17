@@ -5,4 +5,9 @@
  */
 export abstract class SessionSockets {
   abstract disconnectSession(sessionId: string): void;
+  /**
+   * Publishes a disconnect reliably and rejects when the relay cannot accept it, so an outbox
+   * job retries instead of losing the disconnect across worker restarts.
+   */
+  disconnectSessionNow?(sessionId: string): Promise<void>;
 }

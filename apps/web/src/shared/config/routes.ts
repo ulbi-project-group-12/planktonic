@@ -74,6 +74,8 @@ export const routes = {
   emailLinkSignIn: (next?: string) => withQuery('/login/email', { next: inAppPath(next) }),
   /** The page the emailed link opens; the token follows in the fragment (`#…`), never here. */
   emailLinkLanding: () => '/login/link',
+  /** The cancellation page of a two-factor recovery letter; its token too stays in the fragment. */
+  twoFactorRecoveryCancel: () => '/login/two-factor/recovery/cancel',
   /**
    * The api's sign-in start, not a page: the browser navigates there with a full load (never the
    * router), the api redirects to GitHub, and the flow comes back on `githubCallback`. Listed
@@ -100,6 +102,8 @@ export const routes = {
   workspace: (slug: string) => ws(slug),
   workspaceMembers: (slug: string) => `${ws(slug)}/members`,
   workspaceSettings: (slug: string) => `${ws(slug)}/settings`,
+  /** The user's own saved messages in the workspace (UL-250). */
+  savedMessages: (slug: string) => `${ws(slug)}/saved-messages`,
   /** Message search of the workspace (UL-381); the query lives in the URL so it can be shared. */
   workspaceSearch: (
     slug: string,
@@ -113,7 +117,11 @@ export const routes = {
   projectEdit: (slug: string, key: string) => `${project(slug, key)}/edit`,
   projectMembers: (slug: string, key: string) => `${project(slug, key)}/members`,
   projectTasks: (slug: string, key: string) => `${project(slug, key)}/tasks`,
+  projectBoard: (slug: string, key: string) => `${project(slug, key)}/board`,
+  projectStandups: (slug: string, key: string) => `${project(slug, key)}/standups`,
   projectDecisions: (slug: string, key: string) => `${project(slug, key)}/decisions`,
+  projectStandupDay: (slug: string, key: string, localDate: string) =>
+    `${project(slug, key)}/standups/${localDate}`,
   task: (slug: string, key: string, taskKey: string) => `${project(slug, key)}/tasks/${taskKey}`,
 
   // Channels: a channel belongs to the workspace (ADR-0003), so its address has no project key.

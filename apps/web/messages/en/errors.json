@@ -105,6 +105,16 @@
       "too_many_external_requests": "Too many sign-in attempts. Try again later.",
       "too_many_login_attempts": "Too many sign-in attempts. Try again a little later.",
       "too_many_two_factor_attempts": "Too many authentication code attempts. Try again later.",
+      "two_factor_recovery_unavailable": "Account recovery is not available for this account.",
+      "two_factor_recovery_completed": "This recovery has already finished. Sign in with your first factor.",
+      "two_factor_recovery_cancel_invalid": "This cancellation link is invalid or expired.",
+      "too_many_two_factor_recovery_requests": "Too many recovery requests. Try again later.",
+      "passkey_invalid": "The passkey couldn’t be verified. Try again or use another way to sign in.",
+      "recent_sign_in_required": "For your security, sign in again, then try once more.",
+      "passkey_not_found": "This passkey no longer exists.",
+      "passkey_limit_reached": "This account already has the maximum number of passkeys. Remove one first.",
+      "passkeys_unavailable": "Passkeys are unavailable right now.",
+      "too_many_passkey_requests": "Too many passkey attempts. Try again later.",
       "unauthorized": "Sign in to continue.",
       "two_factor_required": "Enter your authentication code to finish signing in.",
       "two_factor_invalid": "The authentication code is wrong or was already used.",
@@ -112,7 +122,17 @@
       "two_factor_already_enabled": "Two-factor authentication is already enabled.",
       "two_factor_password_required": "Set a password before enabling two-factor authentication.",
       "two_factor_not_enabled": "Two-factor authentication is not enabled.",
-      "two_factor_setup_not_started": "Start two-factor setup first."
+      "two_factor_setup_not_started": "Start two-factor setup first.",
+      "two_factor_setup_expired": "This two-factor setup has expired. Start it again.",
+      "reauth_required": "Confirm it’s you to continue.",
+      "reauth_invalid": "Incorrect password or code.",
+      "reauth_method_unavailable": "Your account confirms it’s you another way. Reload the page and try again.",
+      "reauth_code_unavailable": "Confirmation codes by email are unavailable right now. Try again later.",
+      "too_many_reauth_attempts": "Too many failed attempts. Try again later.",
+      "too_many_reauth_codes": "A code was sent a moment ago. Wait a minute before asking for another."
+    },
+    "push_device": {
+      "not_found": "This device is no longer registered for notifications."
     },
     "dnd": {
       "until_in_past": "The end must be in the future.",
@@ -125,6 +145,9 @@
     },
     "user": {
       "time_zone_invalid": "Choose a time zone from the list."
+    },
+    "telegram": {
+      "unavailable": "The Telegram bot is not set up on this server."
     },
     "workspace": {
       "not_found": "Workspace not found.",
@@ -141,10 +164,20 @@
       "key_invalid": "Key: 2–10 Latin capital letters and digits, starting with a letter.",
       "key_taken": "This key is already taken. Choose another one.",
       "create_forbidden": "Only workspace owners and admins can create projects.",
+      "member_list_forbidden": "You don’t have permission to view project members.",
+      "member_add_forbidden": "You don’t have permission to add project members.",
+      "already_member": "This user is already a project member.",
       "update_forbidden": "You cannot edit this project."
     },
     "ticket": {
       "key_invalid": "Expected a ticket key like UL-12."
+    },
+    "standup": {
+      "manage_forbidden": "Only project and workspace admins can change the standup settings.",
+      "channel_invalid": "Pick an active public channel of this project.",
+      "local_time_invalid": "Enter a time like 09:30.",
+      "days_duplicate": "Days must not repeat.",
+      "run_not_found": "No standup on this day."
     },
     "channel": {
       "dm_self": "You cannot open a direct message with yourself.",
@@ -168,12 +201,19 @@
       "delete_forbidden": "You cannot delete this message.",
       "version_conflict": "The message was edited elsewhere. Review it and try again.",
       "attachment_invalid": "One of the files cannot be attached: it was not uploaded by you, is not ready yet or is already attached. Remove it and attach it again.",
-      "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel."
+      "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel.",
+      "react_forbidden": "You cannot react to messages in this channel."
+    },
+    "scheduled_message": {
+      "not_found": "Scheduled message not found: it may have been sent or deleted already.",
+      "send_at_invalid": "Pick a time in the future, at most a year ahead.",
+      "sending": "The message is being sent right now. Refresh the list.",
+      "expired": "The server could not send the message in time. Reschedule it or delete it."
     },
     "file": {
       "not_found": "File not found.",
       "too_large": "The file is larger than 25 MB.",
-      "upload_forbidden": "You cannot upload files to this channel.",
+      "upload_forbidden": "You cannot upload files here.",
       "not_uploaded": "The file has not finished uploading. Try again.",
       "size_mismatch": "The uploaded file does not match the one you picked. Try again.",
       "rejected": "The file was rejected.",
@@ -210,8 +250,16 @@
       "write_forbidden": "You cannot create or edit tasks in this project.",
       "version_conflict": "The task was changed elsewhere. Review it and try again.",
       "source_message_forbidden": "You cannot create a task from this message.",
+      "checklist_item_not_found": "This checklist item no longer exists.",
+      "checklist_full": "The checklist is full. Delete an item to add a new one.",
       "column_not_in_project": "There is no such column in this project. Reload the page.",
-      "assignee_not_member": "Only a project member can be assigned."
+      "assignee_not_member": "Only a project member can be assigned.",
+      "link_message_forbidden": "You cannot link this message to the task.",
+      "linked_message_not_found": "This message is not linked to the task.",
+      "move_neighbor_invalid": "The place where the card should land changed. Reload the board.",
+      "move_neighbors_not_adjacent": "The place where the card should land changed. Reload the board.",
+      "attachment_invalid": "This file cannot be attached: it was not uploaded by you for this task, is not ready yet or is already attached.",
+      "attachment_not_found": "The file is not attached to the task."
     },
     "voice": {
       "unavailable": "Voice rooms are not available on this server.",
@@ -238,6 +286,17 @@
       "already_active": "You are already signed in as a user. Stop that session first.",
       "handoff_invalid": "This sign-in ticket has expired or was already used.",
       "not_found": "There is no such active sign-in as a user."
+    },
+    "ai": {
+      "request_not_found": "This AI request was not found.",
+      "request_already_finished": "This AI request has already finished.",
+      "quota_exhausted": "The AI limit for today is reached.",
+      "queue_timeout": "The assistant was too busy and did not get to this request. Try again.",
+      "generation_failed": "The assistant could not prepare an answer. Try again.",
+      "provider_unauthorized": "The AI provider of this workspace rejected its access key.",
+      "provider_unreachable": "The AI provider of this workspace is unreachable.",
+      "provider_model_not_found": "The AI provider of this workspace has no such model.",
+      "provider_timeout": "The AI provider of this workspace did not answer in time."
     }
   }
 }

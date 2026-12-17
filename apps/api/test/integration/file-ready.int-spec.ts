@@ -35,6 +35,7 @@ import { recordEvents, waitForEvent } from './support/events.js';
 import { authorization, createChannel } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { ensureBucket } from './support/storage.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const [one, two] = [() => stand.apps[0]!, () => stand.apps[1]!];
@@ -143,7 +144,7 @@ describe('file:ready (UL-268)', () => {
       two: recordEvents<FileReadyEvent>(readerOnTwo, FILE_READY_EVENT),
       stranger: recordEvents<FileReadyEvent>(strangerOnTwo, FILE_READY_EVENT),
     };
-    await expect.poll(() => publisher.ready, { timeout: 5_000 }).toBe(true);
+    await expect.poll(() => publisher.ready, WAIT).toBe(true);
 
     const fileId = await completedImage(channelId);
     const delivered = waitForEvent(readerOnTwo, MESSAGE_NEW_EVENT);
@@ -188,7 +189,7 @@ describe('file:ready (UL-268)', () => {
     const channelId = await createChannel(stand.prisma);
     const reader = await stand.connect(two(), 'reader@2');
     const received = recordEvents<FileReadyEvent>(reader, FILE_READY_EVENT);
-    await expect.poll(() => publisher.ready, { timeout: 5_000 }).toBe(true);
+    await expect.poll(() => publisher.ready, WAIT).toBe(true);
 
     const fileId = await completedImage(channelId);
     await expect(runPreviewJob(fileId)).resolves.toMatchObject({ outcome: 'ready' });

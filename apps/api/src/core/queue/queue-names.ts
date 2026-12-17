@@ -6,14 +6,28 @@
 export const QUEUES = {
   /** Diagnostic job behind QUEUE_DEBUG (UL-254): proves api → Redis → worker end to end. */
   debugPing: 'debug.ping',
+  /** Opens a standup day (UL-371): one Job Scheduler per configuration, `standup:<configId>`. */
+  standupRemind: 'standup.remind',
+  /** Push notification for a new message (UL-497): api enqueues, the worker sends to APNs/FCM. */
+  pushMessage: 'push.message',
   /** Every 2 s moves unrelayed outbox rows to their queues (UL-256, src/core/outbox). */
   outboxRelay: 'outbox.relay',
   /** Image previews and dimensions after `complete` (UL-266, modules/files). */
   filesProcess: 'files.process',
+  /** Hourly sweep of orphaned files (UL-766): objects and rows of files never attached. */
+  filesSweep: 'files.sweep',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
+  /** Mention notifications (UL-341): a `mention.created` outbox event → `notify()` per person. */
+  notifyMention: 'notify.mention',
+  /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
+  scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
   githubWebhook: 'github.webhook',
+  /** Delayed two-factor account recovery (UL-486): one delayed completion job plus the sweep. */
+  twoFactorRecovery: 'auth.two-factor-recovery',
+  /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
+  aiGenerate: 'ai.generate',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

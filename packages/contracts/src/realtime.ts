@@ -1,11 +1,14 @@
 import { z } from 'zod';
+import { AiEtaMs, AiQueuePosition, AiRequestError, AiStatus } from './ai.js';
 import type { ErrorCode } from './errors.js';
 import { MentionKind } from './mention.js';
 import { MessageResponse, MessageSeq, MessageTaskSchema, ThreadSummarySchema } from './message.js';
+import { ReactionEmoji } from './reaction.js';
 import { PresenceStatus } from './presence.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
 import { ThreadReplyResponse } from './thread.js';
+import { ProjectKey } from './project.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -45,8 +48,10 @@ import { WorkspaceSlug } from './workspace.js';
  *
  * ## Events
  *
- * Server → client: {@link ServerToClientEvents}. Client → server: none
- * ({@link ClientToServerEvents}); every write goes over REST.
+ * Server → client: {@link ServerToClientEvents}. Client → server: {@link ClientToServerEvents},
+ * transient signals only (`typing`, UL-240); every write that is stored goes over REST. The server
+ * checks every client event on its own (STACK §4.6), not just the handshake, and drops one it does
+ * not allow without an answer.
  */
 
 /** The Socket.IO endpoint, on the same origin as the page and `/api`. */
@@ -112,6 +117,7 @@ export const CHANNEL_REMOVED_EVENT = 'channel:removed';
 export const DIRECT_MESSAGES_CHANGED_EVENT = 'direct-messages:changed';
 export const CHANNEL_CHANGED_EVENT = 'channel:changed';
 export const CHANNEL_UPDATED_EVENT = 'channel:updated';
+export const REACTION_CHANGED_EVENT = 'reaction:changed';
 export const FILE_READY_EVENT = 'file:ready';
 export const PRESENCE_CHANGED_EVENT = 'presence:changed';
 export const THREAD_REPLY_NEW_EVENT = 'thread:reply:new';
@@ -123,6 +129,22 @@ export const READ_UPDATED_EVENT = 'read:updated';
 export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
+/** Both directions: the client says it is typing, the server relays it to the other readers. */
+export const TYPING_EVENT = 'typing';
+
+/**
+ * How often a client may send `typing` while its user keeps typing in one channel (STACK §4.5),
+ * and how long a receiver shows the indicator after the last `typing` from that user. The window
+ * is longer than the interval, so a steady typist never blinks out; an explicit "stopped" signal
+ * is not needed (UL-240, UL-241): the receiver lets the indicator expire, and clears it at once
+ * when that user's `message:new` arrives in the channel.
+ */
+export const TYPING_SEND_INTERVAL_MS = 3_000;
+export const TYPING_EXPIRES_AFTER_MS = 5_000;
+
+export const SCHEDULED_MESSAGES_CHANGED_EVENT = 'scheduled-messages:changed';
+/** `project:added`: this user was added to a project and may now read its open channels and tasks. */
+export const PROJECT_ADDED_EVENT = 'project:added';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -224,6 +246,63 @@ export const ChannelUpdatedEvent = z.object({
 });
 
 export type ChannelUpdatedEvent = z.infer<typeof ChannelUpdatedEvent>;
+
+/**
+ * `reaction:changed`: someone put or took back a reaction and it committed (UL-247). Sent
+ * after the commit to the live sessions of the channel's readers, the actor's other tabs included.
+ *
+ * It carries the message's full summary as counts, not a "+1": a client that missed an event is
+ * corrected by the next one for that message. The summary has no `mine`, since the event goes to
+ * every reader alike: a client keeps its own `mine` per chip and sets it for `emoji` from
+ * `actorReacted` only when `actorId` is the reader (a change from another tab of theirs). A
+ * repeated put or a take-back of a reaction that is not there changes nothing and sends nothing.
+ */
+export const ReactionChangedEvent = z.object({
+  channelId: z.uuid(),
+  messageId: z.uuid(),
+  actorId: z.uuid(),
+  emoji: ReactionEmoji,
+  /** `true` for a put, `false` for a take-back. */
+  added: z.boolean(),
+  /**
+   * Whether the actor has `emoji` on the message in `reactions`, read with the counts. A client
+   * sets its own `mine` for `emoji` from this, not from `added`: the actor's other tab may have
+   * changed it again before the counts were read.
+   */
+  actorReacted: z.boolean(),
+  /** Every chip of the message after the change, in display order. */
+  reactions: z.array(z.object({ emoji: ReactionEmoji, count: z.number().int().min(1) })),
+});
+
+export type ReactionChangedEvent = z.infer<typeof ReactionChangedEvent>;
+
+/**
+ * `typing` from the client: "my user is typing in this channel". Sent at most once per
+ * {@link TYPING_SEND_INTERVAL_MS} while the user types (the server rate limit arrives with
+ * UL-417). The server checks on every event that the user may post in the channel and that this
+ * socket's session is still live; otherwise it drops the event silently. Nothing is stored.
+ */
+export const TypingRequest = z.object({
+  channelId: z.uuid(),
+});
+
+export type TypingRequest = z.infer<typeof TypingRequest>;
+
+/**
+ * `typing` to the client: `userId` is typing in `channelId`. Relayed as `volatile` (a socket that
+ * cannot take it right now simply misses it) to the live sessions of the channel's other readers
+ * on every instance, never to the typing user's own sockets. Show it for
+ * {@link TYPING_EXPIRES_AFTER_MS} after the last one; nothing is stored and nothing is caught up
+ * after a client reconnect. Between replicas it rides the adapter's Redis stream like every
+ * broadcast, so a replica whose stream reads stalled can still deliver one late once it resumes:
+ * the indicator then shows for at most the expiry window, and that user's `message:new` clears it.
+ */
+export const TypingEvent = z.object({
+  channelId: z.uuid(),
+  userId: z.uuid(),
+});
+
+export type TypingEvent = z.infer<typeof TypingEvent>;
 
 /**
  * `file:ready`: the worker settled an image attached to one of the channel's messages (UL-268):
@@ -354,6 +433,11 @@ export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
  * still read the channel. A person who cannot see the channel gets neither a row nor the event,
  * and the send is not refused for it.
  *
+ * `<!here>` (UL-235) does the same for every other reader of the channel, with `kind: 'HERE'`;
+ * someone also named with `<@userId>` gets one event, `kind: 'USER'`. An edit re-syncs the rows
+ * and sends this event only to the people the new text mentions for the first time; a delete
+ * removes the message's rows, so the mention counter drops without an event.
+ *
  * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
  * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
  * this event only says that it names them, so the client can bump the channel's mention badge.
@@ -407,6 +491,30 @@ export const TaskUpdatedEvent = z.object({
 export type TaskUpdatedEvent = z.infer<typeof TaskUpdatedEvent>;
 
 /**
+ * `scheduled-messages:changed`: one of the user's scheduled messages changed without a request of
+ * theirs in this tab (UL-201): the worker sent it or could not send it, or another tab edited it.
+ * Sent to `user:{id}` after the commit. The client refetches its scheduled list (of that channel),
+ * so a failed send shows its error instead of silence. At most once: the list is also read on open.
+ */
+export const ScheduledMessagesChangedEvent = z.object({
+  channelId: z.uuid(),
+});
+
+export type ScheduledMessagesChangedEvent = z.infer<typeof ScheduledMessagesChangedEvent>;
+
+/**
+ * `project:added`: this user was added to a project in a workspace they share. Sent to `user:{id}`
+ * after the commit (UL-570). The client refetches the project list of that workspace, so the
+ * sidebar shows the new project without a reload. At most once: the list is also read on connect.
+ */
+export const ProjectAddedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+});
+
+export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
+
+/**
  * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
  * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
  * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
@@ -424,6 +532,44 @@ export const AccountImpersonationEvent = z.object({
 export type AccountImpersonationEvent = z.infer<typeof AccountImpersonationEvent>;
 
 /**
+ * `ai:status`: an AI request of this user changed state (UL-383, STACK §7.4): it moved in the
+ * queue, started, finished, failed or was cancelled. Sent by the worker (through the relay) to the
+ * author's `user:{id}` room only, after the state is stored. The fields mean what they mean in
+ * `AiRequest` (ai.ts). On `DONE` the client reads `GET /ai/requests/:requestId` for the result: the
+ * event carries no answer, because citations are checked against the reader's access on read.
+ *
+ * At most once and possibly out of order across replicas: a client never moves a request back from
+ * a terminal status, and after every `connect` it reads the requests it still shows as running.
+ */
+export const AI_STATUS_EVENT = 'ai:status';
+
+export const AiStatusEvent = z.object({
+  requestId: z.uuid(),
+  status: AiStatus,
+  position: AiQueuePosition.nullable(),
+  etaMs: AiEtaMs.optional(),
+  error: AiRequestError.nullable(),
+});
+
+export type AiStatusEvent = z.infer<typeof AiStatusEvent>;
+
+/**
+ * `ai:delta`: the next piece of the answer text while a request is `RUNNING`, for the author's
+ * `user:{id}` room only. `index` counts the pieces of one request from 0; the client appends
+ * them in `index` order, drops a repeated one, and on a gap waits for `DONE` and reads the whole
+ * result instead. The stored result is the truth: deltas are a preview and are never stored.
+ */
+export const AI_DELTA_EVENT = 'ai:delta';
+
+export const AiDeltaEvent = z.object({
+  requestId: z.uuid(),
+  index: z.int().nonnegative(),
+  text: z.string(),
+});
+
+export type AiDeltaEvent = z.infer<typeof AiDeltaEvent>;
+
+/**
  * Server → client events, used as `Server<ClientToServerEvents, ServerToClientEvents>` in the api
  * and `Socket<ServerToClientEvents, ClientToServerEvents>` in the web client.
  */
@@ -435,6 +581,8 @@ export interface ServerToClientEvents {
   [DIRECT_MESSAGES_CHANGED_EVENT]: (event: DirectMessagesChangedEvent) => void;
   [CHANNEL_CHANGED_EVENT]: (event: ChannelChangedEvent) => void;
   [CHANNEL_UPDATED_EVENT]: (event: ChannelUpdatedEvent) => void;
+  [REACTION_CHANGED_EVENT]: (event: ReactionChangedEvent) => void;
+  [TYPING_EVENT]: (event: TypingEvent) => void;
   [FILE_READY_EVENT]: (event: FileReadyEvent) => void;
   [PRESENCE_CHANGED_EVENT]: (event: PresenceChangedEvent) => void;
   [THREAD_REPLY_NEW_EVENT]: (event: ThreadReplyNewEvent) => void;
@@ -446,7 +594,11 @@ export interface ServerToClientEvents {
   [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
+  [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
+  [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
+  [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
+  [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
 }
 
 /**
@@ -474,11 +626,22 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [MENTION_NEW_EVENT]: MentionNewEvent,
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [REACTION_CHANGED_EVENT]: ReactionChangedEvent,
+  [TYPING_EVENT]: TypingEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
   [PRESENCE_CHANGED_EVENT]: PresenceChangedEvent,
+  [SCHEDULED_MESSAGES_CHANGED_EVENT]: ScheduledMessagesChangedEvent,
+  [PROJECT_ADDED_EVENT]: ProjectAddedEvent,
+  [AI_STATUS_EVENT]: AiStatusEvent,
+  [AI_DELTA_EVENT]: AiDeltaEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };
 
-/** Client → server events. None yet: sending goes over REST, the socket only delivers. */
-export type ClientToServerEvents = Record<string, never>;
+/**
+ * Client → server events: transient signals only, never data that is stored (that goes over
+ * REST). The payload is `unknown` on the server, which validates it with the schema.
+ */
+export interface ClientToServerEvents {
+  [TYPING_EVENT]: (request: TypingRequest) => void;
+}

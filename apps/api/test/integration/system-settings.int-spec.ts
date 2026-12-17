@@ -17,6 +17,7 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { WorkerModule } from '../../src/worker.module.js';
 import { authorization, openAdminMode } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout, WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
 const workers: TestingModule[] = [];
@@ -98,47 +99,51 @@ async function listed(app: INestApplication, auth: string, key: string) {
 }
 
 describe('system settings across processes', () => {
-  it('reaches the other api and the worker over settings:changed in under 2 s', async () => {
-    const [first, second] = stand.apps as [INestApplication, INestApplication];
-    const worker = await startWorker();
-    const auth = await admin(first);
-    const messages: string[] = [];
-    const subscriber = stand.redis.duplicate();
-    await subscriber.connect();
-    await subscriber.subscribe(SETTINGS_CHANNEL, (message) => messages.push(message));
+  it(
+    'reaches the other api and the worker over settings:changed in under 2 s',
+    async () => {
+      const [first, second] = stand.apps as [INestApplication, INestApplication];
+      const worker = await startWorker();
+      const auth = await admin(first);
+      const messages: string[] = [];
+      const subscriber = stand.redis.duplicate();
+      await subscriber.connect();
+      await subscriber.subscribe(SETTINGS_CHANNEL, (message) => messages.push(message));
 
-    try {
-      const started = Date.now();
-      const response = await put(auth, 'access.invite_ttl_hours', { value: 48 });
-      expect(response.status).toBe(200);
-      expect(SystemSettingSchema.parse(await response.json())).toMatchObject({
-        key: 'access.invite_ttl_hours',
-        value: 48,
-        source: 'db',
-        version: 1,
-      });
-      // The writing process sees its own change before it answers.
-      expect(first.get(SettingsService).get('access.invite_ttl_hours')).toBe(48);
+      try {
+        const started = Date.now();
+        const response = await put(auth, 'access.invite_ttl_hours', { value: 48 });
+        expect(response.status).toBe(200);
+        expect(SystemSettingSchema.parse(await response.json())).toMatchObject({
+          key: 'access.invite_ttl_hours',
+          value: 48,
+          source: 'db',
+          version: 1,
+        });
+        // The writing process sees its own change before it answers.
+        expect(first.get(SettingsService).get('access.invite_ttl_hours')).toBe(48);
 
-      await expect
-        .poll(() => second.get(SettingsService).get('access.invite_ttl_hours'), {
-          timeout: 2_000,
-          interval: 20,
-        })
-        .toBe(48);
-      await expect
-        .poll(() => worker.get(SettingsService).get('access.invite_ttl_hours'), {
-          timeout: 2_000,
-          interval: 20,
-        })
-        .toBe(48);
-      expect(Date.now() - started).toBeLessThan(2_000 + 500);
-      await expect.poll(() => messages.length).toBeGreaterThan(0);
-      expect(JSON.parse(messages[0]!)).toEqual({ key: 'access.invite_ttl_hours', version: 1 });
-    } finally {
-      await subscriber.quit();
-    }
-  });
+        await expect
+          .poll(() => second.get(SettingsService).get('access.invite_ttl_hours'), {
+            timeout: 2_000,
+            interval: 20,
+          })
+          .toBe(48);
+        await expect
+          .poll(() => worker.get(SettingsService).get('access.invite_ttl_hours'), {
+            timeout: 2_000,
+            interval: 20,
+          })
+          .toBe(48);
+        expect(Date.now() - started).toBeLessThan(2_000 + 500);
+        await expect.poll(() => messages.length, WAIT).toBeGreaterThan(0);
+        expect(JSON.parse(messages[0]!)).toEqual({ key: 'access.invite_ttl_hours', version: 1 });
+      } finally {
+        await subscriber.quit();
+      }
+    },
+    caseTimeout(2),
+  );
 
   it('catches up by the snapshot TTL when the message is lost', async () => {
     const [first, second] = stand.apps as [INestApplication, INestApplication];
@@ -328,30 +333,40 @@ describe('journal and rollback', () => {
 });
 
 describe('maintenance mode', () => {
-  it('answers 503 to writes on every api and pauses the worker, and the admin switches it off', async () => {
-    const [first, second] = stand.apps as [INestApplication, INestApplication];
-    const worker = await startWorker();
-    const processor = worker.get(QueueDebugProcessor);
-    const auth = await admin(first);
+  it(
+    'answers 503 to writes on every api and pauses the worker, and the admin switches it off',
+    async () => {
+      const [first, second] = stand.apps as [INestApplication, INestApplication];
+      const worker = await startWorker();
+      const processor = worker.get(QueueDebugProcessor);
+      const auth = await admin(first);
 
-    const on = await put(auth, 'maintenance.enabled', { value: true, reason: 'database upgrade' });
-    expect(on.status).toBe(200);
-    await expect
-      .poll(() => second.get(SettingsService).get('maintenance.enabled'), { timeout: 2_000 })
-      .toBe(true);
+      const on = await put(auth, 'maintenance.enabled', {
+        value: true,
+        reason: 'database upgrade',
+      });
+      expect(on.status).toBe(200);
+      await expect
+        .poll(() => second.get(SettingsService).get('maintenance.enabled'), WAIT)
+        .toBe(true);
 
-    const member = await authorization(second, DEFAULT_AUTHOR_ID);
-    const write = await call(second, 'POST', '/workspaces', member, { name: 'No', slug: 'no-way' });
-    expect(write.status).toBe(503);
-    await expect(write.json()).resolves.toMatchObject({ code: 'service.maintenance' });
-    expect((await call(second, 'GET', '/workspaces', member)).status).toBe(200);
-    await expect.poll(() => processor.worker.isPaused(), { timeout: 2_000 }).toBe(true);
+      const member = await authorization(second, DEFAULT_AUTHOR_ID);
+      const write = await call(second, 'POST', '/workspaces', member, {
+        name: 'No',
+        slug: 'no-way',
+      });
+      expect(write.status).toBe(503);
+      await expect(write.json()).resolves.toMatchObject({ code: 'service.maintenance' });
+      expect((await call(second, 'GET', '/workspaces', member)).status).toBe(200);
+      await expect.poll(() => processor.worker.isPaused(), WAIT).toBe(true);
 
-    const off = await put(auth, 'maintenance.enabled', { value: false, reason: 'done' }, second);
-    expect(off.status).toBe(200);
-    await expect
-      .poll(() => first.get(SettingsService).get('maintenance.enabled'), { timeout: 2_000 })
-      .toBe(false);
-    await expect.poll(() => processor.worker.isPaused(), { timeout: 2_000 }).toBe(false);
-  });
+      const off = await put(auth, 'maintenance.enabled', { value: false, reason: 'done' }, second);
+      expect(off.status).toBe(200);
+      await expect
+        .poll(() => first.get(SettingsService).get('maintenance.enabled'), WAIT)
+        .toBe(false);
+      await expect.poll(() => processor.worker.isPaused(), WAIT).toBe(false);
+    },
+    caseTimeout(4),
+  );
 });

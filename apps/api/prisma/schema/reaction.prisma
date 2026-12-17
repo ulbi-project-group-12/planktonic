@@ -1,0 +1,18 @@
+// Reactions to messages (UL-246). One row per (message, user, emoji): the primary key is what
+// makes putting a reaction idempotent — a double click or a retried request inserts with
+// ON CONFLICT DO NOTHING (`createMany({ skipDuplicates })`) instead of "check, then insert".
+// The emoji string carries its skin tone, so 👍 and 👍🏽 are two reactions.
+model Reaction {
+  messageId String   @map("message_id") @db.Uuid
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  /// Orders the chips: an emoji shows where it was first put.
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // Also serves the page summary: `WHERE message_id = ANY(...) GROUP BY message_id, emoji`.
+  @@id([messageId, userId, emoji])
+  @@index([userId])
+  @@map("reactions")
+}

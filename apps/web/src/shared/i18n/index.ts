@@ -25,3 +25,10 @@ export {
 } from './profile-locale';
 export { localeFromAcceptLanguage, parseLocale, resolveLocale } from './resolve-locale';
 export { safeReturnTo, SET_LOCALE_PATH, setLocaleHref } from './set-locale';
+export {
+  getBrowserTimeZone,
+  observesDaylightSaving,
+  TIMEZONE_OPTIONS,
+  TIMEZONES,
+  type TimeZoneOption,
+} from './time-zones';

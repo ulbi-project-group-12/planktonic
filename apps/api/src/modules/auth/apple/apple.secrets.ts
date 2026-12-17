@@ -1,33 +1,41 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import type { TwoFactorKeyRing } from '../../../core/config/env.js';
 
 const MASTER_KEY_BYTES = 32;
-/** Version prefix of every ciphertext; a new key or scheme gets a new one. */
-const CIPHERTEXT_VERSION = 'v1';
-// A subkey of TWO_FACTOR_ENCRYPTION_KEY under its own HKDF salt and label: the stored Apple
-// tokens and the TOTP secrets never share an encryption key, and no new secret has to be
-// provisioned. A database dump alone does not reveal a token that could revoke anything.
+// A subkey of the 2FA key ring (TWO_FACTOR_ENCRYPTION_KEYS) under its own HKDF salt and label: the
+// stored Apple tokens and the TOTP secrets never share an encryption key, and no new secret has to
+// be provisioned. A database dump alone does not reveal a token that could revoke anything. The
+// ciphertext carries the ring's key version (UL-482), so a rotation re-encrypts these tokens too;
+// tokens stored before the ring existed are `v1:`, which is the legacy singular key.
 const SALT = 'external-tokens-v1';
 const INFO = 'apple-refresh-token-v1';
 
 function subkey(masterKey: Buffer): Buffer {
   if (masterKey.length !== MASTER_KEY_BYTES) {
-    throw new Error('TWO_FACTOR_ENCRYPTION_KEY must be 32 bytes');
+    throw new Error('Two-factor encryption key must be 32 bytes');
   }
   return Buffer.from(hkdfSync('sha256', masterKey, SALT, INFO, 32));
 }
 
-/** AES-256-GCM as `v1:base64(iv).base64(tag).base64(ciphertext)`. */
-export function encryptAppleToken(token: string, masterKey: Buffer): string {
+/** AES-256-GCM as `<key version>:base64(iv).base64(tag).base64(ciphertext)`, under the current key. */
+export function encryptAppleToken(token: string, keyRing: TwoFactorKeyRing): string {
+  const key = keyRing.keys.get(keyRing.currentVersion);
+  if (!key) throw new Error('No two-factor key for the current version');
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', subkey(masterKey), iv);
+  const cipher = createCipheriv('aes-256-gcm', subkey(key), iv);
   const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
-  return `${CIPHERTEXT_VERSION}:${iv.toString('base64')}.${cipher.getAuthTag().toString('base64')}.${encrypted.toString('base64')}`;
+  return `${keyRing.currentVersion}:${iv.toString('base64')}.${cipher.getAuthTag().toString('base64')}.${encrypted.toString('base64')}`;
 }
 
-export function decryptAppleToken(ciphertext: string, masterKey: Buffer): string {
+export function decryptAppleToken(ciphertext: string, keyRing: TwoFactorKeyRing): string {
   const separator = ciphertext.indexOf(':');
-  if (separator === -1 || ciphertext.slice(0, separator) !== CIPHERTEXT_VERSION) {
-    throw new Error('Unsupported Apple token ciphertext version');
+  const version = separator === -1 ? '' : ciphertext.slice(0, separator);
+  const key = version ? keyRing.keys.get(version) : undefined;
+  if (!key) {
+    // The version is our own short label, never secret material, but cap it for the log anyway.
+    throw new Error(
+      `No key for Apple token ciphertext version: ${JSON.stringify(version.slice(0, 16))}`,
+    );
   }
   const [iv, tag, encrypted, ...rest] = ciphertext
     .slice(separator + 1)
@@ -36,7 +44,7 @@ export function decryptAppleToken(ciphertext: string, masterKey: Buffer): string
   if (!iv || !tag || !encrypted || rest.length > 0 || iv.length !== 12 || tag.length !== 16) {
     throw new Error('Invalid Apple token ciphertext');
   }
-  const decipher = createDecipheriv('aes-256-gcm', subkey(masterKey), iv);
+  const decipher = createDecipheriv('aes-256-gcm', subkey(key), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
 }

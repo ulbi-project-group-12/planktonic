@@ -1,9 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  getBoardGetQueryKey,
   getTaskGetByKeyQueryKey,
   getTaskListEventsQueryKey,
   getTaskListQueryKey,
   useBoardColumnList,
+  useBoardGet,
   useTaskCreate,
   useTaskGetByKey,
   useTaskList,
@@ -14,6 +16,8 @@ import { taskMentionKeys } from './task-mentions';
 export const taskKeys = {
   list: getTaskListQueryKey,
   detail: getTaskGetByKeyQueryKey,
+  /** The project board (UL-293): columns with their tasks in board order. */
+  board: getBoardGetQueryKey,
   /** Every loaded page of a task's history (UL-282): invalidate it after an edit. */
   events: (slug: string, key: string, taskKey: string) =>
     getTaskListEventsQueryKey(slug, key, taskKey),
@@ -43,6 +47,7 @@ export function useCreateTaskInProject(slug: string) {
       onSuccess: async (_task, variables) => {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, variables.key) }),
+          queryClient.invalidateQueries({ queryKey: getBoardGetQueryKey(slug, variables.key) }),
           // A key mentioned before the task existed is cached as "no task" (UL-291).
           queryClient.invalidateQueries({ queryKey: taskMentionKeys.all }),
         ]);
@@ -58,6 +63,7 @@ export function useCreateTask(slug: string, key: string) {
       onSuccess: async () => {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, key) }),
+          queryClient.invalidateQueries({ queryKey: getBoardGetQueryKey(slug, key) }),
           // A key mentioned before the task existed is cached as "no task" (UL-291).
           queryClient.invalidateQueries({ queryKey: taskMentionKeys.all }),
         ]);
@@ -69,4 +75,9 @@ export function useCreateTask(slug: string, key: string) {
 /** The board columns of a project (UL-280): the statuses a task of it can take. */
 export function useBoardColumns(slug: string, key: string) {
   return useBoardColumnList(slug, key);
+}
+
+/** The board of a project (UL-293): its columns and their tasks, both in board order. */
+export function useBoard(slug: string, key: string) {
+  return useBoardGet(slug, key);
 }

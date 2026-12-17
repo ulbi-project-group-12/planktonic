@@ -20,6 +20,12 @@ describe('routes', () => {
       '/workspaces/my-team/projects/WEB/members',
     );
     expect(routes.projectTasks('my-team', 'WEB')).toBe('/workspaces/my-team/projects/WEB/tasks');
+    expect(routes.projectStandups('my-team', 'WEB')).toBe(
+      '/workspaces/my-team/projects/WEB/standups',
+    );
+    expect(routes.projectStandupDay('my-team', 'WEB', '2026-12-10')).toBe(
+      '/workspaces/my-team/projects/WEB/standups/2026-12-10',
+    );
     expect(routes.task('my-team', 'WEB', 'WEB-12')).toBe(
       '/workspaces/my-team/projects/WEB/tasks/WEB-12',
     );

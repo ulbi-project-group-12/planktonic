@@ -79,6 +79,8 @@ export interface DbDefinition<T = unknown> extends BaseDefinition {
 export interface EnvDefinition extends BaseDefinition {
   storage: 'ENV';
   env: keyof Env;
+  /** A deprecated spelling still accepted on its own; read when `env` is unset. */
+  legacyEnv?: keyof Env;
   secret?: boolean;
 }
 
@@ -717,9 +719,11 @@ export const SETTINGS = {
   }),
   'security.two_factor_encryption_key': envOnly({
     category: 'N',
-    description: '2FA secrets encryption key.',
+    description: '2FA secrets encryption key ring (versioned; the first key is current).',
     readers: API,
-    env: 'TWO_FACTOR_ENCRYPTION_KEY',
+    env: 'TWO_FACTOR_ENCRYPTION_KEYS',
+    // Until a deployment migrates, the singular key alone is the ring's v1 (UL-482).
+    legacyEnv: 'TWO_FACTOR_ENCRYPTION_KEY',
     secret: true,
   }),
 

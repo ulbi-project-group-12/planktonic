@@ -16,6 +16,8 @@ import {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  PROJECT_ADDED_EVENT,
+  ProjectAddedEvent,
   SERVER_TO_CLIENT_EVENT_SCHEMAS,
   READ_UPDATED_EVENT,
   ReadUpdatedEvent,
@@ -28,6 +30,11 @@ import {
   THREAD_REPLY_UPDATED_EVENT,
   ThreadReplyChangedEvent,
   ThreadReplyNewEvent,
+  TYPING_EVENT,
+  TYPING_EXPIRES_AFTER_MS,
+  TYPING_SEND_INTERVAL_MS,
+  TypingEvent,
+  TypingRequest,
 } from './realtime.js';
 
 const message = {
@@ -248,6 +255,32 @@ describe('ChannelUpdatedEvent', () => {
   });
 });
 
+describe('typing (UL-240)', () => {
+  const channelId = '0193b3a0-7c1e-7000-8000-000000000001';
+  const userId = '0193b3a0-7c1e-7000-8000-000000000002';
+
+  it('is one event name in both directions', () => {
+    expect(TYPING_EVENT).toBe('typing');
+  });
+
+  it('a request names only a channel', () => {
+    expect(TypingRequest.parse({ channelId })).toEqual({ channelId });
+    expect(TypingRequest.safeParse({ channelId: 'nope' }).success).toBe(false);
+    expect(TypingRequest.safeParse({}).success).toBe(false);
+    expect(TypingRequest.safeParse(null).success).toBe(false);
+  });
+
+  it('the relayed event names the channel and the typing user', () => {
+    expect(TypingEvent.parse({ channelId, userId })).toEqual({ channelId, userId });
+    expect(TypingEvent.safeParse({ channelId }).success).toBe(false);
+    expect(TypingEvent.safeParse({ channelId, userId: 'nope' }).success).toBe(false);
+  });
+
+  it('a steady typist stays visible: the indicator outlives the send interval', () => {
+    expect(TYPING_EXPIRES_AFTER_MS).toBeGreaterThan(TYPING_SEND_INTERVAL_MS);
+  });
+});
+
 describe('FileReadyEvent', () => {
   const event = {
     channelId: '00000000-0000-7000-8000-000000000001',
@@ -285,6 +318,23 @@ describe('FileReadyEvent', () => {
   });
 });
 
+describe('ProjectAddedEvent', () => {
+  it('is named project:added and names the workspace and project key (UL-570)', () => {
+    expect(PROJECT_ADDED_EVENT).toBe('project:added');
+    expect(ProjectAddedEvent.parse({ workspaceSlug: 'team', projectKey: 'WEB' })).toEqual({
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+    });
+    expect(
+      ProjectAddedEvent.safeParse({ workspaceSlug: 'Not A Slug', projectKey: 'WEB' }).success,
+    ).toBe(false);
+    expect(ProjectAddedEvent.safeParse({ workspaceSlug: 'team', projectKey: 'web' }).success).toBe(
+      false,
+    );
+    expect(ProjectAddedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
+  });
+});
+
 describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
   it('has a schema for every server → client event and nothing else', () => {
     expect(Object.keys(SERVER_TO_CLIENT_EVENT_SCHEMAS).sort()).toEqual(
@@ -307,7 +357,13 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'task:created',
         'task:updated',
         'account:impersonation',
+        TYPING_EVENT,
         'presence:changed',
+        'scheduled-messages:changed',
+        'reaction:changed',
+        PROJECT_ADDED_EVENT,
+        'ai:status',
+        'ai:delta',
       ].sort(),
     );
   });

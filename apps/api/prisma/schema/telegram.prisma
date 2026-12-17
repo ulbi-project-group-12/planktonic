@@ -1,0 +1,15 @@
+// Telegram linking (UL-354, docs/telegram.md). A link token is shown once, in the
+// `t.me/<bot>?start=<token>` address; only its sha256 is stored. It lives 10 minutes, a new one
+// replaces the user's previous one, and redeeming it deletes the row in the same statement that
+// reads it, so two `/start` with one token cannot both link.
+model TelegramLinkToken {
+  tokenHash String   @id @map("token_hash")
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("telegram_link_tokens")
+}

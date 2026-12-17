@@ -38,7 +38,6 @@ export class AdminSettingsService {
       env: envNameOf(key),
     };
     if (definition.storage === 'ENV') {
-      const isSet = resolved.value !== null && resolved.value !== undefined;
       const secret = definition.secret === true;
       return {
         ...common,
@@ -49,7 +48,7 @@ export class AdminSettingsService {
         lockedByEnv: true,
         readOnly: true,
         secret,
-        isSet,
+        isSet: resolved.isSet,
         requiresReason: false,
         version: null,
         updatedAt: null,
@@ -65,7 +64,7 @@ export class AdminSettingsService {
       lockedByEnv: resolved.lockedByEnv,
       readOnly: resolved.lockedByEnv,
       secret: false,
-      isSet: true,
+      isSet: resolved.isSet,
       requiresReason: definition.requiresReason === true,
       version: resolved.override?.version ?? null,
       updatedAt: resolved.override?.updatedAt.toISOString() ?? null,

@@ -4,6 +4,9 @@ import webPush from 'web-push';
 import {
   appPublicUrl,
   isNativeRedirectUri,
+  parsePasskeyOrigins,
+  parseTwoFactorKeyRing,
+  twoFactorKeyRingFromEnv,
   resolveMailTransport,
   validateEnv as validateRawEnv,
 } from './env.js';
@@ -62,6 +65,7 @@ describe('validateEnv', () => {
       IMPERSONATION_ENABLED: false,
       FILE_MAX_SIZE_MB_CEILING: 100,
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
+      TWO_FACTOR_RECOVERY_DELAY_SECONDS: 24 * 60 * 60,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
@@ -98,6 +102,7 @@ describe('validateEnv', () => {
       IMPERSONATION_ENABLED: false,
       FILE_MAX_SIZE_MB_CEILING: 100,
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: 30,
+      TWO_FACTOR_RECOVERY_DELAY_SECONDS: 24 * 60 * 60,
       REALTIME_DEBUG: false,
       QUEUE_DEBUG: false,
       ...S3_PARSED,
@@ -330,14 +335,24 @@ describe('validateEnv', () => {
   });
 });
 
-describe('TWO_FACTOR_ENCRYPTION_KEY (UL-161)', () => {
+describe('TWO_FACTOR_ENCRYPTION_KEYS (UL-482) and the legacy single key', () => {
   const key = TWO_FACTOR_ENCRYPTION_KEY;
+  const keyV2 = Buffer.from('fedcba9876543210fedcba9876543210').toString('base64');
+  const ring = `v2:${keyV2},v1:${key}`;
 
-  it('accepts base64 of exactly 32 bytes', () => {
+  it('accepts the legacy base64 key of exactly 32 bytes as v1', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEY: key })
         .TWO_FACTOR_ENCRYPTION_KEY,
     ).toBe(key);
+  });
+
+  it('accepts a versioned key ring with the current key first', () => {
+    const env = validateEnv({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEYS: ring });
+
+    expect(env.TWO_FACTOR_ENCRYPTION_KEYS).toBe(ring);
+    expect(parseTwoFactorKeyRing(env.TWO_FACTOR_ENCRYPTION_KEYS!)?.currentVersion).toBe('v2');
+    expect([...(parseTwoFactorKeyRing(ring)?.keys.keys() ?? [])]).toEqual(['v2', 'v1']);
   });
 
   it.each([
@@ -346,10 +361,34 @@ describe('TWO_FACTOR_ENCRYPTION_KEY (UL-161)', () => {
     ['a hex key', 'a'.repeat(64)],
     ['not base64', `${key.slice(0, -2)}!=`],
     ['base64url', Buffer.alloc(32, 0xfb).toString('base64url')],
-  ])('rejects %s, naming the variable but not the value', (_label, value) => {
+  ])('rejects a legacy key of %s, naming the variable but not the value', (_label, value) => {
     const message = errorOf({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEY: value });
     expect(message).toContain('TWO_FACTOR_ENCRYPTION_KEY: must be 32 bytes, base64-encoded');
     expect(message).not.toContain(value);
+  });
+
+  it.each([
+    ['a missing version', key],
+    ['a bad version', `v0:${key}`],
+    ['a missing key', 'v1:'],
+    ['a bad key', `v1:${Buffer.alloc(16, 7).toString('base64')}`],
+    ['a duplicate version', `v1:${key},v1:${keyV2}`],
+    ['the same key twice', `v2:${key},v1:${key}`],
+    ['an empty entry', `v2:${keyV2},`],
+  ])('rejects %s in the key ring without echoing it', (_label, value) => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, TWO_FACTOR_ENCRYPTION_KEYS: value });
+    expect(message).toContain('TWO_FACTOR_ENCRYPTION_KEYS: must be comma-separated');
+    expect(message).not.toContain(value);
+  });
+
+  it('rejects the legacy key and the key ring together', () => {
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      TWO_FACTOR_ENCRYPTION_KEY: key,
+      TWO_FACTOR_ENCRYPTION_KEYS: ring,
+    });
+    expect(message).toContain('TWO_FACTOR_ENCRYPTION_KEYS: replaces TWO_FACTOR_ENCRYPTION_KEY');
   });
 
   it('is required in production and optional elsewhere', () => {
@@ -359,14 +398,43 @@ describe('TWO_FACTOR_ENCRYPTION_KEY (UL-161)', () => {
       REDIS_URL,
       MAIL_TRANSPORT: 'disabled',
     };
-    expect(errorOf(production)).toContain('TWO_FACTOR_ENCRYPTION_KEY: is required in production');
-    expect(errorOf({ ...production, TWO_FACTOR_ENCRYPTION_KEY: '' })).toContain(
-      'TWO_FACTOR_ENCRYPTION_KEY: is required in production',
+    expect(errorOf(production)).toContain('TWO_FACTOR_ENCRYPTION_KEYS: is required in production');
+    expect(errorOf({ ...production, TWO_FACTOR_ENCRYPTION_KEYS: '' })).toContain(
+      'TWO_FACTOR_ENCRYPTION_KEYS: is required in production',
     );
+    expect(
+      validateEnv({ ...production, TWO_FACTOR_ENCRYPTION_KEYS: ring }).TWO_FACTOR_ENCRYPTION_KEYS,
+    ).toBe(ring);
+    // Existing deployments may boot this version once with the singular variable, then migrate.
     expect(
       validateEnv({ ...production, TWO_FACTOR_ENCRYPTION_KEY: key }).TWO_FACTOR_ENCRYPTION_KEY,
     ).toBe(key);
-    expect(validateEnv({ DATABASE_URL, REDIS_URL }).TWO_FACTOR_ENCRYPTION_KEY).toBeUndefined();
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).TWO_FACTOR_ENCRYPTION_KEYS).toBeUndefined();
+    // The hint prints a ring entry, not a bare key the ring would refuse.
+    expect(errorOf(production)).toContain('v1:$(openssl rand -base64 32)');
+  });
+
+  // @nestjs/config hands an unset-but-declared variable over as '' (compose's `${X:-}`), so the
+  // ring must treat '' as absent on either side rather than as a value.
+  it('builds the ring from whichever spelling is set when the other one is empty', () => {
+    const legacy = twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEYS: '',
+      TWO_FACTOR_ENCRYPTION_KEY: key,
+    });
+    expect(legacy?.currentVersion).toBe('v1');
+    expect(legacy?.keys.get('v1')?.toString('base64')).toBe(key);
+    expect([...(legacy?.keys.keys() ?? [])]).toEqual(['v1']);
+
+    const versioned = twoFactorKeyRingFromEnv({
+      TWO_FACTOR_ENCRYPTION_KEYS: ring,
+      TWO_FACTOR_ENCRYPTION_KEY: '',
+    });
+    expect(versioned?.currentVersion).toBe('v2');
+    expect([...(versioned?.keys.keys() ?? [])]).toEqual(['v2', 'v1']);
+
+    expect(
+      twoFactorKeyRingFromEnv({ TWO_FACTOR_ENCRYPTION_KEYS: '', TWO_FACTOR_ENCRYPTION_KEY: '' }),
+    ).toBeNull();
   });
 });
 
@@ -486,7 +554,7 @@ describe('mail settings (UL-458)', () => {
       'https://app.example.com',
     );
     expect(appPublicUrl({})).toBe('http://localhost:3000');
-    // ConfigService falls back to the raw '' compose passes for an unset variable.
+    // Blank still means unset (defence in depth; ConfigService reads only the validated env).
     expect(appPublicUrl({ APP_PUBLIC_URL: '' })).toBe('http://localhost:3000');
     expect(appPublicUrl({ APP_PUBLIC_URL: '  ' })).toBe('http://localhost:3000');
   });
@@ -644,6 +712,101 @@ describe('native app settings (UL-493)', () => {
     expect(
       validateEnv({ DATABASE_URL, REDIS_URL, MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' }),
     ).toMatchObject({ MOBILE_STORE_URL_IOS: 'https://a.example/x%20y' });
+  });
+
+  describe('push keys (UL-497)', () => {
+    const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+      type: 'pkcs8',
+      format: 'pem',
+    });
+    const apns = {
+      APNS_KEY_ID: 'KEY1234567',
+      APNS_TEAM_ID: 'TEAM123456',
+      APNS_BUNDLE_ID: 'app.example.ios',
+      APNS_PRIVATE_KEY: pem,
+    };
+
+    it('accepts a full APNs set, with the key on one line and literal \\n', () => {
+      const env = validateEnv({
+        DATABASE_URL,
+        REDIS_URL,
+        ...apns,
+        APNS_PRIVATE_KEY: pem.trim().replaceAll('\n', '\\n'),
+      });
+      expect(env.APNS_PRIVATE_KEY).toBe(pem.trim());
+      expect(env.APNS_ENVIRONMENT).toBeUndefined();
+    });
+
+    it('names the missing variables of a partial set', () => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, APNS_KEY_ID: 'KEY1234567' });
+      expect(message).toContain('APNS_TEAM_ID: is required together with APNS_KEY_ID');
+      expect(message).toContain('APNS_PRIVATE_KEY');
+      expect(errorOf({ DATABASE_URL, REDIS_URL, FCM_PROJECT_ID: 'demo' })).toContain(
+        'FCM_PRIVATE_KEY',
+      );
+    });
+
+    it('refuses a key of the wrong kind for its service', () => {
+      const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+        type: 'pkcs8',
+        format: 'pem',
+      });
+      expect(errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: rsa })).toContain(
+        'APNS_PRIVATE_KEY: must be a P-256 (ES256) key',
+      );
+      expect(
+        errorOf({
+          DATABASE_URL,
+          REDIS_URL,
+          FCM_PROJECT_ID: 'demo',
+          FCM_CLIENT_EMAIL: 'push@demo.iam.gserviceaccount.com',
+          FCM_PRIVATE_KEY: pem,
+        }),
+      ).toContain('FCM_PRIVATE_KEY: must be an RSA private key');
+    });
+
+    it('refuses a private key that does not parse, without echoing it', () => {
+      const message = errorOf({ DATABASE_URL, REDIS_URL, ...apns, APNS_PRIVATE_KEY: 'not-a-key' });
+      expect(message).toContain('APNS_PRIVATE_KEY: must be a PEM private key');
+      expect(message).not.toContain('not-a-key');
+    });
+  });
+});
+
+describe('passkey settings', () => {
+  const APK = `android:apk-key-hash:${'A'.repeat(42)}w`;
+
+  it('lowercases the relying-party id', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: 'Example.COM' }).PASSKEY_RP_ID,
+    ).toBe('example.com');
+  });
+
+  it.each(['https://example.com/', 'localhost:3000', 'a b.app'])(
+    'refuses %s as a relying-party id',
+    (value) => {
+      expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_RP_ID: value })).toContain('PASSKEY_RP_ID');
+    },
+  );
+
+  it('accepts https origins and an APK signing hash', () => {
+    const value = `https://www.example.com, ${APK}`;
+    expect(validateEnv({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toMatchObject({
+      PASSKEY_EXTRA_ORIGINS: value,
+    });
+    expect(parsePasskeyOrigins(value)).toEqual(['https://www.example.com', APK]);
+    expect(parsePasskeyOrigins(undefined)).toEqual([]);
+  });
+
+  it.each([
+    'http://example.com',
+    'https://example.com/login',
+    'android:apk-key-hash:short',
+    'example.com',
+  ])('refuses the extra origin %s', (value) => {
+    expect(errorOf({ DATABASE_URL, REDIS_URL, PASSKEY_EXTRA_ORIGINS: value })).toContain(
+      'PASSKEY_EXTRA_ORIGINS',
+    );
   });
 });
 
@@ -950,6 +1113,22 @@ describe('FILE_DOWNLOAD_URL_TTL_SECONDS (UL-273)', () => {
   });
 });
 
+describe('TWO_FACTOR_RECOVERY_DELAY_SECONDS (UL-486)', () => {
+  const base = { DATABASE_URL, REDIS_URL };
+
+  it('takes a short delay for a test stand', () => {
+    expect(validateEnv({ ...base, TWO_FACTOR_RECOVERY_DELAY_SECONDS: '2' })).toMatchObject({
+      TWO_FACTOR_RECOVERY_DELAY_SECONDS: 2,
+    });
+  });
+
+  it.each(['0', '604801', '1.5', 'soon'])('refuses %j', (value) => {
+    expect(() => validateEnv({ ...base, TWO_FACTOR_RECOVERY_DELAY_SECONDS: value })).toThrow(
+      /TWO_FACTOR_RECOVERY_DELAY_SECONDS/,
+    );
+  });
+});
+
 describe('trusted proxy settings (UL-476)', () => {
   it('leaves both unset by default and treats empty values as unset', () => {
     const env = validateEnv({
@@ -1100,6 +1279,70 @@ describe('GitHub App (UL-312)', () => {
     const value = 'unit-short-secret-5e18';
     const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_WEBHOOK_SECRET: value });
     expect(message).toContain('GITHUB_APP_WEBHOOK_SECRET: must be at least 32 characters');
+    expect(message).not.toContain(value);
+  });
+});
+
+describe('Telegram bot (UL-353)', () => {
+  // Test-only values in BotFather's and `openssl rand -hex 32`'s shape; no real bot.
+  const TELEGRAM_BOT_TOKEN = `100200:${'env-spec-fake-token'.padEnd(35, 'z')}`;
+  const TELEGRAM_WEBHOOK_SECRET = 'env-spec-fake-webhook-secret-0123456789abcdef';
+
+  it('leaves the bot off when both are unset or empty', () => {
+    const env = validateEnv({
+      DATABASE_URL,
+      REDIS_URL,
+      TELEGRAM_BOT_TOKEN: '',
+      TELEGRAM_WEBHOOK_SECRET: '',
+    });
+    expect(env.TELEGRAM_BOT_TOKEN).toBeUndefined();
+    expect(env.TELEGRAM_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it('accepts a token with its secret', () => {
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET }),
+    ).toMatchObject({ TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET });
+  });
+
+  it('refuses a token without a secret, which would accept forged updates', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, TELEGRAM_BOT_TOKEN });
+    expect(message).toContain('TELEGRAM_WEBHOOK_SECRET: is required together with');
+    expect(message).not.toContain(TELEGRAM_BOT_TOKEN);
+  });
+
+  it('refuses a secret without a token', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, TELEGRAM_WEBHOOK_SECRET });
+    expect(message).toContain('TELEGRAM_BOT_TOKEN: is required together with');
+    expect(message).not.toContain(TELEGRAM_WEBHOOK_SECRET);
+  });
+
+  it.each(['not-a-token-at-all-but-long-enough-xx', '100200:short', 'abc:' + 'x'.repeat(35)])(
+    'refuses TELEGRAM_BOT_TOKEN %s, naming the variable but not the value',
+    (value) => {
+      const message = errorOf({
+        DATABASE_URL,
+        REDIS_URL,
+        TELEGRAM_BOT_TOKEN: value,
+        TELEGRAM_WEBHOOK_SECRET,
+      });
+      expect(message).toContain('TELEGRAM_BOT_TOKEN');
+      expect(message).not.toContain(value);
+    },
+  );
+
+  it.each([
+    ['too short for a strong secret', 'shortsecret-0123456789abcdef'],
+    ['outside Telegram’s alphabet', 'has spaces and dots. 0123456789abcdef0123'],
+    ['longer than Telegram allows', 'a'.repeat(257)],
+  ])('refuses a TELEGRAM_WEBHOOK_SECRET %s, without the value', (_name, value) => {
+    const message = errorOf({
+      DATABASE_URL,
+      REDIS_URL,
+      TELEGRAM_BOT_TOKEN,
+      TELEGRAM_WEBHOOK_SECRET: value,
+    });
+    expect(message).toContain('TELEGRAM_WEBHOOK_SECRET');
     expect(message).not.toContain(value);
   });
 });

@@ -58,7 +58,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'pnpm --filter @app/api dev',
+      command: 'pnpm --filter @app/api exec nest start',
       url: `http://127.0.0.1:${apiPort}/api/health/ready`,
       timeout: 180_000,
       reuseExistingServer,
@@ -70,6 +70,15 @@ export default defineConfig({
       url: `http://127.0.0.1:${webPort}/login`,
       timeout: 180_000,
       reuseExistingServer,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+    {
+      command:
+        'pnpm --filter @app/api exec nest start --entryFile worker --path tsconfig.worker-dev.json',
+      wait: { stdout: /Worker started/ },
+      env: { API_LOG_LEVEL: 'info' },
+      timeout: 180_000,
       stdout: 'pipe',
       stderr: 'pipe',
     },

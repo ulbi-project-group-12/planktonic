@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AddProjectMemberRequestSchema,
   CreateProjectRequestSchema,
   PROJECT_DESCRIPTION_MAX_LENGTH,
   ProjectKey,
   ProjectKeyConflictResponseSchema,
+  ProjectMemberSchema,
+  ProjectRoleSchema,
   UpdateProjectRequestSchema,
 } from './project.js';
 
@@ -82,4 +85,55 @@ it('requires a key field issue for a project key conflict', () => {
       issues: [{ path: 'name', code: 'project.key_taken', message: 'Taken' }],
     }).success,
   ).toBe(false);
+});
+
+const validUserId = '0193b3a0-7c1e-7000-8000-000000000001';
+
+describe('AddProjectMemberRequestSchema', () => {
+  it('accepts a valid UUIDv7 userId', () => {
+    expect(AddProjectMemberRequestSchema.parse({ userId: validUserId })).toEqual({
+      userId: validUserId,
+    });
+  });
+
+  it('rejects a missing or invalid userId', () => {
+    expect(AddProjectMemberRequestSchema.safeParse({}).success).toBe(false);
+    expect(AddProjectMemberRequestSchema.safeParse({ userId: 'nope' }).success).toBe(false);
+    expect(AddProjectMemberRequestSchema.safeParse({ userId: null }).success).toBe(false);
+  });
+});
+
+describe('ProjectMemberSchema', () => {
+  it('accepts a member with a null avatar and MEMBER role', () => {
+    expect(
+      ProjectMemberSchema.parse({
+        userId: validUserId,
+        name: 'Ada',
+        avatarUrl: null,
+        role: 'MEMBER',
+      }),
+    ).toEqual({ userId: validUserId, name: 'Ada', avatarUrl: null, role: 'MEMBER' });
+  });
+
+  it('rejects a missing role or a non-ProjectRole value', () => {
+    expect(
+      ProjectMemberSchema.safeParse({
+        userId: validUserId,
+        name: 'Ada',
+        avatarUrl: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      ProjectMemberSchema.safeParse({
+        userId: validUserId,
+        name: 'Ada',
+        avatarUrl: null,
+        role: 'OWNER',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('is the same shape the list and add responses use', () => {
+    expect(ProjectRoleSchema.enum).toEqual(ProjectMemberSchema.shape.role.enum);
+  });
 });

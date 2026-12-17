@@ -11,7 +11,7 @@ ticket that brings them.
 ```mermaid
 flowchart LR
   browser["Browser<br/>(apps/web, Socket.IO client)"]
-  native["Native apps<br/>(apps/ios, apps/android)"]
+  native["Native apps<br/>(mobile repository)"]
   cf["Cloudflare"]
   edge["Edge Traefik<br/>TLS, Let's Encrypt<br/>(compose.edge.yml)"]
   traefik["Stack Traefik<br/>sticky cookie io_srv"]
@@ -34,22 +34,23 @@ flowchart LR
   worker <--> redis
   worker --> pg
   api1 & api2 -.-> s3
+  worker -.-> s3
   api1 & api2 -.-> obs
   web -.-> obs
 ```
 
-| Part           | Where in the repo                                                               | Notes                                                                                                                                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Edge           | `compose.edge.yml`, `infra/edge/routes.yml`                                     | One Traefik on 80/443 for every stack on the server (staging, production): TLS, trusts `X-Forwarded-For` from Cloudflare only, sends each host to its stack. [server-setup.md](server-setup.md).                                                         |
-| Stack Traefik  | `compose.prod.yml`, `compose.prod.server.yml`                                   | One origin (`APP_HOST`): `/api`, `/api/*`, `/socket.io/*` go to the api replicas, the rest to web. Pins a client to one replica with the `io_srv` cookie, which Socket.IO long-polling needs; `scripts/check-sticky.sh` proves it.                       |
-| web            | `apps/web` (FSD: `_app`, `_pages`, `widgets`, `features`, `entities`, `shared`) | Next.js standalone server. One Socket.IO client per tab, on the page's own origin (`shared/api/socket.ts`).                                                                                                                                              |
-| api × 2        | `apps/api/src/main.ts`, `app.module.ts`                                         | REST under `/api` and the Socket.IO gateway in one process. Two replicas by default (`API_REPLICAS`). Neither migrates on start: the one-shot `migrate` service runs `prisma migrate deploy` first.                                                      |
-| worker         | `apps/api/src/worker.ts`, `worker.module.ts`, `core/queue`                      | The api image with another entry point: a Nest application context with no HTTP listener. Today it runs one diagnostic queue, `debug.ping` (UL-254). Not in `compose.prod.yml` yet: that arrives in UL-257; events from the worker to sockets in UL-259. |
-| Postgres       | `apps/api/prisma`                                                               | Postgres 18 with pgvector. The data model is [ADR-0003](adr/0003-data-model.md).                                                                                                                                                                         |
-| Redis          | `core/realtime`, `core/queue`                                                   | The Socket.IO Redis Streams adapter between the replicas, and BullMQ. On the internal `data` network, with a password.                                                                                                                                   |
-| S3 (SeaweedFS) | `compose.prod.yml` (`seaweedfs`, `s3-init`)                                     | Runs and has its bucket, but the api does not use it yet: the S3 client arrives in UL-260, uploads in UL-261, browser access on production in UL-274.                                                                                                    |
-| Observability  | `compose.prod.observability*.yml`, `compose.prod.errors.yml`, `infra/`          | Metrics (Prometheus, node_exporter, cAdvisor, api `/metrics`), logs (Alloy → Loki), dashboards (Grafana), errors (GlitchTip). [ADR-0004](adr/0004-observability-alloy-glitchtip.md), [prod-compose.md](prod-compose.md#metrics).                         |
-| Contracts      | `packages/contracts`                                                            | zod schemas shared by web and api: REST bodies, socket events (`ServerToClientEvents`), error codes.                                                                                                                                                     |
+| Part           | Where in the repo                                                               | Notes                                                                                                                                                                                                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Edge           | `compose.edge.yml`, `infra/edge/routes.yml`                                     | One Traefik on 80/443 for every stack on the server (staging, production): TLS, trusts `X-Forwarded-For` from Cloudflare only, sends each host to its stack. [server-setup.md](server-setup.md).                                                                                                                                                    |
+| Stack Traefik  | `compose.prod.yml`, `compose.prod.server.yml`                                   | One origin (`APP_HOST`): `/api`, `/api/*`, `/socket.io/*` go to the api replicas, the rest to web. Pins a client to one replica with the `io_srv` cookie, which Socket.IO long-polling needs; `scripts/check-sticky.sh` proves it.                                                                                                                  |
+| web            | `apps/web` (FSD: `_app`, `_pages`, `widgets`, `features`, `entities`, `shared`) | Next.js standalone server. One Socket.IO client per tab, on the page's own origin (`shared/api/socket.ts`).                                                                                                                                                                                                                                         |
+| api × 2        | `apps/api/src/main.ts`, `app.module.ts`                                         | REST under `/api` and the Socket.IO gateway in one process. Two replicas by default (`API_REPLICAS`). Neither migrates on start: the one-shot `migrate` service runs `prisma migrate deploy` first.                                                                                                                                                 |
+| worker         | `apps/api/src/worker.ts`, `worker.module.ts`, `core/queue`                      | The api image with another entry point: a Nest application context with no HTTP listener. It runs the outbox relay and the processors for file previews, scheduled messages, push, task notifications, standup reminders and GitHub webhooks (plus the diagnostic `debug.ping`). It is the `worker` service of `compose.prod.yml` (UL-254, UL-257). |
+| Postgres       | `apps/api/prisma`                                                               | Postgres 18 with pgvector. The data model is [ADR-0003](adr/0003-data-model.md).                                                                                                                                                                                                                                                                    |
+| Redis          | `core/realtime`, `core/queue`                                                   | The Socket.IO Redis Streams adapter between the replicas, and BullMQ. On the internal `data` network, with a password.                                                                                                                                                                                                                              |
+| S3 (SeaweedFS) | `compose.prod.yml` (`seaweedfs`, `s3-init`)                                     | Holds uploaded files and their previews. Only `core/storage` (`StorageService`) talks to it, for the api and the worker; the browser uploads and downloads through short-lived presigned links.                                                                                                                                                     |
+| Observability  | `compose.prod.observability*.yml`, `compose.prod.errors.yml`, `infra/`          | Metrics (Prometheus, node_exporter, cAdvisor, api `/metrics`), logs (Alloy → Loki), dashboards (Grafana), errors (GlitchTip). [ADR-0004](adr/0004-observability-alloy-glitchtip.md), [prod-compose.md](prod-compose.md#metrics).                                                                                                                    |
+| Contracts      | `packages/contracts`                                                            | zod schemas shared by web and api: REST bodies, socket events (`ServerToClientEvents`), error codes.                                                                                                                                                                                                                                                |
 
 Networks: `edge` (Traefik, web, api; has a route out) and `data` (Postgres, Redis, S3 and their
 clients; `internal`, nothing on it publishes a port). Details: [prod-compose.md](prod-compose.md#ports-and-networks).
@@ -101,8 +102,14 @@ not roles, and a resource the user cannot see answers `404`, not `403` (rule P-4
   a removed member gets nothing more even if its socket is still open.
 - **Platform admin.** Routes with `kind: 'platform'` check `users.platform_role` and hide
   themselves as `404` from everyone else ([ADR-0007](adr/0007-platform-admin.md), still Proposed).
-- **Not on `main` yet:** search, files and the AI assistant have no endpoints yet, so they have no
-  checks yet. Their negative access tests are UL-423 (search, files).
+- **Search and files** check access when the request is made. Search limits the query to the
+  channels `AccessService` lists as readable. `GET /files/:fileId/download` checks channel read on
+  every call and answers `403` `file.download_forbidden` (not `404`) when it fails, an exception to
+  rule P-4; a missing or unattached file answers `404`. The batch `POST /files/sign` (feed images
+  and previews) marks an unreadable file `unavailable`, exactly like a missing one. A signed link
+  cannot be revoked, so it stays valid until it expires: download links 120 s
+  (`FILE_DOWNLOAD_URL_TTL_SECONDS`, can be shortened), batch links 600 s, upload links 300 s.
+  Their negative access tests are UL-423 (still open). The AI assistant has no endpoints yet, so it has no checks yet.
 
 ## Further reading
 

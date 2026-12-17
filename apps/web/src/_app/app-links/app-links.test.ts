@@ -24,23 +24,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const appDir = join(here, '../../../app/.well-known');
 
 describe('app identifiers', () => {
-  it('match the ids the native projects derive from the slug', () => {
+  it('are derived from the slug as the native projects derive them', () => {
     expect(IOS_BUNDLE_ID).toBe(`app.${PRODUCT_SLUG}`);
     expect(ANDROID_PACKAGE_NAME).toBe(`app.${PRODUCT_SLUG.replaceAll('-', '_')}`);
-    // The store build's id: in project.yml, or in Config/Prod.xcconfig once the iOS app has one
-    // configuration per environment (UL-498).
-    const iosRoot = join(here, '../../../../ios');
-    const prodConfig = join(iosRoot, 'Config/Prod.xcconfig');
-    if (existsSync(prodConfig)) {
-      expect(readFileSync(prodConfig, 'utf8')).toMatch(/^APP_BUNDLE_ID = app\.\$\(APP_SLUG\)$/m);
-    } else {
-      expect(readFileSync(join(iosRoot, 'project.yml'), 'utf8')).toContain(
-        'PRODUCT_BUNDLE_IDENTIFIER: app.$(APP_SLUG)',
-      );
-    }
-    const android = readFileSync(join(here, '../../../../android/app/build.gradle.kts'), 'utf8');
-    expect(android).toContain('applicationId = "app.$productIdSegment"');
-    expect(android).toContain(`replace('-', '_')`);
+    // The native projects derive the same ids from the slug; they live in the mobile repository
+    // (README.md, "Repository layout") since 2026-12-13, so this repo can no longer read them.
   });
 });
 

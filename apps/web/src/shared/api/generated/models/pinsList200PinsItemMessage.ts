@@ -6,6 +6,7 @@
  */
 import type { PinsList200PinsItemMessageAttachmentsItem } from './pinsList200PinsItemMessageAttachmentsItem';
 import type { PinsList200PinsItemMessageForwarded } from './pinsList200PinsItemMessageForwarded';
+import type { PinsList200PinsItemMessageReactionsItem } from './pinsList200PinsItemMessageReactionsItem';
 import type { PinsList200PinsItemMessageTasksItem } from './pinsList200PinsItemMessageTasksItem';
 import type { PinsList200PinsItemMessageThread } from './pinsList200PinsItemMessageThread';
 
@@ -43,4 +44,5 @@ export type PinsList200PinsItemMessage = {
   thread?: PinsList200PinsItemMessageThread;
   attachments?: PinsList200PinsItemMessageAttachmentsItem[];
   forwarded?: PinsList200PinsItemMessageForwarded;
+  reactions?: PinsList200PinsItemMessageReactionsItem[];
 };

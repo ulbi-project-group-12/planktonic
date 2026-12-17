@@ -21,6 +21,11 @@ import {
 } from '@/shared/api';
 import { consumeVerificationContinuation, routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Link } from '@/shared/ui';
+import {
+  type PasskeyStage,
+  PasskeySignInButton,
+  usePasskeyAutofill,
+} from '@/features/passkey-sign-in';
 import { TwoFactorSignInForm } from '@/features/two-factor-sign-in';
 import { useSignIn } from '../api/sign-in';
 import { validationMessage, type LoginField } from '../model/messages';
@@ -147,6 +152,23 @@ export function LoginForm({ next }: { next?: string } = {}) {
     setSubmitError(undefined);
   };
 
+  // Passkeys (UL-531): the email field offers them (conditional UI) and the button opens the
+  // browser's prompt. A refused passkey shows in the form's alert like a refused password.
+  // The button's ceremony pauses the autofill request: one WebAuthn ceremony at a time.
+  const [passkeyButtonBusy, setPasskeyButtonBusy] = useState(false);
+  const showPasskeyError = (error: unknown, stage?: PasskeyStage) => {
+    editsRef.current += 1;
+    if (isApiError(error)) setSubmitError(apiErrorText(error, 'auth.passkey_invalid'));
+    // The browser or the authenticator failed (not the network): a wrong rp id, a broken key.
+    else if (stage === 'ceremony') setSubmitError(t('login.passkey.failed'));
+    else setSubmitError(tCommon('errors.network'));
+  };
+  usePasskeyAutofill({
+    enabled: !twoFactorTicket && !passkeyButtonBusy,
+    onSignedIn: finishSignIn,
+    onError: showPasskeyError,
+  });
+
   const errorText = (field: LoginField, error: FieldError | undefined) => {
     if (!error) return undefined;
     return error.type === 'server' ? error.message : validationMessage(t, field, error.type);
@@ -186,7 +208,8 @@ export function LoginForm({ next }: { next?: string } = {}) {
       >
         <Input
           type="email"
-          autoComplete="email"
+          // "webauthn" lets the browser offer passkeys here (conditional UI, UL-531).
+          autoComplete="username webauthn"
           placeholder={t('fields.emailPlaceholder')}
           aria-required
           autoFocus
@@ -247,6 +270,16 @@ export function LoginForm({ next }: { next?: string } = {}) {
       >
         {t('login.form.submit')}
       </Button>
+      <PasskeySignInButton
+        onSignedIn={finishSignIn}
+        onError={showPasskeyError}
+        onStart={() => {
+          setPasskeyButtonBusy(true);
+        }}
+        onSettled={() => {
+          setPasskeyButtonBusy(false);
+        }}
+      />
     </form>
   );
 }

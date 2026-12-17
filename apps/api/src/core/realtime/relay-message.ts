@@ -19,13 +19,22 @@ export interface TaskReadersScope {
 }
 export type RelayTarget = { room: string } | { channelId: string } | TaskReadersScope;
 
-export interface RelayMessage {
+export interface RelayEventMessage {
   v: 1;
   target: RelayTarget;
   event: keyof ServerToClientEvents;
   /** Parsed with the schema of `event`. */
   payload: unknown;
 }
+
+/** A control message of the relay: every api replica disconnects this session's local sockets. */
+export interface RelayDisconnectMessage {
+  v: 1;
+  action: 'disconnect-session';
+  sessionId: string;
+}
+
+export type RelayMessage = RelayEventMessage | RelayDisconnectMessage;
 
 /**
  * Only the personal rooms rooms.ts builds: `user:{uuid}` and `session:{uuid}`. A worker has no
@@ -43,6 +52,12 @@ const Envelope = z.object({
   ]),
   event: z.string(),
   payload: z.unknown(),
+});
+
+const DisconnectEnvelope = z.strictObject({
+  v: z.literal(1),
+  action: z.literal('disconnect-session'),
+  sessionId: z.uuid(),
 });
 
 function isServerEvent(event: string): event is keyof ServerToClientEvents {
@@ -64,6 +79,8 @@ export function parseRelayMessage(raw: string): RelayParseResult {
   } catch {
     return { ok: false, reason: 'not JSON' };
   }
+  const disconnect = DisconnectEnvelope.safeParse(json);
+  if (disconnect.success) return { ok: true, message: disconnect.data };
   const envelope = Envelope.safeParse(json);
   if (!envelope.success) return { ok: false, reason: 'not a relay envelope' };
   const { target, event, payload } = envelope.data;
@@ -82,6 +99,12 @@ export function encodeRelayMessage<E extends keyof ServerToClientEvents>(
   event: E,
   payload: Parameters<ServerToClientEvents[E]>[0],
 ): string {
-  const message: RelayMessage = { v: 1, target, event, payload };
+  const message: RelayEventMessage = { v: 1, target, event, payload };
+  return JSON.stringify(message);
+}
+
+/** The control message that ends this session's sockets on every api replica. */
+export function encodeRelayDisconnectSession(sessionId: string): string {
+  const message: RelayDisconnectMessage = { v: 1, action: 'disconnect-session', sessionId };
   return JSON.stringify(message);
 }

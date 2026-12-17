@@ -310,7 +310,7 @@ The servers use other files: `.env.prod.example` lists the variables of `compose
 | `PRODUCT_SLUG`                                                                | Slug override (URLs, image names)                                                                                                                                                                                                                                                             | empty                                                | reserved (no local reader yet)               |
 | `JWT_ACCESS_SECRET`                                                           | Dev-only access-token signing secret, 32+ chars (`503` if unset)                                                                                                                                                                                                                              | `dev-only-access-token-secret-not-for-production`    | `@app/api`                                   |
 | `JWT_REFRESH_SECRET`                                                          | Dev-only refresh-token signing secret, 32+ chars; must differ from the access secret                                                                                                                                                                                                          | `dev-only-refresh-token-secret-not-for-production`   | `@app/api`                                   |
-| `TWO_FACTOR_ENCRYPTION_KEY`                                                   | Dev-only 2FA master key, base64 of 32 bytes; real ones: `openssl rand -base64 32` (`503` if unset)                                                                                                                                                                                            | `ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=`       | `@app/api`                                   |
+| `TWO_FACTOR_ENCRYPTION_KEYS`                                                  | Dev-only versioned 2FA keys (`v<N>:<base64>`, comma-separated, first current; `503` if unset)                                                                                                                                                                                                 | `v1:ZGV2LW9ubHktdHdvLWZhY3Rvci1rZXktMzItYnl0ZXM=`    | `@app/api`                                   |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441), all four or none; `LIVEKIT_ROOM_PREFIX` (`staging`, `prod`) starts every room name, since environments share one LiveKit server; empty: voice off (`503`). The secret must be ≥ 32 chars, so `livekit-server --dev` (`devkey`/`secret`) needs a config-file key instead | empty                                                | `@app/api`                                   |
 | `ENABLE_PROTOTYPES`                                                           | Serve `/prototype`, `/api-demo` (`true`/`false`)                                                                                                                                                                                                                                              | empty (on under `next dev`, off in a built app)      | web server (shell env); compose `web`        |
 | `NEXT_PUBLIC_API_MOCKING`                                                     | `true` serves every REST request from MSW mocks in `next dev`                                                                                                                                                                                                                                 | not in `.env.example` (shell only)                   | web ([Mocks](apps/web/README.md#mocks))      |
@@ -502,6 +502,12 @@ How the parts work together (services, the path of a message, where access is ch
 | `compose.yaml`, `docker/` | Dev services (Postgres, Redis, SeaweedFS, Mailpit, API, web, Traefik) and Postgres init SQL        |
 | `.coderabbit.yaml`        | CodeRabbit config: the AI first-pass review (Russian, never approves)                              |
 
+The native iOS and Android apps live in their own repository,
+[planktonic-mobile](https://github.com/ulbi-project-group-12/planktonic-mobile) (moved out of
+`apps/ios` and `apps/android` on 2026-12-13). Its sync-api workflow exports the OpenAPI document
+from `main` here and regenerates the Swift and Kotlin clients there, so a PR here needs no mobile
+step.
+
 ## Dependency rules
 
 - One catalog in `pnpm-workspace.yaml` holds every version. Versions are exact (no `^` or `~`), and
@@ -561,6 +567,7 @@ checklist:
 3. In each clone, run `git remote set-url origin <new-url>`.
 4. Run `pnpm check:name` and fix every hit.
 5. Publish a test release and check that the images appear in GHCR under the new name.
+6. Rename the mobile repository too (planktonic-mobile, its links in this README and its own).
 
 ## Branches, PRs and tickets
 
@@ -573,7 +580,8 @@ checklist:
 
 ## CI
 
-`ci.yml` runs on every pull request and every push to `main`:
+`ci.yml` runs on every pull request, every merge queue entry (`merge_group`) and every push to
+`main`:
 
 - Seven checks: `lint` (format, pins, root lint, ESLint), `typecheck`, `test`, `build`,
   `name-guard`, `steiger` (FSD lint of `apps/web`) and `storybook` (the Storybook build). These are
@@ -674,8 +682,10 @@ The rules live as code in `.github/repo-settings.json` and `.github/rulesets/`, 
 - **SHA-pinned actions:** required at the repository level, so GitHub rejects any action that is
   not pinned to a full commit SHA.
 - **`main`:** changes land only through a pull request with green required checks and one
-  approval from any teammate (code-owner review is not required). No force
-  pushes, no deletion, linear history. A direct push is rejected (`GH013`), for the lead too.
+  approval from any teammate (code-owner review is not required), merged through the merge queue
+  (squash, up to 5 PRs per group, each entry green on its own: `ALLGREEN`, 60-minute check
+  timeout). No force pushes, no deletion, linear history. A direct push is rejected (`GH013`), for
+  the lead too.
 - **Secret scanning and push protection:** on, so GitHub flags committed secrets and rejects a
   push that contains a known token format.
 - **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch; tags cannot be

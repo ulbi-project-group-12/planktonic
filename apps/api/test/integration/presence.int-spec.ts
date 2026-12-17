@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['stand-1', 'stand-2'] });
 
@@ -96,7 +97,7 @@ describe('presence on the two-instance stand', () => {
 
       await stand.connect(app(1), 'ada', { as: ada });
 
-      await expect.poll(() => of(ada)).toEqual([{ userId: ada, status: 'online' }]);
+      await expect.poll(() => of(ada), WAIT).toEqual([{ userId: ada, status: 'online' }]);
       // A second socket of ada's is not a change.
       await stand.connect(app(0), 'ada-2', { as: ada });
       await delay(500);
@@ -113,7 +114,7 @@ describe('presence on the two-instance stand', () => {
       const { of } = await watchAsBob(bob);
       const first = await stand.connect(app(0), 'ada-1', { as: ada });
       await stand.connect(app(1), 'ada-2', { as: ada });
-      await expect.poll(() => of(ada)).toHaveLength(1);
+      await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
       stand.disconnect(first);
       await delay(AFTER_GRACE_MS);
@@ -131,7 +132,7 @@ describe('presence on the two-instance stand', () => {
       const { of } = await watchAsBob(bob);
       const first = await stand.connect(app(0), 'ada-1', { as: ada });
       const second = await stand.connect(app(1), 'ada-2', { as: ada });
-      await expect.poll(() => of(ada)).toHaveLength(1);
+      await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
       stand.disconnect(first);
       await delay(1_000);
@@ -161,7 +162,7 @@ describe('presence on the two-instance stand', () => {
       const { ada, bob, slug } = await arrange();
       const { of } = await watchAsBob(bob);
       const before = await stand.connect(app(0), 'ada', { as: ada });
-      await expect.poll(() => of(ada)).toHaveLength(1);
+      await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
       // A page reload that lands on the other replica.
       stand.disconnect(before);
@@ -180,7 +181,7 @@ describe('presence on the two-instance stand', () => {
     await stand.connect(app(1), 'ada', { as: ada });
 
     // bob has no socket: he is a member who is offline.
-    await expect.poll(() => onlineIn(app(0), slug, bob)).toEqual([ada]);
+    await expect.poll(() => onlineIn(app(0), slug, bob), WAIT).toEqual([ada]);
     expect((await getPresence(app(0), slug, carol)).status).toBe(404);
   });
 });

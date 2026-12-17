@@ -9,7 +9,7 @@ import { faker } from '@faker-js/faker';
 import { HttpResponse, http } from 'msw';
 import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'msw';
 
-import { ErrorCode } from './models';
+import { ErrorCode, MobilePlatform, ReauthMethod } from './models';
 import type {
   AdminAudit200,
   AdminAudit400,
@@ -59,6 +59,20 @@ import type {
   AdminUpdateSetting404,
   AdminUpdateSetting409,
   AdminUpdateSettingBody,
+  AiQuotaExhaustedResponse,
+  AiRequest,
+  AiRequestCancel400,
+  AiRequestCancel401,
+  AiRequestCancel404,
+  AiRequestCancel409,
+  AiRequestCreate400,
+  AiRequestCreate401,
+  AiRequestCreate403,
+  AiRequestCreate404,
+  AiRequestCreateBody,
+  AiRequestGet400,
+  AiRequestGet401,
+  AiRequestGet404,
   AuthAppleAndroidComplete200,
   AuthAppleAndroidComplete400,
   AuthAppleAndroidComplete401,
@@ -139,6 +153,52 @@ import type {
   AuthLogoutBody,
   AuthMe200,
   AuthMe401,
+  AuthPasskeyDelete200,
+  AuthPasskeyDelete400,
+  AuthPasskeyDelete401,
+  AuthPasskeyDelete403,
+  AuthPasskeyDelete404,
+  AuthPasskeyDelete429,
+  AuthPasskeyDeleteBody,
+  AuthPasskeyList200,
+  AuthPasskeyList401,
+  AuthPasskeyLogin200,
+  AuthPasskeyLogin400,
+  AuthPasskeyLogin401,
+  AuthPasskeyLogin429,
+  AuthPasskeyLogin503,
+  AuthPasskeyLoginBody,
+  AuthPasskeyLoginOptions200,
+  AuthPasskeyLoginOptions429,
+  AuthPasskeyLoginOptions503,
+  AuthPasskeyRegister400,
+  AuthPasskeyRegister401,
+  AuthPasskeyRegister403,
+  AuthPasskeyRegister409,
+  AuthPasskeyRegister503,
+  AuthPasskeyRegisterBody,
+  AuthPasskeyRegistrationOptions200,
+  AuthPasskeyRegistrationOptions400,
+  AuthPasskeyRegistrationOptions401,
+  AuthPasskeyRegistrationOptions403,
+  AuthPasskeyRegistrationOptions409,
+  AuthPasskeyRegistrationOptions429,
+  AuthPasskeyRegistrationOptions503,
+  AuthPasskeyRegistrationOptionsBody,
+  AuthReauth200,
+  AuthReauth400,
+  AuthReauth401,
+  AuthReauth403,
+  AuthReauth409,
+  AuthReauth429,
+  AuthReauthBody,
+  AuthReauthSendCode200,
+  AuthReauthSendCode401,
+  AuthReauthSendCode409,
+  AuthReauthSendCode429,
+  AuthReauthSendCode503,
+  AuthReauthStatus200,
+  AuthReauthStatus401,
   AuthRefresh200,
   AuthRefresh400,
   AuthRefresh401,
@@ -187,6 +247,11 @@ import type {
   AuthTwoFactorLogin401,
   AuthTwoFactorLogin429,
   AuthTwoFactorLoginBody,
+  AuthTwoFactorRecoveryCancel200,
+  AuthTwoFactorRecoveryCancel400,
+  AuthTwoFactorRecoveryCancel409,
+  AuthTwoFactorRecoveryCancel429,
+  AuthTwoFactorRecoveryCancelBody,
   AuthTwoFactorRecoveryCodes200,
   AuthTwoFactorRecoveryCodes400,
   AuthTwoFactorRecoveryCodes401,
@@ -194,6 +259,13 @@ import type {
   AuthTwoFactorRecoveryCodes409,
   AuthTwoFactorRecoveryCodes429,
   AuthTwoFactorRecoveryCodesBody,
+  AuthTwoFactorRecoveryRequest200,
+  AuthTwoFactorRecoveryRequest400,
+  AuthTwoFactorRecoveryRequest401,
+  AuthTwoFactorRecoveryRequest409,
+  AuthTwoFactorRecoveryRequest429,
+  AuthTwoFactorRecoveryRequest503,
+  AuthTwoFactorRecoveryRequestBody,
   AuthTwoFactorSetupConfirm200,
   AuthTwoFactorSetupConfirm400,
   AuthTwoFactorSetupConfirm401,
@@ -203,6 +275,7 @@ import type {
   AuthTwoFactorSetupConfirmBody,
   AuthTwoFactorSetupStart200,
   AuthTwoFactorSetupStart401,
+  AuthTwoFactorSetupStart403,
   AuthTwoFactorSetupStart409,
   AuthTwoFactorStatus200,
   AuthTwoFactorStatus401,
@@ -220,6 +293,11 @@ import type {
   BoardColumnList401,
   BoardColumnList403,
   BoardColumnList404,
+  BoardGet200,
+  BoardGet400,
+  BoardGet401,
+  BoardGet403,
+  BoardGet404,
   ChannelAcceptInvite200,
   ChannelAcceptInvite400,
   ChannelAcceptInvite401,
@@ -405,6 +483,10 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  NotificationList200,
+  NotificationList400,
+  NotificationList401,
+  Passkey,
   PinsList200,
   PinsList400,
   PinsList404,
@@ -415,6 +497,13 @@ import type {
   PinsUnpin400,
   PinsUnpin403,
   PinsUnpin404,
+  ProjectAddMember201,
+  ProjectAddMember400,
+  ProjectAddMember401,
+  ProjectAddMember403,
+  ProjectAddMember404,
+  ProjectAddMember409,
+  ProjectAddMemberBody,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -430,6 +519,16 @@ import type {
   ProjectList400,
   ProjectList401,
   ProjectList404,
+  ProjectListMemberCandidates200Item,
+  ProjectListMemberCandidates400,
+  ProjectListMemberCandidates401,
+  ProjectListMemberCandidates403,
+  ProjectListMemberCandidates404,
+  ProjectListMembers200Item,
+  ProjectListMembers400,
+  ProjectListMembers401,
+  ProjectListMembers403,
+  ProjectListMembers404,
   ProjectUpdate200,
   ProjectUpdate400,
   ProjectUpdate401,
@@ -438,6 +537,13 @@ import type {
   ProjectUpdateBody,
   PushConfig401,
   PushConfigResponse,
+  PushDevice,
+  PushDevicesRegister400,
+  PushDevicesRegister401,
+  PushDevicesRegister403,
+  PushDevicesRemove400,
+  PushDevicesRemove401,
+  PushDevicesRemove404,
   PushSubscribe400,
   PushSubscribe401,
   PushSubscribe503,
@@ -449,21 +555,119 @@ import type {
   PushUnsubscribe401,
   PushUnsubscribeRequest,
   RateLimitedResponse,
+  ReactionsAdd200,
+  ReactionsAdd400,
+  ReactionsAdd403,
+  ReactionsAdd404,
+  ReactionsRemove200,
+  ReactionsRemove400,
+  ReactionsRemove403,
+  ReactionsRemove404,
+  RegisterPushDeviceRequest,
+  SavedMessageList200,
+  SavedMessageList400,
+  SavedMessageList404,
+  SavedMessageListInChannel200,
+  SavedMessageListInChannel400,
+  SavedMessageListInChannel404,
+  SavedMessageRemove400,
+  SavedMessageSave400,
+  SavedMessageSave404,
+  ScheduledMessagesCreate201,
+  ScheduledMessagesCreate400,
+  ScheduledMessagesCreate403,
+  ScheduledMessagesCreate404,
+  ScheduledMessagesCreate409,
+  ScheduledMessagesCreateBody,
+  ScheduledMessagesDelete400,
+  ScheduledMessagesDelete404,
+  ScheduledMessagesDelete409,
+  ScheduledMessagesList200,
+  ScheduledMessagesList400,
+  ScheduledMessagesSendNow201,
+  ScheduledMessagesSendNow400,
+  ScheduledMessagesSendNow403,
+  ScheduledMessagesSendNow404,
+  ScheduledMessagesSendNow409,
+  ScheduledMessagesUpdate200,
+  ScheduledMessagesUpdate400,
+  ScheduledMessagesUpdate404,
+  ScheduledMessagesUpdate409,
+  ScheduledMessagesUpdateBody,
   SearchMessages200,
   SearchMessages400,
   SearchMessages401,
   SearchMessages404,
+  StandupGetRun400,
+  StandupGetRun401,
+  StandupGetRun404,
+  StandupGetSettings200,
+  StandupGetSettings400,
+  StandupGetSettings401,
+  StandupGetSettings404,
+  StandupListRuns200,
+  StandupListRuns400,
+  StandupListRuns401,
+  StandupListRuns404,
+  StandupRun,
+  StandupUpdateSettings200,
+  StandupUpdateSettings400,
+  StandupUpdateSettings401,
+  StandupUpdateSettings403,
+  StandupUpdateSettings404,
+  StandupUpdateSettingsBody,
+  TaskChecklistAdd201,
+  TaskChecklistAdd400,
+  TaskChecklistAdd401,
+  TaskChecklistAdd403,
+  TaskChecklistAdd404,
+  TaskChecklistAdd409,
+  TaskChecklistAddBody,
+  TaskChecklistDelete400,
+  TaskChecklistDelete401,
+  TaskChecklistDelete403,
+  TaskChecklistDelete404,
+  TaskChecklistUpdate200,
+  TaskChecklistUpdate400,
+  TaskChecklistUpdate401,
+  TaskChecklistUpdate403,
+  TaskChecklistUpdate404,
+  TaskChecklistUpdateBody,
   TaskCreate201,
   TaskCreate400,
   TaskCreate401,
   TaskCreate403,
   TaskCreate404,
   TaskCreateBody,
+  TaskFilesAttach201,
+  TaskFilesAttach400,
+  TaskFilesAttach401,
+  TaskFilesAttach403,
+  TaskFilesAttach404,
+  TaskFilesAttachBody,
+  TaskFilesDetach400,
+  TaskFilesDetach401,
+  TaskFilesDetach403,
+  TaskFilesDetach404,
   TaskGetByKey200,
   TaskGetByKey400,
   TaskGetByKey401,
   TaskGetByKey403,
   TaskGetByKey404,
+  TaskLinkedMessagesLink200,
+  TaskLinkedMessagesLink400,
+  TaskLinkedMessagesLink401,
+  TaskLinkedMessagesLink403,
+  TaskLinkedMessagesLink404,
+  TaskLinkedMessagesList200Item,
+  TaskLinkedMessagesList400,
+  TaskLinkedMessagesList401,
+  TaskLinkedMessagesList403,
+  TaskLinkedMessagesList404,
+  TaskLinkedMessagesUnlink400,
+  TaskLinkedMessagesUnlink401,
+  TaskLinkedMessagesUnlink403,
+  TaskLinkedMessagesUnlink404,
   TaskList200Item,
   TaskList400,
   TaskList401,
@@ -482,6 +686,13 @@ import type {
   TaskMentions200Item,
   TaskMentions400,
   TaskMentions401,
+  TaskMove200,
+  TaskMove400,
+  TaskMove401,
+  TaskMove403,
+  TaskMove404,
+  TaskMove409,
+  TaskMoveBody,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -489,6 +700,12 @@ import type {
   TaskUpdate404,
   TaskUpdate409,
   TaskUpdateBody,
+  TelegramLinkStartResponse,
+  TelegramLinkStatus,
+  TelegramStartLink401,
+  TelegramStartLink503,
+  TelegramStatus401,
+  TelegramUnlink401,
   ThreadsCreate201,
   ThreadsCreate400,
   ThreadsCreate403,
@@ -1404,6 +1621,27 @@ export const getAuthTwoFactorSetupStartResponseMock401 = (
   ...overrideResponse,
 });
 
+export const getAuthTwoFactorSetupStartResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorSetupStart403, object>> = {},
+): AuthTwoFactorSetupStart403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getAuthTwoFactorSetupStartResponseMock409 = (
   overrideResponse: Partial<Extract<AuthTwoFactorSetupStart409, object>> = {},
 ): AuthTwoFactorSetupStart409 => ({
@@ -1692,6 +1930,211 @@ export const getAuthTwoFactorRecoveryCodesResponseMock429 = (
   ...overrideResponse,
 });
 
+export const getAuthTwoFactorRecoveryRequestResponseMock = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryRequest200, object>> = {},
+): AuthTwoFactorRecoveryRequest200 => ({
+  executeAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryRequestResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryRequest200, object>> = {},
+): AuthTwoFactorRecoveryRequest200 => ({
+  executeAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryRequestResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryRequest400, object>> = {},
+): AuthTwoFactorRecoveryRequest400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryRequestResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryRequest401, object>> = {},
+): AuthTwoFactorRecoveryRequest401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryRequestResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryRequest409, object>> = {},
+): AuthTwoFactorRecoveryRequest409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryRequestResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryRequest429, object>> = {},
+): AuthTwoFactorRecoveryRequest429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_two_factor_recovery_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryRequestResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryRequest503, object>> = {},
+): AuthTwoFactorRecoveryRequest503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryCancelResponseMock = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryCancel200, object>> = {},
+): AuthTwoFactorRecoveryCancel200 => ({
+  outcome: faker.helpers.arrayElement(['cancelled', 'already_cancelled', 'superseded'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryCancelResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryCancel200, object>> = {},
+): AuthTwoFactorRecoveryCancel200 => ({
+  outcome: faker.helpers.arrayElement(['cancelled', 'already_cancelled', 'superseded'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryCancelResponseMock400 = (): AuthTwoFactorRecoveryCancel400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getAuthTwoFactorRecoveryCancelResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryCancel409, object>> = {},
+): AuthTwoFactorRecoveryCancel409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthTwoFactorRecoveryCancelResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthTwoFactorRecoveryCancel429, object>> = {},
+): AuthTwoFactorRecoveryCancel429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_two_factor_recovery_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getAuthTwoFactorLoginResponseMock = (
   overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
 ): AuthTwoFactorLogin200 => ({
@@ -1765,6 +2208,1006 @@ export const getAuthTwoFactorLoginResponseMock429 = (
   code: faker.helpers.arrayElement(['auth.too_many_login_attempts'] as const),
   message: faker.helpers.arrayElement(['Too many login attempts'] as const),
   retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthStatusResponseMock = (
+  overrideResponse: Partial<Extract<AuthReauthStatus200, object>> = {},
+): AuthReauthStatus200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getAuthReauthStatusResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthReauthStatus200, object>> = {},
+): AuthReauthStatus200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getAuthReauthStatusResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthReauthStatus401, object>> = {},
+): AuthReauthStatus401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock = (
+  overrideResponse: Partial<Extract<AuthReauth200, object>> = {},
+): AuthReauth200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthReauth200, object>> = {},
+): AuthReauth200 => ({
+  method: faker.helpers.arrayElement(Object.values(ReauthMethod)),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthReauth400, object>> = {},
+): AuthReauth400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthReauth401, object>> = {},
+): AuthReauth401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthReauth403, object>> = {},
+): AuthReauth403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthReauth409, object>> = {},
+): AuthReauth409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthReauth429, object>> = {},
+): AuthReauth429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_reauth_attempts',
+    'auth.too_many_reauth_codes',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode200, object>> = {},
+): AuthReauthSendCode200 => ({
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  resendAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode200, object>> = {},
+): AuthReauthSendCode200 => ({
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  resendAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode401, object>> = {},
+): AuthReauthSendCode401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode409, object>> = {},
+): AuthReauthSendCode409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode429, object>> = {},
+): AuthReauthSendCode429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_reauth_attempts',
+    'auth.too_many_reauth_codes',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthReauthSendCodeResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthReauthSendCode503, object>> = {},
+): AuthReauthSendCode503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyListResponseMock = (
+  overrideResponse: Partial<Extract<AuthPasskeyList200, object>> = {},
+): AuthPasskeyList200 => ({
+  passkeys: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      lastUsedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      backedUp: faker.datatype.boolean(),
+    }),
+  ),
+  reauthentication: {
+    password: faker.datatype.boolean(),
+    code: faker.datatype.boolean(),
+    recentSignIn: faker.datatype.boolean(),
+  },
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyListResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthPasskeyList200, object>> = {},
+): AuthPasskeyList200 => ({
+  passkeys: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      lastUsedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      backedUp: faker.datatype.boolean(),
+    }),
+  ),
+  reauthentication: {
+    password: faker.datatype.boolean(),
+    code: faker.datatype.boolean(),
+    recentSignIn: faker.datatype.boolean(),
+  },
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyListResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthPasskeyList401, object>> = {},
+): AuthPasskeyList401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegisterResponseMock = (
+  overrideResponse: Partial<Extract<Passkey, object>> = {},
+): Passkey => ({
+  id: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  lastUsedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  backedUp: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegisterResponseMock201 = (
+  overrideResponse: Partial<Extract<Passkey, object>> = {},
+): Passkey => ({
+  id: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  lastUsedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  backedUp: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegisterResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegister400, object>> = {},
+): AuthPasskeyRegister400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegisterResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegister401, object>> = {},
+): AuthPasskeyRegister401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegisterResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegister403, object>> = {},
+): AuthPasskeyRegister403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegisterResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegister409, object>> = {},
+): AuthPasskeyRegister409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegisterResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegister503, object>> = {},
+): AuthPasskeyRegister503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegistrationOptionsResponseMock = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions200, object>> = {},
+): AuthPasskeyRegistrationOptions200 => ({
+  options: {
+    rp: {
+      id: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        undefined,
+      ]),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    user: {
+      id: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    challenge: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+    pubKeyCredParams: Array.from(
+      { length: faker.number.int({ min: 1, max: 10 }) },
+      (_, i) => i + 1,
+    ).map(() => ({
+      alg: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      type: faker.helpers.arrayElement(['public-key'] as const),
+    })),
+    timeout: faker.helpers.arrayElement([
+      faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      undefined,
+    ]),
+    excludeCredentials: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+        type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        transports: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 16 }) }, (_, i) => i + 1).map(() =>
+            faker.string.alpha({ length: { min: 1, max: 32 } }),
+          ),
+          undefined,
+        ]),
+      })),
+      undefined,
+    ]),
+    authenticatorSelection: faker.helpers.arrayElement([
+      {
+        authenticatorAttachment: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['platform', 'cross-platform'] as const),
+          undefined,
+        ]),
+        residentKey: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['discouraged', 'preferred', 'required'] as const),
+          undefined,
+        ]),
+        requireResidentKey: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        userVerification: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['discouraged', 'preferred', 'required'] as const),
+          undefined,
+        ]),
+      },
+      undefined,
+    ]),
+    hints: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+      ),
+      undefined,
+    ]),
+    attestation: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(['direct', 'enterprise', 'indirect', 'none'] as const),
+      undefined,
+    ]),
+    extensions: faker.helpers.arrayElement([
+      {
+        [faker.string.alphanumeric(5)]: {},
+      },
+      undefined,
+    ]),
+  },
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegistrationOptionsResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions200, object>> = {},
+): AuthPasskeyRegistrationOptions200 => ({
+  options: {
+    rp: {
+      id: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        undefined,
+      ]),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    user: {
+      id: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      displayName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    challenge: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+    pubKeyCredParams: Array.from(
+      { length: faker.number.int({ min: 1, max: 10 }) },
+      (_, i) => i + 1,
+    ).map(() => ({
+      alg: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      type: faker.helpers.arrayElement(['public-key'] as const),
+    })),
+    timeout: faker.helpers.arrayElement([
+      faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      undefined,
+    ]),
+    excludeCredentials: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+        type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        transports: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 16 }) }, (_, i) => i + 1).map(() =>
+            faker.string.alpha({ length: { min: 1, max: 32 } }),
+          ),
+          undefined,
+        ]),
+      })),
+      undefined,
+    ]),
+    authenticatorSelection: faker.helpers.arrayElement([
+      {
+        authenticatorAttachment: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['platform', 'cross-platform'] as const),
+          undefined,
+        ]),
+        residentKey: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['discouraged', 'preferred', 'required'] as const),
+          undefined,
+        ]),
+        requireResidentKey: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+        userVerification: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['discouraged', 'preferred', 'required'] as const),
+          undefined,
+        ]),
+      },
+      undefined,
+    ]),
+    hints: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+      ),
+      undefined,
+    ]),
+    attestation: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(['direct', 'enterprise', 'indirect', 'none'] as const),
+      undefined,
+    ]),
+    extensions: faker.helpers.arrayElement([
+      {
+        [faker.string.alphanumeric(5)]: {},
+      },
+      undefined,
+    ]),
+  },
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegistrationOptionsResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions400, object>> = {},
+): AuthPasskeyRegistrationOptions400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegistrationOptionsResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions401, object>> = {},
+): AuthPasskeyRegistrationOptions401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegistrationOptionsResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions403, object>> = {},
+): AuthPasskeyRegistrationOptions403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegistrationOptionsResponseMock409 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions409, object>> = {},
+): AuthPasskeyRegistrationOptions409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyRegistrationOptionsResponseMock429 =
+  (): AuthPasskeyRegistrationOptions429 =>
+    faker.helpers.arrayElement([
+      {
+        statusCode: faker.helpers.arrayElement([429] as const),
+        code: faker.helpers.arrayElement(['auth.too_many_passkey_requests'] as const),
+        message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+      },
+      {
+        statusCode: faker.helpers.arrayElement([429] as const),
+        code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
+        message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+      },
+    ]);
+
+export const getAuthPasskeyRegistrationOptionsResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthPasskeyRegistrationOptions503, object>> = {},
+): AuthPasskeyRegistrationOptions503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyDeleteResponseMock = (
+  overrideResponse: Partial<Extract<AuthPasskeyDelete200, object>> = {},
+): AuthPasskeyDelete200 => ({ ...overrideResponse });
+
+export const getAuthPasskeyDeleteResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthPasskeyDelete200, object>> = {},
+): AuthPasskeyDelete200 => ({ ...overrideResponse });
+
+export const getAuthPasskeyDeleteResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthPasskeyDelete400, object>> = {},
+): AuthPasskeyDelete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyDeleteResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthPasskeyDelete401, object>> = {},
+): AuthPasskeyDelete401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyDeleteResponseMock403 = (
+  overrideResponse: Partial<Extract<AuthPasskeyDelete403, object>> = {},
+): AuthPasskeyDelete403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyDeleteResponseMock404 = (
+  overrideResponse: Partial<Extract<AuthPasskeyDelete404, object>> = {},
+): AuthPasskeyDelete404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyDeleteResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthPasskeyDelete429, object>> = {},
+): AuthPasskeyDelete429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginOptionsResponseMock = (
+  overrideResponse: Partial<Extract<AuthPasskeyLoginOptions200, object>> = {},
+): AuthPasskeyLoginOptions200 => ({
+  options: {
+    challenge: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+    timeout: faker.helpers.arrayElement([
+      faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      undefined,
+    ]),
+    rpId: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      undefined,
+    ]),
+    allowCredentials: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+        type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        transports: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 16 }) }, (_, i) => i + 1).map(() =>
+            faker.string.alpha({ length: { min: 1, max: 32 } }),
+          ),
+          undefined,
+        ]),
+      })),
+      undefined,
+    ]),
+    userVerification: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(['discouraged', 'preferred', 'required'] as const),
+      undefined,
+    ]),
+    hints: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+      ),
+      undefined,
+    ]),
+    extensions: faker.helpers.arrayElement([
+      {
+        [faker.string.alphanumeric(5)]: {},
+      },
+      undefined,
+    ]),
+  },
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginOptionsResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLoginOptions200, object>> = {},
+): AuthPasskeyLoginOptions200 => ({
+  options: {
+    challenge: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+    timeout: faker.helpers.arrayElement([
+      faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      undefined,
+    ]),
+    rpId: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      undefined,
+    ]),
+    allowCredentials: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.helpers.fromRegExp('^[A-Za-z0-9_-]*$'),
+        type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        transports: faker.helpers.arrayElement([
+          Array.from({ length: faker.number.int({ min: 1, max: 16 }) }, (_, i) => i + 1).map(() =>
+            faker.string.alpha({ length: { min: 1, max: 32 } }),
+          ),
+          undefined,
+        ]),
+      })),
+      undefined,
+    ]),
+    userVerification: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(['discouraged', 'preferred', 'required'] as const),
+      undefined,
+    ]),
+    hints: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+      ),
+      undefined,
+    ]),
+    extensions: faker.helpers.arrayElement([
+      {
+        [faker.string.alphanumeric(5)]: {},
+      },
+      undefined,
+    ]),
+  },
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginOptionsResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLoginOptions429, object>> = {},
+): AuthPasskeyLoginOptions429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_passkey_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginOptionsResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLoginOptions503, object>> = {},
+): AuthPasskeyLoginOptions503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginResponseMock = (
+  overrideResponse: Partial<Extract<AuthPasskeyLogin200, object>> = {},
+): AuthPasskeyLogin200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLogin200, object>> = {},
+): AuthPasskeyLogin200 => ({
+  accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLogin400, object>> = {},
+): AuthPasskeyLogin400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLogin401, object>> = {},
+): AuthPasskeyLogin401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLogin429, object>> = {},
+): AuthPasskeyLogin429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['auth.too_many_passkey_requests'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthPasskeyLoginResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthPasskeyLogin503, object>> = {},
+): AuthPasskeyLogin503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -6075,7 +7518,8 @@ export const getFilesCreateUploadUrlResponseMock = (
 ): FilesCreateUploadUrl201 => ({
   file: {
     id: faker.string.uuid(),
-    channelId: faker.string.uuid(),
+    channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     uploaderId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -6094,7 +7538,8 @@ export const getFilesCreateUploadUrlResponseMock201 = (
 ): FilesCreateUploadUrl201 => ({
   file: {
     id: faker.string.uuid(),
-    channelId: faker.string.uuid(),
+    channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     uploaderId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -6223,7 +7668,8 @@ export const getFilesCompleteResponseMock = (
   overrideResponse: Partial<Extract<FilesComplete200, object>> = {},
 ): FilesComplete200 => ({
   id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
+  channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
   uploaderId: faker.string.uuid(),
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -6237,7 +7683,8 @@ export const getFilesCompleteResponseMock200 = (
   overrideResponse: Partial<Extract<FilesComplete200, object>> = {},
 ): FilesComplete200 => ({
   id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
+  channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
   uploaderId: faker.string.uuid(),
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -6750,6 +8197,14 @@ export const getMessagesCreateResponseMock = (
     },
     undefined,
   ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -6812,6 +8267,14 @@ export const getMessagesCreateResponseMock201 = (
       body: faker.string.alpha({ length: { min: 10, max: 20 } }),
       createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
     undefined,
   ]),
   ...overrideResponse,
@@ -6987,6 +8450,14 @@ export const getMessagesListResponseMock = (
         },
         undefined,
       ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
+        undefined,
+      ]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -7061,6 +8532,14 @@ export const getMessagesListResponseMock200 = (
           body: faker.string.alpha({ length: { min: 10, max: 20 } }),
           createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
         },
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
         undefined,
       ]),
     }),
@@ -7179,6 +8658,14 @@ export const getMessagesForwardResponseMock = (
     },
     undefined,
   ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -7241,6 +8728,14 @@ export const getMessagesForwardResponseMock201 = (
       body: faker.string.alpha({ length: { min: 10, max: 20 } }),
       createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
     undefined,
   ]),
   ...overrideResponse,
@@ -7397,6 +8892,14 @@ export const getMessagesUpdateResponseMock = (
     },
     undefined,
   ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -7459,6 +8962,14 @@ export const getMessagesUpdateResponseMock200 = (
       body: faker.string.alpha({ length: { min: 10, max: 20 } }),
       createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
     undefined,
   ]),
   ...overrideResponse,
@@ -7615,6 +9126,14 @@ export const getMessagesDeleteResponseMock = (
     },
     undefined,
   ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -7677,6 +9196,14 @@ export const getMessagesDeleteResponseMock200 = (
       body: faker.string.alpha({ length: { min: 10, max: 20 } }),
       createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
     undefined,
   ]),
   ...overrideResponse,
@@ -7751,6 +9278,200 @@ export const getMessagesDeleteResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getReactionsAddResponseMock = (
+  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
+): ReactionsAdd200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock200 = (
+  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
+): ReactionsAdd200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock400 = (
+  overrideResponse: Partial<Extract<ReactionsAdd400, object>> = {},
+): ReactionsAdd400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock403 = (
+  overrideResponse: Partial<Extract<ReactionsAdd403, object>> = {},
+): ReactionsAdd403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock404 = (
+  overrideResponse: Partial<Extract<ReactionsAdd404, object>> = {},
+): ReactionsAdd404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock = (
+  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
+): ReactionsRemove200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock200 = (
+  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
+): ReactionsRemove200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock400 = (
+  overrideResponse: Partial<Extract<ReactionsRemove400, object>> = {},
+): ReactionsRemove400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock403 = (
+  overrideResponse: Partial<Extract<ReactionsRemove403, object>> = {},
+): ReactionsRemove403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock404 = (
+  overrideResponse: Partial<Extract<ReactionsRemove404, object>> = {},
+): ReactionsRemove404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getTaskCreateResponseMock = (
   overrideResponse: Partial<Extract<TaskCreate201, object>> = {},
 ): TaskCreate201 => ({
@@ -7791,6 +9512,15 @@ export const getTaskCreateResponseMock = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -7799,6 +9529,26 @@ export const getTaskCreateResponseMock = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -7843,6 +9593,15 @@ export const getTaskCreateResponseMock201 = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -7851,6 +9610,26 @@ export const getTaskCreateResponseMock201 = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -7972,6 +9751,15 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
       },
       null,
     ]),
+    checklist: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        done: faker.datatype.boolean(),
+        position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      })),
+      undefined,
+    ]),
     thread: faker.helpers.arrayElement([
       {
         readable: faker.helpers.arrayElement([true] as const),
@@ -7980,6 +9768,26 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
       },
       { readable: faker.helpers.arrayElement([false] as const) },
       null,
+    ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
     ]),
   }));
 
@@ -8022,6 +9830,15 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
       },
       null,
     ]),
+    checklist: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        done: faker.datatype.boolean(),
+        position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      })),
+      undefined,
+    ]),
     thread: faker.helpers.arrayElement([
       {
         readable: faker.helpers.arrayElement([true] as const),
@@ -8030,6 +9847,26 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
       },
       { readable: faker.helpers.arrayElement([false] as const) },
       null,
+    ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
     ]),
   }));
 
@@ -8201,6 +10038,15 @@ export const getTaskUpdateResponseMock = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -8209,6 +10055,26 @@ export const getTaskUpdateResponseMock = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -8253,6 +10119,15 @@ export const getTaskUpdateResponseMock200 = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -8261,6 +10136,26 @@ export const getTaskUpdateResponseMock200 = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -8416,6 +10311,15 @@ export const getTaskUpdateResponseMock409 = (
       },
       null,
     ]),
+    checklist: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        done: faker.datatype.boolean(),
+        position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      })),
+      undefined,
+    ]),
     thread: faker.helpers.arrayElement([
       {
         readable: faker.helpers.arrayElement([true] as const),
@@ -8424,6 +10328,26 @@ export const getTaskUpdateResponseMock409 = (
       },
       { readable: faker.helpers.arrayElement([false] as const) },
       null,
+    ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
     ]),
   },
   ...overrideResponse,
@@ -8469,6 +10393,15 @@ export const getTaskGetByKeyResponseMock = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -8477,6 +10410,26 @@ export const getTaskGetByKeyResponseMock = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -8521,6 +10474,15 @@ export const getTaskGetByKeyResponseMock200 = (
     },
     null,
   ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
   thread: faker.helpers.arrayElement([
     {
       readable: faker.helpers.arrayElement([true] as const),
@@ -8529,6 +10491,26 @@ export const getTaskGetByKeyResponseMock200 = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -8608,6 +10590,363 @@ export const getTaskGetByKeyResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskMoveResponseMock = (
+  overrideResponse: Partial<Extract<TaskMove200, object>> = {},
+): TaskMove200 => ({
+  id: faker.string.uuid(),
+  key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+  number: faker.number.int({ min: 1, max: 9007199254740991 }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  column: {
+    id: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  },
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
+  ]),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskMoveResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskMove200, object>> = {},
+): TaskMove200 => ({
+  id: faker.string.uuid(),
+  key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+  number: faker.number.int({ min: 1, max: 9007199254740991 }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  column: {
+    id: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+  },
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  assignee: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+  dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorName: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      preview: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  checklist: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      done: faker.datatype.boolean(),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+    })),
+    undefined,
+  ]),
+  thread: faker.helpers.arrayElement([
+    {
+      readable: faker.helpers.arrayElement([true] as const),
+      rootId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+    },
+    { readable: faker.helpers.arrayElement([false] as const) },
+    null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
+  ]),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskMoveResponseMock400 = (): TaskMove400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getTaskMoveResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskMove401, object>> = {},
+): TaskMove401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskMoveResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskMove403, object>> = {},
+): TaskMove403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskMoveResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskMove404, object>> = {},
+): TaskMove404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskMoveResponseMock409 = (
+  overrideResponse: Partial<Extract<TaskMove409, object>> = {},
+): TaskMove409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['task.version_conflict'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  task: {
+    id: faker.string.uuid(),
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    number: faker.number.int({ min: 1, max: 9007199254740991 }),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    column: {
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    },
+    author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    assignee: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
+    version: faker.number.int({ min: 1, max: 9007199254740991 }),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+    dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+    sourceMessage: faker.helpers.arrayElement([
+      {
+        messageId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        authorName: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        preview: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        deleted: faker.datatype.boolean(),
+        channelReadable: faker.datatype.boolean(),
+      },
+      null,
+    ]),
+    checklist: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        done: faker.datatype.boolean(),
+        position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      })),
+      undefined,
+    ]),
+    thread: faker.helpers.arrayElement([
+      {
+        readable: faker.helpers.arrayElement([true] as const),
+        rootId: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+      },
+      { readable: faker.helpers.arrayElement([false] as const) },
+      null,
+    ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
+    ]),
+  },
   ...overrideResponse,
 });
 
@@ -8703,6 +11042,148 @@ export const getBoardColumnListResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getBoardGetResponseMock = (
+  overrideResponse: Partial<Extract<BoardGet200, object>> = {},
+): BoardGet200 => ({
+  columns: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+          priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+          assignee: faker.helpers.arrayElement([
+            { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+            null,
+          ]),
+          dueAt: faker.helpers.arrayElement([
+            faker.date.past().toISOString().slice(0, 19) + 'Z',
+            null,
+          ]),
+        }),
+      ),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock200 = (
+  overrideResponse: Partial<Extract<BoardGet200, object>> = {},
+): BoardGet200 => ({
+  columns: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+      position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+      tasks: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+          priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+          assignee: faker.helpers.arrayElement([
+            { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+            null,
+          ]),
+          dueAt: faker.helpers.arrayElement([
+            faker.date.past().toISOString().slice(0, 19) + 'Z',
+            null,
+          ]),
+        }),
+      ),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock400 = (
+  overrideResponse: Partial<Extract<BoardGet400, object>> = {},
+): BoardGet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock401 = (
+  overrideResponse: Partial<Extract<BoardGet401, object>> = {},
+): BoardGet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock403 = (
+  overrideResponse: Partial<Extract<BoardGet403, object>> = {},
+): BoardGet403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getBoardGetResponseMock404 = (
+  overrideResponse: Partial<Extract<BoardGet404, object>> = {},
+): BoardGet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getTaskListAssigneesResponseMock = (): TaskListAssignees200Item[] =>
   Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
     id: faker.string.uuid(),
@@ -8775,6 +11256,301 @@ export const getTaskListAssigneesResponseMock403 = (
 export const getTaskListAssigneesResponseMock404 = (
   overrideResponse: Partial<Extract<TaskListAssignees404, object>> = {},
 ): TaskListAssignees404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd201, object>> = {},
+): TaskChecklistAdd201 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock201 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd201, object>> = {},
+): TaskChecklistAdd201 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd400, object>> = {},
+): TaskChecklistAdd400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd401, object>> = {},
+): TaskChecklistAdd401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd403, object>> = {},
+): TaskChecklistAdd403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd404, object>> = {},
+): TaskChecklistAdd404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistAddResponseMock409 = (
+  overrideResponse: Partial<Extract<TaskChecklistAdd409, object>> = {},
+): TaskChecklistAdd409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate200, object>> = {},
+): TaskChecklistUpdate200 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate200, object>> = {},
+): TaskChecklistUpdate200 => ({
+  id: faker.string.uuid(),
+  text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  done: faker.datatype.boolean(),
+  position: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate400, object>> = {},
+): TaskChecklistUpdate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate401, object>> = {},
+): TaskChecklistUpdate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate403, object>> = {},
+): TaskChecklistUpdate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskChecklistUpdate404, object>> = {},
+): TaskChecklistUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete400, object>> = {},
+): TaskChecklistDelete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete401, object>> = {},
+): TaskChecklistDelete401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete403, object>> = {},
+): TaskChecklistDelete403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskChecklistDeleteResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskChecklistDelete404, object>> = {},
+): TaskChecklistDelete404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -8915,6 +11691,505 @@ export const getTaskListEventsResponseMock403 = (
 export const getTaskListEventsResponseMock404 = (
   overrideResponse: Partial<Extract<TaskListEvents404, object>> = {},
 ): TaskListEvents404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock = (): TaskLinkedMessagesList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    messageId: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorName: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    preview: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    deleted: faker.datatype.boolean(),
+    linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  }));
+
+export const getTaskLinkedMessagesListResponseMock200 = (): TaskLinkedMessagesList200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    messageId: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    authorName: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    preview: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    deleted: faker.datatype.boolean(),
+    linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  }));
+
+export const getTaskLinkedMessagesListResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList400, object>> = {},
+): TaskLinkedMessagesList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList401, object>> = {},
+): TaskLinkedMessagesList401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList403, object>> = {},
+): TaskLinkedMessagesList403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesListResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesList404, object>> = {},
+): TaskLinkedMessagesList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink200, object>> = {},
+): TaskLinkedMessagesLink200 => ({
+  messageId: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorName: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  preview: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  deleted: faker.datatype.boolean(),
+  linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink200, object>> = {},
+): TaskLinkedMessagesLink200 => ({
+  messageId: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorName: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  preview: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  deleted: faker.datatype.boolean(),
+  linkedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink400, object>> = {},
+): TaskLinkedMessagesLink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink401, object>> = {},
+): TaskLinkedMessagesLink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink403, object>> = {},
+): TaskLinkedMessagesLink403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesLinkResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesLink404, object>> = {},
+): TaskLinkedMessagesLink404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink400, object>> = {},
+): TaskLinkedMessagesUnlink400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink401, object>> = {},
+): TaskLinkedMessagesUnlink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink403, object>> = {},
+): TaskLinkedMessagesUnlink403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskLinkedMessagesUnlinkResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink404, object>> = {},
+): TaskLinkedMessagesUnlink404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock = (
+  overrideResponse: Partial<Extract<TaskFilesAttach201, object>> = {},
+): TaskFilesAttach201 => ({
+  id: faker.string.uuid(),
+  uploaderId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  size: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+  width: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  height: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock201 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach201, object>> = {},
+): TaskFilesAttach201 => ({
+  id: faker.string.uuid(),
+  uploaderId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  size: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+  width: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  height: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock400 = (): TaskFilesAttach400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getTaskFilesAttachResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach401, object>> = {},
+): TaskFilesAttach401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach403, object>> = {},
+): TaskFilesAttach403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach404, object>> = {},
+): TaskFilesAttach404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach400, object>> = {},
+): TaskFilesDetach400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach401, object>> = {},
+): TaskFilesDetach401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach403, object>> = {},
+): TaskFilesDetach403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach404, object>> = {},
+): TaskFilesDetach404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -9138,6 +12413,128 @@ export const getWorkHoursSetResponseMock401 = (
   ...overrideResponse,
 });
 
+export const getNotificationListResponseMock = (
+  overrideResponse: Partial<Extract<NotificationList200, object>> = {},
+): NotificationList200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityType: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    payload: {
+      [faker.string.alphanumeric(5)]: {},
+    },
+    groupKey: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    readAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+    actor: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
+    message: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        parentId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        deleted: faker.datatype.boolean(),
+        channel: {
+          type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+          name: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        },
+      },
+      null,
+    ]),
+  })),
+  nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getNotificationListResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationList200, object>> = {},
+): NotificationList200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    type: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityType: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    entityId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    payload: {
+      [faker.string.alphanumeric(5)]: {},
+    },
+    groupKey: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    readAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+    actor: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
+    message: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        channelId: faker.string.uuid(),
+        parentId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        deleted: faker.datatype.boolean(),
+        channel: {
+          type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+          name: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        },
+      },
+      null,
+    ]),
+  })),
+  nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  ...overrideResponse,
+});
+
+export const getNotificationListResponseMock400 = (
+  overrideResponse: Partial<Extract<NotificationList400, object>> = {},
+): NotificationList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getNotificationListResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationList401, object>> = {},
+): NotificationList401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getPinsListResponseMock = (
   overrideResponse: Partial<Extract<PinsList200, object>> = {},
 ): PinsList200 => ({
@@ -9209,6 +12606,14 @@ export const getPinsListResponseMock = (
           body: faker.string.alpha({ length: { min: 10, max: 20 } }),
           createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
         },
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
         undefined,
       ]),
     },
@@ -9287,6 +12692,14 @@ export const getPinsListResponseMock200 = (
           body: faker.string.alpha({ length: { min: 10, max: 20 } }),
           createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
         },
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
         undefined,
       ]),
     },
@@ -9414,6 +12827,14 @@ export const getPinsPinResponseMock = (
       },
       undefined,
     ]),
+    reactions: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+        count: faker.number.int({ min: 1, max: 9007199254740991 }),
+        mine: faker.datatype.boolean(),
+      })),
+      undefined,
+    ]),
   },
   ...overrideResponse,
 });
@@ -9488,6 +12909,14 @@ export const getPinsPinResponseMock200 = (
         body: faker.string.alpha({ length: { min: 10, max: 20 } }),
         createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       },
+      undefined,
+    ]),
+    reactions: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+        count: faker.number.int({ min: 1, max: 9007199254740991 }),
+        mine: faker.datatype.boolean(),
+      })),
       undefined,
     ]),
   },
@@ -9616,6 +13045,146 @@ export const getPinsUnpinResponseMock404 = (
 ): PinsUnpin404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock = (
+  overrideResponse: Partial<Extract<PushDevice, object>> = {},
+): PushDevice => ({
+  id: faker.string.uuid(),
+  platform: faker.helpers.arrayElement(Object.values(MobilePlatform)),
+  appVersion: faker.helpers.fromRegExp(
+    '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+  ),
+  registeredAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  lastSeenAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock200 = (
+  overrideResponse: Partial<Extract<PushDevice, object>> = {},
+): PushDevice => ({
+  id: faker.string.uuid(),
+  platform: faker.helpers.arrayElement(Object.values(MobilePlatform)),
+  appVersion: faker.helpers.fromRegExp(
+    '^(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})\\.(0|[1-9]\\d{0,8})$',
+  ),
+  registeredAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  lastSeenAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock400 = (
+  overrideResponse: Partial<Extract<PushDevicesRegister400, object>> = {},
+): PushDevicesRegister400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock401 = (
+  overrideResponse: Partial<Extract<PushDevicesRegister401, object>> = {},
+): PushDevicesRegister401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRegisterResponseMock403 = (
+  overrideResponse: Partial<Extract<PushDevicesRegister403, object>> = {},
+): PushDevicesRegister403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRemoveResponseMock400 = (
+  overrideResponse: Partial<Extract<PushDevicesRemove400, object>> = {},
+): PushDevicesRemove400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRemoveResponseMock401 = (
+  overrideResponse: Partial<Extract<PushDevicesRemove401, object>> = {},
+): PushDevicesRemove401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getPushDevicesRemoveResponseMock404 = (
+  overrideResponse: Partial<Extract<PushDevicesRemove404, object>> = {},
+): PushDevicesRemove404 => ({
+  statusCode: faker.helpers.arrayElement([404] as const),
+  code: faker.helpers.arrayElement(['push_device.not_found'] as const),
   params: faker.helpers.arrayElement([
     {
       ...{
@@ -9800,6 +13369,393 @@ export const getPushTestResponseMock503 = (
   ...overrideResponse,
 });
 
+export const getSavedMessageSaveResponseMock400 = (
+  overrideResponse: Partial<Extract<SavedMessageSave400, object>> = {},
+): SavedMessageSave400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getSavedMessageSaveResponseMock404 = (
+  overrideResponse: Partial<Extract<SavedMessageSave404, object>> = {},
+): SavedMessageSave404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getSavedMessageRemoveResponseMock400 = (
+  overrideResponse: Partial<Extract<SavedMessageRemove400, object>> = {},
+): SavedMessageRemove400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListInChannelResponseMock = (
+  overrideResponse: Partial<Extract<SavedMessageListInChannel200, object>> = {},
+): SavedMessageListInChannel200 => ({
+  messageIds: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => faker.string.uuid(),
+  ),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListInChannelResponseMock200 = (
+  overrideResponse: Partial<Extract<SavedMessageListInChannel200, object>> = {},
+): SavedMessageListInChannel200 => ({
+  messageIds: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => faker.string.uuid(),
+  ),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListInChannelResponseMock400 = (
+  overrideResponse: Partial<Extract<SavedMessageListInChannel400, object>> = {},
+): SavedMessageListInChannel400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListInChannelResponseMock404 = (
+  overrideResponse: Partial<Extract<SavedMessageListInChannel404, object>> = {},
+): SavedMessageListInChannel404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListResponseMock = (
+  overrideResponse: Partial<Extract<SavedMessageList200, object>> = {},
+): SavedMessageList200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    savedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    message: {
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorId: faker.string.uuid(),
+      clientMsgId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedByModerator: faker.datatype.boolean(),
+      tasks: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      thread: faker.helpers.arrayElement([
+        {
+          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          recentReplierIds: Array.from(
+            { length: faker.number.int({ min: 1, max: 3 }) },
+            (_, i) => i + 1,
+          ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      attachments: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          fileId: faker.string.uuid(),
+          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          size: faker.number.int({ min: 0, max: 9007199254740991 }),
+          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+          width: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+          height: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+        })),
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        },
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
+        undefined,
+      ]),
+    },
+    channel: {
+      id: faker.string.uuid(),
+      type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+      name: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      projectKey: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+    },
+  })),
+  nextCursor: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListResponseMock200 = (
+  overrideResponse: Partial<Extract<SavedMessageList200, object>> = {},
+): SavedMessageList200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    savedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    message: {
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorId: faker.string.uuid(),
+      clientMsgId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedByModerator: faker.datatype.boolean(),
+      tasks: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      thread: faker.helpers.arrayElement([
+        {
+          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          recentReplierIds: Array.from(
+            { length: faker.number.int({ min: 1, max: 3 }) },
+            (_, i) => i + 1,
+          ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      attachments: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          fileId: faker.string.uuid(),
+          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          size: faker.number.int({ min: 0, max: 9007199254740991 }),
+          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+          width: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+          height: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+        })),
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        },
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
+        undefined,
+      ]),
+    },
+    channel: {
+      id: faker.string.uuid(),
+      type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+      name: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      projectKey: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+    },
+  })),
+  nextCursor: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListResponseMock400 = (
+  overrideResponse: Partial<Extract<SavedMessageList400, object>> = {},
+): SavedMessageList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getSavedMessageListResponseMock404 = (
+  overrideResponse: Partial<Extract<SavedMessageList404, object>> = {},
+): SavedMessageList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getChannelMarkReadResponseMock = (
   overrideResponse: Partial<Extract<ChannelMarkRead200, object>> = {},
 ): ChannelMarkRead200 => ({
@@ -9852,6 +13808,1124 @@ export const getChannelMarkReadResponseMock400 = (
 export const getChannelMarkReadResponseMock404 = (
   overrideResponse: Partial<Extract<ChannelMarkRead404, object>> = {},
 ): ChannelMarkRead404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate201, object>> = {},
+): ScheduledMessagesCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock201 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate201, object>> = {},
+): ScheduledMessagesCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock400 = (): ScheduledMessagesCreate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getScheduledMessagesCreateResponseMock403 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate403, object>> = {},
+): ScheduledMessagesCreate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate404, object>> = {},
+): ScheduledMessagesCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesCreateResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesCreate409, object>> = {},
+): ScheduledMessagesCreate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesListResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesList200, object>> = {},
+): ScheduledMessagesList200 => ({
+  scheduledMessages: Array.from(
+    { length: faker.number.int({ min: 1, max: 10 }) },
+    (_, i) => i + 1,
+  ).map(() => ({
+    id: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    clientMsgId: faker.string.uuid(),
+    body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+    failureCode: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(Object.values(ErrorCode)),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  })),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesListResponseMock200 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesList200, object>> = {},
+): ScheduledMessagesList200 => ({
+  scheduledMessages: Array.from(
+    { length: faker.number.int({ min: 1, max: 10 }) },
+    (_, i) => i + 1,
+  ).map(() => ({
+    id: faker.string.uuid(),
+    channelId: faker.string.uuid(),
+    clientMsgId: faker.string.uuid(),
+    body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+    failureCode: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(Object.values(ErrorCode)),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  })),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesListResponseMock400 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesList400, object>> = {},
+): ScheduledMessagesList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate200, object>> = {},
+): ScheduledMessagesUpdate200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate200, object>> = {},
+): ScheduledMessagesUpdate200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  sendAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  status: faker.helpers.arrayElement(['pending', 'sending', 'failed', 'sent'] as const),
+  failureCode: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(ErrorCode)),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock400 = (): ScheduledMessagesUpdate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getScheduledMessagesUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate404, object>> = {},
+): ScheduledMessagesUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesUpdateResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesUpdate409, object>> = {},
+): ScheduledMessagesUpdate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesDeleteResponseMock400 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesDelete400, object>> = {},
+): ScheduledMessagesDelete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesDeleteResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesDelete404, object>> = {},
+): ScheduledMessagesDelete404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesDeleteResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesDelete409, object>> = {},
+): ScheduledMessagesDelete409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow201, object>> = {},
+): ScheduledMessagesSendNow201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock201 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow201, object>> = {},
+): ScheduledMessagesSendNow201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock400 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow400, object>> = {},
+): ScheduledMessagesSendNow400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock403 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow403, object>> = {},
+): ScheduledMessagesSendNow403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock404 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow404, object>> = {},
+): ScheduledMessagesSendNow404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getScheduledMessagesSendNowResponseMock409 = (
+  overrideResponse: Partial<Extract<ScheduledMessagesSendNow409, object>> = {},
+): ScheduledMessagesSendNow409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock = (
+  overrideResponse: Partial<Extract<StandupGetSettings200, object>> = {},
+): StandupGetSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock200 = (
+  overrideResponse: Partial<Extract<StandupGetSettings200, object>> = {},
+): StandupGetSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock400 = (
+  overrideResponse: Partial<Extract<StandupGetSettings400, object>> = {},
+): StandupGetSettings400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock401 = (
+  overrideResponse: Partial<Extract<StandupGetSettings401, object>> = {},
+): StandupGetSettings401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupGetSettingsResponseMock404 = (
+  overrideResponse: Partial<Extract<StandupGetSettings404, object>> = {},
+): StandupGetSettings404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings200, object>> = {},
+): StandupUpdateSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock200 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings200, object>> = {},
+): StandupUpdateSettings200 => ({
+  config: faker.helpers.arrayElement([
+    {
+      channelId: faker.string.uuid(),
+      questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          id: faker.string.uuid(),
+          text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+      localTime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      days: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() =>
+        faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      ),
+      tz: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      enabled: faker.datatype.boolean(),
+      updatedAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    null,
+  ]),
+  channels: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      archivedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
+  canManage: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock400 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings400, object>> = {},
+): StandupUpdateSettings400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock401 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings401, object>> = {},
+): StandupUpdateSettings401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock403 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings403, object>> = {},
+): StandupUpdateSettings403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupUpdateSettingsResponseMock404 = (
+  overrideResponse: Partial<Extract<StandupUpdateSettings404, object>> = {},
+): StandupUpdateSettings404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupListRunsResponseMock = (
+  overrideResponse: Partial<Extract<StandupListRuns200, object>> = {},
+): StandupListRuns200 => ({
+  runs: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
+    questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+      () => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      }),
+    ),
+    channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    answerCount: faker.helpers.arrayElement([
+      faker.number.int({ min: 0, max: 9007199254740991 }),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  })),
+  nextBefore: faker.helpers.arrayElement([
+    faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getStandupListRunsResponseMock200 = (
+  overrideResponse: Partial<Extract<StandupListRuns200, object>> = {},
+): StandupListRuns200 => ({
+  runs: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
+    questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+      () => ({
+        id: faker.string.uuid(),
+        text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      }),
+    ),
+    channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    answerCount: faker.helpers.arrayElement([
+      faker.number.int({ min: 0, max: 9007199254740991 }),
+      null,
+    ]),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  })),
+  nextBefore: faker.helpers.arrayElement([
+    faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getStandupListRunsResponseMock400 = (
+  overrideResponse: Partial<Extract<StandupListRuns400, object>> = {},
+): StandupListRuns400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getStandupListRunsResponseMock401 = (
+  overrideResponse: Partial<Extract<StandupListRuns401, object>> = {},
+): StandupListRuns401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupListRunsResponseMock404 = (
+  overrideResponse: Partial<Extract<StandupListRuns404, object>> = {},
+): StandupListRuns404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupGetRunResponseMock = (
+  overrideResponse: Partial<Extract<StandupRun, object>> = {},
+): StandupRun => ({
+  id: faker.string.uuid(),
+  localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
+  questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({ id: faker.string.uuid(), text: faker.string.alpha({ length: { min: 10, max: 20 } }) }),
+  ),
+  channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  answerCount: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getStandupGetRunResponseMock200 = (
+  overrideResponse: Partial<Extract<StandupRun, object>> = {},
+): StandupRun => ({
+  id: faker.string.uuid(),
+  localDate: faker.helpers.fromRegExp('^\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])$'),
+  questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({ id: faker.string.uuid(), text: faker.string.alpha({ length: { min: 10, max: 20 } }) }),
+  ),
+  channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  answerCount: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getStandupGetRunResponseMock400 = (
+  overrideResponse: Partial<Extract<StandupGetRun400, object>> = {},
+): StandupGetRun400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getStandupGetRunResponseMock401 = (
+  overrideResponse: Partial<Extract<StandupGetRun401, object>> = {},
+): StandupGetRun401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getStandupGetRunResponseMock404 = (
+  overrideResponse: Partial<Extract<StandupGetRun404, object>> = {},
+): StandupGetRun404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -10001,6 +15075,88 @@ export const getSearchMessagesResponseMock401 = (
 export const getSearchMessagesResponseMock404 = (
   overrideResponse: Partial<Extract<SearchMessages404, object>> = {},
 ): SearchMessages404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramStatusResponseMock = (
+  overrideResponse: Partial<Extract<TelegramLinkStatus, object>> = {},
+): TelegramLinkStatus => ({
+  available: faker.datatype.boolean(),
+  linked: faker.datatype.boolean(),
+  linkedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getTelegramStatusResponseMock200 = (
+  overrideResponse: Partial<Extract<TelegramLinkStatus, object>> = {},
+): TelegramLinkStatus => ({
+  available: faker.datatype.boolean(),
+  linked: faker.datatype.boolean(),
+  linkedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  ...overrideResponse,
+});
+
+export const getTelegramStatusResponseMock401 = (
+  overrideResponse: Partial<Extract<TelegramStatus401, object>> = {},
+): TelegramStatus401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramUnlinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TelegramUnlink401, object>> = {},
+): TelegramUnlink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock = (
+  overrideResponse: Partial<Extract<TelegramLinkStartResponse, object>> = {},
+): TelegramLinkStartResponse => ({
+  url: faker.internet.url(),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock200 = (
+  overrideResponse: Partial<Extract<TelegramLinkStartResponse, object>> = {},
+): TelegramLinkStartResponse => ({
+  url: faker.internet.url(),
+  expiresAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<TelegramStartLink401, object>> = {},
+): TelegramStartLink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTelegramStartLinkResponseMock503 = (
+  overrideResponse: Partial<Extract<TelegramStartLink503, object>> = {},
+): TelegramStartLink503 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -10391,6 +15547,923 @@ export const getDecisionGetByIdResponseMock404 = (
   ...overrideResponse,
 });
 
+export const getAiRequestCreateResponseMock = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock201 = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock400 = (
+  overrideResponse: Partial<Extract<AiRequestCreate400, object>> = {},
+): AiRequestCreate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock401 = (
+  overrideResponse: Partial<Extract<AiRequestCreate401, object>> = {},
+): AiRequestCreate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock403 = (
+  overrideResponse: Partial<Extract<AiRequestCreate403, object>> = {},
+): AiRequestCreate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock404 = (
+  overrideResponse: Partial<Extract<AiRequestCreate404, object>> = {},
+): AiRequestCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCreateResponseMock429 = ():
+  RateLimitedResponse | AiQuotaExhaustedResponse =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement(['ai.quota_exhausted'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+      resetAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+  ]);
+
+export const getAiRequestGetResponseMock = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock200 = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock400 = (
+  overrideResponse: Partial<Extract<AiRequestGet400, object>> = {},
+): AiRequestGet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock401 = (
+  overrideResponse: Partial<Extract<AiRequestGet401, object>> = {},
+): AiRequestGet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestGetResponseMock404 = (
+  overrideResponse: Partial<Extract<AiRequestGet404, object>> = {},
+): AiRequestGet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock200 = (
+  overrideResponse: Partial<Extract<AiRequest, object>> = {},
+): AiRequest => ({
+  id: faker.string.uuid(),
+  kind: faker.helpers.arrayElement([
+    'CATCHUP',
+    'QA',
+    'TASKS',
+    'PROJECT_SUMMARY',
+    'WEEKLY',
+    'STANDUP',
+    'DECISION',
+  ] as const),
+  scope: faker.helpers.arrayElement([
+    {
+      type: faker.helpers.arrayElement(['WORKSPACE'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['PROJECT'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      projectKey: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}$'),
+    },
+    {
+      type: faker.helpers.arrayElement(['CHANNEL'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+    },
+    {
+      type: faker.helpers.arrayElement(['THREAD'] as const),
+      workspaceSlug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+      channelId: faker.string.uuid(),
+      rootMessageId: faker.string.uuid(),
+    },
+  ]),
+  question: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  status: faker.helpers.arrayElement(['QUEUED', 'RUNNING', 'DONE', 'ERROR', 'CANCELLED'] as const),
+  position: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  etaMs: faker.helpers.arrayElement([
+    faker.number.int({ min: 0, max: 9007199254740991 }),
+    undefined,
+  ]),
+  result: faker.helpers.arrayElement([
+    {
+      text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      sufficient: faker.datatype.boolean(),
+      citations: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () =>
+          faker.helpers.arrayElement([
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['AVAILABLE'] as const),
+              url: faker.helpers.fromRegExp('^\\/(?![/\\\\])'),
+              text: faker.string.alpha({ length: { min: 10, max: 20 } }),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['DELETED'] as const),
+            },
+            {
+              n: faker.number.int({ min: 1, max: 9007199254740991 }),
+              sourceType: faker.helpers.arrayElement([
+                'MESSAGE',
+                'TASK',
+                'DECISION',
+                'STANDUP_ANSWER',
+              ] as const),
+              sourceId: faker.string.uuid(),
+              state: faker.helpers.arrayElement(['NO_ACCESS'] as const),
+            },
+          ]),
+      ),
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      code: faker.helpers.arrayElement([
+        'ai.queue_timeout',
+        'ai.generation_failed',
+        'ai.provider_unauthorized',
+        'ai.provider_unreachable',
+        'ai.provider_model_not_found',
+        'ai.provider_timeout',
+      ] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    null,
+  ]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  finishedAt: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock400 = (
+  overrideResponse: Partial<Extract<AiRequestCancel400, object>> = {},
+): AiRequestCancel400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock401 = (
+  overrideResponse: Partial<Extract<AiRequestCancel401, object>> = {},
+): AiRequestCancel401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock404 = (
+  overrideResponse: Partial<Extract<AiRequestCancel404, object>> = {},
+): AiRequestCancel404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAiRequestCancelResponseMock409 = (
+  overrideResponse: Partial<Extract<AiRequestCancel409, object>> = {},
+): AiRequestCancel409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getThreadsCreateResponseMock = (
   overrideResponse: Partial<Extract<ThreadsCreate201, object>> = {},
 ): ThreadsCreate201 => ({
@@ -10603,6 +16676,14 @@ export const getThreadsListResponseMock = (
       },
       undefined,
     ]),
+    reactions: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+        count: faker.number.int({ min: 1, max: 9007199254740991 }),
+        mine: faker.datatype.boolean(),
+      })),
+      undefined,
+    ]),
   },
   replies: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
@@ -10705,6 +16786,14 @@ export const getThreadsListResponseMock200 = (
         body: faker.string.alpha({ length: { min: 10, max: 20 } }),
         createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
       },
+      undefined,
+    ]),
+    reactions: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+        count: faker.number.int({ min: 1, max: 9007199254740991 }),
+        mine: faker.datatype.boolean(),
+      })),
       undefined,
     ]),
   },
@@ -11940,6 +18029,13 @@ export const getProjectGetByKeyResponseMock = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   canCreateChannel: faker.datatype.boolean(),
   canEditProject: faker.datatype.boolean(),
+  memberRole: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+    null,
+  ]),
+  canManageMembers: faker.datatype.boolean(),
+  canReadTasks: faker.datatype.boolean(),
+  canLeaveProject: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -11952,6 +18048,13 @@ export const getProjectGetByKeyResponseMock200 = (
   description: faker.string.alpha({ length: { min: 10, max: 20 } }),
   canCreateChannel: faker.datatype.boolean(),
   canEditProject: faker.datatype.boolean(),
+  memberRole: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+    null,
+  ]),
+  canManageMembers: faker.datatype.boolean(),
+  canReadTasks: faker.datatype.boolean(),
+  canLeaveProject: faker.datatype.boolean(),
   ...overrideResponse,
 });
 
@@ -12094,6 +18197,313 @@ export const getProjectUpdateResponseMock403 = (
 export const getProjectUpdateResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectUpdate404, object>> = {},
 ): ProjectUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock = (): ProjectListMembers200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    userId: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  }));
+
+export const getProjectListMembersResponseMock200 = (): ProjectListMembers200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    userId: faker.string.uuid(),
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  }));
+
+export const getProjectListMembersResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectListMembers400, object>> = {},
+): ProjectListMembers400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectListMembers401, object>> = {},
+): ProjectListMembers401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock403 = (
+  overrideResponse: Partial<Extract<ProjectListMembers403, object>> = {},
+): ProjectListMembers403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMembersResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectListMembers404, object>> = {},
+): ProjectListMembers404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock = (
+  overrideResponse: Partial<Extract<ProjectAddMember201, object>> = {},
+): ProjectAddMember201 => ({
+  userId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock201 = (
+  overrideResponse: Partial<Extract<ProjectAddMember201, object>> = {},
+): ProjectAddMember201 => ({
+  userId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectAddMember400, object>> = {},
+): ProjectAddMember400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectAddMember401, object>> = {},
+): ProjectAddMember401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock403 = (
+  overrideResponse: Partial<Extract<ProjectAddMember403, object>> = {},
+): ProjectAddMember403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectAddMember404, object>> = {},
+): ProjectAddMember404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectAddMemberResponseMock409 = (
+  overrideResponse: Partial<Extract<ProjectAddMember409, object>> = {},
+): ProjectAddMember409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock =
+  (): ProjectListMemberCandidates200Item[] =>
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    }));
+
+export const getProjectListMemberCandidatesResponseMock200 =
+  (): ProjectListMemberCandidates200Item[] =>
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      userId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+    }));
+
+export const getProjectListMemberCandidatesResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates400, object>> = {},
+): ProjectListMemberCandidates400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates401, object>> = {},
+): ProjectListMemberCandidates401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock403 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates403, object>> = {},
+): ProjectListMemberCandidates403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectListMemberCandidatesResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectListMemberCandidates404, object>> = {},
+): ProjectListMemberCandidates404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -14094,6 +20504,30 @@ export const getAuthTwoFactorSetupStartMockHandler401 = (
   );
 };
 
+export const getAuthTwoFactorSetupStartMockHandler403 = (
+  overrideResponse?:
+    | AuthTwoFactorSetupStart403
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthTwoFactorSetupStart403> | AuthTwoFactorSetupStart403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/two-factor/setup',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorSetupStartResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthTwoFactorSetupStartMockHandler409 = (
   overrideResponse?:
     | AuthTwoFactorSetupStart409
@@ -14650,6 +21084,318 @@ export const getAuthTwoFactorRecoveryCodesMockHandler429 = (
   );
 };
 
+export const getAuthTwoFactorRecoveryRequestMockHandler = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryRequest200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryRequest200> | AuthTwoFactorRecoveryRequest200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryRequestBody>(
+    '*/api/auth/login/two-factor/recovery',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryRequestResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryRequestMockHandler200 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryRequest200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryRequest200> | AuthTwoFactorRecoveryRequest200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryRequestBody>(
+    '*/api/auth/login/two-factor/recovery',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryRequestResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryRequestMockHandler400 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryRequest400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryRequest400> | AuthTwoFactorRecoveryRequest400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryRequestBody>(
+    '*/api/auth/login/two-factor/recovery',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryRequestResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryRequestMockHandler401 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryRequest401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryRequest401> | AuthTwoFactorRecoveryRequest401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryRequestBody>(
+    '*/api/auth/login/two-factor/recovery',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryRequestResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryRequestMockHandler409 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryRequest409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryRequest409> | AuthTwoFactorRecoveryRequest409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryRequestBody>(
+    '*/api/auth/login/two-factor/recovery',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryRequestResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryRequestMockHandler429 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryRequest429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryRequest429> | AuthTwoFactorRecoveryRequest429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryRequestBody>(
+    '*/api/auth/login/two-factor/recovery',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryRequestResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryRequestMockHandler503 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryRequest503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryRequest503> | AuthTwoFactorRecoveryRequest503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryRequestBody>(
+    '*/api/auth/login/two-factor/recovery',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryRequestBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryRequestResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryCancelMockHandler = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryCancel200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryCancel200> | AuthTwoFactorRecoveryCancel200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryCancelBody>(
+    '*/api/auth/login/two-factor/recovery/cancel',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryCancelResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryCancelMockHandler200 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryCancel200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryCancel200> | AuthTwoFactorRecoveryCancel200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryCancelBody>(
+    '*/api/auth/login/two-factor/recovery/cancel',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryCancelResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryCancelMockHandler400 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryCancel400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryCancel400> | AuthTwoFactorRecoveryCancel400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryCancelBody>(
+    '*/api/auth/login/two-factor/recovery/cancel',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryCancelResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryCancelMockHandler409 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryCancel409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryCancel409> | AuthTwoFactorRecoveryCancel409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryCancelBody>(
+    '*/api/auth/login/two-factor/recovery/cancel',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryCancelResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthTwoFactorRecoveryCancelMockHandler429 = (
+  overrideResponse?:
+    | AuthTwoFactorRecoveryCancel429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+      ) => Promise<AuthTwoFactorRecoveryCancel429> | AuthTwoFactorRecoveryCancel429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthTwoFactorRecoveryCancelBody>(
+    '*/api/auth/login/two-factor/recovery/cancel',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorRecoveryCancelBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthTwoFactorRecoveryCancelResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthTwoFactorLoginMockHandler = (
   overrideResponse?:
     | AuthTwoFactorLogin200
@@ -14764,6 +21510,1246 @@ export const getAuthTwoFactorLoginMockHandler429 = (
             : overrideResponse
           : getAuthTwoFactorLoginResponseMock429(),
         { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthStatusMockHandler = (
+  overrideResponse?:
+    | AuthReauthStatus200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthStatus200> | AuthReauthStatus200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthStatusResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthStatusMockHandler200 = (
+  overrideResponse?:
+    | AuthReauthStatus200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthStatus200> | AuthReauthStatus200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthStatusResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthStatusMockHandler401 = (
+  overrideResponse?:
+    | AuthReauthStatus401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthStatus401> | AuthReauthStatus401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthStatusResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler = (
+  overrideResponse?:
+    | AuthReauth200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth200> | AuthReauth200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler200 = (
+  overrideResponse?:
+    | AuthReauth200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth200> | AuthReauth200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler400 = (
+  overrideResponse?:
+    | AuthReauth400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth400> | AuthReauth400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler401 = (
+  overrideResponse?:
+    | AuthReauth401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth401> | AuthReauth401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler403 = (
+  overrideResponse?:
+    | AuthReauth403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth403> | AuthReauth403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler409 = (
+  overrideResponse?:
+    | AuthReauth409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth409> | AuthReauth409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthMockHandler429 = (
+  overrideResponse?:
+    | AuthReauth429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0],
+      ) => Promise<AuthReauth429> | AuthReauth429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthReauthBody>(
+    '*/api/auth/reauth',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthReauthBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler = (
+  overrideResponse?:
+    | AuthReauthSendCode200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode200> | AuthReauthSendCode200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler200 = (
+  overrideResponse?:
+    | AuthReauthSendCode200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode200> | AuthReauthSendCode200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler401 = (
+  overrideResponse?:
+    | AuthReauthSendCode401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode401> | AuthReauthSendCode401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler409 = (
+  overrideResponse?:
+    | AuthReauthSendCode409
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode409> | AuthReauthSendCode409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler429 = (
+  overrideResponse?:
+    | AuthReauthSendCode429
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode429> | AuthReauthSendCode429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthReauthSendCodeMockHandler503 = (
+  overrideResponse?:
+    | AuthReauthSendCode503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthReauthSendCode503> | AuthReauthSendCode503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/reauth/code',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthReauthSendCodeResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyListMockHandler = (
+  overrideResponse?:
+    | AuthPasskeyList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthPasskeyList200> | AuthPasskeyList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyListMockHandler200 = (
+  overrideResponse?:
+    | AuthPasskeyList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthPasskeyList200> | AuthPasskeyList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyListMockHandler401 = (
+  overrideResponse?:
+    | AuthPasskeyList401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthPasskeyList401> | AuthPasskeyList401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyListResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegisterMockHandler = (
+  overrideResponse?:
+    | Passkey
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0],
+      ) => Promise<Passkey> | Passkey),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegisterBody>(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegisterResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegisterMockHandler201 = (
+  overrideResponse?:
+    | Passkey
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0],
+      ) => Promise<Passkey> | Passkey),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegisterBody>(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegisterResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegisterMockHandler400 = (
+  overrideResponse?:
+    | AuthPasskeyRegister400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0],
+      ) => Promise<AuthPasskeyRegister400> | AuthPasskeyRegister400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegisterBody>(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegisterResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegisterMockHandler401 = (
+  overrideResponse?:
+    | AuthPasskeyRegister401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0],
+      ) => Promise<AuthPasskeyRegister401> | AuthPasskeyRegister401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegisterBody>(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegisterResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegisterMockHandler403 = (
+  overrideResponse?:
+    | AuthPasskeyRegister403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0],
+      ) => Promise<AuthPasskeyRegister403> | AuthPasskeyRegister403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegisterBody>(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegisterResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegisterMockHandler409 = (
+  overrideResponse?:
+    | AuthPasskeyRegister409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0],
+      ) => Promise<AuthPasskeyRegister409> | AuthPasskeyRegister409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegisterBody>(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegisterResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegisterMockHandler503 = (
+  overrideResponse?:
+    | AuthPasskeyRegister503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0],
+      ) => Promise<AuthPasskeyRegister503> | AuthPasskeyRegister503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegisterBody>(
+    '*/api/auth/passkeys',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegisterBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegisterResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions200> | AuthPasskeyRegistrationOptions200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler200 = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions200> | AuthPasskeyRegistrationOptions200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler400 = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions400> | AuthPasskeyRegistrationOptions400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler401 = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions401> | AuthPasskeyRegistrationOptions401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler403 = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions403> | AuthPasskeyRegistrationOptions403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler409 = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions409
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions409> | AuthPasskeyRegistrationOptions409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler429 = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions429> | AuthPasskeyRegistrationOptions429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyRegistrationOptionsMockHandler503 = (
+  overrideResponse?:
+    | AuthPasskeyRegistrationOptions503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+      ) => Promise<AuthPasskeyRegistrationOptions503> | AuthPasskeyRegistrationOptions503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyRegistrationOptionsBody>(
+    '*/api/auth/passkeys/registration-options',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyRegistrationOptionsBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyRegistrationOptionsResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyDeleteMockHandler = (
+  overrideResponse?:
+    | AuthPasskeyDelete200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0],
+      ) => Promise<AuthPasskeyDelete200> | AuthPasskeyDelete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AuthPasskeyDeleteBody>(
+    '*/api/auth/passkeys/:id/delete',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyDeleteResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyDeleteMockHandler200 = (
+  overrideResponse?:
+    | AuthPasskeyDelete200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0],
+      ) => Promise<AuthPasskeyDelete200> | AuthPasskeyDelete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AuthPasskeyDeleteBody>(
+    '*/api/auth/passkeys/:id/delete',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyDeleteResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyDeleteMockHandler400 = (
+  overrideResponse?:
+    | AuthPasskeyDelete400
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0],
+      ) => Promise<AuthPasskeyDelete400> | AuthPasskeyDelete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AuthPasskeyDeleteBody>(
+    '*/api/auth/passkeys/:id/delete',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyDeleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyDeleteMockHandler401 = (
+  overrideResponse?:
+    | AuthPasskeyDelete401
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0],
+      ) => Promise<AuthPasskeyDelete401> | AuthPasskeyDelete401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AuthPasskeyDeleteBody>(
+    '*/api/auth/passkeys/:id/delete',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyDeleteResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyDeleteMockHandler403 = (
+  overrideResponse?:
+    | AuthPasskeyDelete403
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0],
+      ) => Promise<AuthPasskeyDelete403> | AuthPasskeyDelete403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AuthPasskeyDeleteBody>(
+    '*/api/auth/passkeys/:id/delete',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyDeleteResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyDeleteMockHandler404 = (
+  overrideResponse?:
+    | AuthPasskeyDelete404
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0],
+      ) => Promise<AuthPasskeyDelete404> | AuthPasskeyDelete404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AuthPasskeyDeleteBody>(
+    '*/api/auth/passkeys/:id/delete',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyDeleteResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyDeleteMockHandler429 = (
+  overrideResponse?:
+    | AuthPasskeyDelete429
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0],
+      ) => Promise<AuthPasskeyDelete429> | AuthPasskeyDelete429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ id: string }, AuthPasskeyDeleteBody>(
+    '*/api/auth/passkeys/:id/delete',
+    async (info: Parameters<HttpResponseResolver<{ id: string }, AuthPasskeyDeleteBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyDeleteResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginOptionsMockHandler = (
+  overrideResponse?:
+    | AuthPasskeyLoginOptions200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthPasskeyLoginOptions200> | AuthPasskeyLoginOptions200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/login/passkey/options',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginOptionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginOptionsMockHandler200 = (
+  overrideResponse?:
+    | AuthPasskeyLoginOptions200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthPasskeyLoginOptions200> | AuthPasskeyLoginOptions200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/login/passkey/options',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginOptionsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginOptionsMockHandler429 = (
+  overrideResponse?:
+    | AuthPasskeyLoginOptions429
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthPasskeyLoginOptions429> | AuthPasskeyLoginOptions429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/login/passkey/options',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginOptionsResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginOptionsMockHandler503 = (
+  overrideResponse?:
+    | AuthPasskeyLoginOptions503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<AuthPasskeyLoginOptions503> | AuthPasskeyLoginOptions503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/auth/login/passkey/options',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginOptionsResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginMockHandler = (
+  overrideResponse?:
+    | AuthPasskeyLogin200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
+      ) => Promise<AuthPasskeyLogin200> | AuthPasskeyLogin200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyLoginBody>(
+    '*/api/auth/login/passkey',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginMockHandler200 = (
+  overrideResponse?:
+    | AuthPasskeyLogin200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
+      ) => Promise<AuthPasskeyLogin200> | AuthPasskeyLogin200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyLoginBody>(
+    '*/api/auth/login/passkey',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginMockHandler400 = (
+  overrideResponse?:
+    | AuthPasskeyLogin400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
+      ) => Promise<AuthPasskeyLogin400> | AuthPasskeyLogin400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyLoginBody>(
+    '*/api/auth/login/passkey',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginMockHandler401 = (
+  overrideResponse?:
+    | AuthPasskeyLogin401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
+      ) => Promise<AuthPasskeyLogin401> | AuthPasskeyLogin401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyLoginBody>(
+    '*/api/auth/login/passkey',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginMockHandler429 = (
+  overrideResponse?:
+    | AuthPasskeyLogin429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
+      ) => Promise<AuthPasskeyLogin429> | AuthPasskeyLogin429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyLoginBody>(
+    '*/api/auth/login/passkey',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthPasskeyLoginMockHandler503 = (
+  overrideResponse?:
+    | AuthPasskeyLogin503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
+      ) => Promise<AuthPasskeyLogin503> | AuthPasskeyLogin503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthPasskeyLoginBody>(
+    '*/api/auth/login/passkey',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthPasskeyLoginResponseMock503(),
+        { status: 503 },
       );
     },
     options,
@@ -22229,6 +30215,306 @@ export const getMessagesDeleteMockHandler404 = (
   );
 };
 
+export const getReactionsAddMockHandler = (
+  overrideResponse?:
+    | ReactionsAdd200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler200 = (
+  overrideResponse?:
+    | ReactionsAdd200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler400 = (
+  overrideResponse?:
+    | ReactionsAdd400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd400> | ReactionsAdd400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler403 = (
+  overrideResponse?:
+    | ReactionsAdd403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd403> | ReactionsAdd403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler404 = (
+  overrideResponse?:
+    | ReactionsAdd404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd404> | ReactionsAdd404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler = (
+  overrideResponse?:
+    | ReactionsRemove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler200 = (
+  overrideResponse?:
+    | ReactionsRemove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler400 = (
+  overrideResponse?:
+    | ReactionsRemove400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove400> | ReactionsRemove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler403 = (
+  overrideResponse?:
+    | ReactionsRemove403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove403> | ReactionsRemove403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler404 = (
+  overrideResponse?:
+    | ReactionsRemove404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove404> | ReactionsRemove404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskCreateMockHandler = (
   overrideResponse?:
     | TaskCreate201
@@ -22991,6 +31277,216 @@ export const getTaskGetByKeyMockHandler404 = (
   );
 };
 
+export const getTaskMoveMockHandler = (
+  overrideResponse?:
+    | TaskMove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+        >[0],
+      ) => Promise<TaskMove200> | TaskMove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskMoveBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMoveResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMoveMockHandler200 = (
+  overrideResponse?:
+    | TaskMove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+        >[0],
+      ) => Promise<TaskMove200> | TaskMove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskMoveBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMoveResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMoveMockHandler400 = (
+  overrideResponse?:
+    | TaskMove400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+        >[0],
+      ) => Promise<TaskMove400> | TaskMove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskMoveBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMoveMockHandler401 = (
+  overrideResponse?:
+    | TaskMove401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+        >[0],
+      ) => Promise<TaskMove401> | TaskMove401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskMoveBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMoveResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMoveMockHandler403 = (
+  overrideResponse?:
+    | TaskMove403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+        >[0],
+      ) => Promise<TaskMove403> | TaskMove403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskMoveBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMoveResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMoveMockHandler404 = (
+  overrideResponse?:
+    | TaskMove404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+        >[0],
+      ) => Promise<TaskMove404> | TaskMove404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskMoveBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMoveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskMoveMockHandler409 = (
+  overrideResponse?:
+    | TaskMove409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+        >[0],
+      ) => Promise<TaskMove409> | TaskMove409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskMoveBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskMoveBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskMoveResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getBoardColumnListMockHandler = (
   overrideResponse?:
     | BoardColumnList200Item[]
@@ -23135,6 +31631,150 @@ export const getBoardColumnListMockHandler404 = (
   );
 };
 
+export const getBoardGetMockHandler = (
+  overrideResponse?:
+    | BoardGet200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet200> | BoardGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler200 = (
+  overrideResponse?:
+    | BoardGet200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet200> | BoardGet200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler400 = (
+  overrideResponse?:
+    | BoardGet400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet400> | BoardGet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler401 = (
+  overrideResponse?:
+    | BoardGet401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet401> | BoardGet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler403 = (
+  overrideResponse?:
+    | BoardGet403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet403> | BoardGet403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getBoardGetMockHandler404 = (
+  overrideResponse?:
+    | BoardGet404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<BoardGet404> | BoardGet404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/board',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBoardGetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskListAssigneesMockHandler = (
   overrideResponse?:
     | TaskListAssignees200Item[]
@@ -23272,6 +31912,624 @@ export const getTaskListAssigneesMockHandler404 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getTaskListAssigneesResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler = (
+  overrideResponse?:
+    | TaskChecklistAdd201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd201> | TaskChecklistAdd201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler201 = (
+  overrideResponse?:
+    | TaskChecklistAdd201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd201> | TaskChecklistAdd201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler400 = (
+  overrideResponse?:
+    | TaskChecklistAdd400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd400> | TaskChecklistAdd400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler401 = (
+  overrideResponse?:
+    | TaskChecklistAdd401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd401> | TaskChecklistAdd401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler403 = (
+  overrideResponse?:
+    | TaskChecklistAdd403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd403> | TaskChecklistAdd403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler404 = (
+  overrideResponse?:
+    | TaskChecklistAdd404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd404> | TaskChecklistAdd404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistAddMockHandler409 = (
+  overrideResponse?:
+    | TaskChecklistAdd409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+        >[0],
+      ) => Promise<TaskChecklistAdd409> | TaskChecklistAdd409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskChecklistAddBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistAddResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler = (
+  overrideResponse?:
+    | TaskChecklistUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate200> | TaskChecklistUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler200 = (
+  overrideResponse?:
+    | TaskChecklistUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate200> | TaskChecklistUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler400 = (
+  overrideResponse?:
+    | TaskChecklistUpdate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate400> | TaskChecklistUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler401 = (
+  overrideResponse?:
+    | TaskChecklistUpdate401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate401> | TaskChecklistUpdate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler403 = (
+  overrideResponse?:
+    | TaskChecklistUpdate403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate403> | TaskChecklistUpdate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistUpdateMockHandler404 = (
+  overrideResponse?:
+    | TaskChecklistUpdate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; taskKey: string; itemId: string },
+            TaskChecklistUpdateBody
+          >
+        >[0],
+      ) => Promise<TaskChecklistUpdate404> | TaskChecklistUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { slug: string; key: string; taskKey: string; itemId: string },
+    TaskChecklistUpdateBody
+  >(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; taskKey: string; itemId: string },
+          TaskChecklistUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler400 = (
+  overrideResponse?:
+    | TaskChecklistDelete400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete400> | TaskChecklistDelete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler401 = (
+  overrideResponse?:
+    | TaskChecklistDelete401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete401> | TaskChecklistDelete401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler403 = (
+  overrideResponse?:
+    | TaskChecklistDelete403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete403> | TaskChecklistDelete403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskChecklistDeleteMockHandler404 = (
+  overrideResponse?:
+    | TaskChecklistDelete404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+        >[0],
+      ) => Promise<TaskChecklistDelete404> | TaskChecklistDelete404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; itemId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/checklist/:itemId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; itemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskChecklistDeleteResponseMock404(),
         { status: 404 },
       );
     },
@@ -23428,6 +32686,870 @@ export const getTaskListEventsMockHandler404 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getTaskListEventsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler = (
+  overrideResponse?:
+    | TaskLinkedMessagesList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList200Item[]> | TaskLinkedMessagesList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler200 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList200Item[]> | TaskLinkedMessagesList200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList400> | TaskLinkedMessagesList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList401> | TaskLinkedMessagesList401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList403> | TaskLinkedMessagesList403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesListMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesList404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskLinkedMessagesList404> | TaskLinkedMessagesList404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesListResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink200> | TaskLinkedMessagesLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler200 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink200> | TaskLinkedMessagesLink200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink400> | TaskLinkedMessagesLink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink401> | TaskLinkedMessagesLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink403> | TaskLinkedMessagesLink403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesLinkMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesLink404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesLink404> | TaskLinkedMessagesLink404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesLinkResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler400 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink400> | TaskLinkedMessagesUnlink400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler401 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink401> | TaskLinkedMessagesUnlink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler403 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink403> | TaskLinkedMessagesUnlink403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskLinkedMessagesUnlinkMockHandler404 = (
+  overrideResponse?:
+    | TaskLinkedMessagesUnlink404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+        >[0],
+      ) => Promise<TaskLinkedMessagesUnlink404> | TaskLinkedMessagesUnlink404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; messageId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/linked-messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; messageId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskLinkedMessagesUnlinkResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler = (
+  overrideResponse?:
+    | TaskFilesAttach201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach201> | TaskFilesAttach201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler201 = (
+  overrideResponse?:
+    | TaskFilesAttach201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach201> | TaskFilesAttach201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler400 = (
+  overrideResponse?:
+    | TaskFilesAttach400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach400> | TaskFilesAttach400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler401 = (
+  overrideResponse?:
+    | TaskFilesAttach401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach401> | TaskFilesAttach401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler403 = (
+  overrideResponse?:
+    | TaskFilesAttach403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach403> | TaskFilesAttach403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler404 = (
+  overrideResponse?:
+    | TaskFilesAttach404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach404> | TaskFilesAttach404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler400 = (
+  overrideResponse?:
+    | TaskFilesDetach400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach400> | TaskFilesDetach400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler401 = (
+  overrideResponse?:
+    | TaskFilesDetach401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach401> | TaskFilesDetach401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler403 = (
+  overrideResponse?:
+    | TaskFilesDetach403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach403> | TaskFilesDetach403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler404 = (
+  overrideResponse?:
+    | TaskFilesDetach404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach404> | TaskFilesDetach404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock404(),
         { status: 404 },
       );
     },
@@ -23822,6 +33944,102 @@ export const getWorkHoursSetMockHandler401 = (
   );
 };
 
+export const getNotificationListMockHandler = (
+  overrideResponse?:
+    | NotificationList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList200> | NotificationList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationListMockHandler200 = (
+  overrideResponse?:
+    | NotificationList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList200> | NotificationList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationListMockHandler400 = (
+  overrideResponse?:
+    | NotificationList400
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList400> | NotificationList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationListMockHandler401 = (
+  overrideResponse?:
+    | NotificationList401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationList401> | NotificationList401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationListResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getPinsListMockHandler = (
   overrideResponse?:
     | PinsList200
@@ -24145,6 +34363,234 @@ export const getPinsUnpinMockHandler404 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getPinsUnpinResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler = (
+  overrideResponse?:
+    | PushDevice
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevice> | PushDevice),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler200 = (
+  overrideResponse?:
+    | PushDevice
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevice> | PushDevice),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler400 = (
+  overrideResponse?:
+    | PushDevicesRegister400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevicesRegister400> | PushDevicesRegister400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler401 = (
+  overrideResponse?:
+    | PushDevicesRegister401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevicesRegister401> | PushDevicesRegister401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRegisterMockHandler403 = (
+  overrideResponse?:
+    | PushDevicesRegister403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0],
+      ) => Promise<PushDevicesRegister403> | PushDevicesRegister403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, RegisterPushDeviceRequest>(
+    '*/api/me/push-devices',
+    async (info: Parameters<HttpResponseResolver<PathParams, RegisterPushDeviceRequest>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRegisterResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler = (
+  overrideResponse?:
+    void | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler204 = (
+  overrideResponse?:
+    void | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler400 = (
+  overrideResponse?:
+    | PushDevicesRemove400
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<PushDevicesRemove400> | PushDevicesRemove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRemoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler401 = (
+  overrideResponse?:
+    | PushDevicesRemove401
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<PushDevicesRemove401> | PushDevicesRemove401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRemoveResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getPushDevicesRemoveMockHandler404 = (
+  overrideResponse?:
+    | PushDevicesRemove404
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<PushDevicesRemove404> | PushDevicesRemove404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ id: string }>(
+    '*/api/me/push-devices/:id',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getPushDevicesRemoveResponseMock404(),
         { status: 404 },
       );
     },
@@ -24514,6 +34960,354 @@ export const getPushTestMockHandler503 = (
   );
 };
 
+export const getSavedMessageSaveMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/saved',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getSavedMessageSaveMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/saved',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getSavedMessageSaveMockHandler400 = (
+  overrideResponse?:
+    | SavedMessageSave400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<SavedMessageSave400> | SavedMessageSave400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/saved',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageSaveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageSaveMockHandler404 = (
+  overrideResponse?:
+    | SavedMessageSave404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<SavedMessageSave404> | SavedMessageSave404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/saved',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageSaveResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageRemoveMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/saved',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getSavedMessageRemoveMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/saved',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getSavedMessageRemoveMockHandler400 = (
+  overrideResponse?:
+    | SavedMessageRemove400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<SavedMessageRemove400> | SavedMessageRemove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId/saved',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageRemoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListInChannelMockHandler = (
+  overrideResponse?:
+    | SavedMessageListInChannel200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<SavedMessageListInChannel200> | SavedMessageListInChannel200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListInChannelResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListInChannelMockHandler200 = (
+  overrideResponse?:
+    | SavedMessageListInChannel200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<SavedMessageListInChannel200> | SavedMessageListInChannel200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListInChannelResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListInChannelMockHandler400 = (
+  overrideResponse?:
+    | SavedMessageListInChannel400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<SavedMessageListInChannel400> | SavedMessageListInChannel400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListInChannelResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListInChannelMockHandler404 = (
+  overrideResponse?:
+    | SavedMessageListInChannel404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<SavedMessageListInChannel404> | SavedMessageListInChannel404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListInChannelResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListMockHandler = (
+  overrideResponse?:
+    | SavedMessageList200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<SavedMessageList200> | SavedMessageList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListMockHandler200 = (
+  overrideResponse?:
+    | SavedMessageList200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<SavedMessageList200> | SavedMessageList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListMockHandler400 = (
+  overrideResponse?:
+    | SavedMessageList400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<SavedMessageList400> | SavedMessageList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSavedMessageListMockHandler404 = (
+  overrideResponse?:
+    | SavedMessageList404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<SavedMessageList404> | SavedMessageList404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/saved-messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSavedMessageListResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getChannelMarkReadMockHandler = (
   overrideResponse?:
     | ChannelMarkRead200
@@ -24611,6 +35405,1204 @@ export const getChannelMarkReadMockHandler404 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getChannelMarkReadResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesCreate201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate201> | ScheduledMessagesCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler201 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate201> | ScheduledMessagesCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate400> | ScheduledMessagesCreate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler403 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate403> | ScheduledMessagesCreate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate404> | ScheduledMessagesCreate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesCreateMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesCreate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesCreate409> | ScheduledMessagesCreate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, ScheduledMessagesCreateBody>(
+    '*/api/channels/:channelId/scheduled-messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, ScheduledMessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesCreateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesListMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<ScheduledMessagesList200> | ScheduledMessagesList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/scheduled-messages',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesListMockHandler200 = (
+  overrideResponse?:
+    | ScheduledMessagesList200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<ScheduledMessagesList200> | ScheduledMessagesList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/scheduled-messages',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesListMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesList400
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<ScheduledMessagesList400> | ScheduledMessagesList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/scheduled-messages',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate200> | ScheduledMessagesUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler200 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate200> | ScheduledMessagesUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate400> | ScheduledMessagesUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate404> | ScheduledMessagesUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesUpdateMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesUpdate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+        >[0],
+      ) => Promise<ScheduledMessagesUpdate409> | ScheduledMessagesUpdate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ scheduledMessageId: string }, ScheduledMessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesUpdateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesDelete400
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesDelete400> | ScheduledMessagesDelete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesDeleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesDelete404
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesDelete404> | ScheduledMessagesDelete404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesDeleteResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesDeleteMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesDelete409
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesDelete409> | ScheduledMessagesDelete409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesDeleteResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow201
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow201> | ScheduledMessagesSendNow201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler201 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow201
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow201> | ScheduledMessagesSendNow201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler400 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow400
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow400> | ScheduledMessagesSendNow400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler403 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow403
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow403> | ScheduledMessagesSendNow403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler404 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow404
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow404> | ScheduledMessagesSendNow404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getScheduledMessagesSendNowMockHandler409 = (
+  overrideResponse?:
+    | ScheduledMessagesSendNow409
+    | ((
+        info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0],
+      ) => Promise<ScheduledMessagesSendNow409> | ScheduledMessagesSendNow409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ scheduledMessageId: string }>(
+    '*/api/scheduled-messages/:scheduledMessageId/send',
+    async (info: Parameters<HttpResponseResolver<{ scheduledMessageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getScheduledMessagesSendNowResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler = (
+  overrideResponse?:
+    | StandupGetSettings200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings200> | StandupGetSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler200 = (
+  overrideResponse?:
+    | StandupGetSettings200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings200> | StandupGetSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler400 = (
+  overrideResponse?:
+    | StandupGetSettings400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings400> | StandupGetSettings400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler401 = (
+  overrideResponse?:
+    | StandupGetSettings401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings401> | StandupGetSettings401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetSettingsMockHandler404 = (
+  overrideResponse?:
+    | StandupGetSettings404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupGetSettings404> | StandupGetSettings404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetSettingsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler = (
+  overrideResponse?:
+    | StandupUpdateSettings200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings200> | StandupUpdateSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler200 = (
+  overrideResponse?:
+    | StandupUpdateSettings200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings200> | StandupUpdateSettings200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler400 = (
+  overrideResponse?:
+    | StandupUpdateSettings400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings400> | StandupUpdateSettings400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler401 = (
+  overrideResponse?:
+    | StandupUpdateSettings401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings401> | StandupUpdateSettings401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler403 = (
+  overrideResponse?:
+    | StandupUpdateSettings403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings403> | StandupUpdateSettings403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupUpdateSettingsMockHandler404 = (
+  overrideResponse?:
+    | StandupUpdateSettings404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+        >[0],
+      ) => Promise<StandupUpdateSettings404> | StandupUpdateSettings404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, StandupUpdateSettingsBody>(
+    '*/api/workspaces/:slug/projects/:key/standup',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, StandupUpdateSettingsBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupUpdateSettingsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupListRunsMockHandler = (
+  overrideResponse?:
+    | StandupListRuns200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupListRuns200> | StandupListRuns200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupListRunsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupListRunsMockHandler200 = (
+  overrideResponse?:
+    | StandupListRuns200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupListRuns200> | StandupListRuns200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupListRunsResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupListRunsMockHandler400 = (
+  overrideResponse?:
+    | StandupListRuns400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupListRuns400> | StandupListRuns400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupListRunsResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupListRunsMockHandler401 = (
+  overrideResponse?:
+    | StandupListRuns401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupListRuns401> | StandupListRuns401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupListRunsResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupListRunsMockHandler404 = (
+  overrideResponse?:
+    | StandupListRuns404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<StandupListRuns404> | StandupListRuns404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupListRunsResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetRunMockHandler = (
+  overrideResponse?:
+    | StandupRun
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+      ) => Promise<StandupRun> | StandupRun),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; localDate: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs/:localDate',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetRunResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetRunMockHandler200 = (
+  overrideResponse?:
+    | StandupRun
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+      ) => Promise<StandupRun> | StandupRun),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; localDate: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs/:localDate',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetRunResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetRunMockHandler400 = (
+  overrideResponse?:
+    | StandupGetRun400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+      ) => Promise<StandupGetRun400> | StandupGetRun400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; localDate: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs/:localDate',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetRunResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetRunMockHandler401 = (
+  overrideResponse?:
+    | StandupGetRun401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+      ) => Promise<StandupGetRun401> | StandupGetRun401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; localDate: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs/:localDate',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetRunResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStandupGetRunMockHandler404 = (
+  overrideResponse?:
+    | StandupGetRun404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+      ) => Promise<StandupGetRun404> | StandupGetRun404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string; localDate: string }>(
+    '*/api/workspaces/:slug/projects/:key/standup/runs/:localDate',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; localDate: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStandupGetRunResponseMock404(),
         { status: 404 },
       );
     },
@@ -24732,6 +36724,232 @@ export const getSearchMessagesMockHandler404 = (
             : overrideResponse
           : getSearchMessagesResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStatusMockHandler = (
+  overrideResponse?:
+    | TelegramLinkStatus
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStatus> | TelegramLinkStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStatusResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStatusMockHandler200 = (
+  overrideResponse?:
+    | TelegramLinkStatus
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStatus> | TelegramLinkStatus),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStatusResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStatusMockHandler401 = (
+  overrideResponse?:
+    | TelegramStatus401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramStatus401> | TelegramStatus401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStatusResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler = (
+  overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler204 = (
+  overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTelegramUnlinkMockHandler401 = (
+  overrideResponse?:
+    | TelegramUnlink401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramUnlink401> | TelegramUnlink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/users/me/telegram',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramUnlinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler = (
+  overrideResponse?:
+    | TelegramLinkStartResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStartResponse> | TelegramLinkStartResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler200 = (
+  overrideResponse?:
+    | TelegramLinkStartResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramLinkStartResponse> | TelegramLinkStartResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler401 = (
+  overrideResponse?:
+    | TelegramStartLink401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramStartLink401> | TelegramStartLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTelegramStartLinkMockHandler503 = (
+  overrideResponse?:
+    | TelegramStartLink503
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<TelegramStartLink503> | TelegramStartLink503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/users/me/telegram/link',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTelegramStartLinkResponseMock503(),
+        { status: 503 },
       );
     },
     options,
@@ -25212,6 +37430,442 @@ export const getDecisionGetByIdMockHandler404 = (
             : overrideResponse
           : getDecisionGetByIdResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler201 = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler400 = (
+  overrideResponse?:
+    | AiRequestCreate400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate400> | AiRequestCreate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler401 = (
+  overrideResponse?:
+    | AiRequestCreate401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate401> | AiRequestCreate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler403 = (
+  overrideResponse?:
+    | AiRequestCreate403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate403> | AiRequestCreate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler404 = (
+  overrideResponse?:
+    | AiRequestCreate404
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate404> | AiRequestCreate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | AiQuotaExhaustedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) =>
+        | Promise<RateLimitedResponse | AiQuotaExhaustedResponse>
+        | RateLimitedResponse
+        | AiQuotaExhaustedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler200 = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler400 = (
+  overrideResponse?:
+    | AiRequestGet400
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestGet400> | AiRequestGet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler401 = (
+  overrideResponse?:
+    | AiRequestGet401
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestGet401> | AiRequestGet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestGetMockHandler404 = (
+  overrideResponse?:
+    | AiRequestGet404
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestGet404> | AiRequestGet404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ requestId: string }>(
+    '*/api/ai/requests/:requestId',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestGetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler200 = (
+  overrideResponse?:
+    | AiRequest
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequest> | AiRequest),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler400 = (
+  overrideResponse?:
+    | AiRequestCancel400
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel400> | AiRequestCancel400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler401 = (
+  overrideResponse?:
+    | AiRequestCancel401
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel401> | AiRequestCancel401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler404 = (
+  overrideResponse?:
+    | AiRequestCancel404
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel404> | AiRequestCancel404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCancelMockHandler409 = (
+  overrideResponse?:
+    | AiRequestCancel409
+    | ((
+        info: Parameters<HttpResponseResolver<{ requestId: string }>>[0],
+      ) => Promise<AiRequestCancel409> | AiRequestCancel409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ requestId: string }>(
+    '*/api/ai/requests/:requestId/cancel',
+    async (info: Parameters<HttpResponseResolver<{ requestId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCancelResponseMock409(),
+        { status: 409 },
       );
     },
     options,
@@ -27490,6 +40144,504 @@ export const getProjectUpdateMockHandler404 = (
   );
 };
 
+export const getProjectListMembersMockHandler = (
+  overrideResponse?:
+    | ProjectListMembers200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers200Item[]> | ProjectListMembers200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler200 = (
+  overrideResponse?:
+    | ProjectListMembers200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers200Item[]> | ProjectListMembers200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler400 = (
+  overrideResponse?:
+    | ProjectListMembers400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers400> | ProjectListMembers400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler401 = (
+  overrideResponse?:
+    | ProjectListMembers401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers401> | ProjectListMembers401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler403 = (
+  overrideResponse?:
+    | ProjectListMembers403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers403> | ProjectListMembers403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMembersMockHandler404 = (
+  overrideResponse?:
+    | ProjectListMembers404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMembers404> | ProjectListMembers404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMembersResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler = (
+  overrideResponse?:
+    | ProjectAddMember201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<ProjectAddMember201> | ProjectAddMember201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler201 = (
+  overrideResponse?:
+    | ProjectAddMember201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<ProjectAddMember201> | ProjectAddMember201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler400 = (
+  overrideResponse?:
+    | ProjectAddMember400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<ProjectAddMember400> | ProjectAddMember400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler401 = (
+  overrideResponse?:
+    | ProjectAddMember401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<ProjectAddMember401> | ProjectAddMember401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler403 = (
+  overrideResponse?:
+    | ProjectAddMember403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<ProjectAddMember403> | ProjectAddMember403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler404 = (
+  overrideResponse?:
+    | ProjectAddMember404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<ProjectAddMember404> | ProjectAddMember404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectAddMemberMockHandler409 = (
+  overrideResponse?:
+    | ProjectAddMember409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+        >[0],
+      ) => Promise<ProjectAddMember409> | ProjectAddMember409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, ProjectAddMemberBody>(
+    '*/api/workspaces/:slug/projects/:key/members',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, ProjectAddMemberBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectAddMemberResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler = (
+  overrideResponse?:
+    | ProjectListMemberCandidates200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates200Item[]> | ProjectListMemberCandidates200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler200 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates200Item[]> | ProjectListMemberCandidates200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler400 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates400> | ProjectListMemberCandidates400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler401 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates401> | ProjectListMemberCandidates401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler403 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates403> | ProjectListMemberCandidates403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectListMemberCandidatesMockHandler404 = (
+  overrideResponse?:
+    | ProjectListMemberCandidates404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectListMemberCandidates404> | ProjectListMemberCandidates404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/member-candidates',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectListMemberCandidatesResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getInviteListMockHandler = (
   overrideResponse?:
     | InviteList200Item[]
@@ -28242,7 +41394,18 @@ export const getApiMock = () => [
   getAuthTwoFactorSetupConfirmMockHandler(),
   getAuthTwoFactorDisableMockHandler(),
   getAuthTwoFactorRecoveryCodesMockHandler(),
+  getAuthTwoFactorRecoveryRequestMockHandler(),
+  getAuthTwoFactorRecoveryCancelMockHandler(),
   getAuthTwoFactorLoginMockHandler(),
+  getAuthReauthStatusMockHandler(),
+  getAuthReauthMockHandler(),
+  getAuthReauthSendCodeMockHandler(),
+  getAuthPasskeyListMockHandler(),
+  getAuthPasskeyRegisterMockHandler(),
+  getAuthPasskeyRegistrationOptionsMockHandler(),
+  getAuthPasskeyDeleteMockHandler(),
+  getAuthPasskeyLoginOptionsMockHandler(),
+  getAuthPasskeyLoginMockHandler(),
   getAuthStartGithubMockHandler(),
   getAuthGithubCallbackMockHandler(),
   getAuthGithubCompleteMockHandler(),
@@ -28299,31 +41462,65 @@ export const getApiMock = () => [
   getMessagesForwardMockHandler(),
   getMessagesUpdateMockHandler(),
   getMessagesDeleteMockHandler(),
+  getReactionsAddMockHandler(),
+  getReactionsRemoveMockHandler(),
   getTaskCreateMockHandler(),
   getTaskListMockHandler(),
   getTaskMentionsMockHandler(),
   getTaskUpdateMockHandler(),
   getTaskGetByKeyMockHandler(),
+  getTaskMoveMockHandler(),
   getBoardColumnListMockHandler(),
+  getBoardGetMockHandler(),
   getTaskListAssigneesMockHandler(),
+  getTaskChecklistAddMockHandler(),
+  getTaskChecklistUpdateMockHandler(),
+  getTaskChecklistDeleteMockHandler(),
   getTaskListEventsMockHandler(),
+  getTaskLinkedMessagesListMockHandler(),
+  getTaskLinkedMessagesLinkMockHandler(),
+  getTaskLinkedMessagesUnlinkMockHandler(),
+  getTaskFilesAttachMockHandler(),
+  getTaskFilesDetachMockHandler(),
   getDndGetMockHandler(),
   getDndSetMockHandler(),
   getDndClearMockHandler(),
   getWorkHoursGetMockHandler(),
   getWorkHoursSetMockHandler(),
+  getNotificationListMockHandler(),
   getPinsListMockHandler(),
   getPinsPinMockHandler(),
   getPinsUnpinMockHandler(),
+  getPushDevicesRegisterMockHandler(),
+  getPushDevicesRemoveMockHandler(),
   getPushConfigMockHandler(),
   getPushSubscribeMockHandler(),
   getPushUnsubscribeMockHandler(),
   getPushTestMockHandler(),
+  getSavedMessageSaveMockHandler(),
+  getSavedMessageRemoveMockHandler(),
+  getSavedMessageListInChannelMockHandler(),
+  getSavedMessageListMockHandler(),
   getChannelMarkReadMockHandler(),
+  getScheduledMessagesCreateMockHandler(),
+  getScheduledMessagesListMockHandler(),
+  getScheduledMessagesUpdateMockHandler(),
+  getScheduledMessagesDeleteMockHandler(),
+  getScheduledMessagesSendNowMockHandler(),
+  getStandupGetSettingsMockHandler(),
+  getStandupUpdateSettingsMockHandler(),
+  getStandupListRunsMockHandler(),
+  getStandupGetRunMockHandler(),
   getSearchMessagesMockHandler(),
+  getTelegramStatusMockHandler(),
+  getTelegramUnlinkMockHandler(),
+  getTelegramStartLinkMockHandler(),
   getDecisionCreateMockHandler(),
   getDecisionListMockHandler(),
   getDecisionGetByIdMockHandler(),
+  getAiRequestCreateMockHandler(),
+  getAiRequestGetMockHandler(),
+  getAiRequestCancelMockHandler(),
   getThreadsCreateMockHandler(),
   getThreadsListMockHandler(),
   getThreadsUpdateMockHandler(),
@@ -28340,6 +41537,9 @@ export const getApiMock = () => [
   getProjectCreateMockHandler(),
   getProjectGetByKeyMockHandler(),
   getProjectUpdateMockHandler(),
+  getProjectListMembersMockHandler(),
+  getProjectAddMemberMockHandler(),
+  getProjectListMemberCandidatesMockHandler(),
   getInviteListMockHandler(),
   getInviteCreateMockHandler(),
   getInvitePreviewMockHandler(),

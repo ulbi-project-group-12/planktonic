@@ -1,0 +1,160 @@
+import { errorMessage } from '@app/contracts';
+import type { RequestHandler } from 'msw';
+import {
+  getAiRequestCancelMockHandler200,
+  getAiRequestCancelMockHandler409,
+  getAiRequestCreateMockHandler201,
+  getAiRequestCreateMockHandler429,
+  getAiRequestGetMockHandler200,
+} from '../api/generated/api.msw';
+import type {
+  AiQuotaExhaustedResponse,
+  AiRequest,
+  AiRequestCancel409,
+} from '../api/generated/models';
+
+/**
+ * The states of an AI request the panel draws (UL-383, built for UL-401/UL-404), on top of the
+ * Orval handlers so that a contract change breaks them at compile time:
+ *
+ * | Scenario          | `POST /ai/requests` | `GET /ai/requests/:id`                | `.../cancel`  |
+ * | ----------------- | ------------------- | ------------------------------------- | ------------- |
+ * | `queued`          | `201` queued        | `QUEUED`, third in line, ~45 s        | `CANCELLED`   |
+ * | `running`         | `201` queued        | `RUNNING`, a partial wait             | `CANCELLED`   |
+ * | `done`            | `201` queued        | `DONE`, answer with three citations   | `409`         |
+ * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
+ * | `cancelled`       | `201` queued        | `CANCELLED`                           | `409`         |
+ * | `quota-exhausted` | `429` quota         | (none: nothing was created)           | (none)        |
+ *
+ * ```ts
+ * export const Queued: Story = { loaders: withApiMocks(...aiRequestHandlers('queued')) };
+ * ```
+ *
+ * The streamed text (`ai:delta`) and status pushes (`ai:status`) go over the socket, which MSW
+ * does not mock; a story shows the state `GET` returns.
+ */
+export const AI_REQUEST_MOCK_SCENARIOS = [
+  'queued',
+  'running',
+  'done',
+  'error',
+  'cancelled',
+  'quota-exhausted',
+] as const;
+
+export type AiRequestMockScenario = (typeof AI_REQUEST_MOCK_SCENARIOS)[number];
+
+type AiRequestMockState = Exclude<AiRequestMockScenario, 'quota-exhausted'>;
+
+export const AI_REQUEST_MOCK_ID = '019a8f00-0000-7000-8000-000000000a01';
+
+const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
+const CREATED_AT = '2026-12-09T10:00:00.000Z';
+const FINISHED_AT = '2026-12-09T10:00:42.000Z';
+
+const base: AiRequest = {
+  id: AI_REQUEST_MOCK_ID,
+  kind: 'CATCHUP',
+  scope: { type: 'CHANNEL', workspaceSlug: 'alpha-team', channelId: CHANNEL_ID },
+  question: null,
+  status: 'QUEUED',
+  position: null,
+  result: null,
+  error: null,
+  createdAt: CREATED_AT,
+  finishedAt: null,
+};
+
+const REQUESTS: Record<AiRequestMockState, AiRequest> = {
+  queued: { ...base, position: 3, etaMs: 45_000 },
+  running: { ...base, status: 'RUNNING', etaMs: 8_000 },
+  done: {
+    ...base,
+    status: 'DONE',
+    finishedAt: FINISHED_AT,
+    result: {
+      text: 'Запуск перенесли на пятницу [1]. Задачу на миграцию закрыли [2]. Одно сообщение удалено [3].',
+      sufficient: true,
+      citations: [
+        {
+          n: 1,
+          sourceType: 'MESSAGE',
+          sourceId: '019a8f00-0000-7000-8000-000000000302',
+          state: 'AVAILABLE',
+          url: `/workspaces/alpha-team/channels/${CHANNEL_ID}?message=019a8f00-0000-7000-8000-000000000302`,
+          text: 'Переносим запуск на пятницу, ждём ревью.',
+        },
+        {
+          n: 2,
+          sourceType: 'TASK',
+          sourceId: '019a8f00-0000-7000-8000-000000000b02',
+          state: 'NO_ACCESS',
+        },
+        {
+          n: 3,
+          sourceType: 'MESSAGE',
+          sourceId: '019a8f00-0000-7000-8000-000000000303',
+          state: 'DELETED',
+        },
+      ],
+    },
+  },
+  error: {
+    ...base,
+    status: 'ERROR',
+    finishedAt: FINISHED_AT,
+    error: { code: 'ai.queue_timeout', message: errorMessage('ai.queue_timeout') },
+  },
+  cancelled: { ...base, status: 'CANCELLED', finishedAt: FINISHED_AT },
+};
+
+/** The request `GET /ai/requests/:id` answers in a scenario: a fresh copy, safe to change. */
+export function aiRequestMock(state: AiRequestMockState): AiRequest {
+  return structuredClone(REQUESTS[state]);
+}
+
+/** The `429` of a spent shared daily quota: resets at the next midnight UTC. */
+export function aiQuotaExhaustedMock(): AiQuotaExhaustedResponse {
+  return {
+    statusCode: 429,
+    code: 'ai.quota_exhausted',
+    message: errorMessage('ai.quota_exhausted'),
+    error: 'Too Many Requests',
+    retryAfterMs: 50_400_000,
+    resetAt: '2026-12-10T00:00:00.000Z',
+  };
+}
+
+const alreadyFinished: AiRequestCancel409 = {
+  statusCode: 409,
+  code: 'ai.request_already_finished',
+  message: errorMessage('ai.request_already_finished'),
+  error: 'Conflict',
+};
+
+/**
+ * The handlers of one scenario, for `withApiMocks(...)` in a story or `server.use(...)` in a test.
+ * The created request echoes the body's kind, scope and question.
+ */
+export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandler[] {
+  if (scenario === 'quota-exhausted') {
+    return [getAiRequestCreateMockHandler429(aiQuotaExhaustedMock())];
+  }
+  const finished = scenario === 'done' || scenario === 'error' || scenario === 'cancelled';
+  return [
+    getAiRequestCreateMockHandler201(async ({ request }) => {
+      const { kind, scope, question } = await request.json();
+      return { ...aiRequestMock('queued'), kind, scope, question: question ?? null };
+    }),
+    getAiRequestGetMockHandler200(({ params }) => ({
+      ...aiRequestMock(scenario),
+      id: params.requestId,
+    })),
+    finished
+      ? getAiRequestCancelMockHandler409(alreadyFinished)
+      : getAiRequestCancelMockHandler200(({ params }) => ({
+          ...aiRequestMock('cancelled'),
+          id: params.requestId,
+        })),
+  ];
+}
