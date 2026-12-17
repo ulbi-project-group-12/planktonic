@@ -32,6 +32,8 @@ import {
   ProjectDetailsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type ProjectMemberParams,
+  ProjectMemberParamsSchema,
   ProjectMemberSchema,
   type ProjectResponse,
   ProjectResponseSchema,
@@ -284,6 +286,46 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<AddProjectMemberResponse> {
     return this.workspaceService.addProjectMember(slug, key, user.id, userId);
+  }
+
+  @Delete(':slug/projects/:key/members/:userId')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Remove a project member', operationId: 'Project_removeMember' })
+  @ApiNoContentResponse({ description: 'Member removed' })
+  @ApiZodResponse(400, 'Invalid workspace slug, project key or user ID', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Member removal forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace, project or member not found', HttpErrorResponse)
+  removeProjectMember(
+    @Param({ schema: ProjectMemberParamsSchema }) { slug, key, userId }: ProjectMemberParams,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<void> {
+    return this.workspaceService.removeProjectMember(slug, key, actor.id, userId);
+  }
+
+  @Post(':slug/projects/:key/leave')
+  @HttpCode(204)
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Leave a workspace project', operationId: 'Project_leave' })
+  @ApiNoContentResponse({ description: 'Left the project' })
+  @ApiZodResponse(400, 'Invalid workspace slug or project key', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Leaving the project is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace or project not found', HttpErrorResponse)
+  leaveProject(
+    @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<void> {
+    return this.workspaceService.leaveProject(slug, key, actor.id);
   }
 
   @Patch(':slug/projects/:key')

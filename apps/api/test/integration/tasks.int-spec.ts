@@ -1646,7 +1646,15 @@ describe('task assignee (UL-278)', () => {
     expect(stale.status).toBe(409);
   });
 
-  it('keeps an assignment after the person leaves the project', async () => {
+  async function leaveProject(slug: string, userId: string) {
+    const app = stand.apps[0]!;
+    return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/leave`, {
+      method: 'POST',
+      headers: { authorization: await authorization(app, userId) },
+    });
+  }
+
+  it('clears an assignment when the assignee leaves the project through the public endpoint', async () => {
     const { workspace, project } = await fixture();
     const bob = await addProjectMember(
       workspace.id,
@@ -1656,19 +1664,28 @@ describe('task assignee (UL-278)', () => {
     );
     await createTask(workspace.slug, 'Left behind');
     await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
-    await stand.prisma.projectMember.delete({
-      where: { projectId_userId: { projectId: project.id, userId: bob.id } },
-    });
+
+    const leave = await leaveProject(workspace.slug, bob.id);
+    expect(leave.status).toBe(204);
 
     const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
-    expect(card.assignee).toEqual({ id: bob.id, name: 'Bob' });
+    expect(card.assignee).toBeNull();
+    expect(card.version).toBe(3);
+
+    const events = await stand.prisma.taskEvent.findMany();
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      kind: 'ASSIGNEE',
+      actorType: 'USER',
+      before: { id: bob.id, name: 'Bob' },
+      after: null,
+    });
+
     // The former member is no longer offered, and cannot be assigned again.
     const assignees = ListTaskAssigneesResponseSchema.parse(
       await (await listAssignees(workspace.slug)).json(),
     );
     expect(assignees.map(({ id }) => id)).not.toContain(bob.id);
-    const cleared = await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null });
-    expect(cleared.status).toBe(200);
   });
 
   it('lists active project members by name and hides the list from outsiders', async () => {

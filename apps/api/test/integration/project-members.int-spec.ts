@@ -1,19 +1,37 @@
 // Adding workspace members to a project (UL-570): access, races and realtime.
 import { randomUUIDv7 } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
 import {
   AddProjectMemberResponseSchema,
+  CHANNEL_CHANGED_EVENT,
+  CHANNEL_REMOVED_EVENT,
+  ChannelChangedEvent,
+  ChannelInviteResponseSchema,
+  ChannelRemovedEvent,
   ChannelResponseSchema,
+  CreateChannelInviteRequestSchema,
   CreateChannelRequestSchema,
   CreateProjectRequestSchema,
   CreateTaskRequestSchema,
   ListChannelsResponseSchema,
   ListProjectsResponseSchema,
   ListTasksResponseSchema,
+  MESSAGE_NEW_EVENT,
+  MessageNewEvent,
+  MessageResponse,
   PROJECT_ADDED_EVENT,
+  PROJECT_REMOVED_EVENT,
   ProjectAddedEvent,
+  ProjectDetailsResponseSchema,
+  ProjectRemovedEvent,
   ProjectResponseSchema,
+  TASK_UPDATED_EVENT,
   TaskResponseSchema,
+  TaskUpdatedEvent,
+  UpdateChannelRequestSchema,
 } from '@app/contracts';
+import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { userRoom } from '../../src/core/realtime/rooms.js';
 import { describe, expect, it } from 'vitest';
 import { ChannelType, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
@@ -128,20 +146,157 @@ async function postMessage(userId: string, channelId: string, body: string): Pro
   expect(response.status).toBe(201);
 }
 
+async function postMessageOn(
+  app: INestApplication,
+  userId: string,
+  channelId: string,
+  body: string,
+): Promise<MessageResponse> {
+  const response = await fetch(`${await app.getUrl()}/api/channels/${channelId}/messages`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: await authorization(app, userId),
+    },
+    body: JSON.stringify({ clientMsgId: randomUUIDv7(), body }),
+  });
+  expect(response.status).toBe(201);
+  return MessageResponse.parse(await response.json());
+}
+
+async function inviteToChannel(
+  userId: string,
+  channelId: string,
+  recipientId: string,
+): Promise<{ id: string }> {
+  const response = await api(userId, `/workspaces/team/channels/${channelId}/invites`, {
+    body: CreateChannelInviteRequestSchema.parse({ recipientId }),
+  });
+  expect(response.status).toBe(201);
+  return ChannelInviteResponseSchema.parse(await response.json());
+}
+
+async function acceptChannelInvite(
+  userId: string,
+  channelId: string,
+  inviteId: string,
+): Promise<{ id: string }> {
+  const response = await api(
+    userId,
+    `/workspaces/team/channels/${channelId}/invites/${inviteId}/accept`,
+    { method: 'POST' },
+  );
+  expect(response.status).toBe(200);
+  return ChannelResponseSchema.parse(await response.json());
+}
+
+async function archiveChannel(userId: string, channelId: string): Promise<void> {
+  const response = await api(userId, `/workspaces/team/channels/${channelId}`, {
+    method: 'PATCH',
+    body: UpdateChannelRequestSchema.parse({ archived: true }),
+  });
+  expect(response.status).toBe(200);
+}
+
+async function addProjectMember(
+  actorId: string,
+  projectKey: string,
+  userId: string,
+): Promise<void> {
+  const response = await api(actorId, `/workspaces/team/projects/${projectKey}/members`, {
+    body: { userId },
+  });
+  expect(response.status).toBe(201);
+}
+
+async function removeProjectMember(
+  actorId: string,
+  projectKey: string,
+  targetUserId: string,
+): Promise<Response> {
+  return api(actorId, `/workspaces/team/projects/${projectKey}/members/${targetUserId}`, {
+    method: 'DELETE',
+  });
+}
+
+async function leaveProject(userId: string, projectKey: string): Promise<Response> {
+  return api(userId, `/workspaces/team/projects/${projectKey}/leave`, { method: 'POST' });
+}
+
+async function getProjectDetails(userId: string, projectKey: string) {
+  const response = await api(userId, `/workspaces/team/projects/${projectKey}`);
+  expect(response.status).toBe(200);
+  return ProjectDetailsResponseSchema.parse(await response.json());
+}
+
 async function errorCode(response: Response): Promise<string> {
   const body = (await response.json()) as { code: string };
   return body.code;
 }
 
-async function noEvent(targetUserId: string, during: () => Promise<void>): Promise<void> {
+async function noEvent(
+  targetUserId: string,
+  event: string,
+  parse: (payload: unknown) => unknown,
+  during: () => Promise<void>,
+): Promise<void> {
   const targetSocket = await stand.connect(one(), `target-${randomUUIDv7().slice(0, 6)}`, {
     as: targetUserId,
   });
-  const received = recordEvents(targetSocket, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse);
+  const received = recordEvents(targetSocket, event, parse);
   await during();
-  // Wait for the full event timeout: if a project:added were sent, waitForCount(1) would resolve.
+  // Wait for the full event timeout: if the event were sent, waitForCount(1) would resolve.
   await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
   expect(received.events).toHaveLength(0);
+}
+
+function publishControlMessage(app: INestApplication, userId: string): MessageResponse {
+  const message = MessageResponse.parse({
+    id: randomUUIDv7(),
+    seq: '1',
+    channelId: randomUUIDv7(),
+    authorId: DEFAULT_AUTHOR_ID,
+    clientMsgId: randomUUIDv7(),
+    body: `control-${randomUUIDv7()}`,
+    createdAt: new Date().toISOString(),
+    version: 1,
+    editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
+  });
+  app.get(RealtimePublisher).publish(userRoom(userId), MESSAGE_NEW_EVENT, { message });
+  return message;
+}
+
+async function assertNoLaterMessages(
+  targetUserId: string,
+  publicChannelId: string,
+  mutate: () => Promise<unknown>,
+  posterId = DEFAULT_AUTHOR_ID,
+): Promise<void> {
+  const targetSocket = await stand.connect(two(), 'target@2', { as: targetUserId });
+  const events = recordEvents(targetSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+
+  const before = await postMessageOn(one(), posterId, publicChannelId, 'before');
+  await events.waitForCount(1);
+  expect(events.events).toEqual([{ message: before }]);
+
+  await mutate();
+
+  await postMessageOn(one(), posterId, publicChannelId, 'after on one');
+  await postMessageOn(two(), posterId, publicChannelId, 'after on two');
+
+  const controlOne = publishControlMessage(one(), targetUserId);
+  await events.waitForCount(2);
+  expect(events.events).toEqual([{ message: before }, { message: controlOne }]);
+
+  const controlTwo = publishControlMessage(two(), targetUserId);
+  await events.waitForCount(3);
+  expect(events.events).toEqual([
+    { message: before },
+    { message: controlOne },
+    { message: controlTwo },
+  ]);
 }
 
 describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
@@ -257,7 +412,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     );
     expect(addMember.status).toBe(201);
 
-    await noEvent(wsMember.id, async () => {
+    await noEvent(wsMember.id, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse, async () => {
       const response = await api(member.id, `/workspaces/team/projects/${project.key}/members`, {
         body: { userId: wsMember.id },
       });
@@ -270,7 +425,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     const { outsider, wsMember } = await setup();
     const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
 
-    await noEvent(wsMember.id, async () => {
+    await noEvent(wsMember.id, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse, async () => {
       const missingProject = await api(outsider.id, '/workspaces/team/projects/MISS/members', {
         body: { userId: wsMember.id },
       });
@@ -302,7 +457,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     const { outsider, deactivated } = await setup();
     const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
 
-    await noEvent(outsider.id, async () => {
+    await noEvent(outsider.id, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse, async () => {
       const outside = await api(
         DEFAULT_AUTHOR_ID,
         `/workspaces/team/projects/${project.key}/members`,
@@ -432,5 +587,894 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
 
     await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
     expect(received.events).toHaveLength(0);
+  });
+});
+
+describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () => {
+  it('removes a project member, their PUBLIC channel membership and their assignment', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    // The target creates the PUBLIC channel themselves, so a real ChannelMember row exists.
+    const publicChannel = await createChannel(wsMember.id, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+    const beforeMembership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: publicChannel.id, userId: wsMember.id } },
+    });
+    expect(beforeMembership).not.toBeNull();
+
+    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+      method: 'PATCH',
+      body: { version: 1, assigneeId: wsMember.id },
+    });
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+
+    const projectMembership = await stand.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId: wsMember.id } },
+    });
+    expect(projectMembership).toBeNull();
+
+    const channelMembership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: publicChannel.id, userId: wsMember.id } },
+    });
+    expect(channelMembership).toBeNull();
+
+    const card = TaskResponseSchema.parse(
+      await (
+        await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`)
+      ).json(),
+    );
+    expect(card.assignee).toBeNull();
+    expect(card.version).toBe(3);
+
+    const events = await stand.prisma.taskEvent.findMany({ where: { taskId: task.id } });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({ kind: 'ASSIGNEE', after: null });
+
+    const history = await api(wsMember.id, `/channels/${publicChannel.id}/messages`);
+    expect(history.status).toBe(404);
+  });
+
+  it('removes a real ChannelMember from an archived PUBLIC channel', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const channel = await createChannel(wsMember.id, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+    await archiveChannel(wsMember.id, channel.id);
+
+    const beforeMembership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: channel.id, userId: wsMember.id } },
+    });
+    expect(beforeMembership).not.toBeNull();
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+
+    const afterMembership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: channel.id, userId: wsMember.id } },
+    });
+    expect(afterMembership).toBeNull();
+
+    const archived = await stand.prisma.channel.findUnique({ where: { id: channel.id } });
+    expect(archived?.archivedAt).not.toBeNull();
+  });
+
+  it('archives an active PRIVATE channel when the removed member was its only admin and reader', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const privateChannel = await createChannel(wsMember.id, project.key, {
+      name: 'Solo',
+      type: 'PRIVATE',
+    });
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+
+    const channel = await stand.prisma.channel.findUnique({ where: { id: privateChannel.id } });
+    expect(channel?.archivedAt).not.toBeNull();
+
+    const admin = await stand.prisma.channelMember.findFirst({
+      where: { channelId: privateChannel.id, role: 'ADMIN' },
+    });
+    expect(admin).toBeNull();
+  });
+
+  it('hands over a PRIVATE channel to a remaining member on removal', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    const privateChannel = await createChannel(wsAdmin.id, project.key, {
+      name: 'Admin room',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, DEFAULT_AUTHOR_ID);
+    await acceptChannelInvite(DEFAULT_AUTHOR_ID, privateChannel.id, invite.id);
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsAdmin.id);
+    expect(removed.status).toBe(204);
+
+    const admin = await stand.prisma.channelMember.findFirst({
+      where: { channelId: privateChannel.id, role: 'ADMIN' },
+    });
+    expect(admin?.userId).toBe(DEFAULT_AUTHOR_ID.toLowerCase());
+
+    const channel = await stand.prisma.channel.findUnique({ where: { id: privateChannel.id } });
+    expect(channel?.archivedAt).toBeNull();
+  });
+
+  it('deletes ChannelInvites created by or for the target and preserves unrelated invites', async () => {
+    const { wsAdmin, wsMember, member } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    await addProjectMember(wsAdmin.id, project.key, member.id);
+
+    // Channel where target is the creator of an invite.
+    const creatorChannel = await createChannel(wsMember.id, project.key, {
+      name: 'Creator',
+      type: 'PRIVATE',
+    });
+    const creatorInvite = await inviteToChannel(wsMember.id, creatorChannel.id, DEFAULT_AUTHOR_ID);
+
+    // Channel where target is the recipient of an invite.
+    const recipientChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Recipient',
+      type: 'PRIVATE',
+    });
+    const recipientInvite = await inviteToChannel(
+      DEFAULT_AUTHOR_ID,
+      recipientChannel.id,
+      wsMember.id,
+    );
+
+    // Channel with an invite that neither involves the target.
+    const otherChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Other',
+      type: 'PRIVATE',
+    });
+    const otherInvite = await inviteToChannel(DEFAULT_AUTHOR_ID, otherChannel.id, member.id);
+
+    const removed = await removeProjectMember(wsAdmin.id, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+
+    const invites = await stand.prisma.channelInvite.findMany({
+      where: {
+        id: {
+          in: [creatorInvite.id, recipientInvite.id, otherInvite.id],
+        },
+      },
+    });
+    expect(invites.map((invite) => invite.id)).toEqual([otherInvite.id]);
+  });
+
+  it('does not restore a previous PRIVATE membership when the target is re-added', async () => {
+    const { wsAdmin, wsMember } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    const privateChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Secret',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(DEFAULT_AUTHOR_ID, privateChannel.id, wsMember.id);
+    await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
+
+    const first = await removeProjectMember(wsAdmin.id, project.key, wsMember.id);
+    expect(first.status).toBe(204);
+
+    const second = await api(wsAdmin.id, `/workspaces/team/projects/${project.key}/members`, {
+      body: { userId: wsMember.id },
+    });
+    expect(second.status).toBe(201);
+
+    const membership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: privateChannel.id, userId: wsMember.id } },
+    });
+    expect(membership).toBeNull();
+
+    const channelList = await api(wsMember.id, `/workspaces/team/projects/${project.key}/channels`);
+    expect(channelList.status).toBe(200);
+    const channels = ListChannelsResponseSchema.parse(await channelList.json());
+    expect(channels.map((channel) => channel.id)).not.toContain(privateChannel.id);
+
+    const detail = await api(wsMember.id, `/workspaces/team/channels/${privateChannel.id}`);
+    expect(detail.status).toBe(404);
+  });
+
+  it('returns the exact channel:removed payload without exposing an unread PRIVATE channel', async () => {
+    const { wsAdmin, wsMember, member } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    await addProjectMember(wsAdmin.id, project.key, member.id);
+
+    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+    const readablePrivate = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Readable',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(DEFAULT_AUTHOR_ID, readablePrivate.id, wsMember.id);
+    await acceptChannelInvite(wsMember.id, readablePrivate.id, invite.id);
+    const unreadPrivate = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Unread',
+      type: 'PRIVATE',
+    });
+    await inviteToChannel(DEFAULT_AUTHOR_ID, unreadPrivate.id, member.id);
+
+    const targetSocket = await stand.connect(two(), 'target@2', { as: wsMember.id });
+    const removedEvents = recordEvents(
+      targetSocket,
+      CHANNEL_REMOVED_EVENT,
+      ChannelRemovedEvent.parse,
+    );
+
+    const removed = await removeProjectMember(wsAdmin.id, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+
+    const events = await removedEvents.waitForCount(1);
+    const ids = events[0]!.channelIds.sort();
+    expect(ids).toEqual([publicChannel.id, readablePrivate.id].sort());
+    expect(ids).not.toContain(unreadPrivate.id);
+  });
+
+  it('stops delivering message:new from both instances after removal, proven by control events', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+
+    await assertNoLaterMessages(wsMember.id, publicChannel.id, async () => {
+      const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      expect(removed.status).toBe(204);
+    });
+  });
+
+  it('stops delivering message:new from a PRIVATE channel after removal, proven by control events', async () => {
+    const { wsAdmin, wsMember } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+    const privateChannel = await createChannel(wsAdmin.id, project.key, {
+      name: 'Secret',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, wsMember.id);
+    await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
+
+    await assertNoLaterMessages(
+      wsMember.id,
+      privateChannel.id,
+      async () => {
+        const removed = await removeProjectMember(wsAdmin.id, project.key, wsMember.id);
+        expect(removed.status).toBe(204);
+      },
+      wsAdmin.id,
+    );
+  });
+
+  it('delivers project:removed and channel:changed to the successor on another instance', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    const privateChannel = await createChannel(wsAdmin.id, project.key, {
+      name: 'Admin room',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, DEFAULT_AUTHOR_ID);
+    await acceptChannelInvite(DEFAULT_AUTHOR_ID, privateChannel.id, invite.id);
+
+    const targetSocket = await stand.connect(two(), 'target@2', { as: DEFAULT_AUTHOR_ID });
+    const changedEvents = recordEvents(
+      targetSocket,
+      CHANNEL_CHANGED_EVENT,
+      ChannelChangedEvent.parse,
+    );
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsAdmin.id);
+    expect(removed.status).toBe(204);
+
+    const event = (await changedEvents.waitForCount(1))[0]!;
+    expect(event).toEqual({ workspaceSlug: 'team', channelId: privateChannel.id });
+  });
+
+  it('delivers the exact project:removed payload to the removed member on another instance', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    const privateChannel = await createChannel(wsAdmin.id, project.key, {
+      name: 'Admin room',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, DEFAULT_AUTHOR_ID);
+    await acceptChannelInvite(DEFAULT_AUTHOR_ID, privateChannel.id, invite.id);
+
+    const removedSocket = await stand.connect(two(), 'removed@2', { as: wsAdmin.id });
+    const removedEvents = recordEvents(
+      removedSocket,
+      PROJECT_REMOVED_EVENT,
+      ProjectRemovedEvent.parse,
+    );
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsAdmin.id);
+    expect(removed.status).toBe(204);
+
+    const event = (await removedEvents.waitForCount(1))[0]!;
+    expect(event).toEqual({ workspaceSlug: 'team', projectKey: project.key });
+  });
+
+  it('handles concurrent removes as one 204, one 404, with a single event series and no duplicate TaskEvent', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+      method: 'PATCH',
+      body: { version: 1, assigneeId: wsMember.id },
+    });
+
+    const targetSocket = await stand.connect(two(), 'target@2', { as: wsMember.id });
+    const removedEvents = recordEvents(
+      targetSocket,
+      CHANNEL_REMOVED_EVENT,
+      ChannelRemovedEvent.parse,
+    );
+    const projectRemovedEvents = recordEvents(
+      targetSocket,
+      PROJECT_REMOVED_EVENT,
+      ProjectRemovedEvent.parse,
+    );
+
+    const [a, b] = await Promise.all([
+      removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id),
+      removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([204, 404]);
+
+    const members = await stand.prisma.projectMember.count({
+      where: { projectId: project.id, userId: wsMember.id },
+    });
+    expect(members).toBe(0);
+
+    await removedEvents.waitForCount(1);
+    expect(removedEvents.events).toHaveLength(1);
+    expect(removedEvents.events[0]!.channelIds).toContain(publicChannel.id);
+
+    await projectRemovedEvents.waitForCount(1);
+    expect(projectRemovedEvents.events).toHaveLength(1);
+
+    const taskEvents = await stand.prisma.taskEvent.findMany({ where: { taskId: task.id } });
+    expect(
+      taskEvents.filter((event) => event.kind === 'ASSIGNEE' && event.after === null),
+    ).toHaveLength(1);
+  });
+
+  it('records the removing actor as the ASSIGNEE event actor and rejects a later PATCH reassignment', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+      method: 'PATCH',
+      body: { version: 1, assigneeId: wsMember.id },
+    });
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id, kind: 'ASSIGNEE' },
+      orderBy: { id: 'asc' },
+    });
+    expect(events).toHaveLength(2);
+    expect(events[0]!).toMatchObject({ actorId: DEFAULT_AUTHOR_ID, after: { id: wsMember.id } });
+    expect(events[1]!).toMatchObject({ actorId: DEFAULT_AUTHOR_ID.toLowerCase(), after: null });
+
+    const reassign = await api(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/team/projects/${project.key}/tasks/${task.key}`,
+      {
+        method: 'PATCH',
+        body: { version: 3, assigneeId: wsMember.id },
+      },
+    );
+    expect(reassign.status).toBe(400);
+    expect(await errorCode(reassign)).toBe('task.assignee_not_member');
+  });
+
+  it('delivers task:updated to a remaining reader and not to the removed member', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+      method: 'PATCH',
+      body: { version: 1, assigneeId: wsMember.id },
+    });
+
+    const readerSocket = await stand.connect(two(), 'reader@2', { as: DEFAULT_AUTHOR_ID });
+    const readerUpdates = recordEvents(readerSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+    const removedSocket = await stand.connect(two(), 'removed@2', { as: wsMember.id });
+    const removedUpdates = recordEvents(removedSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+
+    const [event] = await readerUpdates.waitForCount(1);
+    expect(event).toEqual({
+      workspaceSlug: 'team',
+      task: {
+        key: task.key,
+        projectKey: project.key,
+        title: 'Assigned',
+        status: 'TODO',
+      },
+      version: 3,
+    });
+    await expect(removedUpdates.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+    expect(removedUpdates.events).toHaveLength(0);
+  });
+
+  it('hands over a PRIVATE channel created while the removal waits on project_members', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+
+    let createPromise: Promise<{ id: string; type: ChannelType }> | null = null;
+    let removePromise: Promise<Response> | null = null;
+
+    const lockAndRun = stand.prisma.$transaction(
+      async (tx) => {
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM project_members
+          WHERE project_id = ${project.id}::uuid AND user_id = ${DEFAULT_AUTHOR_ID.toLowerCase()}::uuid
+          FOR UPDATE
+        `;
+
+        // Start the channel creation first and wait until it is actually blocked by our lock,
+        // so it is guaranteed to acquire project_members before the removal.
+        createPromise = createChannel(DEFAULT_AUTHOR_ID, project.key, {
+          name: 'Race',
+          type: 'PRIVATE',
+        });
+
+        await waitFor(async () => {
+          const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS waiting
+          `;
+          expect(blocked?.waiting).toBe(true);
+        });
+
+        // Only then start removal; it queues behind the channel creation. We do not wait for the
+        // second waiter here because Prisma interactive transactions time out after 5 s, and the
+        // extra wait would keep the lock held long enough to expire the creation's transaction.
+        removePromise = removeProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    await lockAndRun;
+    const newChannel = await createPromise!;
+    const removed = await removePromise!;
+    expect(removed.status).toBe(204);
+
+    const channel = await stand.prisma.channel.findUnique({ where: { id: newChannel.id } });
+    // No other project member is in the new channel, so hand-over archives it.
+    expect(channel?.archivedAt).not.toBeNull();
+  });
+
+  it('hands over an archived PRIVATE channel to a remaining member when the last admin is removed', async () => {
+    const { wsAdmin, wsMember } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+    const privateChannel = await createChannel(wsAdmin.id, project.key, {
+      name: 'Archived admin room',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, wsMember.id);
+    await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
+    await archiveChannel(wsAdmin.id, privateChannel.id);
+
+    const removed = await removeProjectMember(wsAdmin.id, project.key, wsAdmin.id);
+    expect(removed.status).toBe(204);
+
+    const membership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: privateChannel.id, userId: wsMember.id } },
+    });
+    expect(membership?.role).toBe('ADMIN');
+  });
+
+  it('returns 404 when the target is not a project member', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+
+    const response = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(response.status).toBe(404);
+    expect(await errorCode(response)).toBe('project.member_not_found');
+  });
+
+  it('returns 403 when a regular project member tries to remove another member', async () => {
+    const { member, wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, member.id);
+
+    await noEvent(wsMember.id, PROJECT_REMOVED_EVENT, ProjectRemovedEvent.parse, async () => {
+      const response = await removeProjectMember(member.id, project.key, DEFAULT_AUTHOR_ID);
+      expect(response.status).toBe(403);
+      expect(await errorCode(response)).toBe('project.member_remove_forbidden');
+    });
+  });
+
+  it('hides the project from a workspace outsider and a missing project alike with 404', async () => {
+    const { outsider, wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+
+    const missingProject = await api(
+      outsider.id,
+      `/workspaces/team/projects/MISS/members/${wsMember.id}`,
+      { method: 'DELETE' },
+    );
+    expect(missingProject.status).toBe(404);
+    expect(await errorCode(missingProject)).toBe('project.not_found');
+
+    const realProject = await removeProjectMember(outsider.id, project.key, wsMember.id);
+    expect(realProject.status).toBe(404);
+    expect(await errorCode(realProject)).toBe('project.not_found');
+  });
+
+  it('returns 401 without a token', async () => {
+    await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+
+    const response = await api(
+      null,
+      `/workspaces/team/projects/${project.key}/members/${DEFAULT_AUTHOR_ID}`,
+      { method: 'DELETE' },
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it('returns 404 on a repeated removal and keeps the project member count at zero', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+
+    const first = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(first.status).toBe(204);
+
+    const second = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(second.status).toBe(404);
+    expect(await errorCode(second)).toBe('project.member_not_found');
+
+    const members = await stand.prisma.projectMember.count({
+      where: { projectId: project.id, userId: wsMember.id },
+    });
+    expect(members).toBe(0);
+  });
+
+  it('returns 400 when userId path parameter is not a valid uuid', async () => {
+    await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+
+    const response = await api(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/team/projects/${project.key}/members/not-a-uuid`,
+      { method: 'DELETE' },
+    );
+    expect(response.status).toBe(400);
+  });
+});
+
+describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
+  it('lets a project member leave and clears their PUBLIC channel membership and assignment', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const publicChannel = await createChannel(wsMember.id, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+    const beforeMembership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: publicChannel.id, userId: wsMember.id } },
+    });
+    expect(beforeMembership).not.toBeNull();
+
+    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+      method: 'PATCH',
+      body: { version: 1, assigneeId: wsMember.id },
+    });
+
+    const left = await leaveProject(wsMember.id, project.key);
+    expect(left.status).toBe(204);
+
+    const membership = await stand.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId: wsMember.id } },
+    });
+    expect(membership).toBeNull();
+
+    const channelMembership = await stand.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId: publicChannel.id, userId: wsMember.id } },
+    });
+    expect(channelMembership).toBeNull();
+
+    const card = TaskResponseSchema.parse(
+      await (
+        await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`)
+      ).json(),
+    );
+    expect(card.assignee).toBeNull();
+    expect(card.version).toBe(3);
+  });
+
+  it('hands over a PRIVATE channel when the leaving member was its last admin', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    const privateChannel = await createChannel(wsAdmin.id, project.key, {
+      name: 'Admin room',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, DEFAULT_AUTHOR_ID);
+    await acceptChannelInvite(DEFAULT_AUTHOR_ID, privateChannel.id, invite.id);
+
+    const left = await leaveProject(wsAdmin.id, project.key);
+    expect(left.status).toBe(204);
+
+    const admin = await stand.prisma.channelMember.findFirst({
+      where: { channelId: privateChannel.id, role: 'ADMIN' },
+    });
+    expect(admin?.userId).toBe(DEFAULT_AUTHOR_ID.toLowerCase());
+  });
+
+  it('returns the exact channel:removed payload without exposing an unread PRIVATE channel', async () => {
+    const { wsAdmin, wsMember, member } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+    await addProjectMember(wsAdmin.id, project.key, member.id);
+
+    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+    const readablePrivate = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Readable',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(DEFAULT_AUTHOR_ID, readablePrivate.id, wsMember.id);
+    await acceptChannelInvite(wsMember.id, readablePrivate.id, invite.id);
+    const unreadPrivate = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Unread',
+      type: 'PRIVATE',
+    });
+    await inviteToChannel(DEFAULT_AUTHOR_ID, unreadPrivate.id, member.id);
+
+    const targetSocket = await stand.connect(two(), 'leaver@2', { as: wsMember.id });
+    const removedEvents = recordEvents(
+      targetSocket,
+      CHANNEL_REMOVED_EVENT,
+      ChannelRemovedEvent.parse,
+    );
+
+    const left = await leaveProject(wsMember.id, project.key);
+    expect(left.status).toBe(204);
+
+    const events = await removedEvents.waitForCount(1);
+    const ids = events[0]!.channelIds.sort();
+    expect(ids).toEqual([publicChannel.id, readablePrivate.id].sort());
+    expect(ids).not.toContain(unreadPrivate.id);
+  });
+
+  it('stops delivering message:new from both instances after leaving, proven by control events', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+
+    await assertNoLaterMessages(wsMember.id, publicChannel.id, async () => {
+      const left = await leaveProject(wsMember.id, project.key);
+      expect(left.status).toBe(204);
+    });
+  });
+
+  it('stops delivering message:new from a PRIVATE channel after leaving, proven by control events', async () => {
+    const { wsAdmin, wsMember } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+    const privateChannel = await createChannel(wsAdmin.id, project.key, {
+      name: 'Secret',
+      type: 'PRIVATE',
+    });
+    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, wsMember.id);
+    await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
+
+    await assertNoLaterMessages(
+      wsMember.id,
+      privateChannel.id,
+      async () => {
+        const left = await leaveProject(wsMember.id, project.key);
+        expect(left.status).toBe(204);
+      },
+      wsAdmin.id,
+    );
+  });
+
+  it('delivers the exact project:removed payload to the leaving member on another instance', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+
+    const leftSocket = await stand.connect(two(), 'leaver@2', { as: wsMember.id });
+    const removedEvents = recordEvents(
+      leftSocket,
+      PROJECT_REMOVED_EVENT,
+      ProjectRemovedEvent.parse,
+    );
+
+    const left = await leaveProject(wsMember.id, project.key);
+    expect(left.status).toBe(204);
+
+    const event = (await removedEvents.waitForCount(1))[0]!;
+    expect(event).toEqual({ workspaceSlug: 'team', projectKey: project.key });
+  });
+
+  it('lets the last project admin leave and leaves workspace-level management intact', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+
+    const left = await leaveProject(wsAdmin.id, project.key);
+    expect(left.status).toBe(204);
+
+    const membership = await stand.prisma.projectMember.findUnique({
+      where: { projectId_userId: { projectId: project.id, userId: wsAdmin.id } },
+    });
+    expect(membership).toBeNull();
+
+    const card = await getProjectDetails(wsAdmin.id, project.key);
+    expect(card.memberRole).toBeNull();
+    expect(card.canManageMembers).toBe(true);
+    expect(card.canLeaveProject).toBe(false);
+    expect(card.canReadTasks).toBe(false);
+
+    const reAdd = await api(wsAdmin.id, `/workspaces/team/projects/${project.key}/members`, {
+      body: { userId: DEFAULT_AUTHOR_ID },
+    });
+    expect(reAdd.status).toBe(201);
+  });
+
+  it('handles concurrent leaves as one 204, one 404, with a single event series and no duplicate TaskEvent', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+      name: 'Open',
+      type: 'PUBLIC',
+    });
+    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+      method: 'PATCH',
+      body: { version: 1, assigneeId: wsMember.id },
+    });
+
+    const targetSocket = await stand.connect(two(), 'leaver@2', { as: wsMember.id });
+    const removedEvents = recordEvents(
+      targetSocket,
+      CHANNEL_REMOVED_EVENT,
+      ChannelRemovedEvent.parse,
+    );
+    const projectRemovedEvents = recordEvents(
+      targetSocket,
+      PROJECT_REMOVED_EVENT,
+      ProjectRemovedEvent.parse,
+    );
+
+    const [a, b] = await Promise.all([
+      leaveProject(wsMember.id, project.key),
+      leaveProject(wsMember.id, project.key),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([204, 404]);
+
+    const members = await stand.prisma.projectMember.count({
+      where: { projectId: project.id, userId: wsMember.id },
+    });
+    expect(members).toBe(0);
+
+    await removedEvents.waitForCount(1);
+    expect(removedEvents.events).toHaveLength(1);
+    expect(removedEvents.events[0]!.channelIds).toContain(publicChannel.id);
+
+    await projectRemovedEvents.waitForCount(1);
+    expect(projectRemovedEvents.events).toHaveLength(1);
+
+    const taskEvents = await stand.prisma.taskEvent.findMany({ where: { taskId: task.id } });
+    expect(
+      taskEvents.filter((event) => event.kind === 'ASSIGNEE' && event.after === null),
+    ).toHaveLength(1);
+  });
+
+  it('delivers task:updated to a remaining reader and not to the leaving member', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+      method: 'PATCH',
+      body: { version: 1, assigneeId: wsMember.id },
+    });
+
+    const readerSocket = await stand.connect(two(), 'reader@2', { as: DEFAULT_AUTHOR_ID });
+    const readerUpdates = recordEvents(readerSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+    const leftSocket = await stand.connect(two(), 'leaver@2', { as: wsMember.id });
+    const leftUpdates = recordEvents(leftSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+
+    const left = await leaveProject(wsMember.id, project.key);
+    expect(left.status).toBe(204);
+
+    const [event] = await readerUpdates.waitForCount(1);
+    expect(event).toEqual({
+      workspaceSlug: 'team',
+      task: {
+        key: task.key,
+        projectKey: project.key,
+        title: 'Assigned',
+        status: 'TODO',
+      },
+      version: 3,
+    });
+    await expect(leftUpdates.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+    expect(leftUpdates.events).toHaveLength(0);
+  });
+
+  it('returns 404 when the actor is not a project member', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+
+    const response = await leaveProject(wsMember.id, project.key);
+    expect(response.status).toBe(404);
+    expect(await errorCode(response)).toBe('project.not_found');
+  });
+
+  it('returns 403 project.leave_forbidden when a workspace admin outside the project tries to leave', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+
+    const response = await leaveProject(wsAdmin.id, project.key);
+    expect(response.status).toBe(403);
+    expect(await errorCode(response)).toBe('project.leave_forbidden');
+  });
+
+  it('returns 401 without a token', async () => {
+    await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    const response = await api(null, `/workspaces/team/projects/${project.key}/leave`, {
+      method: 'POST',
+    });
+    expect(response.status).toBe(401);
   });
 });

@@ -5,6 +5,7 @@ import {
   PROJECT_DESCRIPTION_MAX_LENGTH,
   ProjectKey,
   ProjectKeyConflictResponseSchema,
+  ProjectMemberParamsSchema,
   ProjectMemberSchema,
   ProjectRoleSchema,
   UpdateProjectRequestSchema,
@@ -135,5 +136,26 @@ describe('ProjectMemberSchema', () => {
 
   it('is the same shape the list and add responses use', () => {
     expect(ProjectRoleSchema.enum).toEqual(ProjectMemberSchema.shape.role.enum);
+  });
+});
+
+describe('ProjectMemberParamsSchema', () => {
+  it('accepts a workspace slug, project key and uuidv7 user id', () => {
+    expect(
+      ProjectMemberParamsSchema.parse({
+        slug: 'my-team',
+        key: 'WEB',
+        userId: validUserId,
+      }),
+    ).toEqual({ slug: 'my-team', key: 'WEB', userId: validUserId });
+  });
+
+  it.each([
+    ['missing userId', { slug: 'my-team', key: 'WEB' }],
+    ['invalid userId', { slug: 'my-team', key: 'WEB', userId: 'nope' }],
+    ['invalid key', { slug: 'my-team', key: 'web', userId: validUserId }],
+    ['invalid slug', { slug: 'My Team', key: 'WEB', userId: validUserId }],
+  ])('rejects %s', (_, params) => {
+    expect(ProjectMemberParamsSchema.safeParse(params).success).toBe(false);
   });
 });

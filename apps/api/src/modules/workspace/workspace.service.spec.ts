@@ -2,7 +2,9 @@ import { ConflictException, Logger } from '@nestjs/common';
 import {
   CreateWorkspaceRequestSchema,
   PROJECT_ADDED_EVENT,
+  PROJECT_REMOVED_EVENT,
   ProjectMemberSchema,
+  TASK_UPDATED_EVENT,
   WorkspaceSlugConflictResponseSchema,
 } from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -42,9 +44,13 @@ function setup() {
   const acceptInvite = vi.fn<WorkspaceRepository['acceptInvite']>();
   const findProjectByKey = vi.fn<WorkspaceRepository['findProjectByKey']>();
   const addProjectMember = vi.fn<WorkspaceRepository['addProjectMember']>();
+  const removeProjectMember = vi.fn<WorkspaceRepository['removeProjectMember']>();
   const publish = vi.fn<RealtimePublisher['publish']>();
   const publishToChannel = vi
     .fn<RealtimePublisher['publishToChannel']>()
+    .mockResolvedValue(undefined);
+  const publishToTaskReaders = vi
+    .fn<RealtimePublisher['publishToTaskReaders']>()
     .mockResolvedValue(undefined);
   const removeFromRooms = vi
     .fn<VoiceRoomsService['removeFromRooms']>()
@@ -67,6 +73,7 @@ function setup() {
       acceptInvite,
       findProjectByKey,
       addProjectMember,
+      removeProjectMember,
     } as unknown as WorkspaceRepository,
     {
       can,
@@ -75,7 +82,7 @@ function setup() {
       canUpdateProject: vi.fn<AccessService['canUpdateProject']>().mockReturnValue(true),
       listAllReadableChannelIds,
     } as unknown as AccessService,
-    { publish, publishToChannel } as unknown as RealtimePublisher,
+    { publish, publishToChannel, publishToTaskReaders } as unknown as RealtimePublisher,
     { removeFromRooms } as unknown as VoiceRoomsService,
     { online } as unknown as PresenceService,
     settingsStub(),
@@ -102,8 +109,10 @@ function setup() {
     acceptInvite,
     findProjectByKey,
     addProjectMember,
+    removeProjectMember,
     publish,
     publishToChannel,
+    publishToTaskReaders,
     removeFromRooms,
   };
 }
@@ -909,6 +918,285 @@ describe('WorkspaceService.addProjectMember', () => {
     ).resolves.toEqual(
       ProjectMemberSchema.parse({ userId: targetId, name: 'Ada', avatarUrl: null, role: 'MEMBER' }),
     );
+    expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkspaceService.removeProjectMember', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const project = {
+    id: '019a8f00-0000-7000-8000-000000000005',
+    key: 'WEB',
+    name: 'Website',
+    description: '',
+  };
+  const targetId = '019a8f00-0000-7000-8000-000000000006';
+
+  it('removes the target and announces project:removed, channel:removed and voice cleanup', async () => {
+    const setupResult = setup();
+    const {
+      service,
+      findBySlug,
+      findProjectByKey,
+      can,
+      removeProjectMember,
+      publish,
+      publishToTaskReaders,
+    } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockResolvedValue({
+      channelIds: ['channel-a', 'channel-b'],
+      handedOver: [{ channelId: 'channel-x', userId: 'successor' }],
+      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+    });
+    setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b', 'channel-c']);
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a', 'channel-b'])
+      .mockResolvedValueOnce([]);
+
+    await expect(
+      service.removeProjectMember(input.slug, project.key, userId, targetId),
+    ).resolves.toBeUndefined();
+
+    expect(can).toHaveBeenLastCalledWith({ id: userId }, 'project.member.remove', {
+      workspaceId: workspace.id,
+      projectId: project.id,
+    });
+    expect(removeProjectMember).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      project.id,
+      userId,
+      targetId.toLowerCase(),
+      'admin_remove',
+      expect.any(Function),
+    );
+    await vi.waitFor(() => {
+      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
+        ['channel-a', 'channel-b', 'channel-c'],
+        targetId.toLowerCase(),
+      );
+    });
+    expect(publish.mock.calls).toEqual([
+      [
+        `user:${targetId.toLowerCase()}`,
+        'channel:removed',
+        { channelIds: ['channel-a', 'channel-b'] },
+      ],
+      ['user:successor', 'channel:changed', { workspaceSlug: input.slug, channelId: 'channel-x' }],
+      [
+        `user:${targetId.toLowerCase()}`,
+        PROJECT_REMOVED_EVENT,
+        { workspaceSlug: input.slug, projectKey: project.key },
+      ],
+    ]);
+    await vi.waitFor(() => {
+      expect(publishToTaskReaders).toHaveBeenCalledExactlyOnceWith(
+        { projectId: project.id },
+        TASK_UPDATED_EVENT,
+        {
+          workspaceSlug: input.slug,
+          task: {
+            key: 'WEB-1',
+            projectKey: project.key,
+            title: 'Task',
+            status: 'TODO',
+          },
+          version: 2,
+        },
+      );
+    });
+  });
+
+  it('falls back to the transaction channel list when the post-commit voice-room read fails', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const setupResult = setup();
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockResolvedValue({
+      channelIds: ['channel-a', 'channel-b'],
+      handedOver: [],
+      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+    });
+    setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+
+    await service.removeProjectMember(input.slug, project.key, userId, targetId);
+
+    await vi.waitFor(() => {
+      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
+        ['channel-a', 'channel-b'],
+        targetId.toLowerCase(),
+      );
+    });
+    logError.mockRestore();
+  });
+
+  it('does not publish when the actor cannot remove project members', async () => {
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'project.read'));
+
+    await expect(
+      service.removeProjectMember(input.slug, project.key, userId, targetId),
+    ).rejects.toThrow(apiError(403, 'project.member_remove_forbidden'));
+    expect(removeProjectMember).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_found', apiError(404, 'project.not_found')],
+    ['forbidden', apiError(403, 'project.member_remove_forbidden')],
+    ['member_not_found', apiError(404, 'project.member_not_found')],
+  ] as const)('maps the %s outcome to its HTTP error', async (outcome, error) => {
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockResolvedValue(outcome);
+
+    await expect(
+      service.removeProjectMember(input.slug, project.key, userId, targetId),
+    ).rejects.toThrow(error);
+    expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkspaceService.leaveProject', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const project = {
+    id: '019a8f00-0000-7000-8000-000000000005',
+    key: 'WEB',
+    name: 'Website',
+    description: '',
+  };
+
+  it('leaves, announces project:removed to the actor and cleans up voice rooms', async () => {
+    const setupResult = setup();
+    const {
+      service,
+      findBySlug,
+      findProjectByKey,
+      can,
+      removeProjectMember,
+      publish,
+      publishToTaskReaders,
+    } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockResolvedValue({
+      channelIds: ['channel-a'],
+      handedOver: [],
+      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+    });
+    setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b']);
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+
+    await expect(service.leaveProject(input.slug, project.key, userId)).resolves.toBeUndefined();
+
+    expect(can).toHaveBeenLastCalledWith({ id: userId }, 'project.leave', {
+      workspaceId: workspace.id,
+      projectId: project.id,
+    });
+    expect(removeProjectMember).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      project.id,
+      userId.toLowerCase(),
+      userId.toLowerCase(),
+      'self_leave',
+      expect.any(Function),
+    );
+    await vi.waitFor(() => {
+      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
+        ['channel-a', 'channel-b'],
+        userId.toLowerCase(),
+      );
+    });
+    expect(publish).toHaveBeenLastCalledWith(
+      `user:${userId.toLowerCase()}`,
+      PROJECT_REMOVED_EVENT,
+      { workspaceSlug: input.slug, projectKey: project.key },
+    );
+    await vi.waitFor(() => {
+      expect(publishToTaskReaders).toHaveBeenCalledExactlyOnceWith(
+        { projectId: project.id },
+        TASK_UPDATED_EVENT,
+        {
+          workspaceSlug: input.slug,
+          task: {
+            key: 'WEB-1',
+            projectKey: project.key,
+            title: 'Task',
+            status: 'TODO',
+          },
+          version: 2,
+        },
+      );
+    });
+  });
+
+  it('falls back to the transaction channel list when the post-commit voice-room read fails on leave', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const setupResult = setup();
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockResolvedValue({
+      channelIds: ['channel-a'],
+      handedOver: [],
+      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+    });
+    setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+
+    await service.leaveProject(input.slug, project.key, userId);
+
+    await vi.waitFor(() => {
+      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
+        ['channel-a'],
+        userId.toLowerCase(),
+      );
+    });
+    logError.mockRestore();
+  });
+
+  it('returns 403 without writing when the actor cannot leave the project', async () => {
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'project.read'));
+
+    await expect(service.leaveProject(input.slug, project.key, userId)).rejects.toThrow(
+      apiError(403, 'project.leave_forbidden'),
+    );
+    expect(removeProjectMember).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_found', apiError(404, 'project.not_found')],
+    ['forbidden', apiError(403, 'project.leave_forbidden')],
+    ['member_not_found', apiError(404, 'project.member_not_found')],
+  ] as const)('maps the %s outcome to its HTTP error', async (outcome, error) => {
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockResolvedValue(outcome);
+
+    await expect(service.leaveProject(input.slug, project.key, userId)).rejects.toThrow(error);
     expect(publish).not.toHaveBeenCalled();
   });
 });

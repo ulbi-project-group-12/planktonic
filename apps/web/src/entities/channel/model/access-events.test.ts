@@ -6,17 +6,31 @@ import {
   CHANNEL_UPDATED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   PROJECT_ADDED_EVENT,
+  PROJECT_REMOVED_EVENT,
 } from '@app/contracts';
 import {
   createQueryClient,
+  getBoardColumnListQueryKey,
+  getBoardGetQueryKey,
   getChannelGetByIdQueryKey,
   getChannelListDirectMessagesQueryKey,
   getChannelListGroupConversationsQueryKey,
   getChannelListMembersQueryKey,
   getChannelListQueryKey,
+  getDecisionGetByIdQueryKey,
+  getDecisionListQueryKey,
   getMessagesListQueryKey,
   getProjectGetByKeyQueryKey,
+  getProjectListMembersQueryKey,
+  getProjectListMemberCandidatesQueryKey,
   getProjectListQueryKey,
+  getStandupGetRunQueryKey,
+  getStandupGetSettingsQueryKey,
+  getStandupListRunsQueryKey,
+  getTaskGetByKeyQueryKey,
+  getTaskListAssigneesQueryKey,
+  getTaskListEventsQueryKey,
+  getTaskListQueryKey,
   type AppSocket,
 } from '@/shared/api';
 import {
@@ -25,6 +39,7 @@ import {
   applyChannelUpdated,
   applyDirectMessagesChanged,
   applyProjectAdded,
+  applyProjectRemoved,
   invalidateChannelDetail,
   subscribeToChannelAccess,
 } from './access-events';
@@ -145,6 +160,86 @@ describe('applyProjectAdded', () => {
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
+  });
+});
+
+describe('applyProjectRemoved', () => {
+  it('invalidates the project list and project detail of the named workspace', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const teamListKey = getProjectListQueryKey('team');
+    const teamDetailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    const otherListKey = getProjectListQueryKey('other-team');
+    const otherDetailKey = getProjectGetByKeyQueryKey('other-team', 'WEB');
+    queryClient.setQueryData(teamListKey, { cached: true });
+    queryClient.setQueryData(teamDetailKey, { cached: true });
+    queryClient.setQueryData(otherListKey, { cached: true });
+    queryClient.setQueryData(otherDetailKey, { cached: true });
+
+    await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryState(teamListKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(teamDetailKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherListKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherDetailKey)?.isInvalidated).toBe(false);
+  });
+
+  it('ignores an invalid payload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getProjectListQueryKey('team');
+    const detailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    queryClient.setQueryData(listKey, { cached: true });
+    queryClient.setQueryData(detailKey, { cached: true });
+
+    await applyProjectRemoved(queryClient, { workspaceSlug: 'team' });
+
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('removes the protected project-scoped subtree but leaves other projects and workspaces intact', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const teamListKey = getProjectListQueryKey('team');
+    const teamDetailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    const teamChannelsKey = getChannelListQueryKey('team', 'WEB');
+    const otherDetailKey = getProjectGetByKeyQueryKey('team', 'APP');
+    const otherWorkspaceDetailKey = getProjectGetByKeyQueryKey('other-team', 'WEB');
+
+    const protectedKeys = {
+      tasks: getTaskListQueryKey('team', 'WEB'),
+      taskDetail: getTaskGetByKeyQueryKey('team', 'WEB', 'TASK-1'),
+      taskEvents: getTaskListEventsQueryKey('team', 'WEB', 'TASK-1'),
+      board: getBoardGetQueryKey('team', 'WEB'),
+      columns: getBoardColumnListQueryKey('team', 'WEB'),
+      assignees: getTaskListAssigneesQueryKey('team', 'WEB'),
+      members: getProjectListMembersQueryKey('team', 'WEB'),
+      candidates: getProjectListMemberCandidatesQueryKey('team', 'WEB'),
+      decisions: getDecisionListQueryKey('team', 'WEB'),
+      decisionDetail: getDecisionGetByIdQueryKey('team', 'WEB', 'decision-1'),
+      standup: getStandupGetSettingsQueryKey('team', 'WEB'),
+      standupRuns: getStandupListRunsQueryKey('team', 'WEB'),
+      standupRun: getStandupGetRunQueryKey('team', 'WEB', '2024-01-01'),
+    };
+
+    queryClient.setQueryData(teamListKey, { cached: true });
+    queryClient.setQueryData(teamDetailKey, { cached: true });
+    queryClient.setQueryData(teamChannelsKey, { cached: true });
+    queryClient.setQueryData(otherDetailKey, { cached: true });
+    queryClient.setQueryData(otherWorkspaceDetailKey, { cached: true });
+    for (const key of Object.values(protectedKeys)) queryClient.setQueryData(key, { cached: true });
+
+    await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryState(teamListKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(teamDetailKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(teamChannelsKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryData(otherDetailKey)).toEqual({ cached: true });
+    expect(queryClient.getQueryData(otherWorkspaceDetailKey)).toEqual({ cached: true });
+    for (const key of Object.values(protectedKeys)) {
+      expect(queryClient.getQueryState(key)).toBeUndefined();
+    }
   });
 });
 
@@ -512,6 +607,26 @@ describe('subscribeToChannelAccess', () => {
     expect(count()).toBe(0);
   });
 
+  it('listens to project:removed until unsubscribed', async () => {
+    const { socket, emit, count } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const projects = getProjectListQueryKey('team');
+    const detail = getProjectGetByKeyQueryKey('team', 'WEB');
+    queryClient.setQueryData(projects, []);
+    queryClient.setQueryData(detail, { cached: true });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    expect(socket.on).toHaveBeenCalledWith(PROJECT_REMOVED_EVENT, expect.any(Function));
+    emit(PROJECT_REMOVED_EVENT, { workspaceSlug: 'team', projectKey: 'WEB' });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(projects)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(true);
+    });
+
+    unsubscribe();
+    expect(count()).toBe(0);
+  });
+
   it('refetches the project list on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
     const queryClient = createQueryClient({ retry: false });
@@ -544,6 +659,79 @@ describe('subscribeToChannelAccess', () => {
     await runRegisteredCatchUp();
     await vi.waitFor(() => {
       expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(true);
+    });
+    unsubscribe();
+  });
+
+  it('removes protected project-scoped data on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const projects = getProjectListQueryKey('team');
+    const detail = getProjectGetByKeyQueryKey('team', 'WEB');
+    const channelList = getChannelListQueryKey('team', 'WEB');
+    const tasks = getTaskListQueryKey('team', 'WEB');
+    const taskDetail = getTaskGetByKeyQueryKey('team', 'WEB', 'TASK-1');
+    const taskEvents = getTaskListEventsQueryKey('team', 'WEB', 'TASK-1');
+    const board = getBoardGetQueryKey('team', 'WEB');
+    const columns = getBoardColumnListQueryKey('team', 'WEB');
+    const assignees = getTaskListAssigneesQueryKey('team', 'WEB');
+    const members = getProjectListMembersQueryKey('team', 'WEB');
+    const candidates = getProjectListMemberCandidatesQueryKey('team', 'WEB');
+    const decisions = getDecisionListQueryKey('team', 'WEB');
+    const standup = getStandupGetSettingsQueryKey('team', 'WEB');
+    const standupRuns = getStandupListRunsQueryKey('team', 'WEB');
+    const otherProjectTasks = getTaskListQueryKey('team', 'APP');
+    const otherProjectTaskDetail = getTaskGetByKeyQueryKey('team', 'APP', 'TASK-2');
+    const unrelatedDm = getChannelGetByIdQueryKey('team', DM);
+    const unrelatedDmList = getChannelListDirectMessagesQueryKey('team');
+    for (const key of [
+      projects,
+      detail,
+      channelList,
+      tasks,
+      taskDetail,
+      taskEvents,
+      board,
+      columns,
+      assignees,
+      members,
+      candidates,
+      decisions,
+      standup,
+      standupRuns,
+      otherProjectTasks,
+      otherProjectTaskDetail,
+      unrelatedDm,
+      unrelatedDmList,
+    ]) {
+      queryClient.setQueryData(key, { cached: true });
+    }
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('disconnect');
+    await runRegisteredCatchUp();
+    await vi.waitFor(() => {
+      // Lists and details are invalidated so they refetch against current rights.
+      expect(queryClient.getQueryState(projects)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(channelList)?.isInvalidated).toBe(true);
+      // Every protected project-scoped subtree is removed, for every project.
+      expect(queryClient.getQueryState(tasks)).toBeUndefined();
+      expect(queryClient.getQueryState(taskDetail)).toBeUndefined();
+      expect(queryClient.getQueryState(taskEvents)).toBeUndefined();
+      expect(queryClient.getQueryState(board)).toBeUndefined();
+      expect(queryClient.getQueryState(columns)).toBeUndefined();
+      expect(queryClient.getQueryState(assignees)).toBeUndefined();
+      expect(queryClient.getQueryState(members)).toBeUndefined();
+      expect(queryClient.getQueryState(candidates)).toBeUndefined();
+      expect(queryClient.getQueryState(decisions)).toBeUndefined();
+      expect(queryClient.getQueryState(standup)).toBeUndefined();
+      expect(queryClient.getQueryState(standupRuns)).toBeUndefined();
+      expect(queryClient.getQueryState(otherProjectTasks)).toBeUndefined();
+      expect(queryClient.getQueryState(otherProjectTaskDetail)).toBeUndefined();
+      // Unrelated channel/DM data is not touched.
+      expect(queryClient.getQueryData(unrelatedDm)).toEqual({ cached: true });
+      expect(queryClient.getQueryData(unrelatedDmList)).toEqual({ cached: true });
     });
     unsubscribe();
   });
@@ -591,6 +779,50 @@ describe('subscribeToChannelAccess', () => {
     expect(queryClient.getQueryState(otherProjects)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(keys.directMessages)?.isInvalidated).toBe(false);
+    unsubscribe();
+  });
+
+  it('does not let project:removed touch channel lists or project lists of other workspaces', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const teamProjects = getProjectListQueryKey('team');
+    const otherProjects = getProjectListQueryKey('other-team');
+    const otherChannelList = getChannelListQueryKey('other-team', 'WEB');
+    queryClient.setQueryData(teamProjects, []);
+    queryClient.setQueryData(otherProjects, []);
+    queryClient.setQueryData(otherChannelList, { cached: true });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit(PROJECT_REMOVED_EVENT, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(teamProjects)?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(otherProjects)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherChannelList)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(keys.directMessages)?.isInvalidated).toBe(false);
+    unsubscribe();
+  });
+
+  it('applies both channel:removed and project:removed for the same workspace', async () => {
+    const { socket, emit } = fakeSocket();
+    const { queryClient, keys } = seeded();
+    const teamProjects = getProjectListQueryKey('team');
+    const teamDetail = getProjectGetByKeyQueryKey('team', 'WEB');
+    queryClient.setQueryData(teamProjects, []);
+    queryClient.setQueryData(teamDetail, { cached: true });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit(PROJECT_REMOVED_EVENT, { workspaceSlug: 'team', projectKey: 'WEB' });
+    emit(CHANNEL_REMOVED_EVENT, { channelIds: [LOST] });
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(teamProjects)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(teamDetail)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(keys.lostDetail)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(keys.lostFeed)).toBeUndefined();
+    });
     unsubscribe();
   });
 

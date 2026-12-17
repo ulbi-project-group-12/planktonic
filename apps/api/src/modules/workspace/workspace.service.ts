@@ -5,6 +5,8 @@ import {
   CHANNEL_REMOVED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   PROJECT_ADDED_EVENT,
+  PROJECT_REMOVED_EVENT,
+  TASK_UPDATED_EVENT,
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
   type AddProjectMemberResponse,
@@ -34,6 +36,7 @@ import {
   ProjectResponseSchema,
   type ProjectDetailsResponse,
   ProjectDetailsResponseSchema,
+  type TaskStatus,
   type UpdateProjectRequest,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
@@ -54,6 +57,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
+import { toPlaque } from '../tasks/tasks.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
@@ -227,10 +231,14 @@ export class WorkspaceService {
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */
-  private async readableChannelsIn(workspaceId: string, userId: string): Promise<string[] | null> {
+  private async readableChannelsIn(
+    workspaceId: string,
+    userId: string,
+    projectId?: string,
+  ): Promise<string[] | null> {
     try {
       const [inWorkspace, readable] = await Promise.all([
-        this.repository.listChannelIds(workspaceId),
+        this.repository.listChannelIds(workspaceId, projectId),
         this.access.listAllReadableChannelIds({ id: userId }),
       ]);
       const readableIds = new Set(readable);
@@ -478,6 +486,180 @@ export class WorkspaceService {
       projectKey,
     });
     return ProjectMemberSchema.parse({ ...outcome, avatarUrl: null, role: 'MEMBER' });
+  }
+
+  async removeProjectMember(
+    slug: string,
+    key: string,
+    actorId: string,
+    targetUserId: string,
+  ): Promise<void> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, actorId);
+    if (
+      !(await this.access.can({ id: actorId }, 'project.member.remove', {
+        workspaceId,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'project.member_remove_forbidden');
+    }
+
+    const normalizedTargetId = targetUserId.toLowerCase();
+    const readableBefore = await this.readableChannelsIn(
+      workspaceId,
+      normalizedTargetId,
+      project.id,
+    );
+    const outcome = await this.repository.removeProjectMember(
+      workspaceId,
+      project.id,
+      actorId,
+      normalizedTargetId,
+      'admin_remove',
+      (actorWorkspaceRole, actorProjectRole) =>
+        actorWorkspaceRole === 'OWNER' ||
+        actorWorkspaceRole === 'ADMIN' ||
+        actorProjectRole === 'ADMIN',
+    );
+
+    if (outcome === 'not_found') throw apiError(404, 'project.not_found');
+    if (outcome === 'forbidden') throw apiError(403, 'project.member_remove_forbidden');
+    if (outcome === 'member_not_found') throw apiError(404, 'project.member_not_found');
+
+    await this.announceLostChannels(workspaceId, normalizedTargetId, readableBefore ?? []);
+    void this.leaveVoiceRoomsOfProject(
+      workspaceId,
+      project.id,
+      normalizedTargetId,
+      outcome.channelIds,
+    );
+    this.announceHandedOverChannels(slug, outcome.handedOver);
+    this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
+    this.announceProjectRemoved(slug, key, normalizedTargetId);
+  }
+
+  async leaveProject(slug: string, key: string, actorId: string): Promise<void> {
+    const { workspaceId, project } = await this.findReadableProject(slug, key, actorId);
+    if (
+      !(await this.access.can({ id: actorId }, 'project.leave', {
+        workspaceId,
+        projectId: project.id,
+      }))
+    ) {
+      throw apiError(403, 'project.leave_forbidden');
+    }
+
+    const normalizedActorId = actorId.toLowerCase();
+    const readableBefore = await this.readableChannelsIn(
+      workspaceId,
+      normalizedActorId,
+      project.id,
+    );
+    const outcome = await this.repository.removeProjectMember(
+      workspaceId,
+      project.id,
+      normalizedActorId,
+      normalizedActorId,
+      'self_leave',
+      () => false,
+    );
+
+    if (outcome === 'not_found') throw apiError(404, 'project.not_found');
+    if (outcome === 'forbidden') throw apiError(403, 'project.leave_forbidden');
+    if (outcome === 'member_not_found') throw apiError(404, 'project.member_not_found');
+
+    await this.announceLostChannels(workspaceId, normalizedActorId, readableBefore ?? []);
+    void this.leaveVoiceRoomsOfProject(
+      workspaceId,
+      project.id,
+      normalizedActorId,
+      outcome.channelIds,
+    );
+    this.announceHandedOverChannels(slug, outcome.handedOver);
+    this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
+    this.announceProjectRemoved(slug, key, normalizedActorId);
+  }
+
+  /**
+   * UL-571: takes the user out of the voice rooms of every channel of the project after a committed
+   * leave or removal. A channel created after `readableBefore` was read may hold a call the user
+   * joined in between, so the list is read again after the commit. The transaction already returned
+   * every channel of the project, so that list is used as a fallback when the post-commit read fails,
+   * guaranteeing at least one attempt to revoke the user's voice sessions. Errors are logged and not
+   * thrown.
+   */
+  private async leaveVoiceRoomsOfProject(
+    workspaceId: string,
+    projectId: string,
+    userId: string,
+    fallbackChannelIds: readonly string[],
+  ): Promise<void> {
+    let channelIds: readonly string[];
+    try {
+      channelIds = await this.repository.listChannelIds(workspaceId, projectId);
+    } catch (error) {
+      this.logger.error(
+        `Failed to list the voice rooms of project:${projectId} for user:${userId}; using the transaction fallback`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      channelIds = fallbackChannelIds;
+    }
+    await this.voiceRooms.removeFromRooms(channelIds, userId);
+  }
+
+  /**
+   * UL-571: tells the user's open tabs that their membership in the project ended. The project may
+   * still be visible to a workspace owner or admin without a project membership, so the client
+   * refetches both the list and the detail and lets the fresh access decide what stays on screen.
+   */
+  private announceTaskUpdates(
+    workspaceSlug: string,
+    projectKey: string,
+    projectId: string,
+    affectedTasks: { id: string; number: number; version: number; title: string; status: string }[],
+  ): void {
+    if (affectedTasks.length === 0) return;
+    let slug: WorkspaceSlug;
+    try {
+      slug = WorkspaceSlug.parse(workspaceSlug);
+    } catch (error) {
+      this.logger.error(
+        `Failed to parse task:updated payload for ${workspaceSlug}/${projectKey}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    for (const task of affectedTasks) {
+      void this.realtime.publishToTaskReaders({ projectId }, TASK_UPDATED_EVENT, {
+        workspaceSlug: slug,
+        task: toPlaque({
+          projectKey,
+          number: task.number,
+          title: task.title,
+          column: { category: task.status as TaskStatus },
+        }),
+        version: task.version,
+      });
+    }
+  }
+
+  private announceProjectRemoved(workspaceSlug: string, projectKey: string, userId: string): void {
+    let slug: WorkspaceSlug;
+    let key: ProjectKey;
+    try {
+      slug = WorkspaceSlug.parse(workspaceSlug);
+      key = ProjectKey.parse(projectKey);
+    } catch (error) {
+      this.logger.error(
+        `Failed to parse project:removed payload for ${workspaceSlug}/${projectKey}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    this.realtime.publish(userRoom(userId), PROJECT_REMOVED_EVENT, {
+      workspaceSlug: slug,
+      projectKey: key,
+    });
   }
 
   async updateProject(

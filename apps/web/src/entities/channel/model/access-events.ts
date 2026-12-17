@@ -10,13 +10,16 @@ import {
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   PROJECT_ADDED_EVENT,
+  PROJECT_REMOVED_EVENT,
   ProjectAddedEvent,
+  ProjectRemovedEvent,
 } from '@app/contracts';
 import { useStore } from 'zustand';
 import {
   type AppSocket,
   getChannelListDirectMessagesQueryKey,
   getChannelListGroupConversationsQueryKey,
+  getChannelListQueryKey,
   getProjectGetByKeyQueryKey,
   getProjectListQueryKey,
   getSocket,
@@ -29,6 +32,7 @@ const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
 const PROJECT_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects$/;
 const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
+const PROJECT_PROTECTED_SUBTREE = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\//;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
@@ -200,6 +204,53 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
 }
 
 /**
+ * `project:removed` (UL-571): this user's membership in a project ended. The workspace's project
+ * list refetches, so the sidebar drops the project or updates its visibility; the project detail
+ * refetches too, so an open project overview updates its capabilities and shows the "no access"
+ * state if the user may no longer read it, while still showing workspace-level management controls
+ * for an OWNER/ADMIN of the workspace. A request already in flight may have read before the
+ * removal committed, so it is cancelled and sent again.
+ *
+ * Every protected project-scoped subtree (tasks, board, assignees, members, decisions, standups,
+ * etc.) is removed from the cache: an open task list, task detail, board or history must not keep
+ * showing data the user can no longer read. Other workspaces, other projects and channel lists are
+ * left untouched.
+ */
+export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
+  const parsed = ProjectRemovedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('project:removed: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, projectKey } = parsed.data;
+  const listKey = getProjectListQueryKey(workspaceSlug);
+  const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
+  const channelListKey = getChannelListQueryKey(workspaceSlug, projectKey);
+  const protectedPrefix = `/api/workspaces/${workspaceSlug}/projects/${projectKey}/`;
+  const channelListPrefix = `${protectedPrefix}channels`;
+  const isProtected = (key: string) =>
+    key.startsWith(protectedPrefix) && !key.startsWith(channelListPrefix);
+  return Promise.all([
+    queryClient.cancelQueries({ queryKey: listKey }),
+    queryClient.cancelQueries({ queryKey: detailKey }),
+    queryClient.cancelQueries({ queryKey: channelListKey }),
+  ])
+    .then(() =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: listKey }),
+        queryClient.invalidateQueries({ queryKey: detailKey }),
+        queryClient.invalidateQueries({ queryKey: channelListKey }),
+      ]),
+    )
+    .then(() => {
+      queryClient.removeQueries({
+        predicate: (query) => isProtected(firstKey(query)),
+      });
+    })
+    .then(() => undefined);
+}
+
+/**
  * Refetches the detail of one channel wherever it is cached (UL-465): a 403
  * `message.send_forbidden` says the channel changed under the open page — archived, or the
  * caller's write right went away — so the composer and controls follow the fresh detail without
@@ -239,19 +290,37 @@ function invalidateChannelAccessQueries(
   }
   // A missed event may have touched any channel: `channel:removed` took access away,
   // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
-  // `project:added` may have been missed too, so project details are also refreshed.
-  // Every channel list and every channel/project detail is therefore cancelled (an in-flight load
-  // may have read before the change committed, and TanStack cancels only a fetch that has no data
-  // yet) and invalidated. Only mounted queries — the open channel/project and the sidebar's lists
-  // — actually fetch now; cached details of closed channels/projects are just marked stale and
-  // refetch when they open, so there is no mass refetch of every channel the user ever visited.
+  // `project:added`/`project:removed` may have been missed too, so project lists/details are
+  // refreshed. Every protected project-scoped subtree (tasks, board, assignees, members,
+  // decisions, standups, etc.) is *removed*: since the specific missed `project:removed` is unknown,
+  // stale protected data of any project must not survive the reconnect. Lists, details and channel
+  // data are only invalidated, so mounted queries refetch and closed ones refresh when reopened.
+  const isProjectScopedProtected = (key: string) =>
+    PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels');
   const isStale = (query: Query) => {
     const key = firstKey(query);
-    return isListKey(key) || CHANNEL_DETAIL_KEY.test(key) || PROJECT_DETAIL_KEY.test(key);
+    return (
+      isListKey(key) ||
+      CHANNEL_DETAIL_KEY.test(key) ||
+      PROJECT_DETAIL_KEY.test(key) ||
+      isProjectScopedProtected(key)
+    );
   };
   return queryClient
     .cancelQueries({ predicate: isStale })
-    .then(() => queryClient.invalidateQueries({ predicate: isStale }))
+    .then(() => {
+      queryClient.removeQueries({
+        predicate: (query) => isProjectScopedProtected(firstKey(query)),
+      });
+    })
+    .then(() =>
+      queryClient.invalidateQueries({
+        predicate: (query) => {
+          const key = firstKey(query);
+          return isListKey(key) || CHANNEL_DETAIL_KEY.test(key) || PROJECT_DETAIL_KEY.test(key);
+        },
+      }),
+    )
     .then(() => undefined);
 }
 
@@ -296,6 +365,7 @@ export function subscribeToChannelAccess(
   const onChannelChanged = handle(applyChannelChanged);
   const onChannelUpdated = handle(applyChannelUpdated);
   const onProjectAdded = handle(applyProjectAdded);
+  const onProjectRemoved = handle(applyProjectRemoved);
   const onDisconnect = () => {
     missedEvents = true;
   };
@@ -312,6 +382,7 @@ export function subscribeToChannelAccess(
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on(CHANNEL_UPDATED_EVENT, onChannelUpdated);
   socket.on(PROJECT_ADDED_EVENT, onProjectAdded);
+  socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
   socket.on('disconnect', onDisconnect);
   if (socket.connected) void runCatchUp(catchUpTask);
 
@@ -322,6 +393,7 @@ export function subscribeToChannelAccess(
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
     socket.off(CHANNEL_UPDATED_EVENT, onChannelUpdated);
     socket.off(PROJECT_ADDED_EVENT, onProjectAdded);
+    socket.off(PROJECT_REMOVED_EVENT, onProjectRemoved);
     socket.off('disconnect', onDisconnect);
   };
 }

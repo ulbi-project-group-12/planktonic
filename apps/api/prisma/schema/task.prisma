@@ -55,9 +55,10 @@ model Task {
   /// in that message's thread: the message itself, or its root when it was a thread reply
   /// (threads are one level deep). The card and the channel show the same thread.
   threadRootId    String?      @map("thread_root_id") @db.Uuid
-  /// UL-278: who does the task, null for nobody. Assigned only to an active project member; the
-  /// assignment outlives the person leaving the project (the card still shows who it was, and the
-  /// next editor reassigns or clears it), so no membership change rewrites tasks behind the history.
+  /// UL-278/UL-571: who does the task, null for nobody. Assigned only to an active project member;
+  /// when a member leaves the project their assignment is cleared automatically, the version grows,
+  /// and an `ASSIGNEE` event records the previous `{ id, name }` with `after: null`. The next editor
+  /// may assign the task to another active member.
   assigneeId      String?      @map("assignee_id") @db.Uuid
   /// UL-279: the urgency the card and the list show.
   priority        TaskPriority @default(MEDIUM)
