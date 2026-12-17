@@ -91,6 +91,18 @@ export function linkRefetchInterval(data: SignedFile | undefined, fetches: numbe
     : false;
 }
 
+/**
+ * The `refetchInterval` of `useFileLink`, read from the query's state: every finished fetch counts,
+ * a failed one too, since an error leaves `dataUpdateCount` and the `unavailable` data unchanged.
+ */
+export function fileLinkRefetchInterval(state: {
+  data: SignedFile | undefined;
+  dataUpdateCount: number;
+  errorUpdateCount: number;
+}): number | false {
+  return linkRefetchInterval(state.data, state.dataUpdateCount + state.errorUpdateCount);
+}
+
 export function fileLinkQueryKey(fileId: string) {
   return ['files', 'link', fileId] as const;
 }
@@ -102,11 +114,7 @@ export function useFileLink(fileId: string, enabled = true) {
     queryFn: () => loadLink(fileId),
     enabled,
     staleTime: (query) => linkStaleTime(query.state.data),
-    refetchInterval: (query) =>
-      linkRefetchInterval(
-        query.state.data,
-        query.state.dataUpdateCount + query.state.errorUpdateCount,
-      ),
+    refetchInterval: (query) => fileLinkRefetchInterval(query.state),
     gcTime: FILE_SIGN_URL_TTL_SECONDS * 1000,
     retry: 1,
   });

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FILE_SIGN_MAX_IDS, type SignFilesResponse } from '@app/contracts';
-import { createLinkBatcher, linkRefetchInterval, linkStaleTime } from './file-links';
+import {
+  createLinkBatcher,
+  fileLinkRefetchInterval,
+  linkRefetchInterval,
+  linkStaleTime,
+} from './file-links';
 
 const id = (n: number) => `00000000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
 const expiresAt = '2026-12-10T10:10:00.000Z';
@@ -76,10 +81,17 @@ describe('an unavailable link (UL-765)', () => {
     expect(linkRefetchInterval(undefined, 0)).toBe(false);
   });
 
-  it('counts failed retries against the same budget', () => {
-    // First answer unavailable, then two retries that error: three finished fetches, stop.
-    const fetches = (dataUpdates: number, errorUpdates: number) => dataUpdates + errorUpdates;
-    expect(linkRefetchInterval(unavailable, fetches(1, 1))).toBeGreaterThan(0);
-    expect(linkRefetchInterval(unavailable, fetches(1, 2))).toBe(false);
+  it('counts failed retries of the query against the same budget', () => {
+    // First answer unavailable, then retries that error: an error leaves `dataUpdateCount` at 1
+    // and the data unavailable, so only the error count can stop the interval.
+    const state = (errorUpdateCount: number) => ({
+      data: unavailable,
+      dataUpdateCount: 1,
+      errorUpdateCount,
+    });
+    expect(fileLinkRefetchInterval(state(0))).toBeGreaterThan(0);
+    expect(fileLinkRefetchInterval(state(1))).toBeGreaterThan(0);
+    expect(fileLinkRefetchInterval(state(2))).toBe(false);
+    expect(fileLinkRefetchInterval(state(5))).toBe(false);
   });
 });
