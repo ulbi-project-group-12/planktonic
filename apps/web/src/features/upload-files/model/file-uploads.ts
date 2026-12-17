@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  type CreateUploadUrlBody,
   FILE_MAX_SIZE_BYTES,
   type FileResponse,
   isAllowedFileType,
@@ -21,14 +22,20 @@ export type ComposerUpload =
   | { localId: string; name: string; size: number; status: 'ready'; file: FileResponse }
   | { localId: string; name: string; size: number; status: 'error'; failure: UploadFailure };
 
+/**
+ * The owner an upload is for (UL-286): a channel, whose messages the file may then be attached
+ * to, or the one task it may be attached to. Exactly one of the two, like the api's body.
+ */
+export type UploadOwner = { channelId: string } | { taskId: string };
+
+/** The id keying the upload list of an owner: the owner's own id either way. */
+function ownerKeyOf(owner: UploadOwner): string {
+  return 'channelId' in owner ? owner.channelId : owner.taskId;
+}
+
 /** The three requests of an upload, injectable for tests. */
 export interface UploadTransport {
-  createUploadUrl: (body: {
-    channelId: string;
-    name: string;
-    size: number;
-    mime: string;
-  }) => Promise<UploadUrlResponse>;
+  createUploadUrl: (body: CreateUploadUrlBody) => Promise<UploadUrlResponse>;
   put: (
     url: string,
     headers: Record<string, string>,
@@ -155,11 +162,11 @@ export class FileTypeNotAllowedError extends Error {
 }
 
 /**
- * Uploads one file into a channel: `upload-url`, the PUT straight to S3, then `complete`. A file
+ * Uploads one file for its owner: `upload-url`, the PUT straight to S3, then `complete`. A file
  * over the limit is refused here, before any request; the api checks again on both calls.
  */
 export async function uploadFile(
-  channelId: string,
+  owner: UploadOwner,
   file: File,
   transport: UploadTransport = defaultTransport,
   options: PutOptions = {},
@@ -172,7 +179,7 @@ export async function uploadFile(
     throw new FileTypeNotAllowedError();
   }
   const issued = await transport.createUploadUrl({
-    channelId,
+    ...owner,
     name: file.name,
     size: file.size,
     mime,
@@ -216,19 +223,20 @@ export function failureOf(error: unknown, now: number = Date.now()): UploadFailu
 }
 
 /**
- * The attached files of one upload target, a channel today (UL-261, UL-270). Not tied to the
- * channel page: the task card reuses it in phase 8. Switching to another channel starts an empty
- * list and aborts the uploads still running for the one left; removing a file aborts its upload.
+ * The files being uploaded for one owner (UL-261, UL-270): a channel's composer or a task's
+ * card (UL-286). Not tied to either page. Switching to another owner starts an empty list and
+ * aborts the uploads still running for the one left; removing a file aborts its upload.
  * A PENDING row left on the server is never shown and a later cleanup removes it.
  */
-export function useFileUploads(channelId: string, transport: UploadTransport = defaultTransport) {
-  // The list belongs to the channel it was made in: another channel reads as empty, and a late
-  // result for a channel the composer has left changes nothing.
-  const [state, setState] = useState<{ channelId: string; items: ComposerUpload[] }>({
-    channelId,
+export function useFileUploads(owner: UploadOwner, transport: UploadTransport = defaultTransport) {
+  const ownerKey = ownerKeyOf(owner);
+  // The list belongs to the owner it was made for: another owner reads as empty, and a late
+  // result for an owner the ui has left changes nothing.
+  const [state, setState] = useState<{ ownerKey: string; items: ComposerUpload[] }>({
+    ownerKey,
     items: [],
   });
-  const uploads = state.channelId === channelId ? state.items : [];
+  const uploads = state.ownerKey === ownerKey ? state.items : [];
   // The running uploads by localId, to abort one on remove and all of them on a channel switch.
   const runningRef = useRef(new Map<string, AbortController>());
   // The picked files by localId, so "Retry" can send the same File again (UL-272).
@@ -246,27 +254,31 @@ export function useFileUploads(channelId: string, transport: UploadTransport = d
       files.clear();
       retryable.clear();
     };
-  }, [channelId]);
+  }, [ownerKey]);
+
+  // The current owner object for the uploads started later: `ownerKey` alone cannot rebuild it.
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
 
   const change = useCallback(
-    (inChannel: string, next: (items: ComposerUpload[]) => ComposerUpload[]) => {
+    (forOwner: string, next: (items: ComposerUpload[]) => ComposerUpload[]) => {
       setState((current) => {
-        const items = current.channelId === inChannel ? current.items : [];
-        return { channelId: inChannel, items: next(items) };
+        const items = current.ownerKey === forOwner ? current.items : [];
+        return { ownerKey: forOwner, items: next(items) };
       });
     },
     [],
   );
 
-  /** Runs one upload of `file` as the row `localId` of `startedIn`, from upload-url on. */
+  /** Runs one upload of `file` as the row `localId` of `startedFor`, from upload-url on. */
   const start = useCallback(
-    (startedIn: string, localId: string, file: File) => {
+    (startedFor: string, localId: string, file: File) => {
       const base = { localId, name: file.name, size: file.size };
       const update = (next: (item: ComposerUpload) => ComposerUpload) => {
         setState((current) =>
-          current.channelId === startedIn
+          current.ownerKey === startedFor
             ? {
-                channelId: startedIn,
+                ownerKey: startedFor,
                 items: current.items.map((item) => (item.localId === localId ? next(item) : item)),
               }
             : current,
@@ -277,14 +289,14 @@ export function useFileUploads(channelId: string, transport: UploadTransport = d
       const onProgress = (percent: number) => {
         update((item) => (item.status === 'uploading' ? { ...item, progress: percent } : item));
       };
-      uploadFile(startedIn, file, transport, { onProgress, signal: controller.signal })
+      uploadFile(ownerRef.current, file, transport, { onProgress, signal: controller.signal })
         .then(
           (stored) => {
             filesRef.current.delete(localId);
             update(() => ({ ...base, status: 'ready', file: stored }));
           },
           (error: unknown) => {
-            // A removed file or a left channel: nothing to show.
+            // A removed file or a left owner: nothing to show.
             if (error instanceof UploadAbortedError) return;
             const failure = failureOf(error);
             if (canRetry(failure)) retryableRef.current.add(localId);
@@ -303,14 +315,14 @@ export function useFileUploads(channelId: string, transport: UploadTransport = d
       for (const file of files) {
         const localId = uuidv7();
         filesRef.current.set(localId, file);
-        change(channelId, (items) => [
+        change(ownerKey, (items) => [
           ...items,
           { localId, name: file.name, size: file.size, status: 'uploading', progress: 0 },
         ]);
-        start(channelId, localId, file);
+        start(ownerKey, localId, file);
       }
     },
-    [change, channelId, start],
+    [change, ownerKey, start],
   );
 
   /**
@@ -322,16 +334,16 @@ export function useFileUploads(channelId: string, transport: UploadTransport = d
       const file = filesRef.current.get(localId);
       if (!file || !retryableRef.current.has(localId)) return;
       retryableRef.current.delete(localId);
-      change(channelId, (items) =>
+      change(ownerKey, (items) =>
         items.map((upload) =>
           upload.localId === localId
             ? { localId, name: file.name, size: file.size, status: 'uploading', progress: 0 }
             : upload,
         ),
       );
-      start(channelId, localId, file);
+      start(ownerKey, localId, file);
     },
-    [change, channelId, start],
+    [change, ownerKey, start],
   );
 
   const remove = useCallback(
@@ -340,17 +352,17 @@ export function useFileUploads(channelId: string, transport: UploadTransport = d
       runningRef.current.delete(localId);
       filesRef.current.delete(localId);
       retryableRef.current.delete(localId);
-      change(channelId, (items) => items.filter((item) => item.localId !== localId));
+      change(ownerKey, (items) => items.filter((item) => item.localId !== localId));
     },
-    [change, channelId],
+    [change, ownerKey],
   );
 
   /** Empties the list after the files went out with a message (UL-263). */
   const clear = useCallback(() => {
     filesRef.current.clear();
     retryableRef.current.clear();
-    change(channelId, () => []);
-  }, [change, channelId]);
+    change(ownerKey, () => []);
+  }, [change, ownerKey]);
 
   return { uploads, add, remove, retry, clear };
 }

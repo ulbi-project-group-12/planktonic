@@ -41,6 +41,9 @@ import {
   UpdateProjectRequestSchema,
   UpdateTaskRequestSchema,
   UpdateMessageBody,
+  AttachTaskFileRequestSchema,
+  TaskFileParamsSchema,
+  type TaskFile,
   toValidationIssue,
   type ValidationErrorResponse,
   type WorkspaceMember,
@@ -734,6 +737,7 @@ function createTaskHandlers(
   const toDetailedTaskResponse = (task: MockTask): TaskResponse => ({
     ...toTaskResponse(task),
     sourceMessage: null,
+    files: task.files ?? [],
   });
   /**
    * The project-local number part of a composite task key under this route's project, like the
@@ -1018,6 +1022,89 @@ function createTaskHandlers(
         );
         saveTasks();
         return HttpResponse.json(toDetailedTaskResponse(updated));
+      },
+    ),
+    // Task files (UL-286): the mock attaches any well-formed file id and answers the row the
+    // card lists; a repeated attach answers the stored row, like the api's idempotent attach.
+    http.post<{ slug: string; key: string; taskKey: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+      async ({ params, request }) => {
+        const parsedParams = TaskKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsed = AttachTaskFileRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) {
+          return validationFailed(parsed.error.issues);
+        }
+        const { slug, key, taskKey } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const task = findTask(slug, key, taskKey);
+        if (!task) return taskNotFound();
+        const existing = (task.files ?? []).find((file) => file.id === parsed.data.fileId);
+        const file: TaskFile =
+          existing ??
+          ({
+            id: parsed.data.fileId,
+            uploaderId: user.id,
+            name: 'attachment.bin',
+            size: 1024,
+            mime: 'application/octet-stream',
+            status: 'READY',
+            width: null,
+            height: null,
+            createdAt: new Date().toISOString(),
+          } satisfies TaskFile);
+        if (!existing) {
+          const updated: MockTask = { ...task, files: [...(task.files ?? []), file] };
+          tasksByProject.set(
+            storeId(slug, key),
+            (tasksByProject.get(storeId(slug, key)) ?? []).map((item) =>
+              item.number === task.number ? updated : item,
+            ),
+          );
+          saveTasks();
+        }
+        return HttpResponse.json(file, { status: 201 });
+      },
+    ),
+    http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+      ({ params }) => {
+        const parsedParams = TaskFileParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const { slug, key, taskKey, fileId } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const task = findTask(slug, key, taskKey);
+        if (!task) return taskNotFound();
+        const files = task.files ?? [];
+        if (!files.some((file) => file.id === fileId)) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'task.attachment_not_found',
+              message: 'The file is not attached to the task',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const updated: MockTask = {
+          ...task,
+          files: files.filter((file) => file.id !== fileId),
+        };
+        tasksByProject.set(
+          storeId(slug, key),
+          (tasksByProject.get(storeId(slug, key)) ?? []).map((item) =>
+            item.number === task.number ? updated : item,
+          ),
+        );
+        saveTasks();
+        return new HttpResponse(null, { status: 204 });
       },
     ),
   ];

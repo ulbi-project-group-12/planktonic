@@ -127,7 +127,7 @@ export function MessageComposer({
     remove: removeUpload,
     retry: retryUpload,
     clear: clearUploads,
-  } = useFileUploads(channelId);
+  } = useFileUploads({ channelId });
   // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
   const readyFileIds = uploads.flatMap((upload) =>
     upload.status === 'ready' ? [upload.file.id] : [],

@@ -22,6 +22,7 @@ const FILE_ID = '00000000-0000-7000-8000-00000000000f';
 const stored: FileResponse = {
   id: FILE_ID,
   channelId: CHANNEL,
+  taskId: null,
   uploaderId: '00000000-0000-7000-8000-000000000002',
   name: 'notes.txt',
   size: 5,
@@ -58,7 +59,7 @@ describe('uploadFile', () => {
     const calls = transport();
     const file = fileOf('notes.txt', 5);
 
-    await expect(uploadFile(CHANNEL, file, calls)).resolves.toEqual(stored);
+    await expect(uploadFile({ channelId: CHANNEL }, file, calls)).resolves.toEqual(stored);
     expect(calls.createUploadUrl).toHaveBeenCalledWith({
       channelId: CHANNEL,
       name: 'notes.txt',
@@ -76,7 +77,7 @@ describe('uploadFile', () => {
 
   it('guesses a text type from the extension when the browser sends none', async () => {
     const calls = transport();
-    await uploadFile(CHANNEL, fileOf('README.md', 5, ''), calls);
+    await uploadFile({ channelId: CHANNEL }, fileOf('README.md', 5, ''), calls);
     expect(calls.createUploadUrl).toHaveBeenCalledWith(
       expect.objectContaining({ mime: 'text/markdown' }),
     );
@@ -92,25 +93,25 @@ describe('uploadFile', () => {
     ['setup.exe', 'application/x-msdownload'],
   ])('refuses %s (%s) before any request', async (name, type) => {
     const calls = transport();
-    await expect(uploadFile(CHANNEL, fileOf(name, 5, type), calls)).rejects.toBeInstanceOf(
-      FileTypeNotAllowedError,
-    );
+    await expect(
+      uploadFile({ channelId: CHANNEL }, fileOf(name, 5, type), calls),
+    ).rejects.toBeInstanceOf(FileTypeNotAllowedError);
     expect(calls.createUploadUrl).not.toHaveBeenCalled();
   });
 
   it('refuses a file over 25 MB before any request', async () => {
     const calls = transport();
     await expect(
-      uploadFile(CHANNEL, fileOf('big.bin', FILE_MAX_SIZE_BYTES + 1), calls),
+      uploadFile({ channelId: CHANNEL }, fileOf('big.bin', FILE_MAX_SIZE_BYTES + 1), calls),
     ).rejects.toBeInstanceOf(FileTooLargeError);
     expect(calls.createUploadUrl).not.toHaveBeenCalled();
   });
 
   it('does not complete when the PUT fails', async () => {
     const calls = transport({ put: vi.fn().mockRejectedValue(new StorageUploadError(403)) });
-    await expect(uploadFile(CHANNEL, fileOf('a.txt', 5), calls)).rejects.toBeInstanceOf(
-      StorageUploadError,
-    );
+    await expect(
+      uploadFile({ channelId: CHANNEL }, fileOf('a.txt', 5), calls),
+    ).rejects.toBeInstanceOf(StorageUploadError);
     expect(calls.complete).not.toHaveBeenCalled();
   });
 });
@@ -165,7 +166,7 @@ describe('useFileUploads', () => {
           }),
       ),
     });
-    const { result } = renderHook(() => useFileUploads(CHANNEL, calls));
+    const { result } = renderHook(() => useFileUploads({ channelId: CHANNEL }, calls));
 
     act(() => {
       result.current.add([fileOf('notes.txt', 5)]);
@@ -187,7 +188,7 @@ describe('useFileUploads', () => {
 
   it('shows file.too_large for a file over the limit, with no request', async () => {
     const calls = transport();
-    const { result } = renderHook(() => useFileUploads(CHANNEL, calls));
+    const { result } = renderHook(() => useFileUploads({ channelId: CHANNEL }, calls));
     act(() => {
       result.current.add([fileOf('big.bin', FILE_MAX_SIZE_BYTES + 1)]);
     });
@@ -200,7 +201,7 @@ describe('useFileUploads', () => {
   });
 
   it('removes a file from the list', async () => {
-    const { result } = renderHook(() => useFileUploads(CHANNEL, transport()));
+    const { result } = renderHook(() => useFileUploads({ channelId: CHANNEL }, transport()));
     act(() => {
       result.current.add([fileOf('notes.txt', 5)]);
     });
@@ -214,9 +215,12 @@ describe('useFileUploads', () => {
   });
 
   it('starts an empty list in another channel', async () => {
-    const { result, rerender } = renderHook(({ id }) => useFileUploads(id, transport()), {
-      initialProps: { id: CHANNEL },
-    });
+    const { result, rerender } = renderHook(
+      ({ id }) => useFileUploads({ channelId: id }, transport()),
+      {
+        initialProps: { id: CHANNEL },
+      },
+    );
     act(() => {
       result.current.add([fileOf('notes.txt', 5)]);
     });
@@ -356,7 +360,7 @@ describe('useFileUploads progress and cancel (UL-270)', () => {
 
   it('shows the percent of a running upload, then the ready file', async () => {
     const held = heldPut();
-    const { result } = renderHook(() => useFileUploads(CHANNEL, held.calls));
+    const { result } = renderHook(() => useFileUploads({ channelId: CHANNEL }, held.calls));
     act(() => {
       result.current.add([fileOf('notes.txt', 5)]);
     });
@@ -380,7 +384,7 @@ describe('useFileUploads progress and cancel (UL-270)', () => {
 
   it('aborts the upload of a removed file and completes nothing', async () => {
     const held = heldPut();
-    const { result } = renderHook(() => useFileUploads(CHANNEL, held.calls));
+    const { result } = renderHook(() => useFileUploads({ channelId: CHANNEL }, held.calls));
     act(() => {
       result.current.add([fileOf('notes.txt', 5)]);
     });
@@ -399,9 +403,12 @@ describe('useFileUploads progress and cancel (UL-270)', () => {
 
   it('aborts the uploads of a channel the composer left', async () => {
     const held = heldPut();
-    const { result, rerender } = renderHook(({ id }) => useFileUploads(id, held.calls), {
-      initialProps: { id: CHANNEL },
-    });
+    const { result, rerender } = renderHook(
+      ({ id }) => useFileUploads({ channelId: id }, held.calls),
+      {
+        initialProps: { id: CHANNEL },
+      },
+    );
     act(() => {
       result.current.add([fileOf('notes.txt', 5)]);
     });

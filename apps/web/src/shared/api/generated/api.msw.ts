@@ -642,6 +642,16 @@ import type {
   TaskCreate403,
   TaskCreate404,
   TaskCreateBody,
+  TaskFilesAttach201,
+  TaskFilesAttach400,
+  TaskFilesAttach401,
+  TaskFilesAttach403,
+  TaskFilesAttach404,
+  TaskFilesAttachBody,
+  TaskFilesDetach400,
+  TaskFilesDetach401,
+  TaskFilesDetach403,
+  TaskFilesDetach404,
   TaskGetByKey200,
   TaskGetByKey400,
   TaskGetByKey401,
@@ -7438,7 +7448,8 @@ export const getFilesCreateUploadUrlResponseMock = (
 ): FilesCreateUploadUrl201 => ({
   file: {
     id: faker.string.uuid(),
-    channelId: faker.string.uuid(),
+    channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     uploaderId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -7457,7 +7468,8 @@ export const getFilesCreateUploadUrlResponseMock201 = (
 ): FilesCreateUploadUrl201 => ({
   file: {
     id: faker.string.uuid(),
-    channelId: faker.string.uuid(),
+    channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+    taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
     uploaderId: faker.string.uuid(),
     name: faker.string.alpha({ length: { min: 10, max: 20 } }),
     size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -7586,7 +7598,8 @@ export const getFilesCompleteResponseMock = (
   overrideResponse: Partial<Extract<FilesComplete200, object>> = {},
 ): FilesComplete200 => ({
   id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
+  channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
   uploaderId: faker.string.uuid(),
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -7600,7 +7613,8 @@ export const getFilesCompleteResponseMock200 = (
   overrideResponse: Partial<Extract<FilesComplete200, object>> = {},
 ): FilesComplete200 => ({
   id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
+  channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  taskId: faker.helpers.arrayElement([faker.string.uuid(), null]),
   uploaderId: faker.string.uuid(),
   name: faker.string.alpha({ length: { min: 10, max: 20 } }),
   size: faker.number.int({ min: 0, max: 9007199254740991 }),
@@ -9446,6 +9460,26 @@ export const getTaskCreateResponseMock = (
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -9506,6 +9540,26 @@ export const getTaskCreateResponseMock201 = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -9645,6 +9699,26 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
       { readable: faker.helpers.arrayElement([false] as const) },
       null,
     ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
+    ]),
   }));
 
 export const getTaskListResponseMock200 = (): TaskList200Item[] =>
@@ -9703,6 +9777,26 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
       },
       { readable: faker.helpers.arrayElement([false] as const) },
       null,
+    ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
     ]),
   }));
 
@@ -9892,6 +9986,26 @@ export const getTaskUpdateResponseMock = (
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -9952,6 +10066,26 @@ export const getTaskUpdateResponseMock200 = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -10125,6 +10259,26 @@ export const getTaskUpdateResponseMock409 = (
       { readable: faker.helpers.arrayElement([false] as const) },
       null,
     ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
+    ]),
   },
   ...overrideResponse,
 });
@@ -10187,6 +10341,26 @@ export const getTaskGetByKeyResponseMock = (
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -10247,6 +10421,26 @@ export const getTaskGetByKeyResponseMock200 = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   ...overrideResponse,
 });
@@ -10387,6 +10581,26 @@ export const getTaskMoveResponseMock = (
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
   ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
+  ]),
   position: faker.string.alpha({ length: { min: 1, max: 20 } }),
   ...overrideResponse,
 });
@@ -10448,6 +10662,26 @@ export const getTaskMoveResponseMock200 = (
     },
     { readable: faker.helpers.arrayElement([false] as const) },
     null,
+  ]),
+  files: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      id: faker.string.uuid(),
+      uploaderId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    })),
+    undefined,
   ]),
   position: faker.string.alpha({ length: { min: 1, max: 20 } }),
   ...overrideResponse,
@@ -10621,6 +10855,26 @@ export const getTaskMoveResponseMock409 = (
       },
       { readable: faker.helpers.arrayElement([false] as const) },
       null,
+    ]),
+    files: faker.helpers.arrayElement([
+      Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+        id: faker.string.uuid(),
+        uploaderId: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        size: faker.number.int({ min: 0, max: 9007199254740991 }),
+        mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+        width: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        height: faker.helpers.arrayElement([
+          faker.number.int({ min: 1, max: 9007199254740991 }),
+          null,
+        ]),
+        createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      })),
+      undefined,
     ]),
   },
   ...overrideResponse,
@@ -11663,6 +11917,209 @@ export const getTaskLinkedMessagesUnlinkResponseMock403 = (
 export const getTaskLinkedMessagesUnlinkResponseMock404 = (
   overrideResponse: Partial<Extract<TaskLinkedMessagesUnlink404, object>> = {},
 ): TaskLinkedMessagesUnlink404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock = (
+  overrideResponse: Partial<Extract<TaskFilesAttach201, object>> = {},
+): TaskFilesAttach201 => ({
+  id: faker.string.uuid(),
+  uploaderId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  size: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+  width: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  height: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock201 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach201, object>> = {},
+): TaskFilesAttach201 => ({
+  id: faker.string.uuid(),
+  uploaderId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  size: faker.number.int({ min: 0, max: 9007199254740991 }),
+  mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+  width: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  height: faker.helpers.arrayElement([faker.number.int({ min: 1, max: 9007199254740991 }), null]),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock400 = (): TaskFilesAttach400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getTaskFilesAttachResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach401, object>> = {},
+): TaskFilesAttach401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach403, object>> = {},
+): TaskFilesAttach403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesAttachResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskFilesAttach404, object>> = {},
+): TaskFilesAttach404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach400, object>> = {},
+): TaskFilesDetach400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach401, object>> = {},
+): TaskFilesDetach401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach403, object>> = {},
+): TaskFilesDetach403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskFilesDetachResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskFilesDetach404, object>> = {},
+): TaskFilesDetach404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -32712,6 +33169,360 @@ export const getTaskLinkedMessagesUnlinkMockHandler404 = (
   );
 };
 
+export const getTaskFilesAttachMockHandler = (
+  overrideResponse?:
+    | TaskFilesAttach201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach201> | TaskFilesAttach201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler201 = (
+  overrideResponse?:
+    | TaskFilesAttach201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach201> | TaskFilesAttach201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler400 = (
+  overrideResponse?:
+    | TaskFilesAttach400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach400> | TaskFilesAttach400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler401 = (
+  overrideResponse?:
+    | TaskFilesAttach401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach401> | TaskFilesAttach401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler403 = (
+  overrideResponse?:
+    | TaskFilesAttach403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach403> | TaskFilesAttach403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesAttachMockHandler404 = (
+  overrideResponse?:
+    | TaskFilesAttach404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+        >[0],
+      ) => Promise<TaskFilesAttach404> | TaskFilesAttach404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string }, TaskFilesAttachBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesAttachResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler400 = (
+  overrideResponse?:
+    | TaskFilesDetach400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach400> | TaskFilesDetach400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler401 = (
+  overrideResponse?:
+    | TaskFilesDetach401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach401> | TaskFilesDetach401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler403 = (
+  overrideResponse?:
+    | TaskFilesDetach403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach403> | TaskFilesDetach403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskFilesDetachMockHandler404 = (
+  overrideResponse?:
+    | TaskFilesDetach404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+        >[0],
+      ) => Promise<TaskFilesDetach404> | TaskFilesDetach404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string; taskKey: string; fileId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; fileId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskFilesDetachResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getDndGetMockHandler = (
   overrideResponse?:
     DndGet200 | ((info: Parameters<HttpResponseResolver>[0]) => Promise<DndGet200> | DndGet200),
@@ -40922,6 +41733,8 @@ export const getApiMock = () => [
   getTaskLinkedMessagesListMockHandler(),
   getTaskLinkedMessagesLinkMockHandler(),
   getTaskLinkedMessagesUnlinkMockHandler(),
+  getTaskFilesAttachMockHandler(),
+  getTaskFilesDetachMockHandler(),
   getDndGetMockHandler(),
   getDndSetMockHandler(),
   getDndClearMockHandler(),

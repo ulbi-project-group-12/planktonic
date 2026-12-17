@@ -660,6 +660,16 @@ import type {
   TaskCreate403,
   TaskCreate404,
   TaskCreateBody,
+  TaskFilesAttach201,
+  TaskFilesAttach400,
+  TaskFilesAttach401,
+  TaskFilesAttach403,
+  TaskFilesAttach404,
+  TaskFilesAttachBody,
+  TaskFilesDetach400,
+  TaskFilesDetach401,
+  TaskFilesDetach403,
+  TaskFilesDetach404,
   TaskGetByKey200,
   TaskGetByKey400,
   TaskGetByKey401,
@@ -12782,6 +12792,232 @@ export const useTaskLinkedMessagesUnlink = <
   TContext
 > => {
   return useMutation(getTaskLinkedMessagesUnlinkMutationOptions(options), queryClient);
+};
+
+export const getTaskFilesAttachUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/files`;
+};
+
+/**
+ * @summary Attach an uploaded file to a task
+ */
+export const taskFilesAttach = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  taskFilesAttachBody: TaskFilesAttachBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskFilesAttach201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<TaskFilesAttach201>(getTaskFilesAttachUrl(slug, key, taskKey), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(taskFilesAttachBody),
+  });
+};
+
+export const getTaskFilesAttachMutationKey = () => ['taskFilesAttach'] as const;
+
+export const getTaskFilesAttachMutationOptions = <
+  TError = ErrorType<
+    TaskFilesAttach400 | TaskFilesAttach401 | TaskFilesAttach403 | TaskFilesAttach404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskFilesAttach>>,
+    TError,
+    TaskFilesAttachMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskFilesAttach>>,
+  TError,
+  TaskFilesAttachMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskFilesAttachMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskFilesAttach>>,
+    TaskFilesAttachMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, data } = props ?? {};
+
+    return taskFilesAttach(slug, key, taskKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskFilesAttachMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskFilesAttach>>
+>;
+export type TaskFilesAttachMutationBody = TaskFilesAttachBody;
+export type TaskFilesAttachMutationError = ErrorType<
+  TaskFilesAttach400 | TaskFilesAttach401 | TaskFilesAttach403 | TaskFilesAttach404
+>;
+export type TaskFilesAttachMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  data: TaskFilesAttachBody;
+};
+
+/** @summary Attach an uploaded file to a task */
+export const useTaskFilesAttach = <
+  TError = ErrorType<
+    TaskFilesAttach400 | TaskFilesAttach401 | TaskFilesAttach403 | TaskFilesAttach404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskFilesAttach>>,
+      TError,
+      TaskFilesAttachMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskFilesAttach>>,
+  TError,
+  TaskFilesAttachMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskFilesAttachMutationOptions(options), queryClient);
+};
+
+export const getTaskFilesDetachUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  fileId: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/files/${encodeURIComponent(String(fileId))}`;
+};
+
+/**
+ * @summary Detach a file from a task
+ */
+export const taskFilesDetach = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  fileId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getTaskFilesDetachUrl(slug, key, taskKey, fileId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTaskFilesDetachMutationKey = () => ['taskFilesDetach'] as const;
+
+export const getTaskFilesDetachMutationOptions = <
+  TError = ErrorType<
+    TaskFilesDetach400 | TaskFilesDetach401 | TaskFilesDetach403 | TaskFilesDetach404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskFilesDetach>>,
+    TError,
+    TaskFilesDetachMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskFilesDetach>>,
+  TError,
+  TaskFilesDetachMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskFilesDetachMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskFilesDetach>>,
+    TaskFilesDetachMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, fileId } = props ?? {};
+
+    return taskFilesDetach(slug, key, taskKey, fileId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskFilesDetachMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskFilesDetach>>
+>;
+
+export type TaskFilesDetachMutationError = ErrorType<
+  TaskFilesDetach400 | TaskFilesDetach401 | TaskFilesDetach403 | TaskFilesDetach404
+>;
+export type TaskFilesDetachMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  fileId: string;
+};
+
+/** @summary Detach a file from a task */
+export const useTaskFilesDetach = <
+  TError = ErrorType<
+    TaskFilesDetach400 | TaskFilesDetach401 | TaskFilesDetach403 | TaskFilesDetach404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskFilesDetach>>,
+      TError,
+      TaskFilesDetachMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskFilesDetach>>,
+  TError,
+  TaskFilesDetachMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskFilesDetachMutationOptions(options), queryClient);
 };
 
 export const getDndGetUrl = () => {

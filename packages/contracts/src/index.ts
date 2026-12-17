@@ -145,6 +145,8 @@ export {
   type ChecklistItemParams,
   ChecklistItemParamsSchema,
   TaskDueAtSchema,
+  type TaskFileParams,
+  TaskFileParamsSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
   type TaskLinkedMessage,
@@ -192,6 +194,12 @@ export {
   type UpdateChecklistItemRequest,
   UpdateChecklistItemRequestSchema,
 } from './task-checklist.js';
+export {
+  type AttachTaskFileRequest,
+  AttachTaskFileRequestSchema,
+  type TaskFile,
+  TaskFileSchema,
+} from './task-file.js';
 export {
   isDaylightSavingRiskTime,
   type ListStandupRunsQuery,
