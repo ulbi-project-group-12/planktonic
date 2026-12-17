@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
   type AttachTaskFileRequest,
   AttachTaskFileRequestSchema,
@@ -35,8 +36,8 @@ export class TaskFilesController {
   @ApiZodResponse(201, 'The attached file', TaskFileSchema)
   @ApiZodResponse(
     400,
-    'The file cannot be attached or the route params failed',
-    ValidationErrorResponse,
+    'The file cannot be attached (`task.attachment_invalid`) or the route params failed validation',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Task update forbidden', HttpErrorResponse)

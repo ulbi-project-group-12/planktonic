@@ -31,8 +31,6 @@ interface LockedFileRow {
   uploader_id: string;
   status: string;
   completed: boolean;
-  attachment_task_id: string | null;
-  attached: boolean;
 }
 
 /**
@@ -96,16 +94,24 @@ export class TaskFilesRepository {
 
       const files = await tx.$queryRaw<LockedFileRow[]>`
         SELECT f.id::text AS id, f.task_id::text AS task_id, f.uploader_id::text AS uploader_id,
-               f.status, f.completed_at IS NOT NULL AS completed,
-               EXISTS (SELECT 1 FROM attachments a WHERE a.file_id = f.id) AS attached,
-               (SELECT a.task_id::text FROM attachments a WHERE a.file_id = f.id) AS attachment_task_id
+               f.status, f.completed_at IS NOT NULL AS completed
         FROM files f
         WHERE f.id = ${fileId}::uuid
         FOR UPDATE OF f
       `;
       const file = files[0];
       if (file === undefined) return { status: 'file_not_found' };
-      if (file.attached && file.attachment_task_id?.toLowerCase() === task.id.toLowerCase()) {
+      // The attachment state is a statement of its own, after the lock wait: in READ COMMITTED
+      // the locking statement keeps the snapshot it took before waiting, so an attachment row
+      // committed by the racing attach while this one waited would be invisible in it. A fresh
+      // statement sees it, and a repeated attach answers the state instead of hitting the
+      // `attachments` primary key with a P2002.
+      const attachments = await tx.$queryRaw<{ task_id: string }[]>`
+        SELECT a.task_id::text AS task_id FROM attachments a WHERE a.file_id = ${fileId}::uuid
+      `;
+      const attachmentTaskId = attachments[0]?.task_id ?? null;
+      const isAttached = attachments[0] !== undefined;
+      if (isAttached && attachmentTaskId?.toLowerCase() === task.id.toLowerCase()) {
         const current = await this.fileRowOf(tx, fileId);
         return { status: 'already_attached', file: current };
       }
@@ -113,12 +119,12 @@ export class TaskFilesRepository {
         file.task_id?.toLowerCase() === task.id.toLowerCase() &&
         file.uploader_id.toLowerCase() === userId.toLowerCase() &&
         (file.status === 'READY' || (file.status === 'PENDING' && file.completed)) &&
-        !file.attached;
+        !isAttached;
       if (!attachable) return { status: 'attachment_invalid' };
 
       await tx.attachment.create({ data: { fileId, taskId: task.id } });
-      const attached = await this.fileRowOf(tx, fileId);
-      return { status: 'attached', file: attached };
+      const row = await this.fileRowOf(tx, fileId);
+      return { status: 'attached', file: row };
     });
   }
 

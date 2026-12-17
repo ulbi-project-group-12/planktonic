@@ -291,6 +291,28 @@ describe('task files (UL-286)', () => {
     expect((await call('GET', `/files/${fileId}/download`)).status).toBe(200);
   });
 
+  it('attaches concurrently without a P2002: both racers answer the file', async () => {
+    await ready();
+    const { task, slug } = await fixture();
+    const fileId = await uploadReadyFile(task.id);
+
+    // The loser's lock wait begins while the winner is still inside its transaction; before the
+    // repository read the attachment state in a fresh statement after the wait, the loser saw the
+    // pre-wait snapshot, found nothing and hit the `attachments` primary key with a P2002.
+    const [first, second] = await Promise.all([
+      call('POST', filesPath(slug), { fileId }),
+      call('POST', filesPath(slug), { fileId }),
+    ]);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(TaskFileSchema.parse(await first.json()).id).toBe(fileId);
+    expect(TaskFileSchema.parse(await second.json()).id).toBe(fileId);
+
+    const taskAnswer = await call('GET', `/workspaces/${slug}/projects/WEB/tasks/WEB-1`);
+    const parsed = TaskResponseSchema.parse(await taskAnswer.json());
+    expect(parsed.files?.map((file) => file.id)).toEqual([fileId]);
+  });
+
   it('forbids an outsider to attach or detach, without leaking the project', async () => {
     await ready();
     const { workspace, task, slug } = await fixture();

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TaskFile, TaskResponse } from '@app/contracts';
 import { taskKeys } from '@/entities/task';
-import { taskFilesAttach, taskFilesDetach } from '@/shared/api';
+import { isApiError, taskFilesAttach, taskFilesDetach } from '@/shared/api';
 
 interface UseTaskFilesOptions {
   workspaceSlug: string;
@@ -30,29 +30,42 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
     );
   };
 
+  // A detail GET already in flight must not land after these writes: its snapshot predates them
+  // and would bring the detached row back or drop the just attached one. Cancelling it before
+  // touching the cache leaves the invalidation on settling to refill the truth.
   const attachMutation = useMutation({
     mutationFn: (fileId: string) => taskFilesAttach(workspaceSlug, projectKey, taskKey, { fileId }),
-    onSuccess: (file) => {
+    // An attach is idempotent on the server (a repeat answers the stored row), so a dropped
+    // connection or a 5xx is worth retrying — the answer may have been lost after the commit;
+    // a 4xx is a verdict and never changes on a retry.
+    retry: (failureCount, error) => failureCount < 2 && !(isApiError(error) && error.status < 500),
+    onSuccess: async (file) => {
+      await queryClient.cancelQueries({ queryKey: detailKey });
       // A repeated attach answers the same row: it must not land in the list twice.
       updateFiles((files) =>
         files.some((item) => item.id === file.id) ? files : [...files, file],
       );
     },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+    },
   });
 
   const detachMutation = useMutation({
     mutationFn: (fileId: string) => taskFilesDetach(workspaceSlug, projectKey, taskKey, fileId),
-    onMutate: (fileId) => {
+    onMutate: async (fileId) => {
+      await queryClient.cancelQueries({ queryKey: detailKey });
       updateFiles((files) => files.filter((item) => item.id !== fileId));
     },
-    onError: () => {
-      // The card shows the server's truth again; the row comes back if the detach never happened.
+    // Success or failure, the card rereads the server: the row stays gone when the commit
+    // happened and comes back when the detach never did.
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: detailKey });
     },
   });
 
   return {
-    attach: attachMutation.mutate,
+    attach: attachMutation.mutateAsync,
     detach: detachMutation.mutate,
     attachError: attachMutation.error,
     detachError: detachMutation.error,

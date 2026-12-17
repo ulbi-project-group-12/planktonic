@@ -207,6 +207,166 @@ describe('TaskFiles', () => {
       expect(block.getByRole('button', { name: 'Скачать notes.txt' })).toBeInTheDocument();
     });
   });
+  /** Upload mocks for two files at once: the file id keyed by the picked name. */
+  function useTwoFileUpload(ids: Record<string, string>) {
+    const nameOf = Object.fromEntries(
+      Object.entries(ids).map(([name, id]) => [id, name]),
+    ) as Record<string, string>;
+    server.use(
+      http.post('*/api/files/upload-url', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        const fileId = ids[body.name as string] ?? '00000000-0000-7000-8000-0000000000ff';
+        return HttpResponse.json(
+          {
+            file: {
+              id: fileId,
+              channelId: null,
+              taskId: taskBody.id,
+              uploaderId: taskBody.author.id,
+              name: body.name,
+              size: body.size,
+              mime: body.mime,
+              status: 'PENDING',
+              createdAt: '2026-12-10T10:00:00.000Z',
+            },
+            uploadUrl: `https://files.example.test/bucket/${fileId}?X-Amz-Signature=abc`,
+            uploadHeaders: { 'Content-Type': 'text/plain' },
+            expiresAt: '2026-12-10T10:05:00.000Z',
+          },
+          { status: 201 },
+        );
+      }),
+      http.put('https://files.example.test/bucket/*', () => s3Response(200)),
+      http.post('*/api/files/:fileId/complete', ({ params }) =>
+        HttpResponse.json({
+          id: params.fileId,
+          channelId: null,
+          taskId: taskBody.id,
+          uploaderId: taskBody.author.id,
+          name: nameOf[params.fileId as string] ?? 'notes.txt',
+          size: 512,
+          mime: 'text/plain',
+          status: 'READY',
+          createdAt: '2026-12-10T10:00:00.000Z',
+        }),
+      ),
+    );
+  }
+
+  it('attaches two files whose uploads finish together: both list and both rows leave', async () => {
+    const api = useTaskApi();
+    useTwoFileUpload({
+      'a.txt': '00000000-0000-7000-8000-0000000000a1',
+      'b.txt': '00000000-0000-7000-8000-0000000000b2',
+    });
+    // The first attach answers only after the second one started: the two overlap for sure.
+    let attachCalls = 0;
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    server.use(
+      http.post(FILES_PATH, async ({ request }) => {
+        const body = (await request.json()) as { fileId: string };
+        attachCalls += 1;
+        if (attachCalls === 1) {
+          await gate;
+        } else {
+          openGate();
+        }
+        const file = {
+          ...FILE_TXT,
+          id: body.fileId,
+          name: body.fileId.endsWith('a1') ? 'a.txt' : 'b.txt',
+        };
+        api.files = [...api.files, file];
+        return HttpResponse.json(file, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+
+    const block = await findFilesBlock();
+    const input = block.getByLabelText('Прикрепить файлы', { selector: 'input' });
+    await user.upload(input, [
+      new File(['x'.repeat(512)], 'a.txt', { type: 'text/plain' }),
+      new File(['x'.repeat(512)], 'b.txt', { type: 'text/plain' }),
+    ]);
+
+    await waitFor(() => {
+      expect(attachCalls).toBe(2);
+    });
+    await waitFor(() => {
+      expect(block.getByRole('button', { name: 'Скачать a.txt' })).toBeInTheDocument();
+      expect(block.getByRole('button', { name: 'Скачать b.txt' })).toBeInTheDocument();
+    });
+    // Both upload rows are cleaned up, not just the one the mutation's callback slot belonged to.
+    await waitFor(() => {
+      expect(block.queryByRole('button', { name: 'Убрать a.txt' })).not.toBeInTheDocument();
+      expect(block.queryByRole('button', { name: 'Убрать b.txt' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('retries the attach when the answer is lost to a server error', async () => {
+    const api = useTaskApi();
+    useTwoFileUpload({ 'notes.txt': '00000000-0000-7000-8000-0000000000c3' });
+    let attachCalls = 0;
+    server.use(
+      http.post(FILES_PATH, async ({ request }) => {
+        const body = (await request.json()) as { fileId: string };
+        attachCalls += 1;
+        if (attachCalls === 1) {
+          return HttpResponse.json(
+            { statusCode: 500, code: 'internal', message: 'boom' },
+            { status: 500 },
+          );
+        }
+        const file = { ...FILE_TXT, id: body.fileId };
+        api.files = [...api.files, file];
+        return HttpResponse.json(file, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+
+    const block = await findFilesBlock();
+    const input = block.getByLabelText('Прикрепить файлы', { selector: 'input' });
+    await user.upload(input, new File(['x'.repeat(512)], 'notes.txt', { type: 'text/plain' }));
+
+    // The attach is idempotent on the server, so the mutation retries the transient failure
+    // itself: the file lands in the list without the user picking it again.
+    await waitFor(
+      () => {
+        expect(attachCalls).toBeGreaterThanOrEqual(2);
+        expect(block.getByRole('button', { name: 'Скачать notes.txt' })).toBeInTheDocument();
+      },
+      { timeout: 8000 },
+    );
+  });
+
+  it('keeps polling the task while a file stays PENDING', async () => {
+    const pending = { ...FILE_TXT, status: 'PENDING' };
+    useTaskApi([pending]);
+    let reads = 0;
+    server.use(
+      http.get(TASK_PATH, () => {
+        reads += 1;
+        return HttpResponse.json({ ...taskBody, files: [pending] });
+      }),
+    );
+    renderWithApi(view(), { locale: 'ru' });
+
+    await findFilesBlock();
+    // The one-shot timer of the first implementation read the task exactly once more; while the
+    // file stays PENDING the block must go on reading: the third read never came before the fix.
+    await waitFor(
+      () => {
+        expect(reads).toBeGreaterThanOrEqual(3);
+      },
+      { timeout: 9000 },
+    );
+  }, 10_000);
+
   it('accepts files dropped onto the block like the composer does', async () => {
     const fileId = '00000000-0000-7000-8000-0000000000aa';
     const api = useTaskApi();

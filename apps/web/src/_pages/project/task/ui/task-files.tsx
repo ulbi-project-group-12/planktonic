@@ -64,7 +64,9 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
   const { uploads, add, remove, retry } = useFileUploads({ taskId: task.id });
 
   // An upload that reached READY attaches itself; the row leaves the upload list either way,
-  // because the files list below is where an attached file lives.
+  // because the files list below is where an attached file lives. Each attach is its own
+  // promise: two files finishing together must not share the mutation's single callback slot,
+  // or the first row would never leave the list.
   const attachingRef = useRef(new Set<string>());
   const attachRef = useRef(mutations.attach);
   attachRef.current = mutations.attach;
@@ -72,12 +74,13 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
     for (const upload of uploads) {
       if (upload.status !== 'ready' || attachingRef.current.has(upload.localId)) continue;
       attachingRef.current.add(upload.localId);
-      attachRef.current(upload.file.id, {
-        onSettled: () => {
+      void attachRef
+        .current(upload.file.id)
+        .catch(() => undefined) // the mutation's error state toasts it; the row leaves either way
+        .finally(() => {
           remove(upload.localId);
           attachingRef.current.delete(upload.localId);
-        },
-      });
+        });
     }
   }, [uploads, remove]);
 
@@ -103,18 +106,20 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
   }, [mutations.detachError, errorText, tCommon]);
 
   // An image the worker is still settling (PENDING) has no realtime event for a task, so the
-  // block reads the task again shortly until every file is READY; usually one extra read.
+  // block polls the task until every file is settled. An interval, not a one-shot timer: the
+  // effect's dependency is the boolean `hasPending`, which does not change while a file stays
+  // PENDING, so a timer that fired once would never be scheduled again.
   const queryClient = useQueryClient();
   const hasPending = files.some((file) => file.status === 'PENDING');
   useEffect(() => {
     if (!hasPending) return;
-    const timer = setTimeout(() => {
+    const timer = setInterval(() => {
       void queryClient.invalidateQueries({
         queryKey: taskKeys.detail(workspaceSlug, projectKey, task.key),
       });
     }, 2000);
     return () => {
-      clearTimeout(timer);
+      clearInterval(timer);
     };
   }, [hasPending, queryClient, workspaceSlug, projectKey, task.key]);
 
