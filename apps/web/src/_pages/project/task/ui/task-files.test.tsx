@@ -367,6 +367,29 @@ describe('TaskFiles', () => {
     );
   }, 10_000);
 
+  it('lets a poll read slower than the interval finish instead of restarting it', async () => {
+    const pending = { ...FILE_TXT, status: 'PENDING' };
+    useTaskApi([pending]);
+    let reads = 0;
+    server.use(
+      http.get(TASK_PATH, async () => {
+        reads += 1;
+        if (reads === 1) return HttpResponse.json({ ...taskBody, files: [pending] });
+        // Every poll read takes longer than the 2 s interval and settles the file.
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        return HttpResponse.json({ ...taskBody, files: [FILE_TXT] });
+      }),
+    );
+    renderWithApi(view(), { locale: 'ru' });
+
+    await findFilesBlock();
+    await new Promise((resolve) => setTimeout(resolve, 8000));
+    // The first poll read lands READY and the polling stops. Before the fix every tick aborted
+    // the running read and started another, so READY never landed and the reads kept coming.
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(reads).toBeLessThanOrEqual(3);
+  }, 12_000);
+
   it('accepts files dropped onto the block like the composer does', async () => {
     const fileId = '00000000-0000-7000-8000-0000000000aa';
     const api = useTaskApi();

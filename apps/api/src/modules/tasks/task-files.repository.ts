@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
+import type { FileStatus, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
 /** A file attached to a task, as the task answer lists it (UL-286). */
 export interface TaskFileRow {
@@ -9,7 +9,7 @@ export interface TaskFileRow {
   name: string;
   size: number;
   mime: string;
-  status: string;
+  status: FileStatus;
   width: number | null;
   height: number | null;
   createdAt: Date;

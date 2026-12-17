@@ -114,9 +114,12 @@ export function TaskFiles({ task, workspaceSlug, projectKey }: TaskFilesProps) {
   useEffect(() => {
     if (!hasPending) return;
     const timer = setInterval(() => {
-      void queryClient.invalidateQueries({
-        queryKey: taskKeys.detail(workspaceSlug, projectKey, task.key),
-      });
+      // `cancelRefetch: false`: a tick while the previous read is still running leaves it be.
+      // The default would abort it, so a server slower than the interval never got its READY in.
+      void queryClient.invalidateQueries(
+        { queryKey: taskKeys.detail(workspaceSlug, projectKey, task.key) },
+        { cancelRefetch: false },
+      );
     }, 2000);
     return () => {
       clearInterval(timer);

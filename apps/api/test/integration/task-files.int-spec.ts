@@ -242,7 +242,7 @@ describe('task files (UL-286)', () => {
     expect(unknown.status).toBe(404);
   });
 
-  it('applies the shared size limit to task uploads', async () => {
+  it('applies the shared size limit and type check to task uploads', async () => {
     await ready();
     const { task } = await fixture();
     const created = await call('POST', '/files/upload-url', {
@@ -253,6 +253,15 @@ describe('task files (UL-286)', () => {
     });
     expect(created.status).toBe(413);
     expect(await created.json()).toMatchObject({ code: 'file.too_large' });
+
+    const svg = await call('POST', '/files/upload-url', {
+      taskId: task.id,
+      name: 'logo.svg',
+      size: 10,
+      mime: 'image/svg+xml',
+    });
+    expect(svg.status).toBe(415);
+    expect(await svg.json()).toMatchObject({ code: 'file.type_not_allowed' });
   });
 
   it('rejects attaching a file uploaded for another task or by another user', async () => {

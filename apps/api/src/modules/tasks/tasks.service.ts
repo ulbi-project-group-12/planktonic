@@ -28,7 +28,8 @@ import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { ChecklistRepository } from './checklist.repository.js';
-import { TaskFilesRepository, type TaskFileRow } from './task-files.repository.js';
+import { TaskFilesRepository } from './task-files.repository.js';
+import { toTaskFile } from './task-files.service.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -61,21 +62,6 @@ function toPlaque(task: TaskRow): MessageTask {
     projectKey: task.project.key,
     title: task.title,
     status: task.column.category,
-  };
-}
-
-/** A file of the task as the detail answer lists it (UL-286). */
-function toTaskFile(row: TaskFileRow) {
-  return {
-    id: row.fileId,
-    uploaderId: row.uploaderId,
-    name: row.name,
-    size: row.size,
-    mime: row.mime,
-    status: row.status as 'PENDING' | 'READY' | 'REJECTED',
-    width: row.width,
-    height: row.height,
-    createdAt: row.createdAt.toISOString(),
   };
 }
 

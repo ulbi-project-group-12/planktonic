@@ -7,7 +7,8 @@ import { TasksRepository } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
 
-function toResponse(row: TaskFileRow): TaskFile {
+/** A task file as the api answers it: the attach answer and the task detail share this. */
+export function toTaskFile(row: TaskFileRow): TaskFile {
   return TaskFileSchema.parse({
     id: row.fileId,
     uploaderId: row.uploaderId,
@@ -79,7 +80,7 @@ export class TaskFilesService {
     if (result.status === 'file_not_found' || result.status === 'attachment_invalid') {
       throw apiError(400, 'task.attachment_invalid');
     }
-    return toResponse(result.file);
+    return toTaskFile(result.file);
   }
 
   async detach(

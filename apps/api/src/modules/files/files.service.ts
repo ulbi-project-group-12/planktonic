@@ -457,12 +457,14 @@ export class FilesService {
       servable.length === 0
         ? new Set<string>()
         : new Set(await this.access.listAllReadableChannelIds(user));
-    const readableProjects = new Map<string, boolean>();
-    const taskReadable = async (file: DownloadTargetRow & { task: { projectId: string } }) => {
+    // The promise is memoized, not its result: the files are signed in parallel, so a stored
+    // boolean would still let every file of one project start its own check before any ended.
+    const readableProjects = new Map<string, Promise<boolean>>();
+    const taskReadable = (file: DownloadTargetRow & { task: { projectId: string } }) => {
       const key = `${file.workspaceId}/${file.task.projectId}`;
       let readable = readableProjects.get(key);
       if (readable === undefined) {
-        readable = await this.canReadAttachment(user, file);
+        readable = this.canReadAttachment(user, file);
         readableProjects.set(key, readable);
       }
       return readable;
