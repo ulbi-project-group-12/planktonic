@@ -26,6 +26,9 @@ model User {
   locale              String?
   /// AES-GCM ciphertext of the TOTP shared secret, never the secret itself (UL-161).
   totpSecretEncrypted String?       @map("totp_secret_encrypted")
+  /// When the pending setup started (UL-487). Null for an enabled or cleared setting; a null on
+  /// a pending row left from before this column means the draft is already expired.
+  totpPendingAt       DateTime?     @map("totp_pending_at") @db.Timestamptz(3)
   /// Null while setup is only pending; set when the first authenticator code is accepted.
   totpEnabledAt       DateTime?     @map("totp_enabled_at") @db.Timestamptz(3)
   /// Newest accepted TOTP time step: one authenticator code cannot be reused in its step.
@@ -49,6 +52,9 @@ model User {
   /// When the current chat was linked; null exactly when telegramChatId is (users_telegram_link_check).
   telegramLinkedAt   DateTime? @map("telegram_linked_at") @db.Timestamptz(3)
 
+  // Raw SQL only (not expressed here): the partial index users_totp_pending_at_idx
+  // `(totp_pending_at) WHERE totp_enabled_at IS NULL AND totp_secret_encrypted IS NOT NULL`,
+  // which the lazy sweep of expired setup drafts scans (UL-487).
   messages                  Message[]                  @relation("MessageAuthor")
   deletedMessages           Message[]                  @relation("MessageDeletedBy")
   scheduledMessages         ScheduledMessage[]

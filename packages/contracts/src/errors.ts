@@ -105,6 +105,7 @@ export const ERROR_MESSAGES = {
   'auth.two_factor_password_required': 'Set a password before enabling two-factor authentication',
   'auth.two_factor_not_enabled': 'Two-factor authentication is not enabled',
   'auth.two_factor_setup_not_started': 'Two-factor setup has not been started',
+  'auth.two_factor_setup_expired': 'Two-factor setup has expired; start it again',
   'auth.too_many_two_factor_attempts': 'Too many authentication code attempts',
   'auth.two_factor_recovery_unavailable': 'Account recovery is not available for this account',
   'auth.two_factor_recovery_completed': 'This recovery has already finished',

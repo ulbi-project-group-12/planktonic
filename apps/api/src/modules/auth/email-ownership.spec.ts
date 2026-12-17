@@ -61,6 +61,7 @@ describe('claimEmailOwnership', () => {
         emailVerifiedAt: now,
         passwordHash: UNUSABLE_PASSWORD_HASH,
         totpSecretEncrypted: null,
+        totpPendingAt: null,
         totpEnabledAt: null,
         totpLastStep: null,
         totpGeneration: { increment: 1 },

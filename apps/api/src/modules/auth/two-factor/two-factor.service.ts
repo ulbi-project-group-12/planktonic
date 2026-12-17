@@ -41,6 +41,7 @@ import {
   preparePasswordLoginChallenge,
 } from './login-challenge.js';
 import { generateTotpSecret, matchTotpStep } from './totp.js';
+import { pendingSetupExpired } from './two-factor-setup-policy.js';
 import {
   backupCodeHash,
   backupCodeHashCandidates,
@@ -205,6 +206,17 @@ export class TwoFactorService {
     const row = await this.requireUser(user.id);
     if (row.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
     if (!row.totpSecretEncrypted) throw apiError(409, 'auth.two_factor_setup_not_started');
+    if (pendingSetupExpired(row.totpPendingAt)) {
+      // Clear exactly the draft this request read. If a confirmation that started before the
+      // deadline is committing under the row lock right now, the conditional clear misses it and
+      // the re-read reports the enabled state instead of misnaming it an expiry.
+      const cleared = await this.repository.clearExpiredPendingSecret(user.id, row.totpGeneration);
+      if (!cleared) {
+        const current = await this.requireUser(user.id);
+        if (current.totpEnabledAt) throw apiError(409, 'auth.two_factor_already_enabled');
+      }
+      throw apiError(409, 'auth.two_factor_setup_expired');
+    }
     await this.consumeAttemptBudget('two-factor:setup:user', user.id, SETUP_ATTEMPT_LIMITS);
 
     const secret = decryptTotpSecret(row.totpSecretEncrypted, keyRing);
@@ -215,7 +227,7 @@ export class TwoFactorService {
     const hashes = recoveryCodes.map((recoveryCode) =>
       backupCodeHash(user.id, recoveryCode, keyRing),
     );
-    const revokedSessionIds = await this.repository.enable(
+    const enabled = await this.repository.enable(
       user.id,
       row.totpGeneration,
       step,
@@ -234,7 +246,8 @@ export class TwoFactorService {
           request,
         }),
     );
-    if (!revokedSessionIds) {
+    if (enabled.status === 'expired') throw apiError(409, 'auth.two_factor_setup_expired');
+    if (enabled.status === 'changed') {
       // The verified pending secret is gone: either another request enabled 2FA, or setup was
       // restarted or cleared (for instance by the first email-link sign-in) meanwhile.
       const current = await this.requireUser(user.id);
@@ -245,7 +258,7 @@ export class TwoFactorService {
           : 'auth.two_factor_setup_not_started',
       );
     }
-    for (const sessionId of revokedSessionIds) this.sockets?.disconnectSession(sessionId);
+    for (const sessionId of enabled.revokedSessionIds) this.sockets?.disconnectSession(sessionId);
     this.notify('enabled', user.id, currentSessionId, acceptLanguage);
     return { recoveryCodes };
   }
