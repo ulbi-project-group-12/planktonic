@@ -248,6 +248,16 @@ describe('AdminSettingsPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows category names and descriptions from the dictionary, not the api', async () => {
+    asAdmin();
+    renderPage(<AdminSettingsPage />, { locale: 'ru' });
+    await findSetting('access.registration_mode');
+    expect(screen.getByRole('heading', { name: 'Регистрация' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Кто может создать аккаунт: любой, только по приглашению или никто.'),
+    ).toBeInTheDocument();
+  });
+
   it('rejects broken JSON on the client — no request is sent', async () => {
     asAdmin();
     renderPage();

@@ -22,6 +22,15 @@ describe('filtersToParams', () => {
     });
   });
 
+  it.each([
+    [{ action: 'Admin Mode' }, 'action'],
+    [{ action: 'admin_mode.*.enter' }, 'action'],
+    [{ targetType: 'Settings' }, 'target'],
+    [{ targetType: 'setting', targetId: 'x'.repeat(300) }, 'target'],
+  ])('refuses %j the way the contract does, naming the %s field', (part, error) => {
+    expect(filtersToParams(draft(part))).toEqual({ ok: false, error });
+  });
+
   it('rejects a non-uuid actor', () => {
     expect(filtersToParams(draft({ actor: 'not-a-uuid' }))).toEqual({
       ok: false,

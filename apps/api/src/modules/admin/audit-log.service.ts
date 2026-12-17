@@ -106,7 +106,7 @@ function toCsv(rows: readonly AuditRow[]): string {
   return `${lines.join('\r\n')}\r\n`;
 }
 
-/** The filters the export actually ran with, for its audit record — set fields only. */
+/** The filters the export actually ran with, for its audit record: applied fields only. */
 function appliedFilters(query: AuditLogExportRequest): Record<string, string> {
   const filters: Record<string, string> = {};
   for (const key of [
@@ -120,6 +120,8 @@ function appliedFilters(query: AuditLogExportRequest): Record<string, string> {
   ] as const) {
     if (query[key] !== undefined) filters[key] = query[key];
   }
+  // A bare targetId is not applied (the repository reads it only with a targetType).
+  if (query.targetType === undefined) delete filters.targetId;
   return filters;
 }
 

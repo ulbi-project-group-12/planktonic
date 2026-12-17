@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect } from 'react';
 import { AdminModePage } from '@/_pages/admin/mode';
 import { NotFoundPage } from '@/_pages/system/not-found';
+import type { AdminModeResponse } from '@app/contracts';
 import { getAdminModeQueryKey, getApiErrorCode, hasApiStatus, useAdminMode } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Link, Spinner } from '@/shared/ui';
@@ -22,8 +23,7 @@ const isAdminModeRequired = (error: unknown) =>
  *
  * The mode can expire mid-session: any platform request then answers 403
  * `platform.admin_mode_required`. A subscription on both caches catches that failure wherever it
- * happens (a page query, a mutation), invalidates the probe and the gate drops back to the code
- * screen.
+ * happens (a page query, a mutation), marks the mode closed at once and re-probes it.
  */
 export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
   const t = useTranslations('admin.gate');
@@ -33,7 +33,16 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
   const mode = useAdminMode();
 
   useEffect(() => {
-    const drop = () => void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
+    // The api said the mode is closed: show the code screen now, not after a re-probe that a
+    // network failure could leave on the old `active:true`. The probe then refreshes the rest.
+    const drop = () => {
+      void queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
+      queryClient.setQueryData<AdminModeResponse>(getAdminModeQueryKey(), {
+        active: false,
+        expiresAt: null,
+      });
+      void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
+    };
     // 'error' is the final failure of a query or mutation; 'failed' is each retried attempt.
     const onEvent = (event: { type: string; action?: { type: string; error?: unknown } }) => {
       const action = event.action;

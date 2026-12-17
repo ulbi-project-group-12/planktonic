@@ -239,6 +239,16 @@ it('filters and pages the journal', async () => {
   const exact = await audit('?action=admin_mode.enter');
   expect(exact.map((e) => e.action)).toEqual(['admin_mode.enter']);
 
+  // The period compares instants: 11:00+01:00 is 10:00Z, the CLI row's own moment.
+  const fromOffset = await audit(
+    `?actorKind=CLI&from=${encodeURIComponent('2026-12-10T11:00:00.000+01:00')}`,
+  );
+  expect(fromOffset.map((e) => e.action)).toEqual(['platform_role.grant']);
+  const toOffset = await audit(
+    `?actorKind=CLI&to=${encodeURIComponent('2026-12-10T11:00:00.000+01:00')}`,
+  );
+  expect(toOffset).toEqual([]);
+
   const firstPage = AuditLogPageResponseSchema.parse(
     await (await adminFetch('/admin/audit?limit=1')).json(),
   );

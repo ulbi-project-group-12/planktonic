@@ -35,6 +35,7 @@ export function AdminSettingsPage() {
   const t = useTranslations('admin.settings');
   const tCommon = useTranslations('common');
   const settings = useAdminSettings();
+  const categoryKey = (category: string) => `categories.${category}` as Parameters<typeof t>[0];
   const groups = useMemo(
     () => (settings.data ? groupByCategory(settings.data.settings) : []),
     [settings.data],
@@ -78,7 +79,7 @@ export function AdminSettingsPage() {
           >
             <div className="flex items-baseline gap-2">
               <Typography as="h2" size="h6" id={`admin-settings-${group.category}`}>
-                {group.name}
+                {t.has(categoryKey(group.category)) ? t(categoryKey(group.category)) : group.name}
               </Typography>
               <Typography size="micro-s" color="text-muted">
                 {group.category}

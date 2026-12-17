@@ -49,6 +49,26 @@ describe('kindFor', () => {
     expect(kindFor(setting)).toBe('nullable-number');
   });
 
+  it('keeps the unset toggle on a nullable number that holds a value', () => {
+    expect(kindFor(withValue(500, { key: 'access.user_cap' }))).toBe('nullable-number');
+    expect(draftFor(withValue(500, { key: 'access.user_cap' }))).toEqual({
+      kind: 'nullable-number',
+      unset: false,
+      text: '500',
+    });
+  });
+
+  it.each(['mail.support_address', 'links.terms', 'links.help', 'observability.glitchtip_url'])(
+    'keeps the unset toggle on the nullable string %s that holds a value',
+    (key) => {
+      expect(kindFor(withValue('https://example.com/x', { key }))).toBe('nullable-string');
+    },
+  );
+
+  it('edits features.flags as JSON: its flag names are open, not fixed fields', () => {
+    expect(kindFor(withValue({ beta: true }, { key: 'features.flags' }))).toBe('json');
+  });
+
   it('maps an unknown null key to nullable-string', () => {
     expect(kindFor(withValue(null))).toBe('nullable-string');
   });

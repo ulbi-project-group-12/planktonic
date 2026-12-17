@@ -34,18 +34,23 @@ const NULLABLE_NUMBERS = new Set([
   'session.idle_timeout_minutes',
 ]);
 
-/** Nullable strings the editor offers an "unset" toggle for even when a value is present. */
+/** Nullable strings of the registry: the editor offers an "unset" toggle even when a value is present. */
 const NULLABLE_STRINGS = new Set([
-  'announcement.text',
-  'maintenance.banner',
-  'legal.tos_version',
-  'links.security_contact',
   'mail.reply_to',
-  'product.support_email',
-  'legal.tos_url',
-  'legal.privacy_url',
+  'mail.support_address',
+  'maintenance.banner',
+  'announcement.text',
+  'links.terms',
+  'links.privacy',
+  'links.help',
+  'links.security_contact',
+  'legal.tos_version',
   'observability.grafana_url',
+  'observability.glitchtip_url',
 ]);
+
+/** Records with free key names (`features.flags`): checkboxes cannot add a key, JSON can. */
+const OPEN_RECORDS = new Set(['features.flags']);
 
 const isBoolMap = (value: unknown): value is Record<string, boolean> =>
   typeof value === 'object' &&
@@ -61,14 +66,16 @@ export function kindFor(setting: SystemSetting): SettingDraftKind {
   const { value } = setting;
   if (typeof value === 'boolean') return 'boolean';
   if (ENUM_OPTIONS[setting.key]) return 'enum';
-  if (typeof value === 'number') return 'number';
+  if (typeof value === 'number') {
+    return NULLABLE_NUMBERS.has(setting.key) ? 'nullable-number' : 'number';
+  }
   if (typeof value === 'string') {
     return NULLABLE_STRINGS.has(setting.key) ? 'nullable-string' : 'string';
   }
   if (Array.isArray(value)) {
     return value.every((item) => typeof item === 'string') ? 'string-list' : 'json';
   }
-  if (isBoolMap(value)) return 'bool-map';
+  if (isBoolMap(value) && !OPEN_RECORDS.has(setting.key)) return 'bool-map';
   if (value === null) {
     if (NULLABLE_NUMBERS.has(setting.key) || typeof setting.defaultValue === 'number') {
       return 'nullable-number';

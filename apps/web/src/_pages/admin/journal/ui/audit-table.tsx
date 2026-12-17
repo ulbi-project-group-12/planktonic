@@ -91,7 +91,8 @@ export function AuditTable({ rows, loading = false, onRestore }: AuditTableProps
               </tbody>
             ) : (
               <SessionRows
-                key={row.impersonationId}
+                // The same session can form two runs (s1, s2, s1): its newest row keys the run.
+                key={`${row.impersonationId}:${row.entries[0]?.id ?? ''}`}
                 impersonationId={row.impersonationId}
                 entries={row.entries}
                 expandedId={expandedId}
@@ -123,9 +124,13 @@ function SessionRows({
 }) {
   const t = useTranslations('admin.journal');
   const format = useFormatter();
-  const first = entries[entries.length - 1]; // oldest — the session's start
-  const actor = first?.actorUserId ?? null;
-  const subject = first?.subjectUserId ?? null;
+  // Only `impersonation.start` dates the session: with a filter or a page cut, the oldest
+  // loaded row may be any later record, so its time is shown as such. The admin is a row's
+  // `actorUserId` (null on a system end), the user its `subjectUserId`.
+  const start = entries.find((entry) => entry.action === 'impersonation.start');
+  const oldest = start ?? entries[entries.length - 1];
+  const actor = entries.find((entry) => entry.actorUserId !== null)?.actorUserId ?? null;
+  const subject = entries.find((entry) => entry.subjectUserId !== null)?.subjectUserId ?? null;
   return (
     <tbody>
       <tr className="border-t border-line bg-sunken">
@@ -140,7 +145,8 @@ function SessionRows({
                 actor: shortId(actor),
                 subject: shortId(subject),
                 count: entries.length,
-                started: format.dateTime(new Date(first?.createdAt ?? ''), 'dateTime'),
+                known: start === undefined ? 'false' : 'true',
+                started: format.dateTime(new Date(oldest?.createdAt ?? ''), 'dateTime'),
               })}
             </Typography>
           </div>

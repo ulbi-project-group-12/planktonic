@@ -13,8 +13,10 @@
     "failed": "Could not open Admin Mode",
     "rateLimited": "Too many attempts",
     "retryIn": "Try again in {seconds, plural, =60 {a minute} one {# second} other {# seconds}}.",
+    "retryInMinutes": "Try again in {minutes, plural, one {# minute} other {# minutes}}.",
     "remaining": "Admin Mode: {time} left",
-    "exit": "Exit Admin Mode"
+    "exit": "Exit Admin Mode",
+    "exitFailed": "Could not exit Admin Mode: {reason}"
   },
   "nav": {
     "title": "Admin sections",
@@ -86,6 +88,135 @@
           "disabled": "Disabled"
         }
       }
+    },
+    "categories": {
+      "A": "Registration",
+      "B": "Mail",
+      "C": "Files",
+      "D": "AI",
+      "E": "Integrations",
+      "F": "Push and notifications",
+      "G": "Rate limits",
+      "H": "Maintenance",
+      "I": "Users",
+      "J": "Workspaces",
+      "K": "Data",
+      "L": "Journal",
+      "M": "Feature flags",
+      "N": "Security",
+      "O": "Observability"
+    },
+    "descriptions": {
+      "access": {
+        "registration_mode": "Who may create an account: anyone, only with an invitation, or nobody.",
+        "email_domain_allowlist": "Only these email domains may register; empty allows every domain.",
+        "email_domain_denylist": "These email domains may not register.",
+        "require_email_verification": "A new account must confirm its address before it can work.",
+        "login_methods": "Sign-in methods that are on. OAuth keys stay in env.",
+        "workspace_creation": "Who may create workspaces.",
+        "user_cap": "Most active accounts on the instance; null means no cap.",
+        "invite_ttl_hours": "How long a workspace or channel invitation works, in hours.",
+        "email_verification_ttl_hours": "How long the address confirmation letter works, in hours.",
+        "email_link_ttl_minutes": "How long a sign-in link and its code work, in minutes."
+      },
+      "mail": {
+        "transport": "Mail transport: resend, smtp, log or disabled.",
+        "from": "Sender address; its domain is verified at the provider.",
+        "smtp_url": "SMTP server URL with credentials.",
+        "resend_api_key": "Resend API key.",
+        "reply_to": "Reply-To address of system letters; null means none.",
+        "support_address": "Support address shown to users; null means none."
+      },
+      "product": {
+        "name": "Product display name in letters and pages. PRODUCT_NAME (the image build arg) is its default, not a lock."
+      },
+      "files": {
+        "upload_enabled": "Users may upload files.",
+        "max_size_mb": "Largest upload in MB; never above FILE_MAX_SIZE_MB_CEILING.",
+        "allowed_types": "Allowed MIME types (type/subtype or type/*); empty allows every type.",
+        "allow_svg": "SVG uploads are allowed (they can carry scripts).",
+        "default_quota_mb": "Default storage quota of a workspace in MB; null means no quota."
+      },
+      "messages": {
+        "max_length": "Longest message in characters."
+      },
+      "ai": {
+        "enabled": "Global switch of the AI assistant.",
+        "byok_enabled": "Workspaces may bring their own AI keys.",
+        "shared_limits": "Shared provider limits: requests per minute and per day, background share.",
+        "user_limits": "AI requests per user per day and per workspace per day.",
+        "breaker": "Circuit breaker of the AI provider: failures to open it, seconds to retry."
+      },
+      "integrations": {
+        "github_enabled": "GitHub integration is available to every workspace.",
+        "telegram_enabled": "Telegram integration is available to every workspace.",
+        "system_webhooks": "System outgoing webhooks: URL and event names.",
+        "github_oauth_client_id": "GitHub OAuth App client id.",
+        "github_oauth_client_secret": "GitHub OAuth App client secret."
+      },
+      "push": {
+        "include_message_text": "Push notifications carry the message text (otherwise only who and where)."
+      },
+      "notifications": {
+        "email_batch_minutes": "Notification letters are batched over this many minutes.",
+        "mass_mention_threshold": "@all and @channel ask for confirmation above this many members."
+      },
+      "rate_limits": {
+        "email_link": "Sign-in link requests and code checks.",
+        "email_verification": "Address confirmation letter resends.",
+        "github_oauth": "GitHub sign-in starts and completions per IP.",
+        "api": "General API requests per minute by IP and by user; null means no limit."
+      },
+      "maintenance": {
+        "enabled": "Maintenance mode: writes answer 503 (sign-in and the admin keep working), jobs pause.",
+        "banner": "Maintenance banner text; null hides it."
+      },
+      "announcement": {
+        "text": "System announcement shown to everyone; null hides it."
+      },
+      "links": {
+        "terms": "Terms of service URL.",
+        "privacy": "Privacy policy URL.",
+        "help": "Help centre URL.",
+        "security_contact": "Security contact (a mailto: or https: URL)."
+      },
+      "legal": {
+        "tos_version": "Current terms version; raising it asks every user to accept again."
+      },
+      "impersonation": {
+        "enabled": "Support sign-in as a user. Can only switch off what IMPERSONATION_ENABLED allows."
+      },
+      "retention": {
+        "message_days": "Messages older than this many days are deleted; null keeps them forever.",
+        "file_days": "Files older than this many days are deleted; null keeps them forever.",
+        "keep_pinned": "Retention keeps pinned messages.",
+        "audit_log_days": "Audit journal retention in days; empty keeps it forever. Env only. Not applied yet: the retention job comes with its own ticket."
+      },
+      "features": {
+        "flags": "Feature flags by name: on or off for everyone.",
+        "realtime_debug": "Diagnostic realtime room and ping route. Env only."
+      },
+      "security": {
+        "password_min_length": "Shortest password; never below the built-in floor.",
+        "password_breach_check": "New passwords are checked against known breaches.",
+        "enforce_two_factor": "Who must turn on 2FA, and the grace period in days.",
+        "admin_mode_ttl_minutes": "How long one TOTP opens Admin Mode. Env only (ADR-0007 §4).",
+        "admin_ip_allowlist": "IPs or CIDRs that may reach /admin. Env only. Not enforced yet: the admin guard comes with its own ticket.",
+        "impersonation_allowed": "Whether support sign-in as a user exists at all. Env only.",
+        "jwt_access_secret": "Access token signing key.",
+        "two_factor_encryption_key": "2FA secrets encryption key ring (versioned; the first key is current)."
+      },
+      "session": {
+        "refresh_ttl_days": "How long a signed-in device stays signed in without use, in days.",
+        "idle_timeout_minutes": "Sign out after this many idle minutes; null means never."
+      },
+      "observability": {
+        "log_level": "Log level. Env only.",
+        "metrics_enabled": "Prometheus metrics endpoint. Env only.",
+        "sentry_dsn": "Error reporting DSN.",
+        "grafana_url": "Link to Grafana in the admin.",
+        "glitchtip_url": "Link to GlitchTip in the admin."
+      }
     }
   },
   "journal": {
@@ -104,6 +235,8 @@
       "actor": "Actor (user id)",
       "actorPlaceholder": "00000000-0000-…",
       "actorInvalid": "Enter a user id (UUID).",
+      "actionInvalid": "Enter an action like settings.update or a prefix like settings.*.",
+      "targetInvalid": "Enter an object type in lower case, like setting or user, and an id up to 256 characters.",
       "action": "Action",
       "actionPlaceholder": "settings.update, admin_mode.*",
       "targetType": "Object type",
@@ -127,7 +260,7 @@
     },
     "session": {
       "title": "Impersonation {id}",
-      "meta": "{actor} as {subject} · since {started} · {count, plural, one {# record} other {# records}}"
+      "meta": "{actor} as {subject} · {known, select, true {since {started}} other {shown from {started}}} · {count, plural, one {# record} other {# records}}"
     },
     "details": {
       "expand": "Show details",

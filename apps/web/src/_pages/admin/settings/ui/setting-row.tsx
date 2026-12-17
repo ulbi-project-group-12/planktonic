@@ -51,6 +51,7 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
   /** i18n key of the consequence warning; null — the reason-only variant of the modal. */
   const [warning, setWarning] = useState<string | null>(null);
 
+  const descriptionKey = `descriptions.${setting.key}` as Parameters<typeof t>[0];
   const readOnly = setting.readOnly || setting.lockedByEnv || setting.secret;
   const dirty = !readOnly && draftChanged(draft, setting);
 
@@ -71,6 +72,8 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
         key: setting.key,
         data: { value: parsed.value, ...(reasonText ? { reason: reasonText } : {}) },
       });
+      // A registry read that started before the PUT must not land after it with the old value.
+      await queryClient.cancelQueries({ queryKey: getAdminSettingsQueryKey() });
       queryClient.setQueryData(getAdminSettingsQueryKey(), mergeSetting(setting.key, next));
       closeConfirm();
       setFieldError(undefined);
@@ -147,7 +150,10 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
           {setting.source === 'db' ? <Chip fill="neutral">{t('overridden')}</Chip> : null}
         </div>
         <Typography size="micro-s" color="text-secondary">
-          {setting.description}
+          {t.has(descriptionKey)
+            ? t(descriptionKey)
+            : // A key added to the api registry later shows the api's English text until then.
+              setting.description}
         </Typography>
       </div>
 
@@ -193,7 +199,10 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
 
       <Modal
         isShown={confirmOpen}
-        onClose={closeConfirm}
+        // While the PUT runs the dialog stays: its answer (an error, a retry) belongs here.
+        onClose={() => {
+          if (!update.isPending) closeConfirm();
+        }}
         title={t('confirmTitle')}
         primaryAction={{
           label: t('confirmApply'),
@@ -203,6 +212,7 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
         }}
         secondaryAction={{
           label: tCommon('actions.cancel'),
+          disabled: update.isPending,
           onClick: closeConfirm,
         }}
       >

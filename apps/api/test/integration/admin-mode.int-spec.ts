@@ -478,9 +478,15 @@ describe('GET /api/admin/audit (UL-542)', () => {
       'files.max_size_mb',
     ]);
     expect((await read('?targetType=setting&targetId=files.max_size_mb')).entries).toHaveLength(1);
-    expect((await read('?targetType=user')).entries).toHaveLength(1);
+    // createAdmin's 2FA confirmation journals its own `two_factor.enable` about the user.
+    expect((await read('?targetType=user')).entries.map((entry) => entry.action).sort()).toEqual([
+      'two_factor.enable',
+      'user.rename',
+    ]);
     // A bare targetId is not a filter: without a targetType it matches nothing extra.
-    expect((await read('?targetId=files.max_size_mb')).entries).toHaveLength(5);
+    expect((await read('?targetId=files.max_size_mb')).entries).toHaveLength(
+      (await read('')).entries.length,
+    );
   });
 
   it('rejects an invalid filter with 400', async () => {
@@ -571,6 +577,13 @@ describe('POST /api/admin/audit/export (UL-546)', () => {
       action: 'audit.export',
       meta: { filters: { action: 'settings.*' }, count: 1 },
     });
+
+    // A bare targetId filters nothing, so the record does not claim it did.
+    expect((await exportJournal(admin, { targetId: 'files.max_size_mb' })).status).toBe(200);
+    const bare = (await auditRows('audit.export')).find(
+      (row) => (row.meta as { filters: Record<string, string> }).filters.action === undefined,
+    );
+    expect(bare?.meta).toMatchObject({ filters: {} });
   });
 
   it('exports every matching row without filters, escaping commas and quotes', async () => {

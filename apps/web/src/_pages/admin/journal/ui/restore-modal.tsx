@@ -35,7 +35,9 @@ export function RestoreModal({ entry, onClose }: RestoreModalProps) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
 
+  // While the restore runs the dialog cannot close: its answer must not land in the next one.
   const close = () => {
+    if (restore.isPending) return;
     setReason('');
     setError(undefined);
     onClose();
@@ -56,7 +58,9 @@ export function RestoreModal({ entry, onClose }: RestoreModalProps) {
       // The journal gains a settings.restore row; the settings page's cached value changed.
       void queryClient.invalidateQueries({ queryKey: getAdminAuditQueryKey() });
       void queryClient.invalidateQueries({ queryKey: getAdminSettingsQueryKey() });
-      close();
+      setReason('');
+      setError(undefined);
+      onClose();
     } catch (cause) {
       if (hasApiStatus(cause, 400)) {
         const [issue] = getApiIssues(cause);
@@ -77,7 +81,11 @@ export function RestoreModal({ entry, onClose }: RestoreModalProps) {
         disabled: restore.isPending,
         onClick: () => void submit(),
       }}
-      secondaryAction={{ label: tCommon('actions.cancel'), onClick: close }}
+      secondaryAction={{
+        label: tCommon('actions.cancel'),
+        disabled: restore.isPending,
+        onClick: close,
+      }}
     >
       <div className="flex flex-col gap-4">
         <Typography size="body-s" color="text-secondary">

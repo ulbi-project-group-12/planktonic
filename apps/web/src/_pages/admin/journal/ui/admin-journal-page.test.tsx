@@ -217,6 +217,25 @@ describe('AdminJournalPage', () => {
       await screen.findByText(`Impersonation ${impersonationId.slice(0, 8)}`),
     ).toBeInTheDocument();
     expect(screen.getByText(/3 records/)).toBeInTheDocument();
+    expect(screen.getByText(/ · since /)).toBeInTheDocument();
+  });
+
+  it('does not call a later record the start of a session it has not loaded', async () => {
+    const impersonationId = uuidv7(BASE_TIME - 10);
+    asAdmin([
+      entry({
+        action: 'impersonation.end',
+        actorKind: 'SYSTEM',
+        actorUserId: null,
+        targetType: 'impersonation',
+        targetId: impersonationId,
+        impersonationId,
+        subjectUserId: SUBJECT_ID,
+      }),
+    ]);
+    renderPage();
+    expect(await screen.findByText(/ · shown from /)).toBeInTheDocument();
+    expect(screen.queryByText(/ · since /)).not.toBeInTheDocument();
   });
 
   it('expands a row to show before/after details', async () => {

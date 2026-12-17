@@ -28,7 +28,9 @@ export function AdminModePage() {
   const queryClient = useQueryClient();
   const enter = useAdminEnterMode({
     mutation: {
-      onSuccess: (result) => {
+      onSuccess: async (result) => {
+        // A probe that read `active:false` before the POST must not land after it.
+        await queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
         queryClient.setQueryData(getAdminModeQueryKey(), result);
       },
     },
@@ -79,7 +81,8 @@ export function AdminModePage() {
         const limit = TwoFactorRateLimitResponseSchema.safeParse(error.body);
         setIsRateLimited(true);
         setRetryNotice({
-          seconds: limit.success ? Math.min(60, limit.data.retryAfterSeconds) : 60,
+          // The api's whole wait (up to the 15-minute window): a shorter one only earns a 429.
+          seconds: limit.success ? limit.data.retryAfterSeconds : 60,
         });
         return;
       }
@@ -104,7 +107,11 @@ export function AdminModePage() {
           <Alert
             palette="warning"
             title={t('rateLimited')}
-            description={t('retryIn', { seconds: retryNotice.seconds })}
+            description={
+              retryNotice.seconds > 60
+                ? t('retryInMinutes', { minutes: Math.ceil(retryNotice.seconds / 60) })
+                : t('retryIn', { seconds: retryNotice.seconds })
+            }
           />
         ) : submitError ? (
           <Alert palette="danger" title={t('failed')} description={submitError} />

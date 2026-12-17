@@ -31,7 +31,7 @@ export function AuditFiltersBar({ onApply, disabled = false }: AuditFiltersBarPr
     event.preventDefault();
     const result = filtersToParams(draft);
     if (!result.ok) {
-      setError(result.error === 'actor' ? t('filters.actorInvalid') : t('filters.periodInvalid'));
+      setError(t(`filters.${result.error}Invalid`));
       return;
     }
     setError(undefined);

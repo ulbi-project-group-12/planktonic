@@ -11,12 +11,17 @@ interface SettingControlProps {
   onChange: (draft: SettingDraft) => void;
   disabled?: boolean;
   invalid?: boolean;
+  /** Wiring that `Field` clones in: the label's target and the hint/error ids. */
+  id?: string;
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
 }
 
 /**
  * The editor for one draft kind (UL-546). Scalar types get their own atoms, a flat
  * `{flag: boolean}` object becomes a checkbox group, anything else falls back to a
- * JSON textarea — the api's zod schema is the final validator.
+ * JSON textarea — the api's zod schema is the final validator. `Field`'s id and aria
+ * wiring goes to the element that takes the input, so the error is read with it.
  */
 export function SettingControl({
   setting,
@@ -24,6 +29,7 @@ export function SettingControl({
   onChange,
   disabled = false,
   invalid = false,
+  ...fieldProps
 }: SettingControlProps) {
   const t = useTranslations('admin.settings');
   const status = invalid ? 'error' : 'default';
@@ -38,6 +44,7 @@ export function SettingControl({
           }}
           disabled={disabled}
           aria-label={setting.key}
+          {...fieldProps}
         />
       );
     case 'enum': {
@@ -54,6 +61,7 @@ export function SettingControl({
           }}
           disabled={disabled}
           aria-label={setting.key}
+          {...fieldProps}
         />
       );
     }
@@ -69,6 +77,7 @@ export function SettingControl({
           disabled={disabled}
           status={status}
           aria-label={setting.key}
+          {...fieldProps}
         />
       );
     case 'nullable-number':
@@ -86,6 +95,7 @@ export function SettingControl({
             disabled={disabled || draft.unset}
             status={status}
             aria-label={setting.key}
+            {...fieldProps}
           />
           <Checkbox
             checked={draft.unset}
@@ -108,6 +118,7 @@ export function SettingControl({
           disabled={disabled}
           status={status}
           aria-label={setting.key}
+          {...fieldProps}
         />
       );
     case 'string-list':
@@ -121,11 +132,12 @@ export function SettingControl({
           status={status}
           rows={Math.min(6, Math.max(3, draft.text.split('\n').length + 1))}
           aria-label={setting.key}
+          {...fieldProps}
         />
       );
     case 'bool-map':
       return (
-        <div className="flex flex-col gap-2" role="group" aria-label={setting.key}>
+        <div className="flex flex-col gap-2" role="group" aria-label={setting.key} {...fieldProps}>
           {Object.entries(draft.fields).map(([name, checked]) => (
             <Checkbox
               key={name}
@@ -151,6 +163,7 @@ export function SettingControl({
           rows={Math.min(10, Math.max(3, draft.text.split('\n').length))}
           className="font-mono text-micro-s"
           aria-label={setting.key}
+          {...fieldProps}
         />
       );
   }

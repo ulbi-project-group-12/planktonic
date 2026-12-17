@@ -1,3 +1,4 @@
+import { AuditLogQuerySchema } from '@app/contracts';
 import type { AdminAuditParams } from '@/shared/api';
 
 /** Raw strings of the filter form; every field may stay empty. */
@@ -22,10 +23,20 @@ export const EMPTY_FILTERS: AuditFilterDraft = {
   to: '',
 };
 
-export type FiltersResult =
-  { ok: true; params: AdminAuditParams } | { ok: false; error: 'actor' | 'period' };
+export type FilterError = 'actor' | 'action' | 'target' | 'period';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type FiltersResult =
+  { ok: true; params: AdminAuditParams } | { ok: false; error: FilterError };
+
+/** The contract field an issue is about, as the form's error. */
+const ISSUE_FIELDS: Partial<Record<string, FilterError>> = {
+  actor: 'actor',
+  action: 'action',
+  targetType: 'target',
+  targetId: 'target',
+  from: 'period',
+  to: 'period',
+};
 
 const clean = (text: string) => {
   const trimmed = text.trim();
@@ -38,28 +49,27 @@ const toIso = (local: string): string | undefined => {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 };
 
-/** Maps the draft onto the contract query (UL-546); validates the period and the actor uuid. */
+/**
+ * Maps the draft onto the contract query (UL-546) and checks it with the contract's own schema,
+ * so the form refuses what the api would answer 400 to (an action with spaces, a bad uuid, an
+ * inverted period) and names the field.
+ */
 export function filtersToParams(draft: AuditFilterDraft): FiltersResult {
-  const actor = clean(draft.actor);
-  if (actor !== undefined && !UUID_RE.test(actor)) return { ok: false, error: 'actor' };
-
-  const from = toIso(draft.from);
-  const to = toIso(draft.to);
-  if (from !== undefined && to !== undefined && new Date(from) >= new Date(to)) {
-    return { ok: false, error: 'period' };
-  }
-
-  return {
-    ok: true,
-    params: {
-      actor,
-      actorKind: (clean(draft.actorKind) as AdminAuditParams['actorKind']) ?? undefined,
-      action: clean(draft.action),
-      targetType: clean(draft.targetType),
-      // targetId travels only together with targetType — the api ignores a bare id.
-      targetId: clean(draft.targetType) === undefined ? undefined : clean(draft.targetId),
-      from,
-      to,
-    },
+  const targetType = clean(draft.targetType);
+  const params: AdminAuditParams = {
+    actor: clean(draft.actor),
+    actorKind: clean(draft.actorKind) as AdminAuditParams['actorKind'],
+    action: clean(draft.action),
+    targetType,
+    // targetId travels only together with targetType — the api ignores a bare id.
+    targetId: targetType === undefined ? undefined : clean(draft.targetId),
+    from: toIso(draft.from),
+    to: toIso(draft.to),
   };
+  const checked = AuditLogQuerySchema.safeParse(params);
+  if (!checked.success) {
+    const field = checked.error.issues[0]?.path[0];
+    return { ok: false, error: ISSUE_FIELDS[String(field)] ?? 'period' };
+  }
+  return { ok: true, params };
 }

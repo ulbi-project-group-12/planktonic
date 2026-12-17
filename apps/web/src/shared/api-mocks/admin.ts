@@ -536,8 +536,10 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       meta: null,
       ...entry,
     };
-    // The journal is newest first: a PUT of this test still precedes the seeded older rows.
+    // The journal is newest first by id, like the api's keyset: two rows written in one
+    // millisecond have random uuidv7 tails, so sort rather than trust the insertion order.
     entries.unshift(row);
+    entries.sort((a, b) => b.id.localeCompare(a.id));
     return row;
   };
 
@@ -564,8 +566,15 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       page = page.filter((e) => e.targetType === targetType);
       if (targetId !== undefined) page = page.filter((e) => e.targetId === targetId);
     }
-    if (from !== undefined) page = page.filter((e) => e.createdAt >= from);
-    if (to !== undefined) page = page.filter((e) => e.createdAt < to);
+    // Instants, not strings: the contract allows any offset (`+01:00`), like the api's Date.
+    if (from !== undefined) {
+      const start = Date.parse(from);
+      page = page.filter((e) => Date.parse(e.createdAt) >= start);
+    }
+    if (to !== undefined) {
+      const end = Date.parse(to);
+      page = page.filter((e) => Date.parse(e.createdAt) < end);
+    }
     return page;
   };
 

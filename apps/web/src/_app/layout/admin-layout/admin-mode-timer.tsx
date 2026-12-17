@@ -2,11 +2,19 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
-import { getAdminModeQueryKey, useAdminExitMode, useAdminMode } from '@/shared/api';
+import { useEffect, useState } from 'react';
+import {
+  getAdminModeQueryKey,
+  isApiError,
+  useAdminExitMode,
+  useAdminMode,
+  useApiErrorText,
+} from '@/shared/api';
 import { Button, Typography } from '@/shared/ui';
 
 const TICK_MS = 1_000;
+/** After the local deadline, re-probe this often while the api (its clock) still says active. */
+const EXPIRED_RECHECK_MS = 5_000;
 
 function formatRemaining(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
@@ -22,11 +30,14 @@ function formatRemaining(ms: number): string {
  */
 export function AdminModeTimer() {
   const t = useTranslations('admin.mode');
+  const tCommon = useTranslations('common');
+  const apiErrorText = useApiErrorText();
   const queryClient = useQueryClient();
   const mode = useAdminMode();
   const exit = useAdminExitMode({
     mutation: {
-      onSuccess: (result) => {
+      onSuccess: async (result) => {
+        await queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
         queryClient.setQueryData(getAdminModeQueryKey(), result);
       },
     },
@@ -45,13 +56,16 @@ export function AdminModeTimer() {
 
   const remaining = expiresAt ? Math.max(0, Date.parse(expiresAt) - now) : 0;
   const expired = expiresAt !== undefined && expiresAt !== null && remaining <= 0;
-  const invalidatedRef = useRef(false);
+  // At the local zero, re-probe; a browser clock ahead of the api's gets `active:true` back, so
+  // keep re-probing until the api closes the mode (or a new deadline unsets `expired`).
   useEffect(() => {
-    if (expired && !invalidatedRef.current) {
-      invalidatedRef.current = true;
-      void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
-    }
-    if (!expired) invalidatedRef.current = false;
+    if (!expired) return;
+    const probe = () => void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
+    probe();
+    const id = window.setInterval(probe, EXPIRED_RECHECK_MS);
+    return () => {
+      window.clearInterval(id);
+    };
   }, [expired, queryClient]);
 
   if (expiresAt === undefined || expiresAt === null) return null;
@@ -71,6 +85,13 @@ export function AdminModeTimer() {
       >
         {t('exit')}
       </Button>
+      {exit.isError ? (
+        <Typography as="p" size="body-s" color="danger" role="alert">
+          {t('exitFailed', {
+            reason: isApiError(exit.error) ? apiErrorText(exit.error) : tCommon('errors.network'),
+          })}
+        </Typography>
+      ) : null}
     </div>
   );
 }

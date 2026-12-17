@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
@@ -54,5 +55,22 @@ describe('AdminModeTimer', () => {
       { timeout: 4000 },
     );
     expect(screen.queryByText('Admin content')).not.toBeInTheDocument();
+  });
+
+  it('says so when the exit fails and keeps the button for a retry', async () => {
+    server.use(
+      // First match wins: the failing exit precedes the default admin handlers.
+      http.delete('*/api/admin/mode', () => HttpResponse.error()),
+      ...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }),
+    );
+    const user = userEvent.setup();
+
+    renderAdmin();
+    const exit = await screen.findByRole('button', { name: 'Выйти из Admin Mode' });
+    await user.click(exit);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось выйти из Admin Mode');
+    expect(screen.getByText('Admin content')).toBeVisible();
+    expect(exit).toBeEnabled();
   });
 });
