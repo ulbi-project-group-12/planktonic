@@ -149,3 +149,4 @@ catalog:
   # Web push (UL-361): VAPID signing and payload encryption.
   web-push: 3.6.7
   '@types/web-push': 3.6.4
+  otplib: 13.6.0
