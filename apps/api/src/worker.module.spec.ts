@@ -12,6 +12,7 @@ import { AiProvider } from './modules/ai/ai-provider.js';
 import { TwoFactorRecoveryProcessor } from './modules/auth/two-factor/two-factor-recovery.processor.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
+import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
 import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
 import { MentionNotificationProcessor } from './modules/notifications/mention-notification.processor.js';
 import { PushMessageProcessor } from './modules/push/push-message.processor.js';
@@ -53,6 +54,7 @@ describe('processor registration', () => {
       TaskAssignedProcessor,
       OutboxRelayProcessor,
       FilePreviewProcessor,
+      FileSweepProcessor,
       StandupRemindProcessor,
       ScheduledMessagesProcessor,
       TwoFactorRecoveryProcessor,

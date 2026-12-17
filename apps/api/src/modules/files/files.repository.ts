@@ -257,6 +257,32 @@ export class FilesRepository {
   }
 
   /** An image the worker cannot decode, or one with too many pixels (UL-266). */
+  /**
+   * The orphans a sweep reaps (UL-766), oldest first: rows no `Attachment` points to, older than
+   * `olderThan`, any status. A file that young may still sit in an open composer or wait for its
+   * previews; an older one can never become visible again once detached or never attached.
+   */
+  async findOrphaned(olderThan: Date, limit: number): Promise<FileRow[]> {
+    return this.prisma.file.findMany({
+      where: { createdAt: { lt: olderThan }, attachment: null },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: fileSelect,
+    });
+  }
+
+  /**
+   * Deletes the row of an orphan, atomically guarded (UL-766): the `attachment: null` condition is
+   * part of the DELETE, so a file attached since `findOrphaned` read it survives and the sweep
+   * leaves its objects alone. True = the row is gone and the objects must go with it.
+   */
+  async deleteIfOrphaned(id: string, olderThan: Date): Promise<boolean> {
+    const { count } = await this.prisma.file.deleteMany({
+      where: { id, createdAt: { lt: olderThan }, attachment: null },
+    });
+    return count > 0;
+  }
+
   async rejectImage(id: string): Promise<boolean> {
     const { count } = await this.prisma.file.updateMany({
       where: { id, status: 'PENDING', completedAt: { not: null } },

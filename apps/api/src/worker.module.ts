@@ -21,6 +21,7 @@ import { StorageModule } from './core/storage/storage.module.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
 import { TwoFactorRecoveryWorkerModule } from './modules/auth/two-factor/two-factor-recovery.worker-module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
+import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
 import { FilesRepository } from './modules/files/files.repository.js';
 import { GithubWorkerModule } from './modules/github/github-worker.module.js';
 import { NotificationsWorkerModule } from './modules/notifications/notifications.worker-module.js';
@@ -80,9 +81,10 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     TaskAssignedProcessor,
     OutboxRelayService,
     OutboxRelayProcessor,
-    // Image previews (UL-266).
+    // Image previews (UL-266) and the hourly sweep of orphaned files (UL-766).
     FilesRepository,
     FilePreviewProcessor,
+    FileSweepProcessor,
     QueueMetrics,
     StandupRemindProcessor,
     StandupRunRepository,
