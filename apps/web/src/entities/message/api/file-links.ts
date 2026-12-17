@@ -81,7 +81,10 @@ export function linkStaleTime(data: SignedFile | undefined): number {
   return data?.status === 'unavailable' ? 0 : LINK_FRESH_MS;
 }
 
-/** `fetches` is how many answers the query has had (the first one included). */
+/**
+ * `fetches` is how many fetches the query has finished, failed ones included (the first one too):
+ * a retry that errors leaves the data `unavailable`, so it must still use up the budget.
+ */
 export function linkRefetchInterval(data: SignedFile | undefined, fetches: number): number | false {
   return data?.status === 'unavailable' && fetches <= UNAVAILABLE_RETRIES
     ? UNAVAILABLE_RETRY_MS
@@ -99,7 +102,11 @@ export function useFileLink(fileId: string, enabled = true) {
     queryFn: () => loadLink(fileId),
     enabled,
     staleTime: (query) => linkStaleTime(query.state.data),
-    refetchInterval: (query) => linkRefetchInterval(query.state.data, query.state.dataUpdateCount),
+    refetchInterval: (query) =>
+      linkRefetchInterval(
+        query.state.data,
+        query.state.dataUpdateCount + query.state.errorUpdateCount,
+      ),
     gcTime: FILE_SIGN_URL_TTL_SECONDS * 1000,
     retry: 1,
   });

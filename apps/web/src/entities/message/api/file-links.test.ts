@@ -75,4 +75,11 @@ describe('an unavailable link (UL-765)', () => {
     expect(linkRefetchInterval(signed, 1)).toBe(false);
     expect(linkRefetchInterval(undefined, 0)).toBe(false);
   });
+
+  it('counts failed retries against the same budget', () => {
+    // First answer unavailable, then two retries that error: three finished fetches, stop.
+    const fetches = (dataUpdates: number, errorUpdates: number) => dataUpdates + errorUpdates;
+    expect(linkRefetchInterval(unavailable, fetches(1, 1))).toBeGreaterThan(0);
+    expect(linkRefetchInterval(unavailable, fetches(1, 2))).toBe(false);
+  });
 });
