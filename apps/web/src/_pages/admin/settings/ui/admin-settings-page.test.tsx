@@ -239,7 +239,7 @@ describe('AdminSettingsPage', () => {
 
     const input = screen.getByLabelText('product.name');
     await userEvent.clear(input);
-    await userEvent.type(input, 'Planktonic 2');
+    await userEvent.type(input, 'Renamed product');
     await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText(

@@ -11,6 +11,7 @@ import {
   UpdateSystemSettingRequestSchema,
   type ValidationErrorResponse,
 } from '@app/contracts';
+import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
 import { uuidv7 } from '../lib/uuidv7';
@@ -193,8 +194,8 @@ function mockSettings(): MockSetting[] {
       categoryName: 'Mail',
       description: 'Product display name in letters and pages.',
       storage: 'DB+ENV',
-      defaultValue: 'Planktonic',
-      value: 'Planktonic',
+      defaultValue: PRODUCT_DISPLAY_NAME,
+      value: PRODUCT_DISPLAY_NAME,
       env: 'PRODUCT_NAME',
       override: null,
       check: isString,
