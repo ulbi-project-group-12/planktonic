@@ -8,8 +8,10 @@ import {
   GithubLinkCompleteRequestSchema,
   GithubLinkStartResponseSchema,
   GITHUB_NATIVE_REFUSAL_CODES,
+  GithubNativeBadRequestResponseSchema,
   GithubNativeCompleteRequestSchema,
   GithubNativeCompleteResponseSchema,
+  GithubNativeLinkRefusedResponseSchema,
   GithubNativeRefusedResponseSchema,
   GithubNativeStartRequestSchema,
   GithubOAuthErrorCodeSchema,
@@ -224,6 +226,32 @@ describe('native GitHub sign-in (UL-495)', () => {
     ).toBe(true);
   });
 
+  it('documents every 400 shape of the native completion routes', () => {
+    const base = { statusCode: 400, message: 'text', error: 'Bad Request' };
+    for (const code of [
+      'auth.github_state_invalid',
+      'request.invalid',
+      'app.client_invalid',
+      'app.version_invalid',
+    ] as const) {
+      const body = { ...base, code };
+      expect(GithubNativeBadRequestResponseSchema.parse(body)).toEqual(body);
+    }
+    const malformed = {
+      statusCode: 400,
+      code: 'validation.failed',
+      message: 'Validation failed',
+      issues: [{ path: 'state', code: 'validation.failed', message: 'Validation failed' }],
+    };
+    expect(GithubNativeBadRequestResponseSchema.parse(malformed)).toEqual(malformed);
+    expect(
+      GithubNativeBadRequestResponseSchema.safeParse({
+        ...base,
+        code: 'auth.github_ticket_invalid',
+      }).success,
+    ).toBe(false);
+  });
+
   it('refuses with codes the web flow also knows', () => {
     for (const code of GITHUB_NATIVE_REFUSAL_CODES) {
       expect(GithubOAuthErrorCodeSchema.safeParse(code).success).toBe(true);
@@ -236,5 +264,21 @@ describe('native GitHub sign-in (UL-495)', () => {
         }).success,
       ).toBe(true);
     }
+  });
+
+  it('pins the native link refusal to the unverified-primary outcome', () => {
+    const body = {
+      statusCode: 403,
+      code: 'auth.github_no_verified_email',
+      message: 'x',
+      error: 'Forbidden',
+    };
+    expect(GithubNativeLinkRefusedResponseSchema.parse(body)).toEqual(body);
+    expect(
+      GithubNativeLinkRefusedResponseSchema.safeParse({
+        ...body,
+        code: 'auth.github_account_taken',
+      }).success,
+    ).toBe(false);
   });
 });

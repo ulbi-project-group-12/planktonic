@@ -17,6 +17,13 @@ export type AuthCompleteGithubNative400 =
     }
   | {
       statusCode: 400;
+      code: 'request.invalid' | 'app.client_invalid' | 'app.version_invalid';
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    }
+  | {
+      statusCode: 400;
       code: 'validation.failed';
       message: string;
       issues: {

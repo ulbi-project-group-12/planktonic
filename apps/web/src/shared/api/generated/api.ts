@@ -108,6 +108,7 @@ import type {
   AuthAppleSignInBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
+  AuthCompleteGithubLink401,
   AuthCompleteGithubLink409,
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
@@ -120,6 +121,15 @@ import type {
   AuthCompleteGithubNative502,
   AuthCompleteGithubNative503,
   AuthCompleteGithubNativeBody,
+  AuthCompleteGithubNativeLink200,
+  AuthCompleteGithubNativeLink400,
+  AuthCompleteGithubNativeLink401,
+  AuthCompleteGithubNativeLink403,
+  AuthCompleteGithubNativeLink409,
+  AuthCompleteGithubNativeLink429,
+  AuthCompleteGithubNativeLink502,
+  AuthCompleteGithubNativeLink503,
+  AuthCompleteGithubNativeLinkBody,
   AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
   AuthConfirmEmailVerification409,
@@ -243,6 +253,11 @@ import type {
   AuthStartGithubNative429,
   AuthStartGithubNative503,
   AuthStartGithubNativeBody,
+  AuthStartGithubNativeLink200,
+  AuthStartGithubNativeLink400,
+  AuthStartGithubNativeLink429,
+  AuthStartGithubNativeLink503,
+  AuthStartGithubNativeLinkBody,
   AuthStopImpersonation200,
   AuthStopImpersonation401,
   AuthStopImpersonation404,
@@ -4775,6 +4790,261 @@ export const useAuthCompleteGithubNative = <
   return useMutation(getAuthCompleteGithubNativeMutationOptions(options), queryClient);
 };
 
+export const getAuthStartGithubNativeLinkUrl = () => {
+  return `/api/auth/github/native/link/start`;
+};
+
+/**
+ * Stores the app's PKCE S256 challenge with the signed-in user's id under a new state and returns the GitHub authorization address for the native redirect (UL-776). The address asks GitHub for the account picker, so the wrong account is not linked silently.
+ * @summary Start linking a GitHub account from a native app
+ */
+export const authStartGithubNativeLink = async (
+  authStartGithubNativeLinkBody: AuthStartGithubNativeLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthStartGithubNativeLink200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthStartGithubNativeLink200>(getAuthStartGithubNativeLinkUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authStartGithubNativeLinkBody),
+  });
+};
+
+export const getAuthStartGithubNativeLinkMutationKey = () => ['authStartGithubNativeLink'] as const;
+
+export const getAuthStartGithubNativeLinkMutationOptions = <
+  TError = ErrorType<
+    AuthStartGithubNativeLink400 | AuthStartGithubNativeLink429 | AuthStartGithubNativeLink503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authStartGithubNativeLink>>,
+    TError,
+    AuthStartGithubNativeLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authStartGithubNativeLink>>,
+  TError,
+  AuthStartGithubNativeLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthStartGithubNativeLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authStartGithubNativeLink>>,
+    AuthStartGithubNativeLinkMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authStartGithubNativeLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthStartGithubNativeLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authStartGithubNativeLink>>
+>;
+export type AuthStartGithubNativeLinkMutationBody = AuthStartGithubNativeLinkBody;
+export type AuthStartGithubNativeLinkMutationError = ErrorType<
+  AuthStartGithubNativeLink400 | AuthStartGithubNativeLink429 | AuthStartGithubNativeLink503
+>;
+export type AuthStartGithubNativeLinkMutationVariables = { data: AuthStartGithubNativeLinkBody };
+
+/**
+ * Stores the app's PKCE S256 challenge with the signed-in user's id under a new state and returns the GitHub authorization address for the native redirect (UL-776). The address asks GitHub for the account picker, so the wrong account is not linked silently.
+ * @summary Start linking a GitHub account from a native app
+ */
+export const useAuthStartGithubNativeLink = <
+  TError = ErrorType<
+    AuthStartGithubNativeLink400 | AuthStartGithubNativeLink429 | AuthStartGithubNativeLink503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authStartGithubNativeLink>>,
+      TError,
+      AuthStartGithubNativeLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authStartGithubNativeLink>>,
+  TError,
+  AuthStartGithubNativeLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthStartGithubNativeLinkMutationOptions(options), queryClient);
+};
+
+export const getAuthCompleteGithubNativeLinkUrl = () => {
+  return `/api/auth/github/native/link/complete`;
+};
+
+/**
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and links the account to the signed-in caller, like the web settings confirmation (UL-776). Needs `X-Client: ios|android`.
+ * @summary Finish linking a GitHub account in a native app
+ */
+export const authCompleteGithubNativeLink = async (
+  authCompleteGithubNativeLinkBody: AuthCompleteGithubNativeLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthCompleteGithubNativeLink200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthCompleteGithubNativeLink200>(getAuthCompleteGithubNativeLinkUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authCompleteGithubNativeLinkBody),
+  });
+};
+
+export const getAuthCompleteGithubNativeLinkMutationKey = () =>
+  ['authCompleteGithubNativeLink'] as const;
+
+export const getAuthCompleteGithubNativeLinkMutationOptions = <
+  TError = ErrorType<
+    | AuthCompleteGithubNativeLink400
+    | AuthCompleteGithubNativeLink401
+    | AuthCompleteGithubNativeLink403
+    | AuthCompleteGithubNativeLink409
+    | AuthCompleteGithubNativeLink429
+    | AuthCompleteGithubNativeLink502
+    | AuthCompleteGithubNativeLink503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authCompleteGithubNativeLink>>,
+    TError,
+    AuthCompleteGithubNativeLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authCompleteGithubNativeLink>>,
+  TError,
+  AuthCompleteGithubNativeLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthCompleteGithubNativeLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authCompleteGithubNativeLink>>,
+    AuthCompleteGithubNativeLinkMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authCompleteGithubNativeLink(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthCompleteGithubNativeLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authCompleteGithubNativeLink>>
+>;
+export type AuthCompleteGithubNativeLinkMutationBody = AuthCompleteGithubNativeLinkBody;
+export type AuthCompleteGithubNativeLinkMutationError = ErrorType<
+  | AuthCompleteGithubNativeLink400
+  | AuthCompleteGithubNativeLink401
+  | AuthCompleteGithubNativeLink403
+  | AuthCompleteGithubNativeLink409
+  | AuthCompleteGithubNativeLink429
+  | AuthCompleteGithubNativeLink502
+  | AuthCompleteGithubNativeLink503
+>;
+export type AuthCompleteGithubNativeLinkMutationVariables = {
+  data: AuthCompleteGithubNativeLinkBody;
+};
+
+/**
+ * Exchanges the code of GitHub's redirect with the app's PKCE verifier and links the account to the signed-in caller, like the web settings confirmation (UL-776). Needs `X-Client: ios|android`.
+ * @summary Finish linking a GitHub account in a native app
+ */
+export const useAuthCompleteGithubNativeLink = <
+  TError = ErrorType<
+    | AuthCompleteGithubNativeLink400
+    | AuthCompleteGithubNativeLink401
+    | AuthCompleteGithubNativeLink403
+    | AuthCompleteGithubNativeLink409
+    | AuthCompleteGithubNativeLink429
+    | AuthCompleteGithubNativeLink502
+    | AuthCompleteGithubNativeLink503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authCompleteGithubNativeLink>>,
+      TError,
+      AuthCompleteGithubNativeLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authCompleteGithubNativeLink>>,
+  TError,
+  AuthCompleteGithubNativeLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthCompleteGithubNativeLinkMutationOptions(options), queryClient);
+};
+
 export const getAuthStartGithubLinkUrl = () => {
   return `/api/auth/github/link`;
 };
@@ -4897,6 +5167,7 @@ export const getAuthCompleteGithubLinkMutationKey = () => ['authCompleteGithubLi
 export const getAuthCompleteGithubLinkMutationOptions = <
   TError = ErrorType<
     | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink401
     | AuthCompleteGithubLink409
     | AuthCompleteGithubLink429
     | AuthCompleteGithubLink503
@@ -4941,6 +5212,7 @@ export type AuthCompleteGithubLinkMutationResult = NonNullable<
 export type AuthCompleteGithubLinkMutationBody = AuthCompleteGithubLinkBody;
 export type AuthCompleteGithubLinkMutationError = ErrorType<
   | AuthCompleteGithubLink400
+  | AuthCompleteGithubLink401
   | AuthCompleteGithubLink409
   | AuthCompleteGithubLink429
   | AuthCompleteGithubLink503
@@ -4954,6 +5226,7 @@ export type AuthCompleteGithubLinkMutationVariables = { data: AuthCompleteGithub
 export const useAuthCompleteGithubLink = <
   TError = ErrorType<
     | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink401
     | AuthCompleteGithubLink409
     | AuthCompleteGithubLink429
     | AuthCompleteGithubLink503

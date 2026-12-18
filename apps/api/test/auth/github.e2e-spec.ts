@@ -84,6 +84,7 @@ const repository = {
   deleteLink: vi.fn(),
   findTombstone: vi.fn(),
   findSignInState: vi.fn(),
+  findLinkSnapshot: vi.fn(),
 };
 
 const findActiveSession = vi.fn();
@@ -175,6 +176,7 @@ beforeEach(() => {
     linkId: '019a8f00-0000-7000-8000-000000000004',
   });
   repository.findTombstone.mockResolvedValue(false);
+  repository.findLinkSnapshot.mockResolvedValue({ linkId: null, tombstoneCreatedAt: null });
   // No TOTP: the GitHub proof is the whole sign-in (the 2FA cases are in the int spec).
   repository.findSignInState.mockResolvedValue({ totpEnabled: false });
   repository.autoLinkIfAbsent.mockResolvedValue({

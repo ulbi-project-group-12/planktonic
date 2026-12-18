@@ -345,14 +345,9 @@ export class GithubOAuthService {
       throw error;
     }
 
-    // The primary address must be verified: it is what GitHub itself vouches for first.
-    const primary = emails.find((row) => row.primary);
-    if (!primary?.verified) return failure(donePath, 'auth.github_no_verified_email', true);
+    const linkEmail = chooseLinkEmail(emails);
+    if (!linkEmail) return failure(donePath, 'auth.github_no_verified_email', true);
 
-    // An explicit link attaches GitHub to the signed-in account: the address only labels the
-    // link in the settings and never becomes an identity, so an undeliverable noreply primary
-    // (GitHub's privacy setting) is no reason to refuse. A deliverable one is still preferred.
-    const linkEmail = emails.find((row) => row.verified && !isGithubNoreplyEmail(row.email));
     return finishOrUnavailable(async () => {
       // A link flow always names its user at the start; a record without one is not a real one.
       if (!record.userId) return failure(donePath, 'auth.github_state_invalid', true);
@@ -360,7 +355,7 @@ export class GithubOAuthService {
         record.userId,
         String(ghUser.id),
         ghUser.login,
-        (linkEmail ?? primary).email,
+        linkEmail,
         state,
         record.nonce,
       );
@@ -390,6 +385,41 @@ export class GithubOAuthService {
     );
     return {
       authorizeUrl: this.client.authorizeUrl(state, codeChallenge, 'native'),
+      state,
+      redirectUri,
+    };
+  }
+
+  /**
+   * `POST /api/auth/github/native/link/start` (UL-776): the signed-in user's linking flow.
+   * Same native redirect and PKCE binding as a sign-in, plus the account picker: linking the
+   * GitHub account someone happens to be signed into would be a silent mistake here.
+   */
+  async startNativeLink(
+    userId: string,
+    codeChallenge: string,
+    ip: string,
+  ): Promise<{ authorizeUrl: string; state: string; redirectUri: string } | null> {
+    const redirectUri = this.client.nativeRedirectUri();
+    if (!this.client.isNativeConfigured() || !redirectUri) return null;
+    await this.consumeLimit(
+      ip,
+      'github:start:ip',
+      this.settings.get('rate_limits.github_oauth').startPerIp,
+    );
+    const snapshot = await this.repository.findLinkSnapshot(userId);
+    const state = generateState();
+    await this.connection.run((store) =>
+      store.saveNativeLinkState(
+        state,
+        { challenge: codeChallenge, userId, snapshot },
+        STATE_TTL_MS,
+      ),
+    );
+    return {
+      authorizeUrl: this.client.authorizeUrl(state, codeChallenge, 'native', {
+        prompt: 'select_account',
+      }),
       state,
       redirectUri,
     };
@@ -463,6 +493,72 @@ export class GithubOAuthService {
       });
     }
     return session;
+  }
+
+  /**
+   * `POST /api/auth/github/native/link/complete` (UL-776): spends the linking state exactly like
+   * a native sign-in spends its own — once, before GitHub sees the code — then writes the same
+   * deliberate link as the web settings confirmation. There is no intermediate ticket here: the
+   * authenticated caller and the stored user id are the confirmation. The link snapshot stored at
+   * the start keeps this automatic finish from undoing a link change the user made meanwhile.
+   */
+  async completeNativeLink(
+    input: { code: string; state: string; codeVerifier: string },
+    userId: string,
+    ip: string,
+  ): Promise<LinkedAccount> {
+    await this.consumeLimit(
+      ip,
+      'github:complete:ip',
+      this.settings.get('rate_limits.github_oauth').completePerIp,
+    );
+    if (!this.client.isNativeConfigured()) {
+      throw apiError(503, 'auth.github_unavailable');
+    }
+    const record = await this.connection.run((store) => store.takeNativeLinkState(input.state));
+    if (
+      record?.userId !== userId ||
+      !sameSecret(s256Challenge(input.codeVerifier), record.challenge)
+    ) {
+      throw apiError(400, 'auth.github_state_invalid');
+    }
+
+    let token: string;
+    let ghUser: GithubUser;
+    let emails: GithubEmailRow[];
+    try {
+      token = await this.client.exchangeCode(input.code, input.codeVerifier, 'native');
+      ghUser = await this.client.fetchUser(token);
+      emails = await this.client.fetchEmails(token);
+    } catch (error) {
+      if (error instanceof GithubUpstreamError) throw apiError(502, 'auth.github_upstream');
+      throw error;
+    }
+
+    const linkEmail = chooseLinkEmail(emails);
+    if (!linkEmail) throw apiError(403, 'auth.github_no_verified_email');
+
+    const result = await this.repository.upsertLink(
+      userId,
+      String(ghUser.id),
+      ghUser.login,
+      linkEmail,
+      record.snapshot,
+    );
+    if (result.outcome === 'inactive') {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
+    if (result.outcome === 'changed') {
+      throw apiError(400, 'auth.github_state_invalid');
+    }
+    if (result.outcome === 'taken') {
+      throw apiError(409, 'auth.github_account_taken', {
+        message: 'This GitHub account is already linked to another user',
+      });
+    }
+    return toLinkedAccount(result.row);
   }
 
   /**
@@ -552,6 +648,11 @@ export class GithubOAuthService {
       data.login,
       data.email,
     );
+    if (result.outcome === 'inactive') {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
     if (result.outcome === 'taken') {
       throw apiError(409, 'auth.github_account_taken', {
         message: 'This GitHub account is already linked to another user',
@@ -768,6 +869,19 @@ function toLinkedAccount(row: {
     email: row.email,
     linkedAt: row.createdAt.toISOString(),
   };
+}
+
+/**
+ * The address a deliberate link is labelled with, shared by the web callback and native linking.
+ * The primary address must be verified: it is what GitHub itself vouches for first. The address
+ * never becomes a local identity, so an undeliverable noreply primary (GitHub's privacy setting)
+ * is acceptable — but a verified deliverable address is preferred when the account has one.
+ */
+function chooseLinkEmail(emails: GithubEmailRow[]): string | null {
+  const primary = emails.find((row) => row.primary);
+  if (!primary?.verified) return null;
+  const deliverable = emails.find((row) => row.verified && !isGithubNoreplyEmail(row.email));
+  return (deliverable ?? primary).email;
 }
 
 /** GitHub's privacy alias domain: verified by GitHub, but undeliverable as a mailbox. */

@@ -21,14 +21,30 @@ function setup(publicUrl: string | undefined, env: Record<string, string> = {}) 
       nonceCookie: 'oauth_github_nonce_s=n; Path=/api/auth; HttpOnly',
     }),
   );
+  const startNativeLink = vi.fn(
+    (): Promise<{ authorizeUrl: string; state: string; redirectUri: string } | null> =>
+      Promise.resolve({
+        authorizeUrl: 'https://github.com/login/oauth/authorize?state=s',
+        state: 's',
+        redirectUri: 'app.example:/oauth/github',
+      }),
+  );
+  const completeNativeLink = vi.fn(() =>
+    Promise.resolve({
+      provider: 'github',
+      login: 'octocat',
+      email: 'octocat@example.com',
+      linkedAt: '2026-12-04T10:00:00.000Z',
+    }),
+  );
   const controller = new GithubController(
-    { startLink, startLogin } as unknown as GithubOAuthService,
+    { startLink, startLogin, startNativeLink, completeNativeLink } as unknown as GithubOAuthService,
     {
       get: (key: string) => (key === 'APP_PUBLIC_URL' ? publicUrl : env[key]),
     } as ConfigService<Env, true>,
   );
   const response = { setHeader: vi.fn(), redirect: vi.fn() };
-  return { controller, startLink, startLogin, response };
+  return { controller, startLink, startLogin, startNativeLink, completeNativeLink, response };
 }
 
 describe('GithubController.startLink canonical host protection', () => {
@@ -203,4 +219,78 @@ describe('GithubController.start', () => {
 
     expect(startLogin).toHaveBeenCalledWith(null, 'ru', '127.0.0.1');
   });
+});
+
+describe('GithubController native linking (UL-776)', () => {
+  const body = { code: 'c', state: 's', codeVerifier: 'v'.repeat(43) };
+
+  it('starts the link flow for the signed-in user with the app challenge', async () => {
+    const { controller, startNativeLink, response } = setup(undefined);
+
+    const result = await controller.startNativeLink(
+      { codeChallenge: 'the-challenge', codeChallengeMethod: 'S256' },
+      user,
+      '127.0.0.1',
+      response,
+    );
+
+    expect(startNativeLink).toHaveBeenCalledWith('user-id', 'the-challenge', '127.0.0.1');
+    expect(result.state).toBe('s');
+  });
+
+  it('answers 503 when the native flow is not configured', async () => {
+    const { controller, startNativeLink, response } = setup(undefined);
+    startNativeLink.mockResolvedValueOnce(null);
+
+    const failure = await controller
+      .startNativeLink(
+        { codeChallenge: 'the-challenge', codeChallengeMethod: 'S256' },
+        user,
+        '127.0.0.1',
+        response,
+      )
+      .catch((error: unknown) => error);
+
+    expect((failure as HttpException).getStatus()).toBe(503);
+  });
+
+  it('completes the link for the signed-in user of a native client', async () => {
+    const { controller, completeNativeLink, response } = setup(undefined);
+
+    const result = await controller.completeNativeLink(
+      body,
+      user,
+      '127.0.0.1',
+      request('ios'),
+      response,
+    );
+
+    expect(completeNativeLink).toHaveBeenCalledWith(body, 'user-id', '127.0.0.1');
+    expect(result.provider).toBe('github');
+  });
+
+  it('refuses a completion without a native X-Client before the service runs', () => {
+    const { controller, completeNativeLink, response } = setup(undefined);
+
+    const failure = (() => {
+      try {
+        void controller.completeNativeLink(body, user, '127.0.0.1', request(undefined), response);
+        return null;
+      } catch (error) {
+        return error;
+      }
+    })();
+
+    expect((failure as HttpException).getStatus()).toBe(400);
+    expect(completeNativeLink).not.toHaveBeenCalled();
+  });
+
+  function request(platform: 'ios' | 'android' | undefined) {
+    return {
+      headers: {
+        host: 'app.example.com',
+        ...(platform ? { 'x-client': platform, 'x-app-version': '1.0' } : {}),
+      },
+    } as never;
+  }
 });
