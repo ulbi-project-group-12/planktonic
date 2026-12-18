@@ -4,7 +4,11 @@
 // GitHub itself is the only fake: the client's network calls are replaced, everything behind them
 // is real.
 import { createHash } from 'node:crypto';
-import { GithubNativeStartResponseSchema, LoginResponseSchema } from '@app/contracts';
+import {
+  GithubNativeBadRequestResponseSchema,
+  GithubNativeStartResponseSchema,
+  LoginResponseSchema,
+} from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { GithubClient } from '../../src/modules/auth/github/github.client.js';
@@ -13,6 +17,7 @@ import { useStand } from './support/stand.js';
 
 const REDIRECT = 'app.example:/oauth/github';
 const GH_USER = { id: 4242, login: 'octonative', name: 'Octo Native' };
+const GH_USER_B = { id: 5252, login: 'othernative', name: 'Other Native' };
 
 const authorizeUrl = vi
   .spyOn(GithubClient.prototype, 'authorizeUrl')
@@ -276,7 +281,148 @@ it('refuses a completion without a native X-Client', async () => {
     body: JSON.stringify({ code: 'gh-code', state, codeVerifier: verifier }),
   });
   expect(response.status).toBe(400);
+  const body = GithubNativeBadRequestResponseSchema.parse(await response.json());
+  expect(body.code).toBe('request.invalid');
   expect(exchangeCode).not.toHaveBeenCalled();
+});
+
+it('refuses a completion with an unknown X-Client', async () => {
+  const ada = await signedInUser('ada@example.com');
+  const { verifier, challenge } = pkce('j2');
+  const state = await startLink(ada.accessToken, challenge);
+
+  const response = await post(
+    '/auth/github/native/link/complete',
+    { code: 'gh-code', state, codeVerifier: verifier },
+    { ...auth(ada.accessToken), 'x-client': 'desktop' },
+  );
+
+  expect(response.status).toBe(400);
+  const body = GithubNativeBadRequestResponseSchema.parse(await response.json());
+  expect(body.code).toBe('app.client_invalid');
+  expect(exchangeCode).not.toHaveBeenCalled();
+});
+
+it('answers 401 and writes nothing when the user is deactivated during completion', async () => {
+  const ada = await signedInUser('ada@example.com');
+  const { verifier, challenge } = pkce('l');
+  const state = await startLink(ada.accessToken, challenge);
+  fetchEmails.mockImplementationOnce(async () => {
+    await stand.prisma.user.update({
+      where: { id: ada.userId },
+      data: { deactivatedAt: new Date() },
+    });
+    return [{ email: 'octonative@example.com', primary: true, verified: true }];
+  });
+
+  const response = await completeLink(ada.accessToken, {
+    code: 'gh-code',
+    state,
+    codeVerifier: verifier,
+  });
+
+  expect(response.status).toBe(401);
+  expect(await response.json()).toMatchObject({ code: 'auth.unauthorized' });
+  expect(
+    await stand.prisma.externalAccount.findFirst({ where: { userId: ada.userId } }),
+  ).toBeNull();
+});
+
+it('answers 400 and keeps another account linked after the start', async () => {
+  const ada = await signedInUser('ada@example.com');
+  const first = pkce('m');
+  const firstState = await startLink(ada.accessToken, first.challenge);
+  // Elsewhere the user starts over and links account B before the first flow for A completes.
+  const second = pkce('n');
+  const secondState = await startLink(ada.accessToken, second.challenge);
+  fetchUser.mockResolvedValueOnce(GH_USER_B);
+  const other = await completeLink(ada.accessToken, {
+    code: 'gh-code',
+    state: secondState,
+    codeVerifier: second.verifier,
+  });
+  expect(other.status).toBe(200);
+
+  const response = await completeLink(ada.accessToken, {
+    code: 'gh-code',
+    state: firstState,
+    codeVerifier: first.verifier,
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ code: 'auth.github_state_invalid' });
+  const link = await stand.prisma.externalAccount.findFirstOrThrow({
+    where: { userId: ada.userId },
+  });
+  expect(link.providerAccountId).toBe(String(GH_USER_B.id));
+});
+
+it('answers 400 when the account was linked and unlinked after the start', async () => {
+  const ada = await signedInUser('ada@example.com');
+  const first = pkce('o');
+  const firstState = await startLink(ada.accessToken, first.challenge);
+  // Link the same GitHub account through another flow, then revoke it before the first finishes.
+  const second = pkce('p');
+  const secondState = await startLink(ada.accessToken, second.challenge);
+  const linked = await completeLink(ada.accessToken, {
+    code: 'gh-code',
+    state: secondState,
+    codeVerifier: second.verifier,
+  });
+  expect(linked.status).toBe(200);
+  const unlink = await fetch(await url('/auth/linked-accounts/github'), {
+    method: 'DELETE',
+    headers: auth(ada.accessToken),
+  });
+  expect(unlink.status).toBe(200);
+
+  const response = await completeLink(ada.accessToken, {
+    code: 'gh-code',
+    state: firstState,
+    codeVerifier: first.verifier,
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ code: 'auth.github_state_invalid' });
+  expect(
+    await stand.prisma.externalAccount.findFirst({ where: { userId: ada.userId } }),
+  ).toBeNull();
+  const tombstone = await stand.prisma.externalAccountTombstone.findFirst({
+    where: {
+      userId: ada.userId,
+      provider: 'github',
+      providerAccountId: String(GH_USER.id),
+    },
+  });
+  expect(tombstone).not.toBeNull();
+});
+
+it('replaces the link that existed at the start when nothing changed meanwhile', async () => {
+  const ada = await signedInUser('ada@example.com');
+  // Account B is already linked when the flow for account A starts.
+  const initial = pkce('q');
+  const initialState = await startLink(ada.accessToken, initial.challenge);
+  fetchUser.mockResolvedValueOnce(GH_USER_B);
+  const initialLink = await completeLink(ada.accessToken, {
+    code: 'gh-code',
+    state: initialState,
+    codeVerifier: initial.verifier,
+  });
+  expect(initialLink.status).toBe(200);
+
+  const pair = pkce('r');
+  const state = await startLink(ada.accessToken, pair.challenge);
+  const response = await completeLink(ada.accessToken, {
+    code: 'gh-code',
+    state,
+    codeVerifier: pair.verifier,
+  });
+
+  expect(response.status).toBe(200);
+  const link = await stand.prisma.externalAccount.findFirstOrThrow({
+    where: { userId: ada.userId },
+  });
+  expect(link.providerAccountId).toBe(String(GH_USER.id));
 });
 
 it('refuses an unauthenticated start and completion', async () => {

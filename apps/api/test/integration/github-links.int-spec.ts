@@ -134,7 +134,9 @@ it('a session is written only while the ticket’s external account link is stil
   const oauth = repository();
   const sessions = new SessionRepository(stand.prisma as unknown as PrismaService);
   const linked = await oauth.upsertLink(ada.id, 'github-1', 'ada-gh', null);
-  if (linked.outcome === 'taken') throw new Error('expected a link');
+  if (linked.outcome !== 'created' && linked.outcome !== 'exists') {
+    throw new Error('expected a link');
+  }
   const link = { id: linked.row.id, providerAccountId: 'github-1' };
   const sessionRow = {
     id: crypto.randomUUID(),
@@ -172,6 +174,17 @@ it('a session is written only while the ticket’s external account link is stil
   ).resolves.toBe(false);
 
   expect(await stand.prisma.session.count({ where: { userId: ada.id } })).toBe(1);
+});
+
+it('upserting a link for a deactivated user answers inactive and writes nothing', async () => {
+  const ada = await createUser('ada');
+  await stand.prisma.user.update({ where: { id: ada.id }, data: { deactivatedAt: new Date() } });
+  const repo = repository();
+
+  const result = await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  expect(result.outcome).toBe('inactive');
+  expect(await linkOf(ada.id)).toBeNull();
 });
 
 it('repeated linking of the same account is a no-op, another user gets taken', async () => {

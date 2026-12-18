@@ -407,9 +407,14 @@ export class GithubOAuthService {
       'github:start:ip',
       this.settings.get('rate_limits.github_oauth').startPerIp,
     );
+    const snapshot = await this.repository.findLinkSnapshot(userId);
     const state = generateState();
     await this.connection.run((store) =>
-      store.saveNativeLinkState(state, { challenge: codeChallenge, userId }, STATE_TTL_MS),
+      store.saveNativeLinkState(
+        state,
+        { challenge: codeChallenge, userId, snapshot },
+        STATE_TTL_MS,
+      ),
     );
     return {
       authorizeUrl: this.client.authorizeUrl(state, codeChallenge, 'native', {
@@ -494,7 +499,8 @@ export class GithubOAuthService {
    * `POST /api/auth/github/native/link/complete` (UL-776): spends the linking state exactly like
    * a native sign-in spends its own — once, before GitHub sees the code — then writes the same
    * deliberate link as the web settings confirmation. There is no intermediate ticket here: the
-   * authenticated caller and the stored user id are the confirmation.
+   * authenticated caller and the stored user id are the confirmation. The link snapshot stored at
+   * the start keeps this automatic finish from undoing a link change the user made meanwhile.
    */
   async completeNativeLink(
     input: { code: string; state: string; codeVerifier: string },
@@ -537,7 +543,16 @@ export class GithubOAuthService {
       String(ghUser.id),
       ghUser.login,
       linkEmail,
+      record.snapshot,
     );
+    if (result.outcome === 'inactive') {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
+    if (result.outcome === 'changed') {
+      throw apiError(400, 'auth.github_state_invalid');
+    }
     if (result.outcome === 'taken') {
       throw apiError(409, 'auth.github_account_taken', {
         message: 'This GitHub account is already linked to another user',
@@ -633,6 +648,11 @@ export class GithubOAuthService {
       data.login,
       data.email,
     );
+    if (result.outcome === 'inactive') {
+      throw apiError(401, 'auth.unauthorized', {
+        message: 'The account is deactivated or no longer exists',
+      });
+    }
     if (result.outcome === 'taken') {
       throw apiError(409, 'auth.github_account_taken', {
         message: 'This GitHub account is already linked to another user',

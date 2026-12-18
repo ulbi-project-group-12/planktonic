@@ -24,6 +24,8 @@ const stateData: GithubOAuthStateData = {
   locale: 'ru',
 };
 
+const nativeLinkSnapshot = { linkId: null, tombstoneCreatedAt: null };
+
 describe('GithubOAuthStore', () => {
   it('returns the saved state once', async () => {
     const redis = fakeRedis();
@@ -52,7 +54,11 @@ describe('GithubOAuthStore', () => {
 
     await store.saveState('same', stateData, 1000);
     await store.saveNativeState('same', { challenge: 'sign-in-challenge', locale: 'en' }, 1000);
-    await store.saveNativeLinkState('same', { challenge: 'link-challenge', userId: 'u1' }, 1000);
+    await store.saveNativeLinkState(
+      'same',
+      { challenge: 'link-challenge', userId: 'u1', snapshot: nativeLinkSnapshot },
+      1000,
+    );
     const binding = { state: 'the-state', nonce: 'the-nonce' };
     await store.saveSigninTicket(
       'same',
@@ -82,6 +88,7 @@ describe('GithubOAuthStore', () => {
     await expect(store.takeNativeLinkState('same')).resolves.toEqual({
       challenge: 'link-challenge',
       userId: 'u1',
+      snapshot: nativeLinkSnapshot,
     });
     await expect(store.takeNativeState('same')).resolves.toEqual({
       challenge: 'sign-in-challenge',
@@ -93,7 +100,7 @@ describe('GithubOAuthStore', () => {
   it('returns the saved native link state once', async () => {
     const redis = fakeRedis();
     const store = new GithubOAuthStore(redis);
-    const data = { challenge: 'link-challenge', userId: 'u1' };
+    const data = { challenge: 'link-challenge', userId: 'u1', snapshot: nativeLinkSnapshot };
 
     await store.saveNativeLinkState('link-state', data, 600_000);
 

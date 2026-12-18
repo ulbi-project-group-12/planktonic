@@ -32,12 +32,17 @@ export type GithubNativeStateData = z.infer<typeof NativeStateDataSchema>;
 
 /**
  * A native linking flow (UL-776) until its completion: the same challenge binding as a native
- * sign-in, plus the account the link must land on. Its own prefix keeps it from ever completing
- * a sign-in — and a sign-in state from ever completing a link.
+ * sign-in, plus the account the link must land on and the link state the completion must still
+ * recognize. Its own prefix keeps it from ever completing a sign-in — and a sign-in state from
+ * ever completing a link.
  */
 const NativeLinkStateDataSchema = z.object({
   challenge: z.string().min(1),
   userId: z.string().min(1),
+  snapshot: z.object({
+    linkId: z.string().min(1).nullable(),
+    tombstoneCreatedAt: z.iso.datetime().nullable(),
+  }),
 });
 
 export type GithubNativeLinkStateData = z.infer<typeof NativeLinkStateDataSchema>;

@@ -8,6 +8,7 @@ import {
   GithubLinkCompleteRequestSchema,
   GithubLinkStartResponseSchema,
   GITHUB_NATIVE_REFUSAL_CODES,
+  GithubNativeBadRequestResponseSchema,
   GithubNativeCompleteRequestSchema,
   GithubNativeCompleteResponseSchema,
   GithubNativeLinkRefusedResponseSchema,
@@ -223,6 +224,31 @@ describe('native GitHub sign-in (UL-495)', () => {
     expect(
       GithubNativeCompleteResponseSchema.safeParse({ accessToken: 'a', refreshToken: 'r' }).success,
     ).toBe(true);
+  });
+
+  it('documents every 400 shape of the native completion routes', () => {
+    const base = { statusCode: 400, message: 'text', error: 'Bad Request' };
+    for (const code of [
+      'auth.github_state_invalid',
+      'request.invalid',
+      'app.client_invalid',
+    ] as const) {
+      const body = { ...base, code };
+      expect(GithubNativeBadRequestResponseSchema.parse(body)).toEqual(body);
+    }
+    const malformed = {
+      statusCode: 400,
+      code: 'validation.failed',
+      message: 'Validation failed',
+      issues: [{ path: 'state', code: 'validation.failed', message: 'Validation failed' }],
+    };
+    expect(GithubNativeBadRequestResponseSchema.parse(malformed)).toEqual(malformed);
+    expect(
+      GithubNativeBadRequestResponseSchema.safeParse({
+        ...base,
+        code: 'auth.github_ticket_invalid',
+      }).success,
+    ).toBe(false);
   });
 
   it('refuses with codes the web flow also knows', () => {

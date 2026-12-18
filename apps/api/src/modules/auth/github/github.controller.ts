@@ -432,6 +432,7 @@ export class GithubController {
     'Unknown, spent or expired state, a state of another user or of a sign-in flow, a verifier that does not match, a request without a native X-Client, or a body that fails the contract',
     GithubNativeBadRequestResponseSchema,
   )
+  @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
   @ApiZodResponse(
     403,
     'GitHub vouches for no verified email',
@@ -515,6 +516,7 @@ export class GithubController {
     'Invalid, used or expired ticket, or a body that fails the contract',
     GithubTicketBadRequestResponseSchema,
   )
+  @ApiZodResponse(401, 'The account is no longer active', HttpErrorResponse)
   @ApiZodResponse(
     409,
     'This GitHub account belongs to another user',

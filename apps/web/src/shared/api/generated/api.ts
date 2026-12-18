@@ -108,6 +108,7 @@ import type {
   AuthAppleSignInBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
+  AuthCompleteGithubLink401,
   AuthCompleteGithubLink409,
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
@@ -122,6 +123,7 @@ import type {
   AuthCompleteGithubNativeBody,
   AuthCompleteGithubNativeLink200,
   AuthCompleteGithubNativeLink400,
+  AuthCompleteGithubNativeLink401,
   AuthCompleteGithubNativeLink403,
   AuthCompleteGithubNativeLink409,
   AuthCompleteGithubNativeLink429,
@@ -4950,6 +4952,7 @@ export const getAuthCompleteGithubNativeLinkMutationKey = () =>
 export const getAuthCompleteGithubNativeLinkMutationOptions = <
   TError = ErrorType<
     | AuthCompleteGithubNativeLink400
+    | AuthCompleteGithubNativeLink401
     | AuthCompleteGithubNativeLink403
     | AuthCompleteGithubNativeLink409
     | AuthCompleteGithubNativeLink429
@@ -4996,6 +4999,7 @@ export type AuthCompleteGithubNativeLinkMutationResult = NonNullable<
 export type AuthCompleteGithubNativeLinkMutationBody = AuthCompleteGithubNativeLinkBody;
 export type AuthCompleteGithubNativeLinkMutationError = ErrorType<
   | AuthCompleteGithubNativeLink400
+  | AuthCompleteGithubNativeLink401
   | AuthCompleteGithubNativeLink403
   | AuthCompleteGithubNativeLink409
   | AuthCompleteGithubNativeLink429
@@ -5013,6 +5017,7 @@ export type AuthCompleteGithubNativeLinkMutationVariables = {
 export const useAuthCompleteGithubNativeLink = <
   TError = ErrorType<
     | AuthCompleteGithubNativeLink400
+    | AuthCompleteGithubNativeLink401
     | AuthCompleteGithubNativeLink403
     | AuthCompleteGithubNativeLink409
     | AuthCompleteGithubNativeLink429
@@ -5162,6 +5167,7 @@ export const getAuthCompleteGithubLinkMutationKey = () => ['authCompleteGithubLi
 export const getAuthCompleteGithubLinkMutationOptions = <
   TError = ErrorType<
     | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink401
     | AuthCompleteGithubLink409
     | AuthCompleteGithubLink429
     | AuthCompleteGithubLink503
@@ -5206,6 +5212,7 @@ export type AuthCompleteGithubLinkMutationResult = NonNullable<
 export type AuthCompleteGithubLinkMutationBody = AuthCompleteGithubLinkBody;
 export type AuthCompleteGithubLinkMutationError = ErrorType<
   | AuthCompleteGithubLink400
+  | AuthCompleteGithubLink401
   | AuthCompleteGithubLink409
   | AuthCompleteGithubLink429
   | AuthCompleteGithubLink503
@@ -5219,6 +5226,7 @@ export type AuthCompleteGithubLinkMutationVariables = { data: AuthCompleteGithub
 export const useAuthCompleteGithubLink = <
   TError = ErrorType<
     | AuthCompleteGithubLink400
+    | AuthCompleteGithubLink401
     | AuthCompleteGithubLink409
     | AuthCompleteGithubLink429
     | AuthCompleteGithubLink503

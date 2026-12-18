@@ -457,6 +457,7 @@ describe('pnpm openapi:export', () => {
     expect(responsesOf('/api/auth/github/link/complete')).toEqual([
       '200',
       '400',
+      '401',
       '409',
       '429',
       '503',
@@ -465,6 +466,7 @@ describe('pnpm openapi:export', () => {
     expect(responsesOf('/api/auth/github/native/link/complete')).toEqual([
       '200',
       '400',
+      '401',
       '403',
       '409',
       '429',

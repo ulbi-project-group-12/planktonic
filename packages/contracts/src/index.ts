@@ -800,6 +800,8 @@ export {
   GITHUB_PKCE_VERIFIER_PATTERN,
   type GithubNativeBadRequestResponse,
   GithubNativeBadRequestResponseSchema,
+  type GithubNativeClientInvalidResponse,
+  GithubNativeClientInvalidResponseSchema,
   type GithubNativeCompleteRequest,
   GithubNativeCompleteRequestSchema,
   type GithubNativeCompleteResponse,

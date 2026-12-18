@@ -255,9 +255,26 @@ export const GithubStateInvalidResponseSchema = HttpErrorResponse.extend({
 
 export type GithubStateInvalidResponse = z.infer<typeof GithubStateInvalidResponseSchema>;
 
-/** Every `400` of `native/complete`: a bad state or verifier, or a body that fails the contract. */
+/**
+ * `400` of the native completion routes before the flow even starts: `X-Client` is absent
+ * (`request.invalid` — the web must use the redirect flow) or is not `ios`/`android`.
+ */
+export const GithubNativeClientInvalidResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(400),
+  code: z.enum(['request.invalid', 'app.client_invalid']),
+});
+
+export type GithubNativeClientInvalidResponse = z.infer<
+  typeof GithubNativeClientInvalidResponseSchema
+>;
+
+/**
+ * Every `400` of `native/complete` and `native/link/complete`: a bad state or verifier, a
+ * missing or unknown native `X-Client`, or a body that fails the contract.
+ */
 export const GithubNativeBadRequestResponseSchema = z.union([
   GithubStateInvalidResponseSchema,
+  GithubNativeClientInvalidResponseSchema,
   ValidationErrorResponse,
 ]);
 

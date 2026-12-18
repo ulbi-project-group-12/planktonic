@@ -20,6 +20,7 @@ const APP_URL = 'http://localhost:3000';
 const NATIVE_REDIRECT = 'app.example:/oauth/github';
 const GH_USER = { id: 42, login: 'octocat', name: 'The Octocat' };
 const VERIFIED_PRIMARY = [{ email: 'octocat@example.com', primary: true, verified: true }];
+const EMPTY_LINK_SNAPSHOT = { linkId: null, tombstoneCreatedAt: null };
 
 /** A real store over a tiny in-memory redis: the parsing and single-use behavior stay live. */
 function fakeRedis() {
@@ -66,6 +67,7 @@ interface Harness {
     deleteLink: ReturnType<typeof vi.fn>;
     findTombstone: ReturnType<typeof vi.fn>;
     findSignInState: ReturnType<typeof vi.fn>;
+    findLinkSnapshot: ReturnType<typeof vi.fn>;
   };
   twoFactor: { createExternalLoginChallenge: ReturnType<typeof vi.fn> };
   sessionIssuer: {
@@ -124,6 +126,7 @@ function harness(): Harness {
     listLinks: vi.fn(() => Promise.resolve([])),
     deleteLink: vi.fn(() => Promise.resolve('deleted')),
     findTombstone: vi.fn(() => Promise.resolve(false)),
+    findLinkSnapshot: vi.fn(() => Promise.resolve(EMPTY_LINK_SNAPSHOT)),
     findSignInState: vi.fn((): Promise<{ totpEnabled: boolean } | null> =>
       Promise.resolve({ totpEnabled: false }),
     ),
@@ -1176,6 +1179,18 @@ describe('completeLink and unlinking', () => {
     );
   });
 
+  it('answers 401 when the account was deactivated before the write', async () => {
+    const h = harness();
+    h.repository.upsertLink.mockResolvedValue({ outcome: 'inactive' });
+    const { ticket, flow } = await linkTicket(h, 'user-id');
+
+    await expectApiError(
+      h.service.completeLink(ticket, 'user-id', cookieFor(flow), '127.0.0.1'),
+      401,
+      'auth.unauthorized',
+    );
+  });
+
   it('unlinks, and 404s when nothing is linked', async () => {
     const h = harness();
     await expect(h.service.unlinkGithub('user-id')).resolves.toBeUndefined();
@@ -1424,17 +1439,20 @@ describe('native linking (UL-776)', () => {
   ): Promise<unknown> =>
     h.service.completeNativeLink({ code: 'c', state, codeVerifier }, userId, '127.0.0.1');
 
-  it('stores the challenge with the user id and asks GitHub for the account picker', async () => {
+  it('stores the challenge, user id and link snapshot, and asks GitHub for the account picker', async () => {
     const h = harness();
+    const snapshot = { linkId: 'existing-link', tombstoneCreatedAt: '2026-12-04T09:00:00.000Z' };
+    h.repository.findLinkSnapshot.mockResolvedValue(snapshot);
     const start = await h.service.startNativeLink(USER_ID, CHALLENGE, '127.0.0.1');
 
     expect(start?.redirectUri).toBe(NATIVE_REDIRECT);
     expect(start?.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(h.repository.findLinkSnapshot).toHaveBeenCalledWith(USER_ID);
     expect(h.client.authorizeUrl).toHaveBeenCalledWith(start?.state, CHALLENGE, 'native', {
       prompt: 'select_account',
     });
     const raw = h.redis.data.get(`oauth:github:native-link-state:${start?.state ?? ''}`);
-    expect(JSON.parse(raw ?? '{}')).toEqual({ challenge: CHALLENGE, userId: USER_ID });
+    expect(JSON.parse(raw ?? '{}')).toEqual({ challenge: CHALLENGE, userId: USER_ID, snapshot });
   });
 
   it('is null when the native flow is not configured', async () => {
@@ -1446,6 +1464,8 @@ describe('native linking (UL-776)', () => {
 
   it('links the GitHub account to the caller like the web confirmation', async () => {
     const h = harness();
+    const snapshot = { linkId: null, tombstoneCreatedAt: '2026-12-04T09:00:00.000Z' };
+    h.repository.findLinkSnapshot.mockResolvedValue(snapshot);
     const state = await beginNativeLink(h);
 
     const linked = await complete(h, state);
@@ -1462,6 +1482,7 @@ describe('native linking (UL-776)', () => {
       '42',
       'octocat',
       'octocat@example.com',
+      snapshot,
     );
   });
 
@@ -1527,6 +1548,22 @@ describe('native linking (UL-776)', () => {
     await expectApiError(complete(h, state), 409, 'auth.github_account_taken');
   });
 
+  it('answers 401 when the account was deactivated before the write', async () => {
+    const h = harness();
+    h.repository.upsertLink.mockResolvedValue({ outcome: 'inactive' });
+    const state = await beginNativeLink(h);
+
+    await expectApiError(complete(h, state), 401, 'auth.unauthorized');
+  });
+
+  it('answers 400 when the link state changed after the flow started', async () => {
+    const h = harness();
+    h.repository.upsertLink.mockResolvedValue({ outcome: 'changed' });
+    const state = await beginNativeLink(h);
+
+    await expectApiError(complete(h, state), 400, 'auth.github_state_invalid');
+  });
+
   it('answers 502 when GitHub refuses the code', async () => {
     const h = harness();
     h.client.exchangeCode.mockRejectedValue(new GithubUpstreamError('nope'));
@@ -1561,6 +1598,7 @@ describe('native linking (UL-776)', () => {
       '42',
       'octocat',
       '42-octocat@users.noreply.github.com',
+      EMPTY_LINK_SNAPSHOT,
     );
   });
 
@@ -1579,6 +1617,7 @@ describe('native linking (UL-776)', () => {
       '42',
       'octocat',
       'octocat@example.com',
+      EMPTY_LINK_SNAPSHOT,
     );
   });
 });

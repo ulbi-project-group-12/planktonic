@@ -19,8 +19,22 @@ export interface LinkWithUser extends ExternalAccountRow {
   user: { id: string; deactivatedAt: Date | null };
 }
 
+/**
+ * The user's link state a native completion expects to find unchanged. The tombstone time is part
+ * of it because linking and then unlinking the same account leaves `linkId` null again; only the
+ * new tombstone proves the change. The time is an ISO string because the snapshot travels as JSON.
+ */
+export interface ExternalAccountLinkSnapshot {
+  linkId: string | null;
+  tombstoneCreatedAt: string | null;
+}
+
 export type LinkOutcome =
-  { outcome: 'created' | 'exists'; row: ExternalAccountRow } | { outcome: 'taken' };
+  | { outcome: 'created' | 'exists'; row: ExternalAccountRow }
+  | { outcome: 'taken' }
+  | { outcome: 'inactive' };
+
+export type LinkOutcomeWithSnapshot = LinkOutcome | { outcome: 'changed' };
 
 /** The provider account was linked to somebody else concurrently with a new-user sign-in. */
 export class ExternalAccountTakenError extends Error {}
@@ -70,6 +84,11 @@ export class ExternalAccountRepository {
         user: { select: { id: true, deactivatedAt: true } },
       },
     });
+  }
+
+  /** The user's current link row id and newest tombstone time for this provider, as one snapshot. */
+  findLinkSnapshot(userId: string): Promise<ExternalAccountLinkSnapshot> {
+    return readLinkSnapshot(this.prisma, this.provider, userId);
   }
 
   /**
@@ -223,7 +242,11 @@ export class ExternalAccountRepository {
    * - `created` — the link did not exist; any previous link of the user for this provider (a
    *   different GitHub account) is replaced in the same transaction;
    * - `exists` — this account is already linked to this user: a repeated confirmation is a no-op;
-   * - `taken` — this account belongs to another user, and nothing was written.
+   * - `taken` — this account belongs to another user, and nothing was written;
+   * - `inactive` — the user was deactivated or removed, and nothing was written;
+   * - `changed` — only with an expected snapshot: the user's link state moved after that snapshot,
+   *   and nothing was written. If the move already linked this very provider account, the answer is
+   *   `exists` instead: the completion's goal is already the database state.
    * Only this deliberate path lifts the tombstone of the newly linked account.
    */
   async upsertLink(
@@ -231,10 +254,51 @@ export class ExternalAccountRepository {
     providerAccountId: string,
     providerLogin: string,
     email: string | null,
-  ): Promise<LinkOutcome> {
+  ): Promise<LinkOutcome>;
+  async upsertLink(
+    userId: string,
+    providerAccountId: string,
+    providerLogin: string,
+    email: string | null,
+    expectedSnapshot: ExternalAccountLinkSnapshot,
+  ): Promise<LinkOutcomeWithSnapshot>;
+  async upsertLink(
+    userId: string,
+    providerAccountId: string,
+    providerLogin: string,
+    email: string | null,
+    expectedSnapshot?: ExternalAccountLinkSnapshot,
+  ): Promise<LinkOutcomeWithSnapshot> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await lockExternalAccountUserProvider(tx, userId, this.provider);
+        // deleteLink takes the same advisory lock before its user-row lock, so this FOR SHARE
+        // keeps one lock order: a deactivation either commits first or waits for the link write.
+        const [activeUser] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM users WHERE id = ${userId}::uuid AND deactivated_at IS NULL FOR SHARE`;
+        if (!activeUser) return { outcome: 'inactive' };
+
+        if (expectedSnapshot) {
+          const currentSnapshot = await readLinkSnapshot(tx, this.provider, userId);
+          if (!sameLinkSnapshot(expectedSnapshot, currentSnapshot)) {
+            const current = await tx.externalAccount.findFirst({
+              where: { userId, provider: this.provider },
+              select: {
+                id: true,
+                userId: true,
+                providerAccountId: true,
+                providerLogin: true,
+                email: true,
+                createdAt: true,
+              },
+            });
+            if (current?.providerAccountId === providerAccountId) {
+              return { outcome: 'exists', row: externalAccountRow(current) };
+            }
+            return { outcome: 'changed' };
+          }
+        }
+
         const inserted = await insertLink(
           tx,
           this.provider,
@@ -363,6 +427,43 @@ function isUniqueViolation(error: unknown): boolean {
 class ReplacementConflictError extends Error {}
 
 type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+
+interface RawReader {
+  $queryRaw: <T = unknown>(query: TemplateStringsArray, ...values: unknown[]) => Promise<T>;
+}
+
+interface LinkSnapshotRow {
+  linkId: string | null;
+  tombstoneCreatedAt: Date | null;
+}
+
+/**
+ * The pair in one SELECT, hence in one database snapshot: two reads could otherwise straddle a
+ * replacement and invent a state that never committed.
+ */
+async function readLinkSnapshot(
+  reader: RawReader,
+  provider: string,
+  userId: string,
+): Promise<ExternalAccountLinkSnapshot> {
+  const [row] = await reader.$queryRaw<LinkSnapshotRow[]>`
+    SELECT
+      (SELECT id::text FROM external_accounts
+       WHERE user_id = ${userId}::uuid AND provider = ${provider}) AS "linkId",
+      (SELECT MAX(created_at) FROM external_account_tombstones
+       WHERE user_id = ${userId}::uuid AND provider = ${provider}) AS "tombstoneCreatedAt"`;
+  return {
+    linkId: row?.linkId ?? null,
+    tombstoneCreatedAt: row?.tombstoneCreatedAt?.toISOString() ?? null,
+  };
+}
+
+function sameLinkSnapshot(
+  left: ExternalAccountLinkSnapshot,
+  right: ExternalAccountLinkSnapshot,
+): boolean {
+  return left.linkId === right.linkId && left.tombstoneCreatedAt === right.tombstoneCreatedAt;
+}
 
 /** The revocation is idempotent: unlinking twice, or a replacement over a tombstone, changes nothing. */
 async function upsertTombstone(

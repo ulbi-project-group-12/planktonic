@@ -97,6 +97,7 @@ import type {
   AuthAppleSignInBody,
   AuthCompleteGithubLink200,
   AuthCompleteGithubLink400,
+  AuthCompleteGithubLink401,
   AuthCompleteGithubLink409,
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
@@ -111,6 +112,7 @@ import type {
   AuthCompleteGithubNativeBody,
   AuthCompleteGithubNativeLink200,
   AuthCompleteGithubNativeLink400,
+  AuthCompleteGithubNativeLink401,
   AuthCompleteGithubNativeLink403,
   AuthCompleteGithubNativeLink409,
   AuthCompleteGithubNativeLink429,
@@ -3464,6 +3466,23 @@ export const getAuthCompleteGithubNativeResponseMock400 = (): AuthCompleteGithub
     },
     {
       statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['request.invalid', 'app.client_invalid'] as const),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
       code: faker.helpers.arrayElement(['validation.failed'] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
       issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
@@ -3706,6 +3725,23 @@ export const getAuthCompleteGithubNativeLinkResponseMock400 = (): AuthCompleteGi
     },
     {
       statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['request.invalid', 'app.client_invalid'] as const),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
       code: faker.helpers.arrayElement(['validation.failed'] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
       issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
@@ -3728,6 +3764,27 @@ export const getAuthCompleteGithubNativeLinkResponseMock400 = (): AuthCompleteGi
       ),
     },
   ]);
+
+export const getAuthCompleteGithubNativeLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthCompleteGithubNativeLink401, object>> = {},
+): AuthCompleteGithubNativeLink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
 
 export const getAuthCompleteGithubNativeLinkResponseMock403 = (
   overrideResponse: Partial<Extract<AuthCompleteGithubNativeLink403, object>> = {},
@@ -3946,6 +4003,27 @@ export const getAuthCompleteGithubLinkResponseMock400 = (): AuthCompleteGithubLi
       ),
     },
   ]);
+
+export const getAuthCompleteGithubLinkResponseMock401 = (
+  overrideResponse: Partial<Extract<AuthCompleteGithubLink401, object>> = {},
+): AuthCompleteGithubLink401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
 
 export const getAuthCompleteGithubLinkResponseMock409 = (
   overrideResponse: Partial<Extract<AuthCompleteGithubLink409, object>> = {},
@@ -23893,6 +23971,32 @@ export const getAuthCompleteGithubNativeLinkMockHandler400 = (
   );
 };
 
+export const getAuthCompleteGithubNativeLinkMockHandler401 = (
+  overrideResponse?:
+    | AuthCompleteGithubNativeLink401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubNativeLinkBody>>[0],
+      ) => Promise<AuthCompleteGithubNativeLink401> | AuthCompleteGithubNativeLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthCompleteGithubNativeLinkBody>(
+    '*/api/auth/github/native/link/complete',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubNativeLinkBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthCompleteGithubNativeLinkResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthCompleteGithubNativeLinkMockHandler403 = (
   overrideResponse?:
     | AuthCompleteGithubNativeLink403
@@ -24209,6 +24313,30 @@ export const getAuthCompleteGithubLinkMockHandler400 = (
             : overrideResponse
           : getAuthCompleteGithubLinkResponseMock400(),
         { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthCompleteGithubLinkMockHandler401 = (
+  overrideResponse?:
+    | AuthCompleteGithubLink401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubLinkBody>>[0],
+      ) => Promise<AuthCompleteGithubLink401> | AuthCompleteGithubLink401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthCompleteGithubLinkBody>(
+    '*/api/auth/github/link/complete',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubLinkBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthCompleteGithubLinkResponseMock401(),
+        { status: 401 },
       );
     },
     options,
