@@ -232,6 +232,7 @@ describe('native GitHub sign-in (UL-495)', () => {
       'auth.github_state_invalid',
       'request.invalid',
       'app.client_invalid',
+      'app.version_invalid',
     ] as const) {
       const body = { ...base, code };
       expect(GithubNativeBadRequestResponseSchema.parse(body)).toEqual(body);

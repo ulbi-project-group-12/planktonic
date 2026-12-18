@@ -303,6 +303,23 @@ it('refuses a completion with an unknown X-Client', async () => {
   expect(exchangeCode).not.toHaveBeenCalled();
 });
 
+it('refuses a completion with a malformed X-App-Version', async () => {
+  const ada = await signedInUser('ada@example.com');
+  const { verifier, challenge } = pkce('j3');
+  const state = await startLink(ada.accessToken, challenge);
+
+  const response = await post(
+    '/auth/github/native/link/complete',
+    { code: 'gh-code', state, codeVerifier: verifier },
+    { ...auth(ada.accessToken), 'x-app-version': 'new' },
+  );
+
+  expect(response.status).toBe(400);
+  const body = GithubNativeBadRequestResponseSchema.parse(await response.json());
+  expect(body.code).toBe('app.version_invalid');
+  expect(exchangeCode).not.toHaveBeenCalled();
+});
+
 it('answers 401 and writes nothing when the user is deactivated during completion', async () => {
   const ada = await signedInUser('ada@example.com');
   const { verifier, challenge } = pkce('l');

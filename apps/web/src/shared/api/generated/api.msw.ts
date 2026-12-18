@@ -3466,7 +3466,11 @@ export const getAuthCompleteGithubNativeResponseMock400 = (): AuthCompleteGithub
     },
     {
       statusCode: faker.helpers.arrayElement([400] as const),
-      code: faker.helpers.arrayElement(['request.invalid', 'app.client_invalid'] as const),
+      code: faker.helpers.arrayElement([
+        'request.invalid',
+        'app.client_invalid',
+        'app.version_invalid',
+      ] as const),
       params: faker.helpers.arrayElement([
         {
           ...{
@@ -3725,7 +3729,11 @@ export const getAuthCompleteGithubNativeLinkResponseMock400 = (): AuthCompleteGi
     },
     {
       statusCode: faker.helpers.arrayElement([400] as const),
-      code: faker.helpers.arrayElement(['request.invalid', 'app.client_invalid'] as const),
+      code: faker.helpers.arrayElement([
+        'request.invalid',
+        'app.client_invalid',
+        'app.version_invalid',
+      ] as const),
       params: faker.helpers.arrayElement([
         {
           ...{

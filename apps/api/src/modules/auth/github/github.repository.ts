@@ -465,7 +465,13 @@ function sameLinkSnapshot(
   return left.linkId === right.linkId && left.tombstoneCreatedAt === right.tombstoneCreatedAt;
 }
 
-/** The revocation is idempotent: unlinking twice, or a replacement over a tombstone, changes nothing. */
+/**
+ * The revocation is idempotent: unlinking twice, or a replacement over a tombstone, changes nothing.
+ * The callers hold the user/provider advisory lock, and the time is always later than every other
+ * tombstone of the pair. The column default, now(), is the transaction's start: a transaction that
+ * waited for the lock could write a time older than the newest one, and readLinkSnapshot would miss
+ * the revocation.
+ */
 async function upsertTombstone(
   tx: Tx,
   provider: string,
@@ -473,8 +479,11 @@ async function upsertTombstone(
   providerAccountId: string,
 ): Promise<void> {
   await tx.$executeRaw`
-    INSERT INTO external_account_tombstones (user_id, provider, provider_account_id)
-    VALUES (${userId}::uuid, ${provider}, ${providerAccountId})
+    INSERT INTO external_account_tombstones (user_id, provider, provider_account_id, created_at)
+    SELECT ${userId}::uuid, ${provider}::text, ${providerAccountId}::text,
+      GREATEST(clock_timestamp(), MAX(created_at) + interval '1 millisecond')
+    FROM external_account_tombstones
+    WHERE user_id = ${userId}::uuid AND provider = ${provider}
     ON CONFLICT DO NOTHING`;
 }
 

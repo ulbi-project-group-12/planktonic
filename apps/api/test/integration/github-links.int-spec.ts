@@ -187,6 +187,41 @@ it('upserting a link for a deactivated user answers inactive and writes nothing'
   expect(await linkOf(ada.id)).toBeNull();
 });
 
+it('a revocation always moves the link snapshot, even past a tombstone from the future', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  // Stands for a concurrent transaction whose clock reading is later than this unlink's.
+  const newest = new Date(Date.now() + 60_000);
+  await stand.prisma.externalAccountTombstone.create({
+    data: {
+      userId: ada.id,
+      provider: 'github',
+      providerAccountId: 'github-0',
+      createdAt: newest,
+    },
+  });
+  const atStart = await repo.findLinkSnapshot(ada.id);
+  await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+  expect(await repo.deleteLink(ada.id, { mailSignInAvailable: true })).toBe('deleted');
+
+  const late = await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null, atStart);
+
+  expect(late.outcome).toBe('changed');
+  expect(await linkOf(ada.id)).toBeNull();
+  expect(await repo.findTombstone(ada.id, 'github-1')).toBe(true);
+});
+
+it('a late completion for the account that is already linked reports it as linked', async () => {
+  const ada = await createUser('ada');
+  const repo = repository();
+  const atStart = await repo.findLinkSnapshot(ada.id);
+  const linked = await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null);
+
+  const late = await repo.upsertLink(ada.id, 'github-1', 'ada-gh', null, atStart);
+
+  expect(late).toEqual({ ...linked, outcome: 'exists' });
+});
+
 it('repeated linking of the same account is a no-op, another user gets taken', async () => {
   const ada = await createUser('ada');
   const ben = await createUser('ben');

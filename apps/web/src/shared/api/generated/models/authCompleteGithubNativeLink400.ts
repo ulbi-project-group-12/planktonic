@@ -17,7 +17,7 @@ export type AuthCompleteGithubNativeLink400 =
     }
   | {
       statusCode: 400;
-      code: 'request.invalid' | 'app.client_invalid';
+      code: 'request.invalid' | 'app.client_invalid' | 'app.version_invalid';
       params?: ErrorParams;
       message: string;
       error: string;
