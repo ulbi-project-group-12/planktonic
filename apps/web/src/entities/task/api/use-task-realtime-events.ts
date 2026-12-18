@@ -8,6 +8,7 @@ import {
   getTaskListEventsQueryKey,
   getTaskListQueryKey,
   getSocket,
+  runCatchUp,
   sessionStore,
   type AppSocket,
 } from '@/shared/api';
@@ -18,6 +19,9 @@ import {
  * follows the server state without waiting for the next manual refresh. The event carries the
  * workspace slug, project key and task key, so only the affected project's list/board and the
  * affected task's detail/history are invalidated. Invalid payloads are ignored.
+ *
+ * The cancel may end a refetch that a reconnect's catch-up is waiting for, so the replacement joins
+ * the catch-up bookkeeping (`runCatchUp`) and `syncing` lasts until the fresh data is in.
  */
 export function applyTaskUpdated(queryClient: QueryClient, payload: unknown): void {
   const parsed = TaskUpdatedEvent.safeParse(payload);
@@ -30,16 +34,10 @@ export function applyTaskUpdated(queryClient: QueryClient, payload: unknown): vo
   const boardKey = getBoardGetQueryKey(workspaceSlug, task.projectKey);
   const detailKey = getTaskGetByKeyQueryKey(workspaceSlug, task.projectKey, task.key);
   const eventsKey = getTaskListEventsQueryKey(workspaceSlug, task.projectKey, task.key);
-  void Promise.all([
-    queryClient.cancelQueries({ queryKey: listKey }),
-    queryClient.cancelQueries({ queryKey: boardKey }),
-    queryClient.cancelQueries({ queryKey: detailKey }),
-    queryClient.cancelQueries({ queryKey: eventsKey }),
-  ]).then(() => {
-    void queryClient.invalidateQueries({ queryKey: listKey });
-    void queryClient.invalidateQueries({ queryKey: boardKey });
-    void queryClient.invalidateQueries({ queryKey: detailKey });
-    void queryClient.invalidateQueries({ queryKey: eventsKey });
+  const keys = [listKey, boardKey, detailKey, eventsKey];
+  void runCatchUp(async () => {
+    await Promise.all(keys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
+    await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   });
 }
 

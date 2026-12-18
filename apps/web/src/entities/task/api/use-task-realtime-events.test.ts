@@ -1,3 +1,4 @@
+import { QueryObserver } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_UPDATED_EVENT } from '@app/contracts';
 import {
@@ -37,17 +38,24 @@ const socketMocks = vi.hoisted(() => {
   };
 });
 
+const connectionMocks = vi.hoisted(() => ({
+  // Runs the task like the transport does; only the state bookkeeping is left out.
+  runCatchUp: vi.fn<(task: () => Promise<void>) => Promise<void>>((task) => task()),
+}));
+
 vi.mock('@/shared/api', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/shared/api')>();
   return {
     ...original,
     getSocket: socketMocks.getSocket,
+    runCatchUp: connectionMocks.runCatchUp,
   };
 });
 
 beforeEach(() => {
   socketMocks.clear();
   socketMocks.getSocket.mockClear();
+  connectionMocks.runCatchUp.mockClear();
 });
 
 function fakeSocket(): Pick<AppSocket, 'on' | 'off'> {
@@ -115,6 +123,44 @@ describe('applyTaskUpdated', () => {
     expect(cancelQueries.mock.invocationCallOrder[0]!).toBeLessThan(
       invalidateQueries.mock.invocationCallOrder[0]!,
     );
+  });
+});
+
+describe('applyTaskUpdated during a catch-up', () => {
+  it('counts as running until the replacement refetch has its data', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const answer = Promise.withResolvers<{ fresh: boolean }>();
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'),
+      queryFn: () => answer.promise,
+      initialData: { fresh: false },
+      staleTime: Infinity,
+    });
+    const stop = observer.subscribe(() => undefined);
+    try {
+      applyTaskUpdated(queryClient, {
+        workspaceSlug: 'team',
+        task: { key: 'WEB-1', projectKey: 'WEB', title: 'Updated', status: 'IN_PROGRESS' },
+        version: 3,
+      });
+      expect(connectionMocks.runCatchUp).toHaveBeenCalledOnce();
+      let settled = false;
+      const running = (connectionMocks.runCatchUp.mock.results[0]!.value as Promise<void>).then(
+        () => {
+          settled = true;
+        },
+      );
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().fetchStatus).toBe('fetching');
+      });
+      expect(settled).toBe(false);
+
+      answer.resolve({ fresh: true });
+      await running;
+      expect(observer.getCurrentResult().data).toEqual({ fresh: true });
+    } finally {
+      stop();
+    }
   });
 });
 

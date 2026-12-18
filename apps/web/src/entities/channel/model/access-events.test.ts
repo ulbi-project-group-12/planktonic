@@ -45,6 +45,7 @@ import {
   invalidateChannelDetail,
   subscribeToChannelAccess,
 } from './access-events';
+import { taskMentionKeys } from '@/entities/task/@x/channel';
 
 const connectionMocks = vi.hoisted(() => {
   const tasks = new Set<() => Promise<void>>();
@@ -241,6 +242,47 @@ describe('applyProjectRemoved', () => {
     expect(queryClient.getQueryData(otherWorkspaceDetailKey)).toEqual({ cached: true });
     for (const key of Object.values(protectedKeys)) {
       expect(queryClient.getQueryState(key)).toBeUndefined();
+    }
+  });
+
+  it('drops the cached task mentions of the lost project only', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const lost = taskMentionKeys.one('team', 'WEB', 'WEB-1');
+    const otherProject = taskMentionKeys.one('team', 'APP', 'APP-1');
+    const otherWorkspace = taskMentionKeys.one('other-team', 'WEB', 'WEB-1');
+    for (const key of [lost, otherProject, otherWorkspace]) {
+      queryClient.setQueryData(key, { title: 'Secret' });
+    }
+
+    await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryState(lost)).toBeUndefined();
+    expect(queryClient.getQueryData(otherProject)).toEqual({ title: 'Secret' });
+    expect(queryClient.getQueryData(otherWorkspace)).toEqual({ title: 'Secret' });
+  });
+
+  it('resets a task mention on the screen, so its old title goes at once', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi
+      .fn<() => Promise<{ title: string }>>()
+      .mockResolvedValueOnce({ title: 'Secret' })
+      .mockRejectedValueOnce(new ApiError(404, { statusCode: 404, code: 'project.not_found' }));
+    const observer = new QueryObserver(queryClient, {
+      queryKey: taskMentionKeys.one('team', 'WEB', 'WEB-1'),
+      queryFn,
+    });
+    const stop = observer.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ title: 'Secret' });
+      });
+
+      await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(observer.getCurrentResult().data).toBeUndefined();
+    } finally {
+      stop();
     }
   });
 
@@ -823,6 +865,40 @@ describe('subscribeToChannelAccess', () => {
       expect(queryClient.getQueryData(unrelatedDmList)).toEqual({ cached: true });
     });
     unsubscribe();
+  });
+
+  it('checks cached task mentions again on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const closed = taskMentionKeys.one('team', 'WEB', 'WEB-1');
+    queryClient.setQueryData(closed, { title: 'Closed' });
+    const queryFn = vi
+      .fn<() => Promise<{ title: string }>>()
+      .mockResolvedValueOnce({ title: 'Secret' })
+      .mockRejectedValueOnce(new ApiError(404, { statusCode: 404, code: 'project.not_found' }));
+    const observer = new QueryObserver(queryClient, {
+      queryKey: taskMentionKeys.one('team', 'WEB', 'WEB-2'),
+      queryFn,
+    });
+    const stop = observer.subscribe(() => undefined);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ title: 'Secret' });
+      });
+
+      emit('disconnect');
+      await runRegisteredCatchUp();
+
+      await vi.waitFor(() => {
+        expect(queryFn).toHaveBeenCalledTimes(2);
+        expect(observer.getCurrentResult().data).toBeUndefined();
+      });
+      expect(queryClient.getQueryState(closed)).toBeUndefined();
+    } finally {
+      unsubscribe();
+      stop();
+    }
   });
 
   it('refetches an active protected QueryObserver, drops its refused data and removes inactive ones on a reconnect', async () => {

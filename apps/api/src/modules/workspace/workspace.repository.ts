@@ -423,6 +423,8 @@ export class WorkspaceRepository {
   ): Promise<
     | {
         channelIds: string[];
+        /** The project channels the target could read when the removal committed. */
+        readableChannelIds: string[];
         handedOver: { channelId: string; userId: string }[];
         affectedTasks: {
           id: string;
@@ -535,6 +537,16 @@ export class WorkspaceRepository {
       // behind us and is caught now, before its ChannelMember is deleted.
       const adminChannelsAfter = await lockAdminChannels();
 
+      // Read under the locks: a channel created after the caller read its own list is here too.
+      const readableChannels = await tx.channel.findMany({
+        where: {
+          projectId,
+          OR: [{ type: 'PUBLIC' }, { members: { some: { userId: targetUserIdLower } } }],
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+
       // All project channels the target was in, PUBLIC and PRIVATE, archived ones included.
       await tx.channelMember.deleteMany({
         where: { userId: targetUserIdLower, channel: { projectId } },
@@ -577,6 +589,7 @@ export class WorkspaceRepository {
 
       return {
         channelIds: channelIds.map(({ id }) => id),
+        readableChannelIds: readableChannels.map(({ id }) => id),
         handedOver,
         affectedTasks,
       };

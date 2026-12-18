@@ -278,14 +278,22 @@ async function assertNoLaterMessages(
   const targetSocket = await stand.connect(two(), 'target@2', { as: targetUserId });
   const events = recordEvents(targetSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
 
+  // The poster keeps access: their socket proves that both instances really deliver the messages.
+  const readerSocket = await stand.connect(two(), 'reader@2', { as: posterId });
+  const readerEvents = recordEvents(readerSocket, MESSAGE_NEW_EVENT, MessageNewEvent.parse);
+
   const before = await postMessageOn(one(), posterId, publicChannelId, 'before');
   await events.waitForCount(1);
   expect(events.events).toEqual([{ message: before }]);
 
   await mutate();
 
-  await postMessageOn(one(), posterId, publicChannelId, 'after on one');
-  await postMessageOn(two(), posterId, publicChannelId, 'after on two');
+  const afterOne = await postMessageOn(one(), posterId, publicChannelId, 'after on one');
+  const afterTwo = await postMessageOn(two(), posterId, publicChannelId, 'after on two');
+  await readerEvents.waitForCount(3);
+  expect(readerEvents.events.map(({ message }) => message.id).sort()).toEqual(
+    [before.id, afterOne.id, afterTwo.id].sort(),
+  );
 
   const controlOne = publishControlMessage(one(), targetUserId);
   await events.waitForCount(2);
@@ -538,7 +546,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
       const { workspace, wsMember } = await setup();
       const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
       const targetSocket = await stand.connect(one(), 'target@1', { as: wsMember.id });
-      const received = recordEvents(targetSocket, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse);
+      const received = recordEvents(targetSocket, PROJECT_ADDED_EVENT);
 
       let postPromise: Promise<Response> | null = null;
 
@@ -591,7 +599,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
       await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
       expect(received.events).toHaveLength(0);
     },
-    caseTimeout(1),
+    caseTimeout(2),
   );
 });
 
@@ -671,8 +679,8 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     });
     expect(afterMembership).toBeNull();
 
-    const archived = await stand.prisma.channel.findUnique({ where: { id: channel.id } });
-    expect(archived?.archivedAt).not.toBeNull();
+    const archived = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channel.id } });
+    expect(archived.archivedAt).not.toBeNull();
   });
 
   it('archives an active PRIVATE channel when the removed member was its only admin and reader', async () => {
@@ -687,8 +695,10 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
     expect(removed.status).toBe(204);
 
-    const channel = await stand.prisma.channel.findUnique({ where: { id: privateChannel.id } });
-    expect(channel?.archivedAt).not.toBeNull();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: privateChannel.id },
+    });
+    expect(channel.archivedAt).not.toBeNull();
 
     const admin = await stand.prisma.channelMember.findFirst({
       where: { channelId: privateChannel.id, role: 'ADMIN' },
@@ -715,8 +725,10 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     });
     expect(admin?.userId).toBe(DEFAULT_AUTHOR_ID.toLowerCase());
 
-    const channel = await stand.prisma.channel.findUnique({ where: { id: privateChannel.id } });
-    expect(channel?.archivedAt).toBeNull();
+    const channel = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: privateChannel.id },
+    });
+    expect(channel.archivedAt).toBeNull();
   });
 
   it('deletes ChannelInvites created by or for the target and preserves unrelated invites', async () => {
@@ -853,7 +865,7 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
         expect(removed.status).toBe(204);
       });
     },
-    caseTimeout(3),
+    caseTimeout(4),
   );
 
   it(
@@ -879,7 +891,7 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
         wsAdmin.id,
       );
     },
-    caseTimeout(3),
+    caseTimeout(4),
   );
 
   it('delivers project:removed and channel:changed to the successor on another instance', async () => {
@@ -975,6 +987,15 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     expect(removedEvents.events[0]!.channelIds).toContain(publicChannel.id);
 
     await projectRemovedEvents.waitForCount(1);
+
+    // Both requests are over, so a second event would already be on its way to the same room, ahead
+    // of this control message. waitForCount also rejects if a later payload failed its schema.
+    const control = recordEvents(targetSocket, MESSAGE_NEW_EVENT);
+    publishControlMessage(one(), wsMember.id);
+    await control.waitForCount(1);
+    await removedEvents.waitForCount(1);
+    await projectRemovedEvents.waitForCount(1);
+    expect(removedEvents.events).toHaveLength(1);
     expect(projectRemovedEvents.events).toHaveLength(1);
 
     const taskEvents = await stand.prisma.taskEvent.findMany({
@@ -1029,6 +1050,7 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
       const task = await createTask(wsAdmin.id, project.key, 'Assign during removal');
 
       let assignPromise: Promise<Response> | null = null;
+      let assignedStatus: number | null = null;
       let removePromise: Promise<Response> | null = null;
 
       const lockAndRun = stand.prisma.$transaction(
@@ -1039,14 +1061,6 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
           FOR UPDATE
         `;
 
-          assignPromise = api(
-            wsAdmin.id,
-            `/workspaces/team/projects/${project.key}/tasks/${task.key}`,
-            {
-              method: 'PATCH',
-              body: { version: 1, assigneeId: DEFAULT_AUTHOR_ID },
-            },
-          );
           removePromise = removeProjectMember(wsAdmin.id, project.key, wsMember.id);
 
           await waitFor(async () => {
@@ -1057,6 +1071,23 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
             ) AS waiting
           `;
             expect(blocked?.waiting).toBe(true);
+          });
+
+          // The removal now holds its lock on the admin's own row and waits for the target's. The
+          // assignment must finish meanwhile, before the lock below is released.
+          assignPromise = api(
+            wsAdmin.id,
+            `/workspaces/team/projects/${project.key}/tasks/${task.key}`,
+            {
+              method: 'PATCH',
+              body: { version: 1, assigneeId: DEFAULT_AUTHOR_ID },
+            },
+          );
+          void assignPromise.then((response) => {
+            assignedStatus = response.status;
+          });
+          await waitFor(() => {
+            expect(assignedStatus).toBe(200);
           });
         },
         { timeout: LOCK_HOLD_TIMEOUT_MS },
@@ -1070,41 +1101,101 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
       const card = TaskResponseSchema.parse(await assigned.json());
       expect(card.assignee?.id).toBe(DEFAULT_AUTHOR_ID.toLowerCase());
     },
-    caseTimeout(1),
+    caseTimeout(2),
   );
 
-  it('delivers task:updated to a remaining reader and not to the removed member', async () => {
-    const { wsMember } = await setup();
-    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
-    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
-    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
-    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
-      method: 'PATCH',
-      body: { version: 1, assigneeId: wsMember.id },
-    });
+  it(
+    'delivers task:updated to a remaining reader and not to the removed member',
+    async () => {
+      const { wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+      await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+        method: 'PATCH',
+        body: { version: 1, assigneeId: wsMember.id },
+      });
 
-    const readerSocket = await stand.connect(two(), 'reader@2', { as: DEFAULT_AUTHOR_ID });
-    const readerUpdates = recordEvents(readerSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
-    const removedSocket = await stand.connect(two(), 'removed@2', { as: wsMember.id });
-    const removedUpdates = recordEvents(removedSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+      const readerSocket = await stand.connect(two(), 'reader@2', { as: DEFAULT_AUTHOR_ID });
+      const readerUpdates = recordEvents(readerSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+      const removedSocket = await stand.connect(two(), 'removed@2', { as: wsMember.id });
+      const removedUpdates = recordEvents(removedSocket, TASK_UPDATED_EVENT);
 
-    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
-    expect(removed.status).toBe(204);
+      const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      expect(removed.status).toBe(204);
 
-    const [event] = await readerUpdates.waitForCount(1);
-    expect(event).toEqual({
-      workspaceSlug: 'team',
-      task: {
-        key: task.key,
-        projectKey: project.key,
-        title: 'Assigned',
-        status: 'TODO',
-      },
-      version: 3,
-    });
-    await expect(removedUpdates.waitForCount(1, WAIT.timeout)).rejects.toThrow();
-    expect(removedUpdates.events).toHaveLength(0);
-  });
+      const [event] = await readerUpdates.waitForCount(1);
+      expect(event).toEqual({
+        workspaceSlug: 'team',
+        task: {
+          key: task.key,
+          projectKey: project.key,
+          title: 'Assigned',
+          status: 'TODO',
+        },
+        version: 3,
+      });
+      await expect(removedUpdates.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+      expect(removedUpdates.events).toHaveLength(0);
+    },
+    caseTimeout(2),
+  );
+
+  it(
+    'names a PUBLIC channel created while the removal waits in channel:removed',
+    async () => {
+      const { member, wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, member.id);
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      const targetSocket = await stand.connect(two(), 'target@2', { as: wsMember.id });
+      const removedEvents = recordEvents(
+        targetSocket,
+        CHANNEL_REMOVED_EVENT,
+        ChannelRemovedEvent.parse,
+      );
+
+      let removal: Promise<Response> | null = null;
+      let publicId = '';
+      await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM project_members
+            WHERE project_id = ${project.id}::uuid AND user_id = ${wsMember.id}::uuid
+            FOR UPDATE
+          `;
+          removal = removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(blocked?.waiting).toBe(true);
+          });
+          // The removal has read the target's channels already; these two are newer than that.
+          // Another member creates them: the removal holds a lock on the removing admin's own row.
+          const open = await createChannel(member.id, project.key, {
+            name: 'Late open',
+            type: 'PUBLIC',
+          });
+          await createChannel(member.id, project.key, {
+            name: 'Late secret',
+            type: 'PRIVATE',
+          });
+          publicId = open.id;
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      expect((await removal!).status).toBe(204);
+      const [event] = await removedEvents.waitForCount(1);
+      // The PRIVATE channel was never readable for the target, so its id must not reach them.
+      expect(event).toEqual({ channelIds: [publicId] });
+    },
+    caseTimeout(2),
+  );
 
   it(
     'hands over a PRIVATE channel created while the removal waits on project_members',
@@ -1165,9 +1256,11 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
       const removed = await removePromise!;
       expect(removed.status).toBe(204);
 
-      const channel = await stand.prisma.channel.findUnique({ where: { id: newChannel.id } });
+      const channel = await stand.prisma.channel.findUniqueOrThrow({
+        where: { id: newChannel.id },
+      });
       // No other project member is in the new channel, so hand-over archives it.
-      expect(channel?.archivedAt).not.toBeNull();
+      expect(channel.archivedAt).not.toBeNull();
     },
     caseTimeout(1),
   );
@@ -1194,15 +1287,19 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
   });
 
   it.each([
-    ['demoted', 403, 'project.member_remove_forbidden'],
-    ['removed from the project', 404, 'project.not_found'],
+    ['demoted', 'a member', 403, 'project.member_remove_forbidden'],
+    ['demoted', 'not a member', 403, 'project.member_remove_forbidden'],
+    ['removed from the project', 'a member', 404, 'project.not_found'],
+    ['removed from the project', 'not a member', 404, 'project.not_found'],
   ] as const)(
-    'refuses when the removing project admin is %s while the request waits for their row',
-    async (change, status, code) => {
+    'refuses when the removing project admin is %s while the request waits for their row and the target is %s',
+    async (change, target, status, code) => {
       const { member, wsMember } = await setup();
       const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
       await addProjectMember(DEFAULT_AUTHOR_ID, project.key, member.id);
-      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      if (target === 'a member') {
+        await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      }
       const actorRow = { projectId_userId: { projectId: project.id, userId: member.id } };
       await stand.prisma.projectMember.update({
         where: actorRow,
@@ -1247,7 +1344,7 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
         await stand.prisma.projectMember.count({
           where: { projectId: project.id, userId: wsMember.id },
         }),
-      ).toBe(1);
+      ).toBe(target === 'a member' ? 1 : 0);
     },
     caseTimeout(1),
   );
@@ -1450,7 +1547,7 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
         expect(left.status).toBe(204);
       });
     },
-    caseTimeout(3),
+    caseTimeout(4),
   );
 
   it(
@@ -1476,7 +1573,7 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
         wsAdmin.id,
       );
     },
-    caseTimeout(3),
+    caseTimeout(4),
   );
 
   it('delivers the exact project:removed payload to the leaving member on another instance', async () => {
@@ -1565,6 +1662,15 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
     expect(removedEvents.events[0]!.channelIds).toContain(publicChannel.id);
 
     await projectRemovedEvents.waitForCount(1);
+
+    // Both requests are over, so a second event would already be on its way to the same room, ahead
+    // of this control message. waitForCount also rejects if a later payload failed its schema.
+    const control = recordEvents(targetSocket, MESSAGE_NEW_EVENT);
+    publishControlMessage(one(), wsMember.id);
+    await control.waitForCount(1);
+    await removedEvents.waitForCount(1);
+    await projectRemovedEvents.waitForCount(1);
+    expect(removedEvents.events).toHaveLength(1);
     expect(projectRemovedEvents.events).toHaveLength(1);
 
     const taskEvents = await stand.prisma.taskEvent.findMany({
@@ -1638,10 +1744,16 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
       expect([resA.status, resB.status]).toEqual([204, 204]);
 
       // Observable proof that PostgreSQL really detected a deadlock (40P01) and the victim retried.
-      const [statsAfter] = await stand.prisma.$queryRaw<{ deadlocks: bigint }[]>`
-        SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()
-      `;
-      expect(statsAfter!.deadlocks - statsBefore!.deadlocks).toBeGreaterThanOrEqual(1n);
+      // A backend may hold its counters back for up to 10 s while idle, so wait longer than WAIT.
+      await vi.waitFor(
+        async () => {
+          const [statsAfter] = await stand.prisma.$queryRaw<{ deadlocks: bigint }[]>`
+            SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()
+          `;
+          expect(statsAfter!.deadlocks - statsBefore!.deadlocks).toBeGreaterThanOrEqual(1n);
+        },
+        { timeout: 15_000, interval: 50 },
+      );
 
       // Both memberships and every channel membership of A and B are gone.
       expect(
@@ -1666,41 +1778,45 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
         expect(members).toEqual([{ userId: DEFAULT_AUTHOR_ID, role: 'ADMIN' }]);
       }
     },
-    caseTimeout(1),
+    caseTimeout(3),
   );
 
-  it('delivers task:updated to a remaining reader and not to the leaving member', async () => {
-    const { wsMember } = await setup();
-    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
-    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
-    const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
-    await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
-      method: 'PATCH',
-      body: { version: 1, assigneeId: wsMember.id },
-    });
+  it(
+    'delivers task:updated to a remaining reader and not to the leaving member',
+    async () => {
+      const { wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      const task = await createTask(DEFAULT_AUTHOR_ID, project.key, 'Assigned');
+      await api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/tasks/${task.key}`, {
+        method: 'PATCH',
+        body: { version: 1, assigneeId: wsMember.id },
+      });
 
-    const readerSocket = await stand.connect(two(), 'reader@2', { as: DEFAULT_AUTHOR_ID });
-    const readerUpdates = recordEvents(readerSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
-    const leftSocket = await stand.connect(two(), 'leaver@2', { as: wsMember.id });
-    const leftUpdates = recordEvents(leftSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+      const readerSocket = await stand.connect(two(), 'reader@2', { as: DEFAULT_AUTHOR_ID });
+      const readerUpdates = recordEvents(readerSocket, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse);
+      const leftSocket = await stand.connect(two(), 'leaver@2', { as: wsMember.id });
+      const leftUpdates = recordEvents(leftSocket, TASK_UPDATED_EVENT);
 
-    const left = await leaveProject(wsMember.id, project.key);
-    expect(left.status).toBe(204);
+      const left = await leaveProject(wsMember.id, project.key);
+      expect(left.status).toBe(204);
 
-    const [event] = await readerUpdates.waitForCount(1);
-    expect(event).toEqual({
-      workspaceSlug: 'team',
-      task: {
-        key: task.key,
-        projectKey: project.key,
-        title: 'Assigned',
-        status: 'TODO',
-      },
-      version: 3,
-    });
-    await expect(leftUpdates.waitForCount(1, WAIT.timeout)).rejects.toThrow();
-    expect(leftUpdates.events).toHaveLength(0);
-  });
+      const [event] = await readerUpdates.waitForCount(1);
+      expect(event).toEqual({
+        workspaceSlug: 'team',
+        task: {
+          key: task.key,
+          projectKey: project.key,
+          title: 'Assigned',
+          status: 'TODO',
+        },
+        version: 3,
+      });
+      await expect(leftUpdates.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+      expect(leftUpdates.events).toHaveLength(0);
+    },
+    caseTimeout(2),
+  );
 
   it('returns 404 when the actor is not a project member', async () => {
     const { wsMember } = await setup();

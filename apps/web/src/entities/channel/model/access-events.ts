@@ -28,6 +28,7 @@ import {
   runCatchUp,
   sessionStore,
 } from '@/shared/api';
+import { taskMentionKeys } from '@/entities/task/@x/channel';
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
@@ -40,6 +41,19 @@ const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/mem
 function firstKey(query: { queryKey: readonly unknown[] }): string {
   const [first] = query.queryKey;
   return typeof first === 'string' ? first : '';
+}
+
+/**
+ * The task mentions in messages (UL-291) cache titles and statuses of a project's tasks under their
+ * own key, not under the project's url. Without a project given, matches those of every project.
+ */
+function isTaskMention(query: Query, workspaceSlug?: string, projectKey?: string): boolean {
+  const [scope, slug, project] = query.queryKey;
+  return (
+    scope === taskMentionKeys.all[0] &&
+    (workspaceSlug === undefined || slug === workspaceSlug) &&
+    (projectKey === undefined || project === projectKey)
+  );
 }
 
 /**
@@ -213,7 +227,7 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
  * removal committed, so it is cancelled and sent again.
  *
  * Every protected project-scoped subtree (tasks, board, assignees, members, decisions, standups,
- * etc.) is cleaned before the lists invalidate: inactive queries are removed from the cache, while
+ * etc., and the task mentions in messages) is cleaned before the lists invalidate: inactive queries are removed from the cache, while
  * active ones (an open task list, task detail, board or history) are reset — clearing the data their
  * mounted QueryObserver still holds — and refetched at once, so the screen gets the server's fresh
  * 403/404 (or still-allowed data) instead of keeping the old protected data. Other workspaces,
@@ -233,7 +247,8 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
   const channelListPrefix = `${protectedPrefix}channels`;
   const isProtected = (key: string) =>
     key.startsWith(protectedPrefix) && !key.startsWith(channelListPrefix);
-  const isProtectedQuery = (query: Query) => isProtected(firstKey(query));
+  const isProtectedQuery = (query: Query) =>
+    isProtected(firstKey(query)) || isTaskMention(query, workspaceSlug, projectKey);
   const isActiveProtected = (query: Query) =>
     isProtectedQuery(query) && query.getObserversCount() > 0;
   const isInactiveProtected = (query: Query) =>
@@ -305,21 +320,25 @@ function invalidateChannelAccessQueries(
   // server now refuses it. They are not reset up front: a reconnect is frequent, and an emptied
   // query unmounts the open card together with the text the user is typing there.
   // Lists, details and channel data are only invalidated.
-  const isProjectScopedProtected = (key: string) =>
-    PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels');
+  const isProjectScopedProtected = (query: Query) => {
+    const key = firstKey(query);
+    return (
+      (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) || isTaskMention(query)
+    );
+  };
   const isStale = (query: Query) => {
     const key = firstKey(query);
     return (
       isListKey(key) ||
       CHANNEL_DETAIL_KEY.test(key) ||
       PROJECT_DETAIL_KEY.test(key) ||
-      isProjectScopedProtected(key)
+      isProjectScopedProtected(query)
     );
   };
   const isInactiveProtected = (query: Query) =>
-    isProjectScopedProtected(firstKey(query)) && query.getObserversCount() === 0;
+    isProjectScopedProtected(query) && query.getObserversCount() === 0;
   const isRefusedProtected = (query: Query) =>
-    isProjectScopedProtected(firstKey(query)) &&
+    isProjectScopedProtected(query) &&
     (hasApiStatus(query.state.error, 403) || hasApiStatus(query.state.error, 404));
   return queryClient
     .cancelQueries({ predicate: isStale })

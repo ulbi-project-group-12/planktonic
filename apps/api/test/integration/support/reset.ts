@@ -75,18 +75,25 @@ export async function assertConnectedToTestStores(
   if (!(db > 0)) throw refuseRedis(String(db));
 }
 
+/** Every table the reset empties, in the order in which its TRUNCATE locks them. */
+export async function resetTables(prisma: PrismaClient): Promise<string[]> {
+  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'
+    ORDER BY tablename`;
+  return tables.map(({ tablename }) => tablename);
+}
+
 /**
  * Empties every table of the current schema except Prisma's migration history, so tables added
  * by later migrations are covered without touching this file. Then seeds the placeholder author
  * the REST send uses and flushes the test Redis database (the Socket.IO stream).
  */
 export async function resetData(prisma: PrismaClient, redis: TestRedis): Promise<void> {
-  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables
-    WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
+  const tables = await resetTables(prisma);
   if (tables.length > 0) {
     // Names come from the catalog, not from input; quoting keeps any odd name a single identifier.
-    const list = tables.map(({ tablename }) => `"${tablename.replaceAll('"', '""')}"`).join(', ');
+    const list = tables.map((table) => `"${table.replaceAll('"', '""')}"`).join(', ');
     // The running api instances query on their own timers (the impersonation sweep joins three
     // tables): such a read and this many-table lock can wait for each other, and Postgres then
     // cancels one of them (40P01). Nothing was truncated in that case, so truncate again.

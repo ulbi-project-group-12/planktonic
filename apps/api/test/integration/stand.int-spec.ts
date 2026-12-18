@@ -1,12 +1,13 @@
 // UL-132: the stand's own guarantees — explicit instance ids, shared stores, the reset between
 // tests, its safety guards, and waitForEvent errors that say what was missing.
 import { describe, expect, it } from 'vitest';
+import { isDeadlockError } from '../../src/core/prisma/deadlock.js';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import { DEBUG_EVENT, RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 import { recordEvents, waitForEvent } from './support/events.js';
 import { createChannel } from './support/http.js';
-import { assertTestDatabase, assertTestRedis, resetData } from './support/reset.js';
+import { assertTestDatabase, assertTestRedis, resetData, resetTables } from './support/reset.js';
 import { useStand } from './support/stand.js';
 import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
@@ -45,21 +46,38 @@ describe('integration stand', () => {
     'resets data although a background read of the running api deadlocks with the truncate',
     async () => {
       await createChannel(stand.prisma);
-      // The order in which TRUNCATE locks the tables, as resetData builds its list.
-      const tables = await stand.prisma.$queryRaw<{ tablename: string }[]>`
-        SELECT tablename FROM pg_tables
-        WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
-      const first = tables.at(0)!.tablename;
-      const last = tables.at(-1)!.tablename;
+      const tables = await resetTables(stand.prisma);
+      const first = tables.at(0)!;
+      const last = tables.at(-1)!;
 
-      let reset: Promise<void> | null = null;
-      await stand.prisma.$transaction(
+      // The client resetData gets, with the outcome of each TRUNCATE it runs written down.
+      const truncates: ('done' | 'deadlock' | 'failed')[] = [];
+      const watched = new Proxy(stand.prisma, {
+        get(client, property) {
+          if (property !== '$executeRawUnsafe') return Reflect.get(client, property) as unknown;
+          return async (sql: string) => {
+            try {
+              const count = await client.$executeRawUnsafe(sql);
+              truncates.push('done');
+              return count;
+            } catch (error) {
+              truncates.push(isDeadlockError(error) ? 'deadlock' : 'failed');
+              throw error;
+            }
+          };
+        },
+      });
+
+      let reset: Promise<void> = Promise.resolve();
+      const deadlock = stand.prisma.$transaction(
         async (tx) => {
           // The reader is patient, so Postgres picks the truncate as the deadlock victim.
           await tx.$executeRaw`SET LOCAL deadlock_timeout = '10s'`;
           const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
           await tx.$executeRawUnsafe(`LOCK TABLE "${last}" IN ACCESS SHARE MODE`);
-          reset = resetData(stand.prisma, stand.redis);
+          reset = resetData(watched, stand.redis);
+          // Awaited below; until then its failure must not count as an unhandled rejection.
+          reset.catch(() => undefined);
           await waitFor(async () => {
             const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
               SELECT EXISTS (
@@ -74,7 +92,14 @@ describe('integration stand', () => {
         { timeout: LOCK_HOLD_TIMEOUT_MS },
       );
 
-      await reset!;
+      try {
+        await deadlock;
+      } finally {
+        // Also when the transaction failed: the reset must not run on into the next test.
+        await Promise.allSettled([reset]);
+      }
+      await reset;
+      expect(truncates).toEqual(['deadlock', 'done']);
       expect(await stand.prisma.channel.count()).toBe(0);
       expect(await stand.prisma.user.count()).toBe(1);
     },

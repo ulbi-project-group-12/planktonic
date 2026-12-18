@@ -984,6 +984,7 @@ describe('WorkspaceService.removeProjectMember', () => {
     can.mockResolvedValue(true);
     removeProjectMember.mockResolvedValue({
       channelIds: ['channel-a', 'channel-b'],
+      readableChannelIds: ['channel-a', 'channel-b'],
       handedOver: [{ channelId: 'channel-x', userId: 'successor' }],
       affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
     });
@@ -1045,6 +1046,32 @@ describe('WorkspaceService.removeProjectMember', () => {
     });
   });
 
+  it('announces a channel created after the first read, which only the transaction saw', async () => {
+    const setupResult = setup();
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } =
+      setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockResolvedValue({
+      channelIds: ['channel-a', 'channel-new', 'channel-private'],
+      readableChannelIds: ['channel-a', 'channel-new'],
+      handedOver: [],
+      affectedTasks: [],
+    });
+    setupResult.listChannelIds.mockResolvedValue([]);
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+
+    await service.removeProjectMember(input.slug, project.key, userId, targetId);
+
+    // A PRIVATE channel the target was never in stays unnamed.
+    expect(publish).toHaveBeenCalledWith(`user:${targetId.toLowerCase()}`, 'channel:removed', {
+      channelIds: ['channel-a', 'channel-new'],
+    });
+  });
+
   it('falls back to the transaction channel list when the post-commit voice-room read fails', async () => {
     const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const setupResult = setup();
@@ -1054,6 +1081,7 @@ describe('WorkspaceService.removeProjectMember', () => {
     can.mockResolvedValue(true);
     removeProjectMember.mockResolvedValue({
       channelIds: ['channel-a', 'channel-b'],
+      readableChannelIds: ['channel-a', 'channel-b'],
       handedOver: [],
       affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
     });
@@ -1087,6 +1115,7 @@ describe('WorkspaceService.removeProjectMember', () => {
       .mockResolvedValueOnce([]);
     removeProjectMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({
       channelIds: ['channel-a'],
+      readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [],
     });
@@ -1156,6 +1185,7 @@ describe('WorkspaceService.leaveProject', () => {
     can.mockResolvedValue(true);
     removeProjectMember.mockResolvedValue({
       channelIds: ['channel-a'],
+      readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
     });
@@ -1216,6 +1246,7 @@ describe('WorkspaceService.leaveProject', () => {
     can.mockResolvedValue(true);
     removeProjectMember.mockResolvedValue({
       channelIds: ['channel-a'],
+      readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
     });
@@ -1249,6 +1280,7 @@ describe('WorkspaceService.leaveProject', () => {
       .mockResolvedValueOnce([]);
     removeProjectMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({
       channelIds: ['channel-a'],
+      readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [],
     });

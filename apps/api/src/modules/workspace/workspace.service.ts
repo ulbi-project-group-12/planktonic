@@ -535,16 +535,12 @@ export class WorkspaceService {
     if (outcome === 'forbidden') throw apiError(403, 'project.member_remove_forbidden');
     if (outcome === 'member_not_found') throw apiError(404, 'project.member_not_found');
 
-    await this.announceLostChannels(workspaceId, normalizedTargetId, readableBefore ?? []);
-    void this.leaveVoiceRoomsOfProject(
-      workspaceId,
-      project.id,
+    await this.announceProjectDeparture(
+      { slug, key, workspaceId, projectId: project.id },
       normalizedTargetId,
-      outcome.channelIds,
+      readableBefore ?? [],
+      outcome,
     );
-    this.announceHandedOverChannels(slug, outcome.handedOver);
-    void this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
-    this.announceProjectRemoved(slug, key, normalizedTargetId);
   }
 
   async leaveProject(slug: string, key: string, actorId: string): Promise<void> {
@@ -585,16 +581,33 @@ export class WorkspaceService {
     if (outcome === 'forbidden') throw apiError(403, 'project.leave_forbidden');
     if (outcome === 'member_not_found') throw apiError(404, 'project.member_not_found');
 
-    await this.announceLostChannels(workspaceId, normalizedActorId, readableBefore ?? []);
-    void this.leaveVoiceRoomsOfProject(
-      workspaceId,
-      project.id,
+    await this.announceProjectDeparture(
+      { slug, key, workspaceId, projectId: project.id },
       normalizedActorId,
-      outcome.channelIds,
+      readableBefore ?? [],
+      outcome,
     );
+  }
+
+  /**
+   * UL-571: everything that follows a committed removal or leave. The channels read before the
+   * transaction are joined with those it read under its locks, so a channel created in between is
+   * announced as lost too.
+   */
+  private async announceProjectDeparture(
+    project: { slug: string; key: string; workspaceId: string; projectId: string },
+    userId: string,
+    readableBefore: readonly string[],
+    outcome: Exclude<Awaited<ReturnType<WorkspaceRepository['removeProjectMember']>>, string>,
+  ): Promise<void> {
+    const { slug, key, workspaceId, projectId } = project;
+    await this.announceLostChannels(workspaceId, userId, [
+      ...new Set([...readableBefore, ...outcome.readableChannelIds]),
+    ]);
+    void this.leaveVoiceRoomsOfProject(workspaceId, projectId, userId, outcome.channelIds);
     this.announceHandedOverChannels(slug, outcome.handedOver);
-    void this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
-    this.announceProjectRemoved(slug, key, normalizedActorId);
+    void this.announceTaskUpdates(slug, key, projectId, outcome.affectedTasks);
+    this.announceProjectRemoved(slug, key, userId);
   }
 
   /**
