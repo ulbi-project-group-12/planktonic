@@ -30,10 +30,17 @@ export function applyTaskUpdated(queryClient: QueryClient, payload: unknown): vo
   const boardKey = getBoardGetQueryKey(workspaceSlug, task.projectKey);
   const detailKey = getTaskGetByKeyQueryKey(workspaceSlug, task.projectKey, task.key);
   const eventsKey = getTaskListEventsQueryKey(workspaceSlug, task.projectKey, task.key);
-  void queryClient.invalidateQueries({ queryKey: listKey });
-  void queryClient.invalidateQueries({ queryKey: boardKey });
-  void queryClient.invalidateQueries({ queryKey: detailKey });
-  void queryClient.invalidateQueries({ queryKey: eventsKey });
+  void Promise.all([
+    queryClient.cancelQueries({ queryKey: listKey }),
+    queryClient.cancelQueries({ queryKey: boardKey }),
+    queryClient.cancelQueries({ queryKey: detailKey }),
+    queryClient.cancelQueries({ queryKey: eventsKey }),
+  ]).then(() => {
+    void queryClient.invalidateQueries({ queryKey: listKey });
+    void queryClient.invalidateQueries({ queryKey: boardKey });
+    void queryClient.invalidateQueries({ queryKey: detailKey });
+    void queryClient.invalidateQueries({ queryKey: eventsKey });
+  });
 }
 
 export function subscribeToTaskRealtime(

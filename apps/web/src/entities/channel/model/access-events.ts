@@ -212,9 +212,11 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
  * removal committed, so it is cancelled and sent again.
  *
  * Every protected project-scoped subtree (tasks, board, assignees, members, decisions, standups,
- * etc.) is removed from the cache: an open task list, task detail, board or history must not keep
- * showing data the user can no longer read. Other workspaces, other projects and channel lists are
- * left untouched.
+ * etc.) is cleaned before the lists invalidate: inactive queries are removed from the cache, while
+ * active ones (an open task list, task detail, board or history) are reset — clearing the data their
+ * mounted QueryObserver still holds — and refetched at once, so the screen gets the server's fresh
+ * 403/404 (or still-allowed data) instead of keeping the old protected data. Other workspaces,
+ * other projects and channel lists are left untouched.
  */
 export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -230,11 +232,21 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
   const channelListPrefix = `${protectedPrefix}channels`;
   const isProtected = (key: string) =>
     key.startsWith(protectedPrefix) && !key.startsWith(channelListPrefix);
+  const isProtectedQuery = (query: Query) => isProtected(firstKey(query));
+  const isActiveProtected = (query: Query) =>
+    isProtectedQuery(query) && query.getObserversCount() > 0;
+  const isInactiveProtected = (query: Query) =>
+    isProtectedQuery(query) && query.getObserversCount() === 0;
   return Promise.all([
     queryClient.cancelQueries({ queryKey: listKey }),
     queryClient.cancelQueries({ queryKey: detailKey }),
     queryClient.cancelQueries({ queryKey: channelListKey }),
+    queryClient.cancelQueries({ predicate: isProtectedQuery }),
   ])
+    .then(() => {
+      queryClient.removeQueries({ predicate: isInactiveProtected });
+      return queryClient.resetQueries({ predicate: isActiveProtected });
+    })
     .then(() =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: listKey }),
@@ -242,11 +254,6 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
         queryClient.invalidateQueries({ queryKey: channelListKey }),
       ]),
     )
-    .then(() => {
-      queryClient.removeQueries({
-        predicate: (query) => isProtected(firstKey(query)),
-      });
-    })
     .then(() => undefined);
 }
 
@@ -306,12 +313,15 @@ function invalidateChannelAccessQueries(
       isProjectScopedProtected(key)
     );
   };
+  const isActiveProtected = (query: Query) =>
+    isProjectScopedProtected(firstKey(query)) && query.getObserversCount() > 0;
+  const isInactiveProtected = (query: Query) =>
+    isProjectScopedProtected(firstKey(query)) && query.getObserversCount() === 0;
   return queryClient
     .cancelQueries({ predicate: isStale })
     .then(() => {
-      queryClient.removeQueries({
-        predicate: (query) => isProjectScopedProtected(firstKey(query)),
-      });
+      queryClient.removeQueries({ predicate: isInactiveProtected });
+      return queryClient.resetQueries({ predicate: isActiveProtected });
     })
     .then(() =>
       queryClient.invalidateQueries({

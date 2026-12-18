@@ -54,6 +54,7 @@ import { PresenceService } from '../../core/realtime/presence/presence.service.j
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
+import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
@@ -164,43 +165,44 @@ export class WorkspaceService {
   }
 
   async removeMember(slug: string, actorId: string, targetUserId: string): Promise<void> {
-    const workspace = await this.repository.findBySlug(slug);
     const actor = { id: actorId };
-    if (
-      !workspace ||
-      !(await this.access.can(actor, 'workspace.read', { workspaceId: workspace.id }))
-    ) {
-      throw apiError(404, 'workspace.not_found');
-    }
-
-    const workspaceId = workspace.id;
-    const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
-    if (!targetRole) throw apiError(404, 'workspace.member_not_found');
-    if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
-      throw apiError(403, 'workspace.member_remove_forbidden');
-    }
-
     const userId = targetUserId.toLowerCase();
-    // What the user may read here before the removal: `channel:removed` lists only channels from
-    // this set, so it never names (or reveals) a private channel they never had.
-    const readableBefore = await this.readableChannelsIn(workspaceId, userId);
-    const outcome = await this.repository.removeMember(
-      workspaceId,
-      targetUserId,
-      targetRole,
-      actorId,
-      (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
-    );
+    // Re-run the whole operation (pre-checks and row locks) when PostgreSQL picks this
+    // transaction as a deadlock victim; post-commit hints go out only once.
+    const { workspace, readableBefore, outcome } = await withDeadlockRetry(async () => {
+      const ws = await this.repository.findBySlug(slug);
+      if (!ws || !(await this.access.can(actor, 'workspace.read', { workspaceId: ws.id }))) {
+        throw apiError(404, 'workspace.not_found');
+      }
+      const workspaceId = ws.id;
+      const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
+      if (!targetRole) throw apiError(404, 'workspace.member_not_found');
+      if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
+        throw apiError(403, 'workspace.member_remove_forbidden');
+      }
+
+      // What the user may read here before the removal: `channel:removed` lists only channels from
+      // this set, so it never names (or reveals) a private channel they never had.
+      const before = await this.readableChannelsIn(workspaceId, userId);
+      const removed = await this.repository.removeMember(
+        workspaceId,
+        targetUserId,
+        targetRole,
+        actorId,
+        (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
+      );
+      return { workspace: ws, readableBefore: before, outcome: removed };
+    });
     if (outcome === 'forbidden') throw apiError(403, 'workspace.member_remove_forbidden');
     if (outcome === 'conflict') {
       throw apiError(409, 'workspace.member_changed', {
         message: 'Workspace membership changed concurrently',
       });
     }
-    if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
-    void this.leaveVoiceRooms(workspaceId, userId, readableBefore);
+    if (readableBefore) await this.announceLostChannels(workspace.id, userId, readableBefore);
+    void this.leaveVoiceRooms(workspace.id, userId, readableBefore);
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
-    await this.announceConversationsChanged(workspaceId, workspace.slug, userId);
+    await this.announceConversationsChanged(workspace.id, workspace.slug, userId);
   }
 
   /**
@@ -494,33 +496,43 @@ export class WorkspaceService {
     actorId: string,
     targetUserId: string,
   ): Promise<void> {
-    const { workspaceId, project } = await this.findReadableProject(slug, key, actorId);
-    if (
-      !(await this.access.can({ id: actorId }, 'project.member.remove', {
-        workspaceId,
-        projectId: project.id,
-      }))
-    ) {
-      throw apiError(403, 'project.member_remove_forbidden');
-    }
-
     const normalizedTargetId = targetUserId.toLowerCase();
-    const readableBefore = await this.readableChannelsIn(
-      workspaceId,
-      normalizedTargetId,
-      project.id,
-    );
-    const outcome = await this.repository.removeProjectMember(
-      workspaceId,
-      project.id,
-      actorId,
-      normalizedTargetId,
-      'admin_remove',
-      (actorWorkspaceRole, actorProjectRole) =>
-        actorWorkspaceRole === 'OWNER' ||
-        actorWorkspaceRole === 'ADMIN' ||
-        actorProjectRole === 'ADMIN',
-    );
+    // A cross PRIVATE hand-over can deadlock with another removal (`40P01`): retry the whole
+    // operation, access checks included, and announce once after the commit.
+    const { workspaceId, project, readableBefore, outcome } = await withDeadlockRetry(async () => {
+      const readable = await this.findReadableProject(slug, key, actorId);
+      if (
+        !(await this.access.can({ id: actorId }, 'project.member.remove', {
+          workspaceId: readable.workspaceId,
+          projectId: readable.project.id,
+        }))
+      ) {
+        throw apiError(403, 'project.member_remove_forbidden');
+      }
+
+      const before = await this.readableChannelsIn(
+        readable.workspaceId,
+        normalizedTargetId,
+        readable.project.id,
+      );
+      const removed = await this.repository.removeProjectMember(
+        readable.workspaceId,
+        readable.project.id,
+        actorId,
+        normalizedTargetId,
+        'admin_remove',
+        (actorWorkspaceRole, actorProjectRole) =>
+          actorWorkspaceRole === 'OWNER' ||
+          actorWorkspaceRole === 'ADMIN' ||
+          actorProjectRole === 'ADMIN',
+      );
+      return {
+        workspaceId: readable.workspaceId,
+        project: readable.project,
+        readableBefore: before,
+        outcome: removed,
+      };
+    });
 
     if (outcome === 'not_found') throw apiError(404, 'project.not_found');
     if (outcome === 'forbidden') throw apiError(403, 'project.member_remove_forbidden');
@@ -539,30 +551,38 @@ export class WorkspaceService {
   }
 
   async leaveProject(slug: string, key: string, actorId: string): Promise<void> {
-    const { workspaceId, project } = await this.findReadableProject(slug, key, actorId);
-    if (
-      !(await this.access.can({ id: actorId }, 'project.leave', {
-        workspaceId,
-        projectId: project.id,
-      }))
-    ) {
-      throw apiError(403, 'project.leave_forbidden');
-    }
-
     const normalizedActorId = actorId.toLowerCase();
-    const readableBefore = await this.readableChannelsIn(
-      workspaceId,
-      normalizedActorId,
-      project.id,
-    );
-    const outcome = await this.repository.removeProjectMember(
-      workspaceId,
-      project.id,
-      normalizedActorId,
-      normalizedActorId,
-      'self_leave',
-      () => false,
-    );
+    const { workspaceId, project, readableBefore, outcome } = await withDeadlockRetry(async () => {
+      const readable = await this.findReadableProject(slug, key, actorId);
+      if (
+        !(await this.access.can({ id: actorId }, 'project.leave', {
+          workspaceId: readable.workspaceId,
+          projectId: readable.project.id,
+        }))
+      ) {
+        throw apiError(403, 'project.leave_forbidden');
+      }
+
+      const before = await this.readableChannelsIn(
+        readable.workspaceId,
+        normalizedActorId,
+        readable.project.id,
+      );
+      const removed = await this.repository.removeProjectMember(
+        readable.workspaceId,
+        readable.project.id,
+        normalizedActorId,
+        normalizedActorId,
+        'self_leave',
+        () => false,
+      );
+      return {
+        workspaceId: readable.workspaceId,
+        project: readable.project,
+        readableBefore: before,
+        outcome: removed,
+      };
+    });
 
     if (outcome === 'not_found') throw apiError(404, 'project.not_found');
     if (outcome === 'forbidden') throw apiError(403, 'project.leave_forbidden');

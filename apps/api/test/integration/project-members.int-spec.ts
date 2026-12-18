@@ -32,13 +32,13 @@ import {
 } from '@app/contracts';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ChannelType, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { recordEvents } from './support/events.js';
-import { LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const [one, two] = [() => stand.apps[0]!, () => stand.apps[1]!];
@@ -237,13 +237,14 @@ async function errorCode(response: Response): Promise<string> {
 async function noEvent(
   targetUserId: string,
   event: string,
-  parse: (payload: unknown) => unknown,
   during: () => Promise<void>,
 ): Promise<void> {
   const targetSocket = await stand.connect(one(), `target-${randomUUIDv7().slice(0, 6)}`, {
     as: targetUserId,
   });
-  const received = recordEvents(targetSocket, event, parse);
+  // Record the raw payload: a schema error must not be mistaken for "no event".
+  // The absence is proven only by the timeout, and any event (even malformed) makes the test fail.
+  const received = recordEvents(targetSocket, event, (payload) => payload);
   await during();
   // Wait for the full event timeout: if the event were sent, waitForCount(1) would resolve.
   await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
@@ -412,7 +413,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     );
     expect(addMember.status).toBe(201);
 
-    await noEvent(wsMember.id, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse, async () => {
+    await noEvent(wsMember.id, PROJECT_ADDED_EVENT, async () => {
       const response = await api(member.id, `/workspaces/team/projects/${project.key}/members`, {
         body: { userId: wsMember.id },
       });
@@ -425,7 +426,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     const { outsider, wsMember } = await setup();
     const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
 
-    await noEvent(wsMember.id, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse, async () => {
+    await noEvent(wsMember.id, PROJECT_ADDED_EVENT, async () => {
       const missingProject = await api(outsider.id, '/workspaces/team/projects/MISS/members', {
         body: { userId: wsMember.id },
       });
@@ -457,7 +458,7 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     const { outsider, deactivated } = await setup();
     const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
 
-    await noEvent(outsider.id, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse, async () => {
+    await noEvent(outsider.id, PROJECT_ADDED_EVENT, async () => {
       const outside = await api(
         DEFAULT_AUTHOR_ID,
         `/workspaces/team/projects/${project.key}/members`,
@@ -531,63 +532,67 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     expect(received.events).toHaveLength(1);
   });
 
-  it('refuses to add when the target is removed from the workspace while the request is blocked on FOR SHARE', async () => {
-    const { workspace, wsMember } = await setup();
-    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
-    const targetSocket = await stand.connect(one(), 'target@1', { as: wsMember.id });
-    const received = recordEvents(targetSocket, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse);
+  it(
+    'refuses to add when the target is removed from the workspace while the request is blocked on FOR SHARE',
+    async () => {
+      const { workspace, wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      const targetSocket = await stand.connect(one(), 'target@1', { as: wsMember.id });
+      const received = recordEvents(targetSocket, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse);
 
-    let postPromise: Promise<Response> | null = null;
+      let postPromise: Promise<Response> | null = null;
 
-    const lockAndDelete = stand.prisma.$transaction(
-      async (tx) => {
-        // Hold an exclusive lock on the target's workspace membership and remember this
-        // backend's pid. The POST transaction will block on this row when it reaches its own
-        // FOR SHARE on workspace_members.
-        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+      const lockAndDelete = stand.prisma.$transaction(
+        async (tx) => {
+          // Hold an exclusive lock on the target's workspace membership and remember this
+          // backend's pid. The POST transaction will block on this row when it reaches its own
+          // FOR SHARE on workspace_members.
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid FROM workspace_members
           WHERE workspace_id = ${workspace.id}::uuid AND user_id = ${wsMember.id}::uuid
           FOR UPDATE
         `;
 
-        // Start POST only after the lock is held so it is guaranteed to queue behind it.
-        postPromise = api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/members`, {
-          body: { userId: wsMember.id },
-        });
+          // Start POST only after the lock is held so it is guaranteed to queue behind it.
+          postPromise = api(DEFAULT_AUTHOR_ID, `/workspaces/team/projects/${project.key}/members`, {
+            body: { userId: wsMember.id },
+          });
 
-        // Wait until PostgreSQL reports that some other backend is blocked by our lock.
-        await waitFor(async () => {
-          const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+          // Wait until PostgreSQL reports that some other backend is blocked by our lock.
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
             SELECT EXISTS (
               SELECT 1 FROM pg_stat_activity
               WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
             ) AS waiting
           `;
-          expect(blocked?.waiting).toBe(true);
-        });
+            expect(blocked?.waiting).toBe(true);
+          });
 
-        // Removing the membership and committing releases the lock. POST then re-checks
-        // the (now missing) membership and refuses with workspace.member_not_found.
-        await tx.workspaceMember.deleteMany({
-          where: { workspaceId: workspace.id, userId: wsMember.id },
-        });
-      },
-      { timeout: LOCK_HOLD_TIMEOUT_MS },
-    );
+          // Removing the membership and committing releases the lock. POST then re-checks
+          // the (now missing) membership and refuses with workspace.member_not_found.
+          await tx.workspaceMember.deleteMany({
+            where: { workspaceId: workspace.id, userId: wsMember.id },
+          });
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
 
-    await lockAndDelete;
-    const response = await postPromise!;
-    expect(response.status).toBe(404);
-    expect(await errorCode(response)).toBe('workspace.member_not_found');
+      await lockAndDelete;
+      const response = await postPromise!;
+      expect(response.status).toBe(404);
+      expect(await errorCode(response)).toBe('workspace.member_not_found');
 
-    const members = await stand.prisma.projectMember.count({
-      where: { projectId: project.id, userId: wsMember.id },
-    });
-    expect(members).toBe(0);
+      const members = await stand.prisma.projectMember.count({
+        where: { projectId: project.id, userId: wsMember.id },
+      });
+      expect(members).toBe(0);
 
-    await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
-    expect(received.events).toHaveLength(0);
-  });
+      await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+      expect(received.events).toHaveLength(0);
+    },
+    caseTimeout(1),
+  );
 });
 
 describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () => {
@@ -632,7 +637,10 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     expect(card.assignee).toBeNull();
     expect(card.version).toBe(3);
 
-    const events = await stand.prisma.taskEvent.findMany({ where: { taskId: task.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toHaveLength(2);
     expect(events[1]).toMatchObject({ kind: 'ASSIGNEE', after: null });
 
@@ -829,42 +837,50 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     expect(ids).not.toContain(unreadPrivate.id);
   });
 
-  it('stops delivering message:new from both instances after removal, proven by control events', async () => {
-    const { wsMember } = await setup();
-    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
-    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
-    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
-      name: 'Open',
-      type: 'PUBLIC',
-    });
+  it(
+    'stops delivering message:new from both instances after removal, proven by control events',
+    async () => {
+      const { wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+        name: 'Open',
+        type: 'PUBLIC',
+      });
 
-    await assertNoLaterMessages(wsMember.id, publicChannel.id, async () => {
-      const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
-      expect(removed.status).toBe(204);
-    });
-  });
-
-  it('stops delivering message:new from a PRIVATE channel after removal, proven by control events', async () => {
-    const { wsAdmin, wsMember } = await setup();
-    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
-    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
-    const privateChannel = await createChannel(wsAdmin.id, project.key, {
-      name: 'Secret',
-      type: 'PRIVATE',
-    });
-    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, wsMember.id);
-    await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
-
-    await assertNoLaterMessages(
-      wsMember.id,
-      privateChannel.id,
-      async () => {
-        const removed = await removeProjectMember(wsAdmin.id, project.key, wsMember.id);
+      await assertNoLaterMessages(wsMember.id, publicChannel.id, async () => {
+        const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
         expect(removed.status).toBe(204);
-      },
-      wsAdmin.id,
-    );
-  });
+      });
+    },
+    caseTimeout(3),
+  );
+
+  it(
+    'stops delivering message:new from a PRIVATE channel after removal, proven by control events',
+    async () => {
+      const { wsAdmin, wsMember } = await setup();
+      const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+      await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+      const privateChannel = await createChannel(wsAdmin.id, project.key, {
+        name: 'Secret',
+        type: 'PRIVATE',
+      });
+      const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, wsMember.id);
+      await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
+
+      await assertNoLaterMessages(
+        wsMember.id,
+        privateChannel.id,
+        async () => {
+          const removed = await removeProjectMember(wsAdmin.id, project.key, wsMember.id);
+          expect(removed.status).toBe(204);
+        },
+        wsAdmin.id,
+      );
+    },
+    caseTimeout(3),
+  );
 
   it('delivers project:removed and channel:changed to the successor on another instance', async () => {
     const { wsAdmin } = await setup();
@@ -961,7 +977,10 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     await projectRemovedEvents.waitForCount(1);
     expect(projectRemovedEvents.events).toHaveLength(1);
 
-    const taskEvents = await stand.prisma.taskEvent.findMany({ where: { taskId: task.id } });
+    const taskEvents = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(
       taskEvents.filter((event) => event.kind === 'ASSIGNEE' && event.after === null),
     ).toHaveLength(1);
@@ -1000,6 +1019,60 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     expect(await errorCode(reassign)).toBe('task.assignee_not_member');
   });
 
+  it(
+    'does not block the removing admin from assigning tasks while they remove another member',
+    async () => {
+      const { wsAdmin, wsMember } = await setup();
+      const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+      await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+      await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+      const task = await createTask(wsAdmin.id, project.key, 'Assign during removal');
+
+      let assignPromise: Promise<Response> | null = null;
+      let removePromise: Promise<Response> | null = null;
+
+      const lockAndRun = stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM project_members
+          WHERE project_id = ${project.id}::uuid AND user_id = ${wsMember.id}::uuid
+          FOR UPDATE
+        `;
+
+          assignPromise = api(
+            wsAdmin.id,
+            `/workspaces/team/projects/${project.key}/tasks/${task.key}`,
+            {
+              method: 'PATCH',
+              body: { version: 1, assigneeId: DEFAULT_AUTHOR_ID },
+            },
+          );
+          removePromise = removeProjectMember(wsAdmin.id, project.key, wsMember.id);
+
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS waiting
+          `;
+            expect(blocked?.waiting).toBe(true);
+          });
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      await lockAndRun;
+      const [assigned, removed] = await Promise.all([assignPromise!, removePromise!]);
+      expect(assigned.status).toBe(200);
+      expect(removed.status).toBe(204);
+
+      const card = TaskResponseSchema.parse(await assigned.json());
+      expect(card.assignee?.id).toBe(DEFAULT_AUTHOR_ID.toLowerCase());
+    },
+    caseTimeout(1),
+  );
+
   it('delivers task:updated to a remaining reader and not to the removed member', async () => {
     const { wsMember } = await setup();
     const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
@@ -1033,56 +1106,71 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     expect(removedUpdates.events).toHaveLength(0);
   });
 
-  it('hands over a PRIVATE channel created while the removal waits on project_members', async () => {
-    const { wsAdmin } = await setup();
-    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
-    await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+  it(
+    'hands over a PRIVATE channel created while the removal waits on project_members',
+    async () => {
+      const { wsAdmin } = await setup();
+      const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+      await addProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
 
-    let createPromise: Promise<{ id: string; type: ChannelType }> | null = null;
-    let removePromise: Promise<Response> | null = null;
+      let createPromise: Promise<{ id: string; type: ChannelType }> | null = null;
+      let removePromise: Promise<Response> | null = null;
 
-    const lockAndRun = stand.prisma.$transaction(
-      async (tx) => {
-        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
-          SELECT pg_backend_pid() AS pid FROM project_members
-          WHERE project_id = ${project.id}::uuid AND user_id = ${DEFAULT_AUTHOR_ID.toLowerCase()}::uuid
-          FOR UPDATE
-        `;
-
-        // Start the channel creation first and wait until it is actually blocked by our lock,
-        // so it is guaranteed to acquire project_members before the removal.
-        createPromise = createChannel(DEFAULT_AUTHOR_ID, project.key, {
-          name: 'Race',
-          type: 'PRIVATE',
-        });
-
-        await waitFor(async () => {
-          const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
-            SELECT EXISTS (
-              SELECT 1 FROM pg_stat_activity
-              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
-            ) AS waiting
+      const lockAndRun = stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM project_members
+            WHERE project_id = ${project.id}::uuid AND user_id = ${DEFAULT_AUTHOR_ID.toLowerCase()}::uuid
+            FOR UPDATE
           `;
-          expect(blocked?.waiting).toBe(true);
-        });
 
-        // Only then start removal; it queues behind the channel creation. We do not wait for the
-        // second waiter here because Prisma interactive transactions time out after 5 s, and the
-        // extra wait would keep the lock held long enough to expire the creation's transaction.
-        removePromise = removeProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
-      },
-      { timeout: LOCK_HOLD_TIMEOUT_MS },
-    );
+          // Start the channel creation first and wait until it is actually blocked by our lock.
+          createPromise = createChannel(DEFAULT_AUTHOR_ID, project.key, {
+            name: 'Race',
+            type: 'PRIVATE',
+          });
 
-    await lockAndRun;
-    const newChannel = await createPromise!;
-    const removed = await removePromise!;
-    expect(removed.status).toBe(204);
+          let createPid: number | null = null;
+          await waitFor(async () => {
+            const rows = await stand.prisma.$queryRaw<{ pid: number }[]>`
+              SELECT pid FROM pg_stat_activity
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+                AND query LIKE '%FOR SHARE OF u%'
+            `;
+            expect(rows.length).toBeGreaterThanOrEqual(1);
+            createPid = rows[0]!.pid;
+          });
 
-    const channel = await stand.prisma.channel.findUnique({ where: { id: newChannel.id } });
-    // No other project member is in the new channel, so hand-over archives it.
-    expect(channel?.archivedAt).not.toBeNull();
-  });
+          // Only then start removal. Because channel creation locks project_members first,
+          // the removal queues behind it; wait until PostgreSQL reports that queue.
+          removePromise = removeProjectMember(wsAdmin.id, project.key, DEFAULT_AUTHOR_ID);
+
+          await vi.waitFor(
+            async () => {
+              const rows = await stand.prisma.$queryRaw<{ pid: number }[]>`
+                SELECT pid FROM pg_stat_activity
+                WHERE ${createPid}::int = ANY(pg_blocking_pids(pid))
+                  AND query LIKE '%SELECT pm.user_id, pm.role%FROM project_members%'
+              `;
+              expect(rows.length).toBeGreaterThanOrEqual(1);
+            },
+            { timeout: 3_000, interval: 50 },
+          );
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      await lockAndRun;
+      const newChannel = await createPromise!;
+      const removed = await removePromise!;
+      expect(removed.status).toBe(204);
+
+      const channel = await stand.prisma.channel.findUnique({ where: { id: newChannel.id } });
+      // No other project member is in the new channel, so hand-over archives it.
+      expect(channel?.archivedAt).not.toBeNull();
+    },
+    caseTimeout(1),
+  );
 
   it('hands over an archived PRIVATE channel to a remaining member when the last admin is removed', async () => {
     const { wsAdmin, wsMember } = await setup();
@@ -1115,11 +1203,11 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
   });
 
   it('returns 403 when a regular project member tries to remove another member', async () => {
-    const { member, wsMember } = await setup();
+    const { member } = await setup();
     const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
     await addProjectMember(DEFAULT_AUTHOR_ID, project.key, member.id);
 
-    await noEvent(wsMember.id, PROJECT_REMOVED_EVENT, ProjectRemovedEvent.parse, async () => {
+    await noEvent(DEFAULT_AUTHOR_ID, PROJECT_REMOVED_EVENT, async () => {
       const response = await removeProjectMember(member.id, project.key, DEFAULT_AUTHOR_ID);
       expect(response.status).toBe(403);
       expect(await errorCode(response)).toBe('project.member_remove_forbidden');
@@ -1287,42 +1375,50 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
     expect(ids).not.toContain(unreadPrivate.id);
   });
 
-  it('stops delivering message:new from both instances after leaving, proven by control events', async () => {
-    const { wsMember } = await setup();
-    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
-    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
-    const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
-      name: 'Open',
-      type: 'PUBLIC',
-    });
+  it(
+    'stops delivering message:new from both instances after leaving, proven by control events',
+    async () => {
+      const { wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      const publicChannel = await createChannel(DEFAULT_AUTHOR_ID, project.key, {
+        name: 'Open',
+        type: 'PUBLIC',
+      });
 
-    await assertNoLaterMessages(wsMember.id, publicChannel.id, async () => {
-      const left = await leaveProject(wsMember.id, project.key);
-      expect(left.status).toBe(204);
-    });
-  });
-
-  it('stops delivering message:new from a PRIVATE channel after leaving, proven by control events', async () => {
-    const { wsAdmin, wsMember } = await setup();
-    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
-    await addProjectMember(wsAdmin.id, project.key, wsMember.id);
-    const privateChannel = await createChannel(wsAdmin.id, project.key, {
-      name: 'Secret',
-      type: 'PRIVATE',
-    });
-    const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, wsMember.id);
-    await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
-
-    await assertNoLaterMessages(
-      wsMember.id,
-      privateChannel.id,
-      async () => {
+      await assertNoLaterMessages(wsMember.id, publicChannel.id, async () => {
         const left = await leaveProject(wsMember.id, project.key);
         expect(left.status).toBe(204);
-      },
-      wsAdmin.id,
-    );
-  });
+      });
+    },
+    caseTimeout(3),
+  );
+
+  it(
+    'stops delivering message:new from a PRIVATE channel after leaving, proven by control events',
+    async () => {
+      const { wsAdmin, wsMember } = await setup();
+      const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+      await addProjectMember(wsAdmin.id, project.key, wsMember.id);
+      const privateChannel = await createChannel(wsAdmin.id, project.key, {
+        name: 'Secret',
+        type: 'PRIVATE',
+      });
+      const invite = await inviteToChannel(wsAdmin.id, privateChannel.id, wsMember.id);
+      await acceptChannelInvite(wsMember.id, privateChannel.id, invite.id);
+
+      await assertNoLaterMessages(
+        wsMember.id,
+        privateChannel.id,
+        async () => {
+          const left = await leaveProject(wsMember.id, project.key);
+          expect(left.status).toBe(204);
+        },
+        wsAdmin.id,
+      );
+    },
+    caseTimeout(3),
+  );
 
   it('delivers the exact project:removed payload to the leaving member on another instance', async () => {
     const { wsMember } = await setup();
@@ -1412,11 +1508,107 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
     await projectRemovedEvents.waitForCount(1);
     expect(projectRemovedEvents.events).toHaveLength(1);
 
-    const taskEvents = await stand.prisma.taskEvent.findMany({ where: { taskId: task.id } });
+    const taskEvents = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(
       taskEvents.filter((event) => event.kind === 'ASSIGNEE' && event.after === null),
     ).toHaveLength(1);
   });
+
+  it(
+    'lets two members with cross PRIVATE hand-overs leave at the same time, recovering from a real 40P01',
+    async () => {
+      const { wsMember: a, member: b } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, a.id);
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, b.id);
+
+      // A administrates C1 and is a plain member of C2; B administrates C2 and is a plain member
+      // of C1. DEFAULT_AUTHOR_ID (the smallest uuid) joined both channels last, so both hand-over
+      // queries lock it first (ORDER BY cm.user_id FOR SHARE OF u, wm, pm).
+      const c1 = await createChannel(a.id, project.key, { name: 'Room C1', type: 'PRIVATE' });
+      const inviteB = await inviteToChannel(a.id, c1.id, b.id);
+      await acceptChannelInvite(b.id, c1.id, inviteB.id);
+      const inviteOwnerC1 = await inviteToChannel(a.id, c1.id, DEFAULT_AUTHOR_ID);
+      await acceptChannelInvite(DEFAULT_AUTHOR_ID, c1.id, inviteOwnerC1.id);
+
+      const c2 = await createChannel(b.id, project.key, { name: 'Room C2', type: 'PRIVATE' });
+      const inviteA = await inviteToChannel(b.id, c2.id, a.id);
+      await acceptChannelInvite(a.id, c2.id, inviteA.id);
+      const inviteOwnerC2 = await inviteToChannel(b.id, c2.id, DEFAULT_AUTHOR_ID);
+      await acceptChannelInvite(DEFAULT_AUTHOR_ID, c2.id, inviteOwnerC2.id);
+
+      let leaveA: Promise<Response> | null = null;
+      let leaveB: Promise<Response> | null = null;
+
+      const [statsBefore] = await stand.prisma.$queryRaw<{ deadlocks: bigint }[]>`
+        SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()
+      `;
+
+      // Hold DEFAULT_AUTHOR_ID's project_members FOR UPDATE: A and B each delete their own
+      // membership and park inside handOverPrivateChannel waiting for FOR SHARE on it. Releasing
+      // the barrier lets both continue while still holding FOR UPDATE on their own membership,
+      // so A waits for B and B waits for A — a deterministic PostgreSQL 40P01 deadlock. The
+      // victim must retry the whole leave (access checks and hand-over) and both get 204.
+      await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM project_members
+            WHERE project_id = ${project.id}::uuid AND user_id = ${DEFAULT_AUTHOR_ID}::uuid
+            FOR UPDATE
+          `;
+
+          leaveA = leaveProject(a.id, project.key);
+          leaveB = leaveProject(b.id, project.key);
+
+          await waitFor(async () => {
+            const rows = await stand.prisma.$queryRaw<{ pid: number }[]>`
+              SELECT pid FROM pg_stat_activity
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+                AND query LIKE '%FOR SHARE OF u, wm, pm%'
+            `;
+            expect(rows.length).toBe(2);
+          });
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      const [resA, resB] = await Promise.all([leaveA!, leaveB!]);
+      expect([resA.status, resB.status]).toEqual([204, 204]);
+
+      // Observable proof that PostgreSQL really detected a deadlock (40P01) and the victim retried.
+      const [statsAfter] = await stand.prisma.$queryRaw<{ deadlocks: bigint }[]>`
+        SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()
+      `;
+      expect(statsAfter!.deadlocks - statsBefore!.deadlocks).toBeGreaterThanOrEqual(1n);
+
+      // Both memberships and every channel membership of A and B are gone.
+      expect(
+        await stand.prisma.projectMember.count({
+          where: { projectId: project.id, userId: { in: [a.id, b.id] } },
+        }),
+      ).toBe(0);
+      expect(
+        await stand.prisma.channelMember.count({
+          where: { channelId: { in: [c1.id, c2.id] }, userId: { in: [a.id, b.id] } },
+        }),
+      ).toBe(0);
+
+      // Both PRIVATE channels survived with DEFAULT_AUTHOR_ID as their only member and ADMIN.
+      for (const channelId of [c1.id, c2.id]) {
+        const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+        expect(channel.archivedAt).toBeNull();
+        const members = await stand.prisma.channelMember.findMany({
+          where: { channelId },
+          select: { userId: true, role: true },
+        });
+        expect(members).toEqual([{ userId: DEFAULT_AUTHOR_ID, role: 'ADMIN' }]);
+      }
+    },
+    caseTimeout(1),
+  );
 
   it('delivers task:updated to a remaining reader and not to the leaving member', async () => {
     const { wsMember } = await setup();

@@ -473,20 +473,42 @@ export class WorkspaceRepository {
         workspaceMemberships.find(({ user_id }) => user_id === targetUserIdLower)?.role ?? null;
       if (targetWorkspaceRole === null) return 'member_not_found';
 
-      // Project memberships of actor and target, locked for the deletion of the target's row.
-      const projectMemberships = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
-        SELECT pm.user_id, pm.role FROM project_members pm
-        JOIN users u ON u.id = pm.user_id
-        WHERE pm.project_id = ${projectId}::uuid
-          AND pm.user_id IN (${actorIdLower}::uuid, ${targetUserIdLower}::uuid)
-          AND u.deactivated_at IS NULL
-        ORDER BY pm.user_id
-        FOR UPDATE OF pm
-      `;
-      const actorProjectRole =
-        projectMemberships.find(({ user_id }) => user_id === actorIdLower)?.role ?? null;
-      const targetProjectRole =
-        projectMemberships.find(({ user_id }) => user_id === targetUserIdLower)?.role ?? null;
+      // Project memberships of actor and target. The actor only needs its role re-read under a
+      // share lock so it can keep editing tasks while another admin removes a different member; the
+      // target row is locked for update because it is about to be deleted.
+      let actorProjectRole: ProjectRole | null;
+      let targetProjectRole: ProjectRole | null;
+      if (actorIdLower === targetUserIdLower) {
+        const [membership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+          SELECT pm.user_id, pm.role FROM project_members pm
+          JOIN users u ON u.id = pm.user_id
+          WHERE pm.project_id = ${projectId}::uuid
+            AND pm.user_id = ${targetUserIdLower}::uuid
+            AND u.deactivated_at IS NULL
+          FOR UPDATE OF pm
+        `;
+        actorProjectRole = membership?.role ?? null;
+        targetProjectRole = membership?.role ?? null;
+      } else {
+        const [actorMembership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+          SELECT pm.user_id, pm.role FROM project_members pm
+          JOIN users u ON u.id = pm.user_id
+          WHERE pm.project_id = ${projectId}::uuid
+            AND pm.user_id = ${actorIdLower}::uuid
+            AND u.deactivated_at IS NULL
+          FOR SHARE OF pm
+        `;
+        const [targetMembership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+          SELECT pm.user_id, pm.role FROM project_members pm
+          JOIN users u ON u.id = pm.user_id
+          WHERE pm.project_id = ${projectId}::uuid
+            AND pm.user_id = ${targetUserIdLower}::uuid
+            AND u.deactivated_at IS NULL
+          FOR UPDATE OF pm
+        `;
+        actorProjectRole = actorMembership?.role ?? null;
+        targetProjectRole = targetMembership?.role ?? null;
+      }
       if (targetProjectRole === null) return 'member_not_found';
 
       if (mode === 'admin_remove') {

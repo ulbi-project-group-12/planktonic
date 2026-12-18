@@ -16,6 +16,7 @@ import { WorkspaceService } from './workspace.service.js';
 import type { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
+import { Prisma } from '../../generated/prisma/client.js';
 
 const input = CreateWorkspaceRequestSchema.parse({ name: 'My team', slug: 'my-team' });
 const userId = 'user-id';
@@ -115,6 +116,19 @@ function setup() {
     publishToTaskReaders,
     removeFromRooms,
   };
+}
+
+function deadlockError(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('deadlock detected', {
+    code: 'P2010',
+    clientVersion: '7.10.1',
+    meta: {
+      driverAdapterError: {
+        name: 'DriverAdapterError',
+        cause: { originalCode: '40P01', kind: 'TransactionWriteConflict' },
+      },
+    },
+  });
 }
 
 describe('WorkspaceService.listForUser', () => {
@@ -484,6 +498,28 @@ describe('WorkspaceService.removeMember', () => {
       );
     });
     logError.mockRestore();
+  });
+
+  it('retries the whole removal with fresh access checks after a 40P01 deadlock', async () => {
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember, publish } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    setupResult.listChannelIds.mockResolvedValue(['channel-a']);
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+    removeMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({ handedOver: [] });
+
+    await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
+
+    expect(removeMember).toHaveBeenCalledTimes(2);
+    expect(can).toHaveBeenCalledTimes(4); // workspace.read + workspace.member.remove, twice
+    expect(publish).toHaveBeenCalledExactlyOnceWith(`user:${targetId}`, 'channel:removed', {
+      channelIds: ['channel-a'],
+    });
   });
 
   it("tells the other participant of each of the removed member's DMs, after the removal", async () => {
@@ -1037,6 +1073,33 @@ describe('WorkspaceService.removeProjectMember', () => {
     logError.mockRestore();
   });
 
+  it('retries the whole removal (access checks included) after a 40P01 and publishes once', async () => {
+    const setupResult = setup();
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } =
+      setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    setupResult.listChannelIds.mockResolvedValue(['channel-a']);
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+    removeProjectMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({
+      channelIds: ['channel-a'],
+      handedOver: [],
+      affectedTasks: [],
+    });
+
+    await expect(
+      service.removeProjectMember(input.slug, project.key, userId, targetId),
+    ).resolves.toBeUndefined();
+
+    expect(removeProjectMember).toHaveBeenCalledTimes(2);
+    expect(can).toHaveBeenCalledTimes(4); // project.read + project.member.remove, twice
+    expect(publish).toHaveBeenCalledTimes(2); // channel:removed + project:removed, once each
+  });
+
   it('does not publish when the actor cannot remove project members', async () => {
     const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } = setup();
     findBySlug.mockResolvedValue(workspace);
@@ -1170,6 +1233,46 @@ describe('WorkspaceService.leaveProject', () => {
       );
     });
     logError.mockRestore();
+  });
+
+  it('retries a deadlocked leave with repeated access checks', async () => {
+    const setupResult = setup();
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } =
+      setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    setupResult.listChannelIds.mockResolvedValue(['channel-a']);
+    setupResult.listAllReadableChannelIds
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce(['channel-a'])
+      .mockResolvedValueOnce([]);
+    removeProjectMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({
+      channelIds: ['channel-a'],
+      handedOver: [],
+      affectedTasks: [],
+    });
+
+    await expect(service.leaveProject(input.slug, project.key, userId)).resolves.toBeUndefined();
+
+    expect(removeProjectMember).toHaveBeenCalledTimes(2);
+    expect(can).toHaveBeenCalledTimes(4); // project.read + project.leave, twice
+    expect(publish).toHaveBeenCalledTimes(2); // channel:removed + project:removed, once each
+  });
+
+  it('gives up after the bounded deadlock retries and publishes nothing', async () => {
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, publish } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    removeProjectMember.mockRejectedValue(deadlockError());
+
+    await expect(service.leaveProject(input.slug, project.key, userId)).rejects.toMatchObject({
+      code: 'P2010',
+    });
+
+    expect(removeProjectMember).toHaveBeenCalledTimes(4);
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('returns 403 without writing when the actor cannot leave the project', async () => {

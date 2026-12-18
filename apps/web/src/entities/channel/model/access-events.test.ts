@@ -1,4 +1,4 @@
-import { QueryObserver } from '@tanstack/react-query';
+import { Query, QueryObserver } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_CHANGED_EVENT,
@@ -9,6 +9,7 @@ import {
   PROJECT_REMOVED_EVENT,
 } from '@app/contracts';
 import {
+  ApiError,
   createQueryClient,
   getBoardColumnListQueryKey,
   getBoardGetQueryKey,
@@ -31,6 +32,7 @@ import {
   getTaskListAssigneesQueryKey,
   getTaskListEventsQueryKey,
   getTaskListQueryKey,
+  hasApiStatus,
   type AppSocket,
 } from '@/shared/api';
 import {
@@ -239,6 +241,93 @@ describe('applyProjectRemoved', () => {
     expect(queryClient.getQueryData(otherWorkspaceDetailKey)).toEqual({ cached: true });
     for (const key of Object.values(protectedKeys)) {
       expect(queryClient.getQueryState(key)).toBeUndefined();
+    }
+  });
+
+  it('removes protected data before invalidating lists', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const teamListKey = getProjectListQueryKey('team');
+    const teamDetailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    const tasksKey = getTaskListQueryKey('team', 'WEB');
+    queryClient.setQueryData(teamListKey, { cached: true });
+    queryClient.setQueryData(teamDetailKey, { cached: true });
+    queryClient.setQueryData(tasksKey, { cached: true });
+
+    const removeQueries = vi.spyOn(queryClient, 'removeQueries');
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
+
+    await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(removeQueries).toHaveBeenCalled();
+    expect(invalidateQueries).toHaveBeenCalled();
+    expect(removeQueries.mock.invocationCallOrder[0]!).toBeLessThan(
+      invalidateQueries.mock.invocationCallOrder[0]!,
+    );
+
+    removeQueries.mockRestore();
+    invalidateQueries.mockRestore();
+  });
+
+  it('resets and refetches an active protected QueryObserver so the open screen sees the new 404', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const tasksKey = getTaskListQueryKey('team', 'WEB');
+    const queryFn = vi
+      .fn<() => Promise<{ secret: boolean }>>()
+      .mockResolvedValueOnce({ secret: true })
+      .mockRejectedValueOnce(new ApiError(404, { statusCode: 404, code: 'project.not_found' }));
+    const observer = new QueryObserver(queryClient, { queryKey: tasksKey, queryFn });
+    const visibleData: unknown[] = [];
+    const stop = observer.subscribe((result) => {
+      visibleData.push(result.data);
+    });
+
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ secret: true });
+      });
+      visibleData.length = 0;
+
+      await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      // The mounted observer actually refetched, and at no point kept showing the old secret data.
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(visibleData.length).toBeGreaterThan(0);
+      expect(visibleData.every((data) => data === undefined)).toBe(true);
+      const current = observer.getCurrentResult();
+      expect(current.status).toBe('error');
+      expect(current.fetchStatus).toBe('idle');
+      expect(current.data).toBeUndefined();
+      expect(hasApiStatus(current.error, 404)).toBe(true);
+    } finally {
+      stop();
+    }
+  });
+
+  it('shows fresh data on an active protected QueryObserver whose read is still allowed', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const tasksKey = getTaskListQueryKey('team', 'WEB');
+    const queryFn = vi
+      .fn<() => Promise<{ tasks: string[] }>>()
+      .mockResolvedValueOnce({ tasks: ['stale'] })
+      .mockResolvedValueOnce({ tasks: ['fresh'] });
+    const observer = new QueryObserver(queryClient, { queryKey: tasksKey, queryFn });
+    const stop = observer.subscribe(() => undefined);
+
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ tasks: ['stale'] });
+      });
+
+      await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(observer.getCurrentResult()).toMatchObject({
+        status: 'success',
+        fetchStatus: 'idle',
+        data: { tasks: ['fresh'] },
+      });
+    } finally {
+      stop();
     }
   });
 });
@@ -734,6 +823,69 @@ describe('subscribeToChannelAccess', () => {
       expect(queryClient.getQueryData(unrelatedDmList)).toEqual({ cached: true });
     });
     unsubscribe();
+  });
+
+  it('resets and refetches an active protected QueryObserver and removes inactive ones on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const projects = getProjectListQueryKey('team');
+    const detail = getProjectGetByKeyQueryKey('team', 'WEB');
+    const activeTasks = getTaskListQueryKey('team', 'WEB');
+    const inactiveTasks = getTaskListQueryKey('team', 'APP');
+    queryClient.setQueryData(projects, []);
+    queryClient.setQueryData(detail, { cached: true });
+    queryClient.setQueryData(inactiveTasks, { cached: true });
+    const queryFn = vi
+      .fn<() => Promise<{ secret: boolean }>>()
+      .mockResolvedValueOnce({ secret: true })
+      .mockRejectedValueOnce(new ApiError(403, { statusCode: 403, code: 'project.not_found' }));
+    const activeObserver = new QueryObserver(queryClient, {
+      queryKey: activeTasks,
+      queryFn,
+    });
+    const visibleData: unknown[] = [];
+    const stopActive = activeObserver.subscribe((result) => {
+      visibleData.push(result.data);
+    });
+    await vi.waitFor(() => {
+      expect(activeObserver.getCurrentResult().data).toEqual({ secret: true });
+    });
+    visibleData.length = 0;
+    const resetQueries = vi.spyOn(queryClient, 'resetQueries');
+    const removeQueries = vi.spyOn(queryClient, 'removeQueries');
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    try {
+      emit('disconnect');
+      await runRegisteredCatchUp();
+
+      // Inactive protected query is removed without a fetch.
+      expect(queryClient.getQueryState(inactiveTasks)).toBeUndefined();
+      // The active observer's visible state dropped the old data and got the fresh 403.
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(visibleData.length).toBeGreaterThan(0);
+      expect(visibleData.every((data) => data === undefined)).toBe(true);
+      const current = activeObserver.getCurrentResult();
+      expect(current.status).toBe('error');
+      expect(current.fetchStatus).toBe('idle');
+      expect(current.data).toBeUndefined();
+      expect(hasApiStatus(current.error, 403)).toBe(true);
+
+      // The predicate passed to resetQueries must match the active protected query...
+      const activeQuery = { queryKey: activeTasks, getObserversCount: () => 1 } as unknown as Query;
+      expect(resetQueries.mock.calls.some((call) => call[0]?.predicate?.(activeQuery))).toBe(true);
+      // ...and the predicate passed to removeQueries must match the inactive protected query.
+      const inactiveQuery = {
+        queryKey: inactiveTasks,
+        getObserversCount: () => 0,
+      } as unknown as Query;
+      expect(removeQueries.mock.calls.some((call) => call[0]?.predicate?.(inactiveQuery))).toBe(
+        true,
+      );
+    } finally {
+      stopActive();
+      unsubscribe();
+    }
   });
 
   it('cancels a project list whose first load is in flight on a reconnect', async () => {

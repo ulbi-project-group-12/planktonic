@@ -55,7 +55,7 @@ function fakeSocket(): Pick<AppSocket, 'on' | 'off'> {
 }
 
 describe('applyTaskUpdated', () => {
-  it('invalidates the task list, board, task detail and task history of the affected project', () => {
+  it('invalidates the task list, board, task detail and task history of the affected project', async () => {
     const queryClient = createQueryClient({ retry: false });
     const listKey = getTaskListQueryKey('team', 'WEB');
     const boardKey = getBoardGetQueryKey('team', 'WEB');
@@ -73,10 +73,12 @@ describe('applyTaskUpdated', () => {
       version: 3,
     });
 
-    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(boardKey)?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(eventsKey)?.isInvalidated).toBe(true);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(boardKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(eventsKey)?.isInvalidated).toBe(true);
+    });
     expect(queryClient.getQueryState(otherListKey)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(otherDetailKey)?.isInvalidated).toBe(false);
   });
@@ -93,10 +95,31 @@ describe('applyTaskUpdated', () => {
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   });
+
+  it('cancels in-flight queries before invalidating them', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const cancelQueries = vi.spyOn(queryClient, 'cancelQueries');
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
+
+    applyTaskUpdated(queryClient, {
+      workspaceSlug: 'team',
+      task: { key: 'WEB-1', projectKey: 'WEB', title: 'Updated', status: 'IN_PROGRESS' },
+      version: 3,
+    });
+
+    await vi.waitFor(() => {
+      expect(invalidateQueries).toHaveBeenCalled();
+    });
+    expect(cancelQueries).toHaveBeenCalledTimes(4);
+    expect(invalidateQueries).toHaveBeenCalledTimes(4);
+    expect(cancelQueries.mock.invocationCallOrder[0]!).toBeLessThan(
+      invalidateQueries.mock.invocationCallOrder[0]!,
+    );
+  });
 });
 
 describe('subscribeToTaskRealtime', () => {
-  it('listens to task:updated until unsubscribed', () => {
+  it('listens to task:updated until unsubscribed', async () => {
     const queryClient = createQueryClient({ retry: false });
     const listKey = getTaskListQueryKey('team', 'WEB');
     queryClient.setQueryData(listKey, { cached: true });
@@ -109,7 +132,9 @@ describe('subscribeToTaskRealtime', () => {
       task: { key: 'WEB-1', projectKey: 'WEB', title: 'Updated', status: 'IN_PROGRESS' },
       version: 3,
     });
-    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    });
 
     unsubscribe();
     expect(socketMocks.count()).toBe(0);
