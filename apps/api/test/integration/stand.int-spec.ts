@@ -1,14 +1,15 @@
 // UL-132: the stand's own guarantees — explicit instance ids, shared stores, the reset between
 // tests, its safety guards, and waitForEvent errors that say what was missing.
 import { describe, expect, it } from 'vitest';
+import { isDeadlockError } from '../../src/core/prisma/deadlock.js';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import { DEBUG_EVENT, RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 import { recordEvents, waitForEvent } from './support/events.js';
 import { createChannel } from './support/http.js';
-import { assertTestDatabase, assertTestRedis } from './support/reset.js';
+import { assertTestDatabase, assertTestRedis, resetData, resetTables } from './support/reset.js';
 import { useStand } from './support/stand.js';
-import { WAIT } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['stand-1', 'stand-2'] });
 
@@ -40,6 +41,70 @@ describe('integration stand', () => {
     // The placeholder author is seeded again, so REST sends work in every test.
     expect(await stand.prisma.user.count()).toBe(1);
   });
+
+  it(
+    'resets data although a background read of the running api deadlocks with the truncate',
+    async () => {
+      await createChannel(stand.prisma);
+      const tables = await resetTables(stand.prisma);
+      const first = tables.at(0)!;
+      const last = tables.at(-1)!;
+
+      // The client resetData gets, with the outcome of each TRUNCATE it runs written down.
+      const truncates: ('done' | 'deadlock' | 'failed')[] = [];
+      const watched = new Proxy(stand.prisma, {
+        get(client, property) {
+          if (property !== '$executeRawUnsafe') return Reflect.get(client, property) as unknown;
+          return async (sql: string) => {
+            try {
+              const count = await client.$executeRawUnsafe(sql);
+              truncates.push('done');
+              return count;
+            } catch (error) {
+              truncates.push(isDeadlockError(error) ? 'deadlock' : 'failed');
+              throw error;
+            }
+          };
+        },
+      });
+
+      let reset: Promise<void> = Promise.resolve();
+      const deadlock = stand.prisma.$transaction(
+        async (tx) => {
+          // The reader is patient, so Postgres picks the truncate as the deadlock victim.
+          await tx.$executeRaw`SET LOCAL deadlock_timeout = '10s'`;
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          await tx.$executeRawUnsafe(`LOCK TABLE "${last}" IN ACCESS SHARE MODE`);
+          reset = resetData(watched, stand.redis);
+          // Awaited below; until then its failure must not count as an unhandled rejection.
+          reset.catch(() => undefined);
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(blocked?.waiting).toBe(true);
+          });
+          await tx.$executeRawUnsafe(`LOCK TABLE "${first}" IN ACCESS SHARE MODE`);
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      try {
+        await deadlock;
+      } finally {
+        // Also when the transaction failed: the reset must not run on into the next test.
+        await Promise.allSettled([reset]);
+      }
+      await reset;
+      expect(truncates).toEqual(['deadlock', 'done']);
+      expect(await stand.prisma.channel.count()).toBe(0);
+      expect(await stand.prisma.user.count()).toBe(1);
+    },
+    caseTimeout(1),
+  );
 
   it('closes clients a test opened once that test ends (part 1: open)', async () => {
     await stand.connect(stand.apps[0]!, 'short-lived');

@@ -4,6 +4,7 @@ import {
   BoardResponseSchema,
   type CreateTaskRequest,
   type MessageTask,
+  type TaskStatus,
   TASK_CREATED_EVENT,
   TASK_UPDATED_EVENT,
   type ListBoardColumnsResponse,
@@ -56,10 +57,15 @@ function toResponse(task: TaskRow): TaskResponse {
 }
 
 /** What a message plaque shows of a task (UL-284): the payload of the task events (UL-285). */
-function toPlaque(task: TaskRow): MessageTask {
+export function toPlaque(task: {
+  projectKey: string;
+  number: number;
+  title: string;
+  column: { category: TaskStatus };
+}): MessageTask {
   return {
-    key: `${task.project.key}-${String(task.number)}`,
-    projectKey: task.project.key,
+    key: `${task.projectKey}-${String(task.number)}`,
+    projectKey: task.projectKey,
     title: task.title,
     status: task.column.category,
   };
@@ -395,7 +401,12 @@ export class TasksService {
       // does not show the description.
       await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
-        task: toPlaque(result.task),
+        task: toPlaque({
+          projectKey: result.task.project.key,
+          number: result.task.number,
+          title: result.task.title,
+          column: result.task.column,
+        }),
         version: result.task.version,
       });
     }
@@ -456,7 +467,12 @@ export class TasksService {
     if (result.columnChanged) {
       await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
-        task: toPlaque(result.task),
+        task: toPlaque({
+          projectKey: result.task.project.key,
+          number: result.task.number,
+          title: result.task.title,
+          column: result.task.column,
+        }),
         version: result.task.version,
       });
     }
@@ -542,7 +558,12 @@ export class TasksService {
         workspaceSlug: slug,
         channelId: sourceMessage.channelId,
         messageId: sourceMessage.messageId,
-        task: toPlaque(task),
+        task: toPlaque({
+          projectKey: task.project.key,
+          number: task.number,
+          title: task.title,
+          column: task.column,
+        }),
         version: task.version,
       },
     );

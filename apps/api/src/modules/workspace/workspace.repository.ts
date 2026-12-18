@@ -11,6 +11,7 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
 import { handOverPrivateChannel } from '../channels/hand-over-private-channel.repository.js';
+import { unassignMemberTasks } from '../tasks/tasks.repository.js';
 import { requireActiveInvite } from './invite-status.js';
 
 const inviteSelect = {
@@ -51,9 +52,9 @@ export class WorkspaceRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Ids of every channel in the workspace, archived ones included. */
-  async listChannelIds(workspaceId: string): Promise<string[]> {
+  async listChannelIds(workspaceId: string, projectId?: string): Promise<string[]> {
     const rows = await this.prisma.channel.findMany({
-      where: { workspaceId },
+      where: { workspaceId, ...(projectId ? { projectId } : {}) },
       select: { id: true },
     });
     return rows.map(({ id }) => id);
@@ -401,6 +402,196 @@ export class WorkspaceRepository {
       return {
         userId: targetUserIdLower,
         name: targetUser?.name ?? '',
+      };
+    });
+  }
+
+  /**
+   * UL-571: removes a user's project membership and, in the same transaction, every project-scoped
+   * access they had: channel memberships and invitations (so an old invite cannot restore access),
+   * the admin role of any PRIVATE channel they were the last admin of (ADR-0002 §6), and the
+   * assignee of every project task assigned to them. The membership facts are re-read under row
+   * locks; the outcome is the same as the workspace-level removal for a missing membership.
+   */
+  removeProjectMember(
+    workspaceId: string,
+    projectId: string,
+    actorId: string,
+    targetUserId: string,
+    mode: 'admin_remove' | 'self_leave',
+    canAct: (actorWorkspaceRole: WsRole, actorProjectRole: ProjectRole | null) => boolean,
+  ): Promise<
+    | {
+        channelIds: string[];
+        /** The project channels the target could read when the removal committed. */
+        readableChannelIds: string[];
+        handedOver: { channelId: string; userId: string }[];
+        affectedTasks: {
+          id: string;
+          number: number;
+          version: number;
+          title: string;
+          status: string;
+        }[];
+      }
+    | 'not_found'
+    | 'forbidden'
+    | 'member_not_found'
+  > {
+    const actorIdLower = actorId.toLowerCase();
+    const targetUserIdLower = targetUserId.toLowerCase();
+
+    return this.prisma.$transaction(async (tx) => {
+      // PRIVATE channels the target administrates in this project, locked first so no channel
+      // transaction can deadlock with us. The list is read before the membership deletion and
+      // again afterwards, so channels created in between are also handed over (ADR-0002 §6).
+      const lockAdminChannels = () =>
+        tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+          SELECT c.id, c.archived_at FROM channels c
+          JOIN channel_members cm ON cm.channel_id = c.id
+          WHERE c.project_id = ${projectId}::uuid AND c.type = 'PRIVATE'
+            AND cm.user_id = ${targetUserIdLower}::uuid AND cm.role = 'ADMIN'
+          ORDER BY c.id
+          FOR UPDATE OF c
+        `;
+      const adminChannelsBefore = await lockAdminChannels();
+
+      // Active workspace memberships of actor and target. FOR SHARE is enough: this method does
+      // not change workspace membership, but it must verify it is still there. The order matches
+      // workspace member removal (workspace_members before project_members) so the two paths cannot
+      // deadlock.
+      const workspaceMemberships = await tx.$queryRaw<{ user_id: string; role: WsRole }[]>`
+        SELECT wm.user_id, wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid
+          AND wm.user_id IN (${actorIdLower}::uuid, ${targetUserIdLower}::uuid)
+          AND u.deactivated_at IS NULL
+        ORDER BY wm.user_id
+        FOR SHARE OF wm
+      `;
+      const actorWorkspaceRole =
+        workspaceMemberships.find(({ user_id }) => user_id === actorIdLower)?.role ?? null;
+      const targetWorkspaceRole =
+        workspaceMemberships.find(({ user_id }) => user_id === targetUserIdLower)?.role ?? null;
+      // The actor lost the workspace since the first check: the project is no longer theirs to see.
+      if (actorWorkspaceRole === null) return 'not_found';
+
+      // Project memberships of actor and target. The actor only needs its role re-read under a
+      // share lock so it can keep editing tasks while another admin removes a different member; the
+      // target row is locked for update because it is about to be deleted.
+      let actorProjectRole: ProjectRole | null;
+      let targetProjectRole: ProjectRole | null;
+      if (actorIdLower === targetUserIdLower) {
+        const [membership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+          SELECT pm.user_id, pm.role FROM project_members pm
+          JOIN users u ON u.id = pm.user_id
+          WHERE pm.project_id = ${projectId}::uuid
+            AND pm.user_id = ${targetUserIdLower}::uuid
+            AND u.deactivated_at IS NULL
+          FOR UPDATE OF pm
+        `;
+        actorProjectRole = membership?.role ?? null;
+        targetProjectRole = membership?.role ?? null;
+      } else {
+        const [actorMembership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+          SELECT pm.user_id, pm.role FROM project_members pm
+          JOIN users u ON u.id = pm.user_id
+          WHERE pm.project_id = ${projectId}::uuid
+            AND pm.user_id = ${actorIdLower}::uuid
+            AND u.deactivated_at IS NULL
+          FOR SHARE OF pm
+        `;
+        const [targetMembership] = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+          SELECT pm.user_id, pm.role FROM project_members pm
+          JOIN users u ON u.id = pm.user_id
+          WHERE pm.project_id = ${projectId}::uuid
+            AND pm.user_id = ${targetUserIdLower}::uuid
+            AND u.deactivated_at IS NULL
+          FOR UPDATE OF pm
+        `;
+        actorProjectRole = actorMembership?.role ?? null;
+        targetProjectRole = targetMembership?.role ?? null;
+      }
+
+      // The actor's right comes first, so an actor who lost it learns nothing about the target.
+      // Without a project role left they may not even see the project (ADR-0002, rule P-4).
+      if (mode === 'admin_remove') {
+        if (!canAct(actorWorkspaceRole, actorProjectRole)) {
+          return actorProjectRole === null ? 'not_found' : 'forbidden';
+        }
+      } else {
+        // Self-leave: the actor must be the target and hold an active project membership.
+        if (actorIdLower !== targetUserIdLower) return 'forbidden';
+      }
+      if (targetWorkspaceRole === null || targetProjectRole === null) return 'member_not_found';
+
+      // Delete the project membership. A concurrent removal that committed first makes this a
+      // no-op and the transaction returns `member_not_found` like a repeated workspace removal.
+      const deletedProjectMember = await tx.projectMember.deleteMany({
+        where: { projectId, userId: targetUserIdLower },
+      });
+      if (deletedProjectMember.count === 0) return 'member_not_found';
+
+      // createChannel share-locks the creator's workspace membership, then project_members. With
+      // project_members locked above, a channel created by the target after the first read waits
+      // behind us and is caught now, before its ChannelMember is deleted.
+      const adminChannelsAfter = await lockAdminChannels();
+
+      // Read under the locks: a channel created after the caller read its own list is here too.
+      const readableChannels = await tx.channel.findMany({
+        where: {
+          projectId,
+          OR: [{ type: 'PUBLIC' }, { members: { some: { userId: targetUserIdLower } } }],
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+
+      // All project channels the target was in, PUBLIC and PRIVATE, archived ones included.
+      await tx.channelMember.deleteMany({
+        where: { userId: targetUserIdLower, channel: { projectId } },
+      });
+      const adminChannelsById = new Map<string, { id: string; archived_at: Date | null }>();
+      for (const channel of adminChannelsBefore) adminChannelsById.set(channel.id, channel);
+      for (const channel of adminChannelsAfter) adminChannelsById.set(channel.id, channel);
+
+      // Hand over the last admin role of each affected PRIVATE channel (ADR-0002 §6).
+      const handedOver: { channelId: string; userId: string }[] = [];
+      for (const channel of adminChannelsById.values()) {
+        const successorId = await handOverPrivateChannel(tx, workspaceId, channel);
+        if (successorId) handedOver.push({ channelId: channel.id, userId: successorId });
+      }
+
+      // Old invitations in project channels: remove them so a re-added member does not regain
+      // access automatically (ADR-0002 §5).
+      await tx.channelInvite.deleteMany({
+        where: {
+          channel: { projectId },
+          OR: [{ recipientId: targetUserIdLower }, { createdById: targetUserIdLower }],
+        },
+      });
+
+      // Clear the assignee of every project task assigned to the target and record the event.
+      const affectedTasks = await unassignMemberTasks(
+        tx,
+        projectId,
+        targetUserIdLower,
+        actorIdLower,
+      );
+
+      // Return every channel of the project for post-commit voice-room cleanup; the caller forms
+      // `channel:removed` from the channels the target could actually read before removal.
+      const channelIds = await tx.channel.findMany({
+        where: { projectId },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+
+      return {
+        channelIds: channelIds.map(({ id }) => id),
+        readableChannelIds: readableChannels.map(({ id }) => id),
+        handedOver,
+        affectedTasks,
       };
     });
   }

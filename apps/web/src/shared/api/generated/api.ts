@@ -529,6 +529,10 @@ import type {
   ProjectGetByKey400,
   ProjectGetByKey401,
   ProjectGetByKey404,
+  ProjectLeave400,
+  ProjectLeave401,
+  ProjectLeave403,
+  ProjectLeave404,
   ProjectList200Item,
   ProjectList400,
   ProjectList401,
@@ -543,6 +547,10 @@ import type {
   ProjectListMembers401,
   ProjectListMembers403,
   ProjectListMembers404,
+  ProjectRemoveMember400,
+  ProjectRemoveMember401,
+  ProjectRemoveMember403,
+  ProjectRemoveMember404,
   ProjectUpdate200,
   ProjectUpdate400,
   ProjectUpdate401,
@@ -19860,6 +19868,193 @@ export function useProjectListMemberCandidates<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getProjectRemoveMemberUrl = (slug: string, key: string, userId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members/${encodeURIComponent(String(userId))}`;
+};
+
+/**
+ * @summary Remove a project member
+ */
+export const projectRemoveMember = async (
+  slug: string,
+  key: string,
+  userId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getProjectRemoveMemberUrl(slug, key, userId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getProjectRemoveMemberMutationKey = () => ['projectRemoveMember'] as const;
+
+export const getProjectRemoveMemberMutationOptions = <
+  TError = ErrorType<
+    | ProjectRemoveMember400
+    | ProjectRemoveMember401
+    | ProjectRemoveMember403
+    | ProjectRemoveMember404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectRemoveMember>>,
+    TError,
+    ProjectRemoveMemberMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectRemoveMember>>,
+  TError,
+  ProjectRemoveMemberMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectRemoveMemberMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectRemoveMember>>,
+    ProjectRemoveMemberMutationVariables
+  > = (props) => {
+    const { slug, key, userId } = props ?? {};
+
+    return projectRemoveMember(slug, key, userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectRemoveMemberMutationResult = NonNullable<
+  Awaited<ReturnType<typeof projectRemoveMember>>
+>;
+
+export type ProjectRemoveMemberMutationError = ErrorType<
+  ProjectRemoveMember400 | ProjectRemoveMember401 | ProjectRemoveMember403 | ProjectRemoveMember404
+>;
+export type ProjectRemoveMemberMutationVariables = { slug: string; key: string; userId: string };
+
+/** @summary Remove a project member */
+export const useProjectRemoveMember = <
+  TError = ErrorType<
+    | ProjectRemoveMember400
+    | ProjectRemoveMember401
+    | ProjectRemoveMember403
+    | ProjectRemoveMember404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectRemoveMember>>,
+      TError,
+      ProjectRemoveMemberMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectRemoveMember>>,
+  TError,
+  ProjectRemoveMemberMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectRemoveMemberMutationOptions(options), queryClient);
+};
+
+export const getProjectLeaveUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/leave`;
+};
+
+/**
+ * @summary Leave a workspace project
+ */
+export const projectLeave = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getProjectLeaveUrl(slug, key), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getProjectLeaveMutationKey = () => ['projectLeave'] as const;
+
+export const getProjectLeaveMutationOptions = <
+  TError = ErrorType<ProjectLeave400 | ProjectLeave401 | ProjectLeave403 | ProjectLeave404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectLeave>>,
+    TError,
+    ProjectLeaveMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectLeave>>,
+  TError,
+  ProjectLeaveMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectLeaveMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectLeave>>,
+    ProjectLeaveMutationVariables
+  > = (props) => {
+    const { slug, key } = props ?? {};
+
+    return projectLeave(slug, key, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectLeaveMutationResult = NonNullable<Awaited<ReturnType<typeof projectLeave>>>;
+
+export type ProjectLeaveMutationError = ErrorType<
+  ProjectLeave400 | ProjectLeave401 | ProjectLeave403 | ProjectLeave404
+>;
+export type ProjectLeaveMutationVariables = { slug: string; key: string };
+
+/** @summary Leave a workspace project */
+export const useProjectLeave = <
+  TError = ErrorType<ProjectLeave400 | ProjectLeave401 | ProjectLeave403 | ProjectLeave404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectLeave>>,
+      TError,
+      ProjectLeaveMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectLeave>>,
+  TError,
+  ProjectLeaveMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectLeaveMutationOptions(options), queryClient);
+};
 
 export const getInviteListUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/invites`;

@@ -5,6 +5,8 @@ import {
   CHANNEL_REMOVED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   PROJECT_ADDED_EVENT,
+  PROJECT_REMOVED_EVENT,
+  TASK_UPDATED_EVENT,
   type AcceptInviteOutcome,
   AcceptInviteOutcomeSchema,
   type AddProjectMemberResponse,
@@ -34,6 +36,7 @@ import {
   ProjectResponseSchema,
   type ProjectDetailsResponse,
   ProjectDetailsResponseSchema,
+  type TaskStatus,
   type UpdateProjectRequest,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
@@ -51,9 +54,11 @@ import { PresenceService } from '../../core/realtime/presence/presence.service.j
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AccessService } from '../../core/access/access.service.js';
+import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
+import { toPlaque } from '../tasks/tasks.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
@@ -160,43 +165,44 @@ export class WorkspaceService {
   }
 
   async removeMember(slug: string, actorId: string, targetUserId: string): Promise<void> {
-    const workspace = await this.repository.findBySlug(slug);
     const actor = { id: actorId };
-    if (
-      !workspace ||
-      !(await this.access.can(actor, 'workspace.read', { workspaceId: workspace.id }))
-    ) {
-      throw apiError(404, 'workspace.not_found');
-    }
-
-    const workspaceId = workspace.id;
-    const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
-    if (!targetRole) throw apiError(404, 'workspace.member_not_found');
-    if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
-      throw apiError(403, 'workspace.member_remove_forbidden');
-    }
-
     const userId = targetUserId.toLowerCase();
-    // What the user may read here before the removal: `channel:removed` lists only channels from
-    // this set, so it never names (or reveals) a private channel they never had.
-    const readableBefore = await this.readableChannelsIn(workspaceId, userId);
-    const outcome = await this.repository.removeMember(
-      workspaceId,
-      targetUserId,
-      targetRole,
-      actorId,
-      (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
-    );
+    // Re-run the whole operation (pre-checks and row locks) when PostgreSQL picks this
+    // transaction as a deadlock victim; post-commit hints go out only once.
+    const { workspace, readableBefore, outcome } = await withDeadlockRetry(async () => {
+      const ws = await this.repository.findBySlug(slug);
+      if (!ws || !(await this.access.can(actor, 'workspace.read', { workspaceId: ws.id }))) {
+        throw apiError(404, 'workspace.not_found');
+      }
+      const workspaceId = ws.id;
+      const targetRole = await this.access.getWorkspaceRole({ id: targetUserId }, workspaceId);
+      if (!targetRole) throw apiError(404, 'workspace.member_not_found');
+      if (!(await this.access.can(actor, 'workspace.member.remove', { workspaceId, targetRole }))) {
+        throw apiError(403, 'workspace.member_remove_forbidden');
+      }
+
+      // What the user may read here before the removal: `channel:removed` lists only channels from
+      // this set, so it never names (or reveals) a private channel they never had.
+      const before = await this.readableChannelsIn(workspaceId, userId);
+      const removed = await this.repository.removeMember(
+        workspaceId,
+        targetUserId,
+        targetRole,
+        actorId,
+        (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
+      );
+      return { workspace: ws, readableBefore: before, outcome: removed };
+    });
     if (outcome === 'forbidden') throw apiError(403, 'workspace.member_remove_forbidden');
     if (outcome === 'conflict') {
       throw apiError(409, 'workspace.member_changed', {
         message: 'Workspace membership changed concurrently',
       });
     }
-    if (readableBefore) await this.announceLostChannels(workspaceId, userId, readableBefore);
-    void this.leaveVoiceRooms(workspaceId, userId, readableBefore);
+    if (readableBefore) await this.announceLostChannels(workspace.id, userId, readableBefore);
+    void this.leaveVoiceRooms(workspace.id, userId, readableBefore);
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
-    await this.announceConversationsChanged(workspaceId, workspace.slug, userId);
+    await this.announceConversationsChanged(workspace.id, workspace.slug, userId);
   }
 
   /**
@@ -227,10 +233,14 @@ export class WorkspaceService {
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */
-  private async readableChannelsIn(workspaceId: string, userId: string): Promise<string[] | null> {
+  private async readableChannelsIn(
+    workspaceId: string,
+    userId: string,
+    projectId?: string,
+  ): Promise<string[] | null> {
     try {
       const [inWorkspace, readable] = await Promise.all([
-        this.repository.listChannelIds(workspaceId),
+        this.repository.listChannelIds(workspaceId, projectId),
         this.access.listAllReadableChannelIds({ id: userId }),
       ]);
       const readableIds = new Set(readable);
@@ -478,6 +488,213 @@ export class WorkspaceService {
       projectKey,
     });
     return ProjectMemberSchema.parse({ ...outcome, avatarUrl: null, role: 'MEMBER' });
+  }
+
+  async removeProjectMember(
+    slug: string,
+    key: string,
+    actorId: string,
+    targetUserId: string,
+  ): Promise<void> {
+    const normalizedTargetId = targetUserId.toLowerCase();
+    // A cross PRIVATE hand-over can deadlock with another removal (`40P01`): retry the whole
+    // operation, access checks included, and announce once after the commit.
+    const { workspaceId, project, readableBefore, outcome } = await withDeadlockRetry(async () => {
+      const readable = await this.findReadableProject(slug, key, actorId);
+      if (
+        !(await this.access.can({ id: actorId }, 'project.member.remove', {
+          workspaceId: readable.workspaceId,
+          projectId: readable.project.id,
+        }))
+      ) {
+        throw apiError(403, 'project.member_remove_forbidden');
+      }
+
+      const before = await this.readableChannelsIn(
+        readable.workspaceId,
+        normalizedTargetId,
+        readable.project.id,
+      );
+      const removed = await this.repository.removeProjectMember(
+        readable.workspaceId,
+        readable.project.id,
+        actorId,
+        normalizedTargetId,
+        'admin_remove',
+        (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+      );
+      return {
+        workspaceId: readable.workspaceId,
+        project: readable.project,
+        readableBefore: before,
+        outcome: removed,
+      };
+    });
+
+    if (outcome === 'not_found') throw apiError(404, 'project.not_found');
+    if (outcome === 'forbidden') throw apiError(403, 'project.member_remove_forbidden');
+    if (outcome === 'member_not_found') throw apiError(404, 'project.member_not_found');
+
+    await this.announceProjectDeparture(
+      { slug, key, workspaceId, projectId: project.id },
+      normalizedTargetId,
+      readableBefore ?? [],
+      outcome,
+    );
+  }
+
+  async leaveProject(slug: string, key: string, actorId: string): Promise<void> {
+    const normalizedActorId = actorId.toLowerCase();
+    const { workspaceId, project, readableBefore, outcome } = await withDeadlockRetry(async () => {
+      const readable = await this.findReadableProject(slug, key, actorId);
+      if (
+        !(await this.access.can({ id: actorId }, 'project.leave', {
+          workspaceId: readable.workspaceId,
+          projectId: readable.project.id,
+        }))
+      ) {
+        throw apiError(403, 'project.leave_forbidden');
+      }
+
+      const before = await this.readableChannelsIn(
+        readable.workspaceId,
+        normalizedActorId,
+        readable.project.id,
+      );
+      const removed = await this.repository.removeProjectMember(
+        readable.workspaceId,
+        readable.project.id,
+        normalizedActorId,
+        normalizedActorId,
+        'self_leave',
+        () => false,
+      );
+      return {
+        workspaceId: readable.workspaceId,
+        project: readable.project,
+        readableBefore: before,
+        outcome: removed,
+      };
+    });
+
+    if (outcome === 'not_found') throw apiError(404, 'project.not_found');
+    if (outcome === 'forbidden') throw apiError(403, 'project.leave_forbidden');
+    if (outcome === 'member_not_found') throw apiError(404, 'project.member_not_found');
+
+    await this.announceProjectDeparture(
+      { slug, key, workspaceId, projectId: project.id },
+      normalizedActorId,
+      readableBefore ?? [],
+      outcome,
+    );
+  }
+
+  /**
+   * UL-571: everything that follows a committed removal or leave. The channels read before the
+   * transaction are joined with those it read under its locks, so a channel created in between is
+   * announced as lost too.
+   */
+  private async announceProjectDeparture(
+    project: { slug: string; key: string; workspaceId: string; projectId: string },
+    userId: string,
+    readableBefore: readonly string[],
+    outcome: Exclude<Awaited<ReturnType<WorkspaceRepository['removeProjectMember']>>, string>,
+  ): Promise<void> {
+    const { slug, key, workspaceId, projectId } = project;
+    await this.announceLostChannels(workspaceId, userId, [
+      ...new Set([...readableBefore, ...outcome.readableChannelIds]),
+    ]);
+    void this.leaveVoiceRoomsOfProject(workspaceId, projectId, userId, outcome.channelIds);
+    this.announceHandedOverChannels(slug, outcome.handedOver);
+    void this.announceTaskUpdates(slug, key, projectId, outcome.affectedTasks);
+    this.announceProjectRemoved(slug, key, userId);
+  }
+
+  /**
+   * UL-571: takes the user out of the voice rooms of every channel of the project after a committed
+   * leave or removal. A channel created after `readableBefore` was read may hold a call the user
+   * joined in between, so the list is read again after the commit. The transaction already returned
+   * every channel of the project, so that list is used as a fallback when the post-commit read fails,
+   * guaranteeing at least one attempt to revoke the user's voice sessions. Errors are logged and not
+   * thrown.
+   */
+  private async leaveVoiceRoomsOfProject(
+    workspaceId: string,
+    projectId: string,
+    userId: string,
+    fallbackChannelIds: readonly string[],
+  ): Promise<void> {
+    let channelIds: readonly string[];
+    try {
+      channelIds = await this.repository.listChannelIds(workspaceId, projectId);
+    } catch (error) {
+      this.logger.error(
+        `Failed to list the voice rooms of project:${projectId} for user:${userId}; using the transaction fallback`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      channelIds = fallbackChannelIds;
+    }
+    await this.voiceRooms.removeFromRooms(channelIds, userId);
+  }
+
+  /**
+   * UL-571: tells the remaining task readers that the removed member's tasks lost their assignee.
+   * Not awaited by the request, and sent one by one: every publish reads its recipients from the
+   * database, and a member may have held hundreds of tasks.
+   */
+  private async announceTaskUpdates(
+    workspaceSlug: string,
+    projectKey: string,
+    projectId: string,
+    affectedTasks: { id: string; number: number; version: number; title: string; status: string }[],
+  ): Promise<void> {
+    if (affectedTasks.length === 0) return;
+    let slug: WorkspaceSlug;
+    try {
+      slug = WorkspaceSlug.parse(workspaceSlug);
+    } catch (error) {
+      this.logger.error(
+        `Failed to parse task:updated payload for ${workspaceSlug}/${projectKey}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    for (const task of affectedTasks) {
+      await this.realtime.publishToTaskReaders({ projectId }, TASK_UPDATED_EVENT, {
+        workspaceSlug: slug,
+        task: toPlaque({
+          projectKey,
+          number: task.number,
+          title: task.title,
+          column: { category: task.status as TaskStatus },
+        }),
+        version: task.version,
+      });
+    }
+  }
+
+  /**
+   * UL-571: tells the user's open tabs that their membership in the project ended. The project may
+   * still be visible to a workspace owner or admin without a project membership, so the client
+   * refetches both the list and the detail and lets the fresh access decide what stays on screen.
+   */
+  private announceProjectRemoved(workspaceSlug: string, projectKey: string, userId: string): void {
+    let slug: WorkspaceSlug;
+    let key: ProjectKey;
+    try {
+      slug = WorkspaceSlug.parse(workspaceSlug);
+      key = ProjectKey.parse(projectKey);
+    } catch (error) {
+      this.logger.error(
+        `Failed to parse project:removed payload for ${workspaceSlug}/${projectKey}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    this.realtime.publish(userRoom(userId), PROJECT_REMOVED_EVENT, {
+      workspaceSlug: slug,
+      projectKey: key,
+    });
   }
 
   async updateProject(

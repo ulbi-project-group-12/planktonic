@@ -751,7 +751,7 @@ ${'x'.repeat(300)}`;
 
 describe('PATCH …/tasks/:taskKey (UL-461)', () => {
   it('updates title and description, increments version and writes one event per field', async () => {
-    const { workspace } = await fixture();
+    const { workspace, project } = await fixture();
     await createTask(workspace.slug, 'Old title');
     const response = await patchTask(workspace.slug, 'WEB-1', {
       version: 1,
@@ -765,7 +765,11 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
       description: 'New details',
       version: 2,
     });
-    const events = await stand.prisma.taskEvent.findMany({ orderBy: { id: 'asc' } });
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toHaveLength(2);
     expect(events).toEqual(
       expect.arrayContaining([
@@ -854,7 +858,7 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
   });
 
   it('clears a description with an empty string and records the full values', async () => {
-    const { workspace } = await fixture();
+    const { workspace, project } = await fixture();
     await createTask(workspace.slug, 'Has details');
 
     const response = await patchTask(workspace.slug, 'WEB-1', {
@@ -867,7 +871,11 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
       description: '',
       version: 2,
     });
-    const events = await stand.prisma.taskEvent.findMany();
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       kind: 'DESCRIPTION',
@@ -877,7 +885,7 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
   });
 
   it('writes an event only for fields that really changed in a mixed payload', async () => {
-    const { workspace } = await fixture();
+    const { workspace, project } = await fixture();
     await createTask(workspace.slug, 'Original');
 
     const response = await patchTask(workspace.slug, 'WEB-1', {
@@ -888,7 +896,11 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
 
     expect(response.status).toBe(200);
     expect(TaskResponseSchema.parse(await response.json()).version).toBe(2);
-    const events = await stand.prisma.taskEvent.findMany();
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ kind: 'TITLE', before: 'Original', after: 'Changed' });
   });
@@ -1002,7 +1014,10 @@ describe('PATCH …/tasks/:taskKey (UL-461)', () => {
 
     // The single recorded event belongs to the winner of the race: its `after` is exactly
     // the title the stored row ended up with, and both responses agree with the row.
-    const events = await stand.prisma.taskEvent.findMany();
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: stored.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ kind: 'TITLE', before: 'Original', after: stored.title });
 
@@ -1365,7 +1380,11 @@ describe('task status (UL-280)', () => {
     const listed = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
     expect(listed[0]).toMatchObject({ status: 'REVIEW', column: { id: review.id } });
 
-    const events = await stand.prisma.taskEvent.findMany();
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toEqual([
       expect.objectContaining({
         kind: 'STATUS',
@@ -1386,7 +1405,11 @@ describe('task status (UL-280)', () => {
     await patchTask(workspace.slug, 'WEB-1', { version: 1, columnId: done.id });
     await stand.prisma.boardColumn.update({ where: { id: done.id }, data: { name: 'Shipped' } });
 
-    const [event] = await stand.prisma.taskEvent.findMany();
+    const taskRow = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const [event] = await stand.prisma.taskEvent.findMany({
+      where: { taskId: taskRow.id },
+      orderBy: { id: 'asc' },
+    });
     expect(event?.after).toEqual({ columnId: done.id, name: done.name, category: 'DONE' });
     const task = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
     expect(task.column).toEqual({ id: done.id, name: 'Shipped', category: 'DONE' });
@@ -1448,7 +1471,15 @@ describe('task status (UL-280)', () => {
     });
     expect(response.status).toBe(200);
     expect(TaskResponseSchema.parse(await response.json()).version).toBe(2);
-    const kinds = (await stand.prisma.taskEvent.findMany()).map(({ kind }) => kind).sort();
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const kinds = (
+      await stand.prisma.taskEvent.findMany({
+        where: { taskId: task.id },
+        orderBy: { id: 'asc' },
+      })
+    )
+      .map(({ kind }) => kind)
+      .sort();
     expect(kinds).toEqual(['STATUS', 'TITLE']);
   });
 });
@@ -1499,7 +1530,11 @@ describe('task assignee (UL-278)', () => {
     const list = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
     expect(list[0]?.assignee).toEqual({ id: bob.id, name: 'Bob' });
 
-    const events = await stand.prisma.taskEvent.findMany();
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       kind: 'ASSIGNEE',
@@ -1561,7 +1596,11 @@ describe('task assignee (UL-278)', () => {
       version: 4,
     });
 
-    const events = await stand.prisma.taskEvent.findMany({ orderBy: { id: 'asc' } });
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events.map(({ kind, before, after }) => ({ kind, before, after }))).toEqual([
       { kind: 'ASSIGNEE', before: null, after: { id: bob.id, name: 'Bob' } },
       {
@@ -1646,7 +1685,15 @@ describe('task assignee (UL-278)', () => {
     expect(stale.status).toBe(409);
   });
 
-  it('keeps an assignment after the person leaves the project', async () => {
+  async function leaveProject(slug: string, userId: string) {
+    const app = stand.apps[0]!;
+    return fetch(`${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/leave`, {
+      method: 'POST',
+      headers: { authorization: await authorization(app, userId) },
+    });
+  }
+
+  it('clears an assignment when the assignee leaves the project through the public endpoint', async () => {
     const { workspace, project } = await fixture();
     const bob = await addProjectMember(
       workspace.id,
@@ -1656,19 +1703,32 @@ describe('task assignee (UL-278)', () => {
     );
     await createTask(workspace.slug, 'Left behind');
     await patchTask(workspace.slug, 'WEB-1', { version: 1, assigneeId: bob.id });
-    await stand.prisma.projectMember.delete({
-      where: { projectId_userId: { projectId: project.id, userId: bob.id } },
-    });
+
+    const leave = await leaveProject(workspace.slug, bob.id);
+    expect(leave.status).toBe(204);
 
     const card = TaskResponseSchema.parse(await (await getTask(workspace.slug, 'WEB-1')).json());
-    expect(card.assignee).toEqual({ id: bob.id, name: 'Bob' });
+    expect(card.assignee).toBeNull();
+    expect(card.version).toBe(3);
+
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      kind: 'ASSIGNEE',
+      actorType: 'USER',
+      before: { id: bob.id, name: 'Bob' },
+      after: null,
+    });
+
     // The former member is no longer offered, and cannot be assigned again.
     const assignees = ListTaskAssigneesResponseSchema.parse(
       await (await listAssignees(workspace.slug)).json(),
     );
     expect(assignees.map(({ id }) => id)).not.toContain(bob.id);
-    const cleared = await patchTask(workspace.slug, 'WEB-1', { version: 2, assigneeId: null });
-    expect(cleared.status).toBe(200);
   });
 
   it('lists active project members by name and hides the list from outsiders', async () => {
@@ -1875,7 +1935,7 @@ describe('task priority and deadline (UL-279)', () => {
   });
 
   it('sets priority and a deadline, normalizing the offset to UTC, and writes changelog events', async () => {
-    const { workspace } = await fixture();
+    const { workspace, project } = await fixture();
     await createTask(workspace.slug, 'Urgent task');
 
     const response = await patchTask(workspace.slug, 'WEB-1', {
@@ -1893,7 +1953,11 @@ describe('task priority and deadline (UL-279)', () => {
     const list = ListTasksResponseSchema.parse(await (await listTasks(workspace.slug)).json());
     expect(list[0]).toMatchObject({ priority: 'URGENT', dueAt: '2026-12-20T15:00:00.000Z' });
 
-    const events = await stand.prisma.taskEvent.findMany({ orderBy: { id: 'asc' } });
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const events = await stand.prisma.taskEvent.findMany({
+      where: { taskId: task.id },
+      orderBy: { id: 'asc' },
+    });
     expect(events).toHaveLength(2);
     expect(events).toEqual(
       expect.arrayContaining([
@@ -1916,7 +1980,7 @@ describe('task priority and deadline (UL-279)', () => {
   });
 
   it('moves and then clears the deadline, recording the previous value each time', async () => {
-    const { workspace } = await fixture();
+    const { workspace, project } = await fixture();
     await createTask(workspace.slug, 'Moving deadline');
     await patchTask(workspace.slug, 'WEB-1', { version: 1, dueAt: '2026-12-20T15:00:00Z' });
 
@@ -1932,8 +1996,9 @@ describe('task priority and deadline (UL-279)', () => {
       version: 4,
     });
 
+    const task = await stand.prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
     const events = await stand.prisma.taskEvent.findMany({
-      where: { kind: 'DUE_AT' },
+      where: { taskId: task.id, kind: 'DUE_AT' },
       orderBy: { id: 'asc' },
     });
     expect(events.map(({ before, after }) => ({ before, after }))).toEqual([

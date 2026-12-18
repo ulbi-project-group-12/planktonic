@@ -3,6 +3,7 @@ import type {
   CreateTaskRequest,
   MoveTaskRequest,
   TaskAssigneeEventValue,
+  TaskStatus,
   UpdateTaskRequest,
 } from '@app/contracts';
 import { generateKeyBetween } from 'fractional-indexing';
@@ -34,6 +35,61 @@ type TaskEventValue = Prisma.InputJsonValue | typeof Prisma.JsonNull;
  */
 function assigneeEventValue(person: TaskAssigneeEventValue): TaskEventValue {
   return person === null ? Prisma.JsonNull : { id: person.id, name: person.name };
+}
+
+/**
+ * UL-571: clears the assignee of every project task assigned to `userId`, bumps the version and
+ * writes one `ASSIGNEE` event per task with the previous `{ id, name }` and `after: null`. Called
+ * inside the membership-removal transaction, after the parent memberships are locked, so a
+ * concurrent PATCH either finishes first and is then cleaned up here, or sees the missing member
+ * and refuses. Returns the affected tasks with their new versions for post-commit real-time hints.
+ */
+export async function unassignMemberTasks(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  userId: string,
+  actorId: string,
+): Promise<{ id: string; number: number; version: number; title: string; status: string }[]> {
+  const normalizedUserId = userId.toLowerCase();
+  const rows = await tx.$queryRaw<
+    { id: string; number: number; version: number; previous_id: string; previous_name: string }[]
+  >`
+    SELECT t.id, t.number, t.version, u.id AS previous_id, u.name AS previous_name
+    FROM tasks t
+    JOIN users u ON u.id = t.assignee_id
+    WHERE t.project_id = ${projectId}::uuid AND t.assignee_id = ${normalizedUserId}::uuid
+    ORDER BY t.id
+    FOR UPDATE OF t
+  `;
+  if (rows.length === 0) return [];
+
+  const updated = await tx.$queryRaw<
+    { id: string; number: number; version: number; title: string; status: TaskStatus }[]
+  >`
+    UPDATE tasks t
+    SET assignee_id = NULL, version = version + 1
+    FROM users u, board_columns c
+    WHERE t.project_id = ${projectId}::uuid AND t.assignee_id = ${normalizedUserId}::uuid
+      AND u.id = t.assignee_id
+      AND c.id = t.column_id
+    RETURNING t.id, t.number, t.version, t.title, c.category::text AS status
+  `;
+
+  await tx.taskEvent.createMany({
+    data: rows.map((row) => ({
+      taskId: row.id,
+      actorType: 'USER' as const,
+      actorId,
+      kind: 'ASSIGNEE',
+      before: assigneeEventValue({ id: row.previous_id, name: row.previous_name }),
+      after: Prisma.JsonNull,
+      deliveryId: null,
+      // TaskEvent has no version column; the event is ordered by its autoincrement id.
+      // The task's current version is carried by the updated row for any post-commit event.
+    })),
+  });
+
+  return updated;
 }
 
 export interface TaskRow {

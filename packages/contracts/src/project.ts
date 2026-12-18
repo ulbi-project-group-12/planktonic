@@ -111,6 +111,12 @@ export const ProjectKeyParamsSchema = WorkspaceSlugParamsSchema.extend({ key: Pr
 
 export type ProjectKeyParams = z.infer<typeof ProjectKeyParamsSchema>;
 
+export const ProjectMemberParamsSchema = ProjectKeyParamsSchema.extend({
+  userId: z.uuidv7(),
+});
+
+export type ProjectMemberParams = z.infer<typeof ProjectMemberParamsSchema>;
+
 export const ProjectKeyConflictResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(409),
   code: z.literal('project.key_taken'),
