@@ -825,7 +825,7 @@ describe('subscribeToChannelAccess', () => {
     unsubscribe();
   });
 
-  it('resets and refetches an active protected QueryObserver and removes inactive ones on a reconnect', async () => {
+  it('refetches an active protected QueryObserver, drops its refused data and removes inactive ones on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
     const queryClient = createQueryClient({ retry: false });
     const projects = getProjectListQueryKey('team');
@@ -851,7 +851,6 @@ describe('subscribeToChannelAccess', () => {
       expect(activeObserver.getCurrentResult().data).toEqual({ secret: true });
     });
     visibleData.length = 0;
-    const resetQueries = vi.spyOn(queryClient, 'resetQueries');
     const removeQueries = vi.spyOn(queryClient, 'removeQueries');
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
@@ -861,20 +860,17 @@ describe('subscribeToChannelAccess', () => {
 
       // Inactive protected query is removed without a fetch.
       expect(queryClient.getQueryState(inactiveTasks)).toBeUndefined();
-      // The active observer's visible state dropped the old data and got the fresh 403.
+      // The active observer got the fresh 403 and its old data is gone from the cache.
       expect(queryFn).toHaveBeenCalledTimes(2);
-      expect(visibleData.length).toBeGreaterThan(0);
-      expect(visibleData.every((data) => data === undefined)).toBe(true);
+      expect(visibleData.at(-1)).toBeUndefined();
+      expect(queryClient.getQueryData(activeTasks)).toBeUndefined();
       const current = activeObserver.getCurrentResult();
       expect(current.status).toBe('error');
       expect(current.fetchStatus).toBe('idle');
       expect(current.data).toBeUndefined();
       expect(hasApiStatus(current.error, 403)).toBe(true);
 
-      // The predicate passed to resetQueries must match the active protected query...
-      const activeQuery = { queryKey: activeTasks, getObserversCount: () => 1 } as unknown as Query;
-      expect(resetQueries.mock.calls.some((call) => call[0]?.predicate?.(activeQuery))).toBe(true);
-      // ...and the predicate passed to removeQueries must match the inactive protected query.
+      // The predicate passed to removeQueries must match the inactive protected query.
       const inactiveQuery = {
         queryKey: inactiveTasks,
         getObserversCount: () => 0,
@@ -884,6 +880,39 @@ describe('subscribeToChannelAccess', () => {
       );
     } finally {
       stopActive();
+      unsubscribe();
+    }
+  });
+
+  it('never empties a mounted protected query the user may still read on a reconnect', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const taskKey = getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1');
+    const queryFn = vi
+      .fn<() => Promise<{ title: string }>>()
+      .mockResolvedValueOnce({ title: 'stale' })
+      .mockResolvedValueOnce({ title: 'fresh' });
+    const observer = new QueryObserver(queryClient, { queryKey: taskKey, queryFn });
+    const visible: unknown[] = [];
+    const stop = observer.subscribe((result) => {
+      visible.push(result.data);
+    });
+    await vi.waitFor(() => {
+      expect(observer.getCurrentResult().data).toEqual({ title: 'stale' });
+    });
+    visible.length = 0;
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    try {
+      emit('disconnect');
+      await runRegisteredCatchUp();
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(observer.getCurrentResult().data).toEqual({ title: 'fresh' });
+      // An empty moment would unmount the open card and lose an unsaved draft.
+      expect(visible).not.toContain(undefined);
+    } finally {
+      stop();
       unsubscribe();
     }
   });

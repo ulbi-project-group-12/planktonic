@@ -3,6 +3,7 @@
 // logical database other than 0. Pointing the suite at the dev database fails before any write:
 // first on the URLs, then on what the connected servers report (URL parsers can disagree).
 import type { createClient } from 'redis';
+import { withDeadlockRetry } from '../../../src/core/prisma/deadlock.js';
 import type { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../../src/modules/messages/default-author.js';
 
@@ -86,7 +87,10 @@ export async function resetData(prisma: PrismaClient, redis: TestRedis): Promise
   if (tables.length > 0) {
     // Names come from the catalog, not from input; quoting keeps any odd name a single identifier.
     const list = tables.map(({ tablename }) => `"${tablename.replaceAll('"', '""')}"`).join(', ');
-    await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list}`);
+    // The running api instances query on their own timers (the impersonation sweep joins three
+    // tables): such a read and this many-table lock can wait for each other, and Postgres then
+    // cancels one of them (40P01). Nothing was truncated in that case, so truncate again.
+    await withDeadlockRetry(() => prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list}`));
   }
   await prisma.user.create({
     data: {

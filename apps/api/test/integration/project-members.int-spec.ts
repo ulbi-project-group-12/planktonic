@@ -33,7 +33,7 @@ import {
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
 import { describe, expect, it, vi } from 'vitest';
-import { ChannelType, WsRole } from '../../src/generated/prisma/client.js';
+import { ChannelType, ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
@@ -1192,6 +1192,65 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     });
     expect(membership?.role).toBe('ADMIN');
   });
+
+  it.each([
+    ['demoted', 403, 'project.member_remove_forbidden'],
+    ['removed from the project', 404, 'project.not_found'],
+  ] as const)(
+    'refuses when the removing project admin is %s while the request waits for their row',
+    async (change, status, code) => {
+      const { member, wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, member.id);
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      const actorRow = { projectId_userId: { projectId: project.id, userId: member.id } };
+      await stand.prisma.projectMember.update({
+        where: actorRow,
+        data: { role: ProjectRole.ADMIN },
+      });
+
+      let removal: Promise<Response> | null = null;
+      await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM project_members
+            WHERE project_id = ${project.id}::uuid AND user_id = ${member.id}::uuid
+            FOR UPDATE
+          `;
+          // The first access check still sees an admin; the one under the lock must not.
+          removal = removeProjectMember(member.id, project.key, wsMember.id);
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(blocked?.waiting).toBe(true);
+          });
+          if (change === 'demoted') {
+            await tx.projectMember.update({
+              where: actorRow,
+              data: { role: ProjectRole.MEMBER },
+            });
+          } else {
+            await tx.projectMember.delete({ where: actorRow });
+          }
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      const response = await removal!;
+      expect(response.status).toBe(status);
+      expect(await errorCode(response)).toBe(code);
+      expect(
+        await stand.prisma.projectMember.count({
+          where: { projectId: project.id, userId: wsMember.id },
+        }),
+      ).toBe(1);
+    },
+    caseTimeout(1),
+  );
 
   it('returns 404 when the target is not a project member', async () => {
     const { wsMember } = await setup();

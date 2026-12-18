@@ -521,10 +521,7 @@ export class WorkspaceService {
         actorId,
         normalizedTargetId,
         'admin_remove',
-        (actorWorkspaceRole, actorProjectRole) =>
-          actorWorkspaceRole === 'OWNER' ||
-          actorWorkspaceRole === 'ADMIN' ||
-          actorProjectRole === 'ADMIN',
+        (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
       );
       return {
         workspaceId: readable.workspaceId,
@@ -546,7 +543,7 @@ export class WorkspaceService {
       outcome.channelIds,
     );
     this.announceHandedOverChannels(slug, outcome.handedOver);
-    this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
+    void this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
     this.announceProjectRemoved(slug, key, normalizedTargetId);
   }
 
@@ -596,7 +593,7 @@ export class WorkspaceService {
       outcome.channelIds,
     );
     this.announceHandedOverChannels(slug, outcome.handedOver);
-    this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
+    void this.announceTaskUpdates(slug, key, project.id, outcome.affectedTasks);
     this.announceProjectRemoved(slug, key, normalizedActorId);
   }
 
@@ -628,16 +625,16 @@ export class WorkspaceService {
   }
 
   /**
-   * UL-571: tells the user's open tabs that their membership in the project ended. The project may
-   * still be visible to a workspace owner or admin without a project membership, so the client
-   * refetches both the list and the detail and lets the fresh access decide what stays on screen.
+   * UL-571: tells the remaining task readers that the removed member's tasks lost their assignee.
+   * Not awaited by the request, and sent one by one: every publish reads its recipients from the
+   * database, and a member may have held hundreds of tasks.
    */
-  private announceTaskUpdates(
+  private async announceTaskUpdates(
     workspaceSlug: string,
     projectKey: string,
     projectId: string,
     affectedTasks: { id: string; number: number; version: number; title: string; status: string }[],
-  ): void {
+  ): Promise<void> {
     if (affectedTasks.length === 0) return;
     let slug: WorkspaceSlug;
     try {
@@ -650,7 +647,7 @@ export class WorkspaceService {
       return;
     }
     for (const task of affectedTasks) {
-      void this.realtime.publishToTaskReaders({ projectId }, TASK_UPDATED_EVENT, {
+      await this.realtime.publishToTaskReaders({ projectId }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
         task: toPlaque({
           projectKey,
@@ -663,6 +660,11 @@ export class WorkspaceService {
     }
   }
 
+  /**
+   * UL-571: tells the user's open tabs that their membership in the project ended. The project may
+   * still be visible to a workspace owner or admin without a project membership, so the client
+   * refetches both the list and the detail and lets the fresh access decide what stays on screen.
+   */
   private announceProjectRemoved(workspaceSlug: string, projectKey: string, userId: string): void {
     let slug: WorkspaceSlug;
     let key: ProjectKey;

@@ -6,9 +6,9 @@ import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js'
 import { DEBUG_EVENT, RealtimeService } from '../../src/modules/realtime/realtime.service.js';
 import { recordEvents, waitForEvent } from './support/events.js';
 import { createChannel } from './support/http.js';
-import { assertTestDatabase, assertTestRedis } from './support/reset.js';
+import { assertTestDatabase, assertTestRedis, resetData } from './support/reset.js';
 import { useStand } from './support/stand.js';
-import { WAIT } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['stand-1', 'stand-2'] });
 
@@ -40,6 +40,46 @@ describe('integration stand', () => {
     // The placeholder author is seeded again, so REST sends work in every test.
     expect(await stand.prisma.user.count()).toBe(1);
   });
+
+  it(
+    'resets data although a background read of the running api deadlocks with the truncate',
+    async () => {
+      await createChannel(stand.prisma);
+      // The order in which TRUNCATE locks the tables, as resetData builds its list.
+      const tables = await stand.prisma.$queryRaw<{ tablename: string }[]>`
+        SELECT tablename FROM pg_tables
+        WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
+      const first = tables.at(0)!.tablename;
+      const last = tables.at(-1)!.tablename;
+
+      let reset: Promise<void> | null = null;
+      await stand.prisma.$transaction(
+        async (tx) => {
+          // The reader is patient, so Postgres picks the truncate as the deadlock victim.
+          await tx.$executeRaw`SET LOCAL deadlock_timeout = '10s'`;
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          await tx.$executeRawUnsafe(`LOCK TABLE "${last}" IN ACCESS SHARE MODE`);
+          reset = resetData(stand.prisma, stand.redis);
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+              SELECT EXISTS (
+                SELECT 1 FROM pg_stat_activity
+                WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+              ) AS waiting
+            `;
+            expect(blocked?.waiting).toBe(true);
+          });
+          await tx.$executeRawUnsafe(`LOCK TABLE "${first}" IN ACCESS SHARE MODE`);
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      await reset!;
+      expect(await stand.prisma.channel.count()).toBe(0);
+      expect(await stand.prisma.user.count()).toBe(1);
+    },
+    caseTimeout(1),
+  );
 
   it('closes clients a test opened once that test ends (part 1: open)', async () => {
     await stand.connect(stand.apps[0]!, 'short-lived');

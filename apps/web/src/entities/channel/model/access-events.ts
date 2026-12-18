@@ -23,6 +23,7 @@ import {
   getProjectGetByKeyQueryKey,
   getProjectListQueryKey,
   getSocket,
+  hasApiStatus,
   registerCatchUp,
   runCatchUp,
   sessionStore,
@@ -298,10 +299,12 @@ function invalidateChannelAccessQueries(
   // A missed event may have touched any channel: `channel:removed` took access away,
   // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
   // `project:added`/`project:removed` may have been missed too, so project lists/details are
-  // refreshed. Every protected project-scoped subtree (tasks, board, assignees, members,
-  // decisions, standups, etc.) is *removed*: since the specific missed `project:removed` is unknown,
-  // stale protected data of any project must not survive the reconnect. Lists, details and channel
-  // data are only invalidated, so mounted queries refetch and closed ones refresh when reopened.
+  // refreshed. The specific missed `project:removed` is unknown, so cached data of every protected
+  // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.) is checked
+  // again: closed queries are removed, mounted ones refetch and lose their data only when the
+  // server now refuses it. They are not reset up front: a reconnect is frequent, and an emptied
+  // query unmounts the open card together with the text the user is typing there.
+  // Lists, details and channel data are only invalidated.
   const isProjectScopedProtected = (key: string) =>
     PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels');
   const isStale = (query: Query) => {
@@ -313,25 +316,22 @@ function invalidateChannelAccessQueries(
       isProjectScopedProtected(key)
     );
   };
-  const isActiveProtected = (query: Query) =>
-    isProjectScopedProtected(firstKey(query)) && query.getObserversCount() > 0;
   const isInactiveProtected = (query: Query) =>
     isProjectScopedProtected(firstKey(query)) && query.getObserversCount() === 0;
+  const isRefusedProtected = (query: Query) =>
+    isProjectScopedProtected(firstKey(query)) &&
+    (hasApiStatus(query.state.error, 403) || hasApiStatus(query.state.error, 404));
   return queryClient
     .cancelQueries({ predicate: isStale })
     .then(() => {
       queryClient.removeQueries({ predicate: isInactiveProtected });
-      return queryClient.resetQueries({ predicate: isActiveProtected });
+      return queryClient.invalidateQueries({ predicate: isStale });
     })
-    .then(() =>
-      queryClient.invalidateQueries({
-        predicate: (query) => {
-          const key = firstKey(query);
-          return isListKey(key) || CHANNEL_DETAIL_KEY.test(key) || PROJECT_DETAIL_KEY.test(key);
-        },
-      }),
-    )
-    .then(() => undefined);
+    .then(() => {
+      for (const query of queryClient.getQueryCache().findAll({ predicate: isRefusedProtected })) {
+        query.setState({ data: undefined });
+      }
+    });
 }
 
 /**

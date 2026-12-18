@@ -471,7 +471,8 @@ export class WorkspaceRepository {
         workspaceMemberships.find(({ user_id }) => user_id === actorIdLower)?.role ?? null;
       const targetWorkspaceRole =
         workspaceMemberships.find(({ user_id }) => user_id === targetUserIdLower)?.role ?? null;
-      if (targetWorkspaceRole === null) return 'member_not_found';
+      // The actor lost the workspace since the first check: the project is no longer theirs to see.
+      if (actorWorkspaceRole === null) return 'not_found';
 
       // Project memberships of actor and target. The actor only needs its role re-read under a
       // share lock so it can keep editing tasks while another admin removes a different member; the
@@ -509,16 +510,18 @@ export class WorkspaceRepository {
         actorProjectRole = actorMembership?.role ?? null;
         targetProjectRole = targetMembership?.role ?? null;
       }
-      if (targetProjectRole === null) return 'member_not_found';
 
+      // The actor's right comes first, so an actor who lost it learns nothing about the target.
+      // Without a project role left they may not even see the project (ADR-0002, rule P-4).
       if (mode === 'admin_remove') {
-        if (actorWorkspaceRole === null || !canAct(actorWorkspaceRole, actorProjectRole)) {
-          return 'forbidden';
+        if (!canAct(actorWorkspaceRole, actorProjectRole)) {
+          return actorProjectRole === null ? 'not_found' : 'forbidden';
         }
       } else {
         // Self-leave: the actor must be the target and hold an active project membership.
         if (actorIdLower !== targetUserIdLower) return 'forbidden';
       }
+      if (targetWorkspaceRole === null || targetProjectRole === null) return 'member_not_found';
 
       // Delete the project membership. A concurrent removal that committed first makes this a
       // no-op and the transaction returns `member_not_found` like a repeated workspace removal.
