@@ -60,7 +60,12 @@ export function AdminModeTimer() {
   // keep re-probing until the api closes the mode (or a new deadline unsets `expired`).
   useEffect(() => {
     if (!expired) return;
-    const probe = () => void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
+    // `cancelRefetch: false`: a slow probe is not restarted by the next tick, so it can land.
+    const probe = () =>
+      void queryClient.invalidateQueries(
+        { queryKey: getAdminModeQueryKey() },
+        { cancelRefetch: false },
+      );
     probe();
     const id = window.setInterval(probe, EXPIRED_RECHECK_MS);
     return () => {

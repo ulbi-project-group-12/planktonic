@@ -583,7 +583,7 @@ describe('POST /api/admin/audit/export (UL-546)', () => {
     const bare = (await auditRows('audit.export')).find(
       (row) => (row.meta as { filters: Record<string, string> }).filters.action === undefined,
     );
-    expect(bare?.meta).toMatchObject({ filters: {} });
+    expect((bare?.meta as { filters: Record<string, string> } | undefined)?.filters).toEqual({});
   });
 
   it('exports every matching row without filters, escaping commas and quotes', async () => {

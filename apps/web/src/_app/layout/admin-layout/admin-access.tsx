@@ -7,7 +7,14 @@ import { type ReactNode, useEffect } from 'react';
 import { AdminModePage } from '@/_pages/admin/mode';
 import { NotFoundPage } from '@/_pages/system/not-found';
 import type { AdminModeResponse } from '@app/contracts';
-import { getAdminModeQueryKey, getApiErrorCode, hasApiStatus, useAdminMode } from '@/shared/api';
+import {
+  getAdminAuditQueryKey,
+  getAdminModeQueryKey,
+  getAdminSettingsQueryKey,
+  getApiErrorCode,
+  hasApiStatus,
+  useAdminMode,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Link, Spinner } from '@/shared/ui';
 import { AdminChrome } from './admin-chrome';
@@ -62,6 +69,15 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
       unMutation();
     };
   }, [queryClient]);
+
+  // A closed mode (exit, deadline, a 403 from any admin call) leaves no admin data behind: the
+  // next entry reads the registry and the journal afresh instead of a cache under staleTime.
+  const closed = mode.data?.active === false;
+  useEffect(() => {
+    if (!closed) return;
+    queryClient.removeQueries({ queryKey: getAdminSettingsQueryKey() });
+    queryClient.removeQueries({ queryKey: getAdminAuditQueryKey() });
+  }, [closed, queryClient]);
 
   // A denial also drops the answer of an earlier successful probe: a cached "admin" must not
   // outlive a fresh 404 (the same rule WorkspaceAccess applies to workspaces).

@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
+import { getAdminAuditQueryKey, getAdminSettingsQueryKey } from '@/shared/api';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
@@ -72,5 +73,21 @@ describe('AdminModeTimer', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось выйти из Admin Mode');
     expect(screen.getByText('Admin content')).toBeVisible();
     expect(exit).toBeEnabled();
+  });
+
+  it('drops the cached registry and journal when the mode closes', async () => {
+    server.use(...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }));
+    const user = userEvent.setup();
+
+    const { queryClient } = renderAdmin();
+    await screen.findByText('Admin content');
+    queryClient.setQueryData(getAdminSettingsQueryKey(), { settings: [] });
+    queryClient.setQueryData(getAdminAuditQueryKey({}), { pages: [], pageParams: [] });
+    await user.click(screen.getByRole('button', { name: 'Выйти из Admin Mode' }));
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(getAdminSettingsQueryKey())).toBeUndefined();
+    });
+    expect(queryClient.getQueryData(getAdminAuditQueryKey({}))).toBeUndefined();
   });
 });
