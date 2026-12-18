@@ -31,6 +31,18 @@ const NativeStateDataSchema = z.object({
 export type GithubNativeStateData = z.infer<typeof NativeStateDataSchema>;
 
 /**
+ * A native linking flow (UL-776) until its completion: the same challenge binding as a native
+ * sign-in, plus the account the link must land on. Its own prefix keeps it from ever completing
+ * a sign-in — and a sign-in state from ever completing a link.
+ */
+const NativeLinkStateDataSchema = z.object({
+  challenge: z.string().min(1),
+  userId: z.string().min(1),
+});
+
+export type GithubNativeLinkStateData = z.infer<typeof NativeLinkStateDataSchema>;
+
+/**
  * The sign-in waiting for the web app to spend it: who the session is for, where to return,
  * and the browser binding of the flow (state keys the nonce cookie, nonce is the secret the
  * cookie must carry) — the ticket alone must not sign a different browser in.
@@ -79,7 +91,7 @@ const AppleAndroidExchangeSchema = z.object({
 
 export type AppleAndroidExchange = z.infer<typeof AppleAndroidExchangeSchema>;
 
-type KeyPrefix = 'state' | 'native-state' | 'signin-ticket' | 'link-ticket';
+type KeyPrefix = 'state' | 'native-state' | 'native-link-state' | 'signin-ticket' | 'link-ticket';
 
 /** The two Redis commands this store needs, in the exact narrow shape its tests can fake safely. */
 export interface GithubOAuthRedis {
@@ -113,6 +125,18 @@ export class GithubOAuthStore {
 
   takeNativeState(state: string): Promise<GithubNativeStateData | null> {
     return this.take('native-state', state, NativeStateDataSchema);
+  }
+
+  saveNativeLinkState(
+    state: string,
+    data: GithubNativeLinkStateData,
+    ttlMs: number,
+  ): Promise<unknown> {
+    return this.save('native-link-state', state, data, ttlMs);
+  }
+
+  takeNativeLinkState(state: string): Promise<GithubNativeLinkStateData | null> {
+    return this.take('native-link-state', state, NativeLinkStateDataSchema);
   }
 
   /**

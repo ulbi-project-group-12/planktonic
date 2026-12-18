@@ -29,6 +29,7 @@ import {
   type GithubNativeCompleteResponse,
   GithubNativeCompleteResponseSchema,
   GithubNativeBadRequestResponseSchema,
+  GithubNativeLinkRefusedResponseSchema,
   GithubNativeRefusedResponseSchema,
   type GithubNativeStartRequest,
   GithubNativeStartRequestSchema,
@@ -36,6 +37,7 @@ import {
   GithubNativeStartResponseSchema,
   GithubUpstreamResponseSchema,
   HttpErrorResponse,
+  type LinkedAccount,
   LinkedAccountSchema,
   LoginTwoFactorRequiredResponseSchema,
 } from '@app/contracts';
@@ -103,6 +105,20 @@ async function withRetryAfter<T>(response: FlowResponse, run: () => Promise<T>):
     }
     throw error;
   }
+}
+
+/**
+ * The web has the redirect flow with its browser binding; a native-flow completion would carry
+ * no cookie the web app could refresh with. Only a native client may spend a native flow.
+ */
+function requireNativeClient(headers: RequestHeaders): SessionClient {
+  const client = requestSessionClient(headers);
+  if (client === SessionClient.WEB) {
+    throw apiError(400, 'request.invalid', {
+      message: 'The native GitHub flow needs X-Client: ios or android',
+    });
+  }
+  return client;
 }
 
 /**
@@ -361,14 +377,7 @@ export class GithubController {
     @Req() request: HeaderRequest & { headers: RequestHeaders },
     @Res({ passthrough: true }) response: FlowResponse,
   ): Promise<GithubNativeCompleteResponse> {
-    // The web has the redirect flow with its browser binding; a session from here would carry no
-    // cookie the web app could refresh with. Only a native client may spend a native flow.
-    const client = requestSessionClient(request.headers);
-    if (client === SessionClient.WEB) {
-      throw apiError(400, 'request.invalid', {
-        message: 'The native GitHub sign-in needs X-Client: ios or android',
-      });
-    }
+    const client = requireNativeClient(request.headers);
     return withRetryAfter(response, async () => {
       const { accessToken, refreshToken } = await this.service.completeNativeLogin(
         body,
@@ -378,6 +387,73 @@ export class GithubController {
       );
       return { accessToken, refreshToken };
     });
+  }
+
+  @Post('native/link/start')
+  @RequireAccess({ kind: 'authenticated' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Start linking a GitHub account from a native app',
+    description:
+      "Stores the app's PKCE S256 challenge with the signed-in user's id under a new state and returns the GitHub authorization address for the native redirect (UL-776). The address asks GitHub for the account picker, so the wrong account is not linked silently.",
+    operationId: 'Auth_startGithubNativeLink',
+  })
+  @ApiZodResponse(200, 'The authorization address and its state', GithubNativeStartResponseSchema)
+  @ApiZodResponse(400, 'A body that fails the contract', HttpErrorResponse)
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
+  startNativeLink(
+    @Body({ schema: GithubNativeStartRequestSchema }) body: GithubNativeStartRequest,
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<GithubNativeStartResponse> {
+    return withRetryAfter(response, async () => {
+      const flow = await this.service.startNativeLink(user.id, body.codeChallenge, ip);
+      if (!flow) throw apiError(503, 'auth.github_unavailable');
+      return flow;
+    });
+  }
+
+  @Post('native/link/complete')
+  @RequireAccess({ kind: 'authenticated' })
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Finish linking a GitHub account in a native app',
+    description:
+      "Exchanges the code of GitHub's redirect with the app's PKCE verifier and links the account to the signed-in caller, like the web settings confirmation (UL-776). Needs `X-Client: ios|android`.",
+    operationId: 'Auth_completeGithubNativeLink',
+  })
+  @ApiZodResponse(200, 'The account is linked', LinkedAccountSchema)
+  @ApiZodResponse(
+    400,
+    'Unknown, spent or expired state, a state of another user or of a sign-in flow, a verifier that does not match, a request without a native X-Client, or a body that fails the contract',
+    GithubNativeBadRequestResponseSchema,
+  )
+  @ApiZodResponse(
+    403,
+    'GitHub vouches for no verified email',
+    GithubNativeLinkRefusedResponseSchema,
+  )
+  @ApiZodResponse(
+    409,
+    'This GitHub account belongs to another user',
+    GithubAccountTakenResponseSchema,
+  )
+  @ApiZodResponse(429, 'Too many attempts from this client', GithubRateLimitResponseSchema)
+  @ApiZodResponse(502, 'GitHub refused the code or did not answer', GithubUpstreamResponseSchema)
+  @ApiZodResponse(503, 'Sign-in with GitHub is unavailable', HttpErrorResponse)
+  completeNativeLink(
+    @Body({ schema: GithubNativeCompleteRequestSchema }) body: GithubNativeCompleteRequest,
+    @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Req() request: HeaderRequest & { headers: RequestHeaders },
+    @Res({ passthrough: true }) response: FlowResponse,
+  ): Promise<LinkedAccount> {
+    requireNativeClient(request.headers);
+    return withRetryAfter(response, () => this.service.completeNativeLink(body, user.id, ip));
   }
 
   @Post('link')

@@ -1405,6 +1405,184 @@ describe('native sign-in (UL-495)', () => {
   });
 });
 
+describe('native linking (UL-776)', () => {
+  const VERIFIER = 'v'.repeat(43);
+  const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url');
+  const USER_ID = 'the-user-id';
+
+  async function beginNativeLink(h: Harness, userId = USER_ID): Promise<string> {
+    const start = await h.service.startNativeLink(userId, CHALLENGE, '127.0.0.1');
+    if (!start) throw new Error('not configured');
+    return start.state;
+  }
+
+  const complete = (
+    h: Harness,
+    state: string,
+    userId = USER_ID,
+    codeVerifier = VERIFIER,
+  ): Promise<unknown> =>
+    h.service.completeNativeLink({ code: 'c', state, codeVerifier }, userId, '127.0.0.1');
+
+  it('stores the challenge with the user id and asks GitHub for the account picker', async () => {
+    const h = harness();
+    const start = await h.service.startNativeLink(USER_ID, CHALLENGE, '127.0.0.1');
+
+    expect(start?.redirectUri).toBe(NATIVE_REDIRECT);
+    expect(start?.state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(h.client.authorizeUrl).toHaveBeenCalledWith(start?.state, CHALLENGE, 'native', {
+      prompt: 'select_account',
+    });
+    const raw = h.redis.data.get(`oauth:github:native-link-state:${start?.state ?? ''}`);
+    expect(JSON.parse(raw ?? '{}')).toEqual({ challenge: CHALLENGE, userId: USER_ID });
+  });
+
+  it('is null when the native flow is not configured', async () => {
+    const h = harness();
+    h.client.isNativeConfigured.mockReturnValue(false);
+    expect(await h.service.startNativeLink(USER_ID, CHALLENGE, '127.0.0.1')).toBeNull();
+    expect(h.redis.data.size).toBe(0);
+  });
+
+  it('links the GitHub account to the caller like the web confirmation', async () => {
+    const h = harness();
+    const state = await beginNativeLink(h);
+
+    const linked = await complete(h, state);
+
+    expect(linked).toEqual({
+      provider: 'github',
+      login: 'octocat',
+      email: 'octocat@example.com',
+      linkedAt: '2026-12-04T10:00:00.000Z',
+    });
+    expect(h.client.exchangeCode).toHaveBeenCalledWith('c', VERIFIER, 'native');
+    expect(h.repository.upsertLink).toHaveBeenCalledWith(
+      USER_ID,
+      '42',
+      'octocat',
+      'octocat@example.com',
+    );
+  });
+
+  it('refuses an unknown or spent state before the code reaches GitHub', async () => {
+    const h = harness();
+    const state = await beginNativeLink(h);
+
+    await expectApiError(complete(h, 'x'.repeat(43)), 400, 'auth.github_state_invalid');
+    // The right completion spends the state; a repeat finds nothing.
+    await complete(h, state);
+    await expectApiError(complete(h, state), 400, 'auth.github_state_invalid');
+    expect(h.client.exchangeCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a foreign verifier and spends the state with it', async () => {
+    const h = harness();
+    const state = await beginNativeLink(h);
+
+    await expectApiError(
+      complete(h, state, USER_ID, 'w'.repeat(43)),
+      400,
+      'auth.github_state_invalid',
+    );
+    // The state is single-use: even the right verifier cannot revive it afterwards.
+    await expectApiError(complete(h, state), 400, 'auth.github_state_invalid');
+    expect(h.client.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('refuses the state of another user, and spends it', async () => {
+    const h = harness();
+    const state = await beginNativeLink(h);
+
+    await expectApiError(complete(h, state, 'another-user'), 400, 'auth.github_state_invalid');
+    await expectApiError(complete(h, state), 400, 'auth.github_state_invalid');
+    expect(h.client.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('does not accept the state of a native sign-in, nor the reverse', async () => {
+    const h = harness();
+    const linkState = await beginNativeLink(h);
+    const signin = await h.service.startNativeLogin(CHALLENGE, LOCALE, '127.0.0.1');
+    if (!signin) throw new Error('not configured');
+
+    await expectApiError(complete(h, signin.state), 400, 'auth.github_state_invalid');
+    await expectApiError(
+      h.service.completeNativeLogin(
+        { code: 'c', state: linkState, codeVerifier: VERIFIER },
+        undefined,
+        '127.0.0.1',
+        'IOS',
+      ),
+      400,
+      'auth.github_state_invalid',
+    );
+    expect(h.client.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the GitHub account belongs to another user', async () => {
+    const h = harness();
+    h.repository.upsertLink.mockResolvedValue({ outcome: 'taken' });
+    const state = await beginNativeLink(h);
+
+    await expectApiError(complete(h, state), 409, 'auth.github_account_taken');
+  });
+
+  it('answers 502 when GitHub refuses the code', async () => {
+    const h = harness();
+    h.client.exchangeCode.mockRejectedValue(new GithubUpstreamError('nope'));
+    const state = await beginNativeLink(h);
+
+    await expectApiError(complete(h, state), 502, 'auth.github_upstream');
+    expect(h.repository.upsertLink).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the native flow is not configured', async () => {
+    const h = harness();
+    h.client.isNativeConfigured.mockReturnValue(false);
+
+    await expectApiError(complete(h, 'x'.repeat(43)), 503, 'auth.github_unavailable');
+  });
+
+  it('refuses an identity without a verified primary, but accepts a noreply one', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValueOnce([
+      { email: 'octocat@example.com', primary: true, verified: false },
+    ]);
+    const refused = await beginNativeLink(h);
+    await expectApiError(complete(h, refused), 403, 'auth.github_no_verified_email');
+
+    h.client.fetchEmails.mockResolvedValue([
+      { email: '42-octocat@users.noreply.github.com', primary: true, verified: true },
+    ]);
+    const state = await beginNativeLink(h);
+    await complete(h, state);
+    expect(h.repository.upsertLink).toHaveBeenCalledWith(
+      USER_ID,
+      '42',
+      'octocat',
+      '42-octocat@users.noreply.github.com',
+    );
+  });
+
+  it('prefers a verified deliverable address over the noreply primary, as the web flow does', async () => {
+    const h = harness();
+    h.client.fetchEmails.mockResolvedValue([
+      { email: '42-octocat@users.noreply.github.com', primary: true, verified: true },
+      { email: 'octocat@example.com', primary: false, verified: true },
+    ]);
+    const state = await beginNativeLink(h);
+
+    await complete(h, state);
+
+    expect(h.repository.upsertLink).toHaveBeenCalledWith(
+      USER_ID,
+      '42',
+      'octocat',
+      'octocat@example.com',
+    );
+  });
+});
+
 describe('deriveName', () => {
   it('prefers the profile name within the contract limits', () => {
     expect(deriveName('octocat', 'The Octocat', '42')).toBe('The Octocat');

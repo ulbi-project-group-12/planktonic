@@ -71,6 +71,22 @@ describe('GithubClient.authorizeUrl', () => {
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
     // The secret is for the exchange only, never for the browser's address.
     expect(url.searchParams.get('client_secret')).toBeNull();
+    // Sign-in starts straight with the current GitHub account; only linking asks for the picker.
+    expect(url.searchParams.get('prompt')).toBeNull();
+  });
+
+  it('adds the account picker only when a flow asks for it', () => {
+    const url = new URL(
+      client({ GITHUB_OAUTH_NATIVE_REDIRECT_URI: 'app.example:/oauth/github' }).authorizeUrl(
+        'the-state',
+        'the-challenge',
+        'native',
+        { prompt: 'select_account' },
+      ),
+    );
+
+    expect(url.searchParams.get('prompt')).toBe('select_account');
+    expect(url.searchParams.get('state')).toBe('the-state');
   });
 });
 

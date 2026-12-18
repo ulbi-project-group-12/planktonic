@@ -46,11 +46,13 @@ describe('GithubOAuthStore', () => {
     await expect(store.takeState('no-such-state')).resolves.toBeNull();
   });
 
-  it('keeps states, sign-in tickets and link tickets in separate namespaces', async () => {
+  it('keeps states, native states, sign-in tickets and link tickets in separate namespaces', async () => {
     const redis = fakeRedis();
     const store = new GithubOAuthStore(redis);
 
     await store.saveState('same', stateData, 1000);
+    await store.saveNativeState('same', { challenge: 'sign-in-challenge', locale: 'en' }, 1000);
+    await store.saveNativeLinkState('same', { challenge: 'link-challenge', userId: 'u1' }, 1000);
     const binding = { state: 'the-state', nonce: 'the-nonce' };
     await store.saveSigninTicket(
       'same',
@@ -77,7 +79,31 @@ describe('GithubOAuthStore', () => {
       email: null,
       ...binding,
     });
+    await expect(store.takeNativeLinkState('same')).resolves.toEqual({
+      challenge: 'link-challenge',
+      userId: 'u1',
+    });
+    await expect(store.takeNativeState('same')).resolves.toEqual({
+      challenge: 'sign-in-challenge',
+      locale: 'en',
+    });
     await expect(store.takeState('same')).resolves.toEqual(stateData);
+  });
+
+  it('returns the saved native link state once', async () => {
+    const redis = fakeRedis();
+    const store = new GithubOAuthStore(redis);
+    const data = { challenge: 'link-challenge', userId: 'u1' };
+
+    await store.saveNativeLinkState('link-state', data, 600_000);
+
+    expect(redis.set).toHaveBeenCalledWith(
+      'oauth:github:native-link-state:link-state',
+      JSON.stringify(data),
+      { PX: 600_000 },
+    );
+    await expect(store.takeNativeLinkState('link-state')).resolves.toEqual(data);
+    await expect(store.takeNativeLinkState('link-state')).resolves.toBeNull();
   });
 
   it('reads a corrupted payload as absent instead of throwing', async () => {

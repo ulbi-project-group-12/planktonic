@@ -10,6 +10,7 @@ import {
   GITHUB_NATIVE_REFUSAL_CODES,
   GithubNativeCompleteRequestSchema,
   GithubNativeCompleteResponseSchema,
+  GithubNativeLinkRefusedResponseSchema,
   GithubNativeRefusedResponseSchema,
   GithubNativeStartRequestSchema,
   GithubOAuthErrorCodeSchema,
@@ -236,5 +237,21 @@ describe('native GitHub sign-in (UL-495)', () => {
         }).success,
       ).toBe(true);
     }
+  });
+
+  it('pins the native link refusal to the unverified-primary outcome', () => {
+    const body = {
+      statusCode: 403,
+      code: 'auth.github_no_verified_email',
+      message: 'x',
+      error: 'Forbidden',
+    };
+    expect(GithubNativeLinkRefusedResponseSchema.parse(body)).toEqual(body);
+    expect(
+      GithubNativeLinkRefusedResponseSchema.safeParse({
+        ...body,
+        code: 'auth.github_account_taken',
+      }).success,
+    ).toBe(false);
   });
 });

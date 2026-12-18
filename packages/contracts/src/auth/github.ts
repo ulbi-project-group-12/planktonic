@@ -281,10 +281,26 @@ export const GithubNativeRefusedResponseSchema = HttpErrorResponse.extend({
 
 export type GithubNativeRefusedResponse = z.infer<typeof GithubNativeRefusedResponseSchema>;
 
-/** `502` of `native/complete`: GitHub refused the code or did not answer. */
+/** `502` of the native completion routes: GitHub refused the code or did not answer. */
 export const GithubUpstreamResponseSchema = HttpErrorResponse.extend({
   statusCode: z.literal(502),
   code: z.literal('auth.github_upstream'),
 });
 
 export type GithubUpstreamResponse = z.infer<typeof GithubUpstreamResponseSchema>;
+
+/**
+ * `403` of `native/link/complete`: GitHub did not prove the account's primary address.
+ *
+ * Linking from a native app (UL-776) reuses the sign-in's start and completion bodies:
+ * `POST /api/auth/github/native/link/start` takes the same S256 challenge, and
+ * `POST /api/auth/github/native/link/complete` the same `code` + `state` + verifier. Its answer
+ * is the confirmed `LinkedAccountSchema` above. The signed-in caller is already authenticated,
+ * so no session or refresh token is issued.
+ */
+export const GithubNativeLinkRefusedResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(403),
+  code: z.literal('auth.github_no_verified_email'),
+});
+
+export type GithubNativeLinkRefusedResponse = z.infer<typeof GithubNativeLinkRefusedResponseSchema>;

@@ -804,6 +804,8 @@ export {
   GithubNativeCompleteRequestSchema,
   type GithubNativeCompleteResponse,
   GithubNativeCompleteResponseSchema,
+  type GithubNativeLinkRefusedResponse,
+  GithubNativeLinkRefusedResponseSchema,
   type GithubNativeRefusedResponse,
   GithubNativeRefusedResponseSchema,
   type GithubNativeStartRequest,

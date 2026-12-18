@@ -15,6 +15,12 @@ const SCOPE = 'read:user user:email';
 /** Which OAuth flow a request belongs to: the browser's (UL-160) or the native apps' (UL-495). */
 export type GithubFlow = 'web' | 'native';
 
+/** Extra authorization parameters a flow may need; sign-in passes none and stays byte-identical. */
+export interface GithubAuthorizeOptions {
+  /** GitHub's account picker, for linking where silently using the current account is wrong. */
+  prompt?: 'select_account';
+}
+
 /** GitHub answered with an error, in an unexpected shape, or not at all: the flow cannot continue. */
 export class GithubUpstreamError extends Error {}
 
@@ -59,7 +65,12 @@ export class GithubClient {
   }
 
   /** Where the browser is sent to approve the flow. */
-  authorizeUrl(state: string, codeChallenge: string, flow: GithubFlow = 'web'): string {
+  authorizeUrl(
+    state: string,
+    codeChallenge: string,
+    flow: GithubFlow = 'web',
+    options: GithubAuthorizeOptions = {},
+  ): string {
     const clientId = this.credentials(flow)?.clientId;
     if (!clientId) throw new Error('GitHub OAuth is not configured');
     const params = new URLSearchParams({
@@ -70,6 +81,7 @@ export class GithubClient {
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
     });
+    if (options.prompt) params.set('prompt', options.prompt);
     return `${AUTHORIZE_URL}?${params.toString()}`;
   }
 
