@@ -1,0 +1,93 @@
+import type { ReactElement } from 'react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+import { getAdminAuditQueryKey, getAdminSettingsQueryKey } from '@/shared/api';
+import { createAdminHandlers } from '@/shared/api-mocks';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
+import { AdminAccess } from './admin-access';
+
+const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'ru', ...options });
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/admin/settings',
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
+
+function renderAdmin() {
+  return renderRu(<AdminAccess>Admin content</AdminAccess>);
+}
+
+describe('AdminModeTimer', () => {
+  it('exits the mode and drops back to the code screen', async () => {
+    server.use(...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }));
+    const user = userEvent.setup();
+
+    renderAdmin();
+    await user.click(await screen.findByRole('button', { name: 'Выйти из Admin Mode' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Администрирование платформы' }),
+    ).toBeVisible();
+    expect(screen.queryByText('Admin content')).not.toBeInTheDocument();
+  });
+
+  it('returns to the code screen when the deadline passes', async () => {
+    server.use(
+      ...createAdminHandlers({
+        role: 'platform_admin',
+        modeUntil: new Date(Date.now() + 1300),
+      }),
+    );
+
+    renderAdmin();
+    expect(await screen.findByText('Admin content')).toBeVisible();
+
+    // The countdown reaches zero, the probe is re-fetched and the mock answers active:false.
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: 'Администрирование платформы' })).toBeVisible();
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.queryByText('Admin content')).not.toBeInTheDocument();
+  });
+
+  it('says so when the exit fails and keeps the button for a retry', async () => {
+    server.use(
+      // First match wins: the failing exit precedes the default admin handlers.
+      http.delete('*/api/admin/mode', () => HttpResponse.error()),
+      ...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }),
+    );
+    const user = userEvent.setup();
+
+    renderAdmin();
+    const exit = await screen.findByRole('button', { name: 'Выйти из Admin Mode' });
+    await user.click(exit);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось выйти из Admin Mode');
+    expect(screen.getByText('Admin content')).toBeVisible();
+    expect(exit).toBeEnabled();
+  });
+
+  it('drops the cached registry and journal when the mode closes', async () => {
+    server.use(...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }));
+    const user = userEvent.setup();
+
+    const { queryClient } = renderAdmin();
+    await screen.findByText('Admin content');
+    queryClient.setQueryData(getAdminSettingsQueryKey(), { settings: [] });
+    queryClient.setQueryData(getAdminAuditQueryKey({}), { pages: [], pageParams: [] });
+    await user.click(screen.getByRole('button', { name: 'Выйти из Admin Mode' }));
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(getAdminSettingsQueryKey())).toBeUndefined();
+    });
+    expect(queryClient.getQueryData(getAdminAuditQueryKey({}))).toBeUndefined();
+  });
+});

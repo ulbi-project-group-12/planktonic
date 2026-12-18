@@ -1,0 +1,129 @@
+'use client';
+
+import { useQueryClient } from '@tanstack/react-query';
+import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { type ReactNode, useEffect } from 'react';
+import { AdminModePage } from '@/_pages/admin/mode';
+import { NotFoundPage } from '@/_pages/system/not-found';
+import type { AdminModeResponse } from '@app/contracts';
+import {
+  getAdminAuditQueryKey,
+  getAdminModeQueryKey,
+  getAdminSettingsQueryKey,
+  getApiErrorCode,
+  hasApiStatus,
+  useAdminMode,
+} from '@/shared/api';
+import { routes } from '@/shared/config';
+import { Alert, Link, Spinner } from '@/shared/ui';
+import { AdminChrome } from './admin-chrome';
+
+const isAdminModeRequired = (error: unknown) =>
+  getApiErrorCode(error)?.code === 'platform.admin_mode_required';
+
+/**
+ * Guards everything under /admin (UL-546, ADR-0007 §2 and §4). The probe is `GET /admin/mode`:
+ * the api answers 404 to an account without `platform_role`, so a non-admin sees the ordinary
+ * not-found page and the admin area's existence stays hidden. An admin with the mode closed gets
+ * the TOTP screen; an open mode lets the children render.
+ *
+ * The mode can expire mid-session: any platform request then answers 403
+ * `platform.admin_mode_required`. A subscription on both caches catches that failure wherever it
+ * happens (a page query, a mutation), marks the mode closed at once and re-probes it.
+ */
+export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
+  const t = useTranslations('admin.gate');
+  const tCommon = useTranslations('common');
+  const pathname = usePathname();
+  const queryClient = useQueryClient();
+  const mode = useAdminMode();
+
+  useEffect(() => {
+    // The api said the mode is closed: show the code screen now, not after a re-probe that a
+    // network failure could leave on the old `active:true`. The probe then refreshes the rest.
+    const drop = () => {
+      void queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
+      queryClient.setQueryData<AdminModeResponse>(getAdminModeQueryKey(), {
+        active: false,
+        expiresAt: null,
+      });
+      void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
+    };
+    // 'error' is the final failure of a query or mutation; 'failed' is each retried attempt.
+    const onEvent = (event: { type: string; action?: { type: string; error?: unknown } }) => {
+      const action = event.action;
+      if (
+        event.type === 'updated' &&
+        action !== undefined &&
+        (action.type === 'error' || action.type === 'failed') &&
+        isAdminModeRequired(action.error)
+      ) {
+        drop();
+      }
+    };
+    const unQuery = queryClient.getQueryCache().subscribe(onEvent);
+    const unMutation = queryClient.getMutationCache().subscribe(onEvent);
+    return () => {
+      unQuery();
+      unMutation();
+    };
+  }, [queryClient]);
+
+  // A closed mode (exit, deadline, a 403 from any admin call) leaves no admin data behind: the
+  // next entry reads the registry and the journal afresh instead of a cache under staleTime.
+  const closed = mode.data?.active === false;
+  useEffect(() => {
+    if (!closed) return;
+    queryClient.removeQueries({ queryKey: getAdminSettingsQueryKey() });
+    queryClient.removeQueries({ queryKey: getAdminAuditQueryKey() });
+  }, [closed, queryClient]);
+
+  // A denial also drops the answer of an earlier successful probe: a cached "admin" must not
+  // outlive a fresh 404 (the same rule WorkspaceAccess applies to workspaces).
+  const denied = hasApiStatus(mode.error, 404);
+  useEffect(() => {
+    if (!denied) return;
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: getAdminModeQueryKey() })
+      ?.setState({ data: undefined });
+  }, [denied, queryClient]);
+
+  if (mode.isPending) {
+    return (
+      <main className="flex min-h-full items-center justify-center">
+        <Spinner size="l" />
+      </main>
+    );
+  }
+
+  if (mode.isError) {
+    if (denied) return <NotFoundPage />;
+
+    if (hasApiStatus(mode.error, 401)) {
+      // The session gate normally redirects first; the link keeps the same return address.
+      const next = `${pathname}${window.location.search}${window.location.hash}`;
+      return <Link href={routes.login(next)}>{t('signIn')}</Link>;
+    }
+
+    // A failed background refetch must not replace an open admin area with an error: only a 404
+    // or a 401 takes access back (and clears the data, see above).
+    if (mode.data === undefined) {
+      return (
+        <main className="mx-auto flex min-h-full max-w-2xl flex-col justify-center p-8">
+          <Alert
+            palette="danger"
+            title={t('checkFailed')}
+            description={tCommon('errors.network')}
+            action={{ label: tCommon('actions.retry'), onClick: () => void mode.refetch() }}
+          />
+        </main>
+      );
+    }
+  }
+
+  if (!mode.data.active) return <AdminModePage />;
+
+  return <AdminChrome>{children}</AdminChrome>;
+}

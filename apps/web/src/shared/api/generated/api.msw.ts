@@ -15,6 +15,11 @@ import type {
   AdminAudit400,
   AdminAudit401,
   AdminAudit403,
+  AdminAuditExport200,
+  AdminAuditExport400,
+  AdminAuditExport401,
+  AdminAuditExport403,
+  AdminAuditExportBody,
   AdminEnterMode200,
   AdminEnterMode400,
   AdminEnterMode401,
@@ -4780,6 +4785,79 @@ export const getAdminAuditResponseMock401 = (
 export const getAdminAuditResponseMock403 = (
   overrideResponse: Partial<Extract<AdminAudit403, object>> = {},
 ): AdminAudit403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminAuditExportResponseMock = (
+  overrideResponse: Partial<Extract<AdminAuditExport200, object>> = {},
+): AdminAuditExport200 => ({
+  csv: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  filename: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminAuditExportResponseMock200 = (
+  overrideResponse: Partial<Extract<AdminAuditExport200, object>> = {},
+): AdminAuditExport200 => ({
+  csv: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  filename: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAdminAuditExportResponseMock400 = (
+  overrideResponse: Partial<Extract<AdminAuditExport400, object>> = {},
+): AdminAuditExport400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAdminAuditExportResponseMock401 = (
+  overrideResponse: Partial<Extract<AdminAuditExport401, object>> = {},
+): AdminAuditExport401 => ({
+  statusCode: faker.helpers.arrayElement([401] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.helpers.arrayElement(['Unauthorized'] as const),
+  ...overrideResponse,
+});
+
+export const getAdminAuditExportResponseMock403 = (
+  overrideResponse: Partial<Extract<AdminAuditExport403, object>> = {},
+): AdminAuditExport403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -24856,6 +24934,126 @@ export const getAdminAuditMockHandler403 = (
   );
 };
 
+export const getAdminAuditExportMockHandler = (
+  overrideResponse?:
+    | AdminAuditExport200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0],
+      ) => Promise<AdminAuditExport200> | AdminAuditExport200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminAuditExportBody>(
+    '*/api/admin/audit/export',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAuditExportResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAuditExportMockHandler200 = (
+  overrideResponse?:
+    | AdminAuditExport200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0],
+      ) => Promise<AdminAuditExport200> | AdminAuditExport200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminAuditExportBody>(
+    '*/api/admin/audit/export',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAuditExportResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAuditExportMockHandler400 = (
+  overrideResponse?:
+    | AdminAuditExport400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0],
+      ) => Promise<AdminAuditExport400> | AdminAuditExport400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminAuditExportBody>(
+    '*/api/admin/audit/export',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAuditExportResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAuditExportMockHandler401 = (
+  overrideResponse?:
+    | AdminAuditExport401
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0],
+      ) => Promise<AdminAuditExport401> | AdminAuditExport401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminAuditExportBody>(
+    '*/api/admin/audit/export',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAuditExportResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAdminAuditExportMockHandler403 = (
+  overrideResponse?:
+    | AdminAuditExport403
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0],
+      ) => Promise<AdminAuditExport403> | AdminAuditExport403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AdminAuditExportBody>(
+    '*/api/admin/audit/export',
+    async (info: Parameters<HttpResponseResolver<PathParams, AdminAuditExportBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAdminAuditExportResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAdminSettingsMockHandler = (
   overrideResponse?:
     | AdminSettings200
@@ -41227,6 +41425,7 @@ export const getApiMock = () => [
   getAdminEnterModeMockHandler(),
   getAdminExitModeMockHandler(),
   getAdminAuditMockHandler(),
+  getAdminAuditExportMockHandler(),
   getAdminSettingsMockHandler(),
   getAdminUpdateSettingMockHandler(),
   getAdminRestoreSettingMockHandler(),

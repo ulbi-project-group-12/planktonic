@@ -137,4 +137,9 @@ export const routes = {
       thread: opts?.thread,
       aroundSeq: opts?.aroundSeq,
     }),
+
+  // Platform admin (UL-546): only a platform admin in Admin Mode sees it, others get a 404.
+  admin: () => '/admin',
+  adminSettings: () => '/admin/settings',
+  adminJournal: () => '/admin/journal',
 } as const;

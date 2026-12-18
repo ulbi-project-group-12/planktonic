@@ -43,9 +43,27 @@ export function ApiProviders({ children }: { children: ReactNode }) {
     if (!mocking || mockState !== 'starting') return;
 
     let active = true;
+    // Dev-only knobs for the mock set itself (UL-546): NEXT_PUBLIC_API_MOCKING_ADMIN=platform_admin
+    // opens the admin area, ..._ADMIN_TTL=<minutes> shortens the mode (e.g. 1 to watch it expire).
+    const adminRole = process.env.NEXT_PUBLIC_API_MOCKING_ADMIN;
+    const adminTtl = Number(process.env.NEXT_PUBLIC_API_MOCKING_ADMIN_TTL);
     // Loaded on demand: MSW and faker never reach a page that does not mock.
     void import('@/shared/api-mocks')
-      .then(({ startApiMocks }) => startApiMocks())
+      .then(({ startApiMocks }) =>
+        startApiMocks({
+          options: {
+            admin:
+              adminRole === 'platform_admin'
+                ? {
+                    role: 'platform_admin',
+                    ...(Number.isFinite(adminTtl) && adminTtl > 0
+                      ? { modeTtlMinutes: adminTtl }
+                      : {}),
+                  }
+                : undefined,
+          },
+        }),
+      )
       .then(
         () => {
           if (active) setMockState('ready');

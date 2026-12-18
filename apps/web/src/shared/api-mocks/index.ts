@@ -12,4 +12,15 @@ export {
   type AiRequestMockScenario,
 } from './ai-requests';
 export { startApiMocks, type StartApiMocksOptions } from './browser';
-export { createApiHandlers, MOCK_EMAIL_LINK_CODE, mockTaskUpdateServerError } from './handlers';
+export {
+  createApiHandlers,
+  type CreateApiHandlersOptions,
+  MOCK_EMAIL_LINK_CODE,
+  mockTaskUpdateServerError,
+} from './handlers';
+export {
+  createAdminHandlers,
+  MOCK_ADMIN_CODE,
+  MOCK_ADMIN_RATE_LIMITED_CODE,
+  type MockAdminOptions,
+} from './admin';

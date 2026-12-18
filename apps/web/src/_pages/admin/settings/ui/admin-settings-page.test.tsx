@@ -1,0 +1,297 @@
+import type { ReactElement } from 'react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { describe, expect, it } from 'vitest';
+import { getAdminSettingsQueryKey } from '@/shared/api';
+import { createAdminHandlers } from '@/shared/api-mocks';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
+import { AdminSettingsPage } from './admin-settings-page';
+
+const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
+
+const renderPage = (ui: ReactElement = <AdminSettingsPage />, options: RenderWithApiOptions = {}) =>
+  renderWithApi(ui, { locale: 'en', ...options });
+
+/** Seeds an open admin session so `GET /admin/settings` answers the registry. */
+const asAdmin = () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }));
+};
+
+async function findSetting(key: string) {
+  return screen.findByText(key);
+}
+
+describe('AdminSettingsPage', () => {
+  it('shows a loading state and then the registry grouped by category', async () => {
+    asAdmin();
+    renderPage();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    expect(await screen.findByRole('heading', { name: 'Registration' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mail' })).toBeInTheDocument();
+    await findSetting('access.registration_mode');
+    expect(screen.getByText('Observability')).toBeInTheDocument();
+  });
+
+  it('shows an error alert with retry when loading fails', async () => {
+    server.use(
+      http.get('*/api/admin/settings', () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText('Could not load settings')).toBeInTheDocument();
+  });
+
+  it('renders the enum key as a translated select', async () => {
+    asAdmin();
+    renderPage();
+    await findSetting('access.registration_mode');
+    expect(screen.getByText('Open — anyone can register')).toBeInTheDocument();
+  });
+
+  it('marks env-locked keys and hides their editors', async () => {
+    asAdmin();
+    renderPage();
+    await findSetting('files.max_size_mb');
+    expect(screen.getByText('Set via SETTING_FILES__MAX_SIZE_MB')).toBeInTheDocument();
+    // The env-locked number renders its value as text, with no input.
+    expect(screen.queryByLabelText('files.max_size_mb')).not.toBeInTheDocument();
+    expect(screen.getByText('100')).toBeInTheDocument();
+  });
+
+  it('masks secrets — never renders an editor, only isSet state', async () => {
+    asAdmin();
+    renderPage();
+    await findSetting('security.jwt_access_secret');
+    expect(screen.getAllByText('Secret is set').length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('security.jwt_access_secret')).not.toBeInTheDocument();
+  });
+
+  it('saves a boolean switch: PUT is sent and the draft clears', async () => {
+    asAdmin();
+    const { queryClient } = renderPage();
+    await findSetting('push.include_message_text');
+
+    const toggle = screen.getByRole('switch', { name: 'push.include_message_text' });
+    expect(toggle).toHaveAttribute('data-state', 'checked');
+    await userEvent.click(toggle);
+
+    const save = await screen.findByRole('button', { name: 'Save' });
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument(),
+    );
+
+    const data = queryClient.getQueryData<{ settings: { key: string; value: unknown }[] }>(
+      getAdminSettingsQueryKey(),
+    );
+    expect(data?.settings.find((s) => s.key === 'push.include_message_text')?.value).toBe(false);
+  });
+
+  it('saves a nullable number via the unset checkbox', async () => {
+    asAdmin();
+    const { queryClient } = renderPage();
+    const key = await findSetting('access.user_cap');
+    const row = key.closest('li') as HTMLElement;
+
+    const unset = within(row).getByRole('checkbox', { name: 'Not set (null)' });
+    await userEvent.click(unset);
+    const input = within(row).getByLabelText('access.user_cap');
+    await userEvent.type(input, '500');
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument(),
+    );
+
+    const data = queryClient.getQueryData<{ settings: { key: string; value: unknown }[] }>(
+      getAdminSettingsQueryKey(),
+    );
+    expect(data?.settings.find((s) => s.key === 'access.user_cap')?.value).toBe(500);
+  });
+
+  it('requires a reason for requiresReason keys and writes it to the journal', async () => {
+    asAdmin();
+    renderPage();
+    await findSetting('maintenance.enabled');
+
+    await userEvent.click(screen.getByRole('switch', { name: 'maintenance.enabled' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Confirm the change')).toBeInTheDocument();
+    // Turning maintenance ON is destructive: the warning and a danger Apply.
+    expect(within(dialog).getByText(/puts the platform in maintenance mode/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Apply' })).toHaveAttribute(
+      'data-palette',
+      'danger',
+    );
+
+    // Too short a reason is rejected before any request.
+    await userEvent.type(within(dialog).getByPlaceholderText('Why is this change needed?'), 'no');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(
+      await within(dialog).findByText('Enter a reason of at least 3 characters'),
+    ).toBeInTheDocument();
+
+    await userEvent.clear(within(dialog).getByPlaceholderText('Why is this change needed?'));
+    await userEvent.type(
+      within(dialog).getByPlaceholderText('Why is this change needed?'),
+      'Datacenter maintenance window',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    const journal = (await (await fetch('/api/admin/audit?action=settings.update')).json()) as {
+      entries: { targetId: string | null; reason: string | null }[];
+    };
+    const last = journal.entries[0];
+    expect(last?.targetId).toBe('maintenance.enabled');
+    expect(last?.reason).toBe('Datacenter maintenance window');
+  });
+
+  it('shows the reason-only modal for a non-destructive change of a requiresReason key', async () => {
+    asAdmin();
+    renderPage();
+    const key = await findSetting('retention.message_days');
+    const row = key.closest('li') as HTMLElement;
+
+    // First enable retention (destructive direction) so the next change relaxes it.
+    await userEvent.click(within(row).getByRole('checkbox', { name: 'Not set (null)' }));
+    await userEvent.type(within(row).getByLabelText('retention.message_days'), '90');
+    await userEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/permanently deletes messages/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Apply' })).toHaveAttribute(
+      'data-palette',
+      'danger',
+    );
+    await userEvent.type(
+      within(dialog).getByPlaceholderText('Why is this change needed?'),
+      'Start retention',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Now relax it 90 → 365: reason is still required, but there is no warning.
+    const row2 = (await findSetting('retention.message_days')).closest('li') as HTMLElement;
+    const input = within(row2).getByLabelText('retention.message_days');
+    await userEvent.clear(input);
+    await userEvent.type(input, '365');
+    await userEvent.click(within(row2).getByRole('button', { name: 'Save' }));
+
+    dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(/deletes messages/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Apply' })).toHaveAttribute(
+      'data-palette',
+      'primary',
+    );
+    await userEvent.type(
+      within(dialog).getByPlaceholderText('Why is this change needed?'),
+      'Keep messages longer',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows a server validation error under the field', async () => {
+    asAdmin();
+    server.use(
+      http.put('*/api/admin/settings/access.invite_ttl_hours', () =>
+        HttpResponse.json(
+          {
+            statusCode: 400,
+            code: 'settings.invalid_value',
+            message: 'The value does not fit this setting',
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderPage();
+    await findSetting('access.invite_ttl_hours');
+
+    const input = screen.getByLabelText('access.invite_ttl_hours');
+    await userEvent.clear(input);
+    await userEvent.type(input, '48');
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Check the value of this setting.')).toBeInTheDocument();
+  });
+
+  it('shows an alert and refetches when the key is locked by env', async () => {
+    asAdmin();
+    server.use(
+      http.put('*/api/admin/settings/product.name', () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'settings.locked_by_env',
+            message: 'Locked by the environment',
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderPage();
+    await findSetting('product.name');
+
+    const input = screen.getByLabelText('product.name');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Renamed product');
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(
+        'This setting is set in the server environment and cannot be changed here.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows category names and descriptions from the dictionary, not the api', async () => {
+    asAdmin();
+    renderPage(<AdminSettingsPage />, { locale: 'ru' });
+    await findSetting('access.registration_mode');
+    expect(screen.getByRole('heading', { name: 'Регистрация' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Кто может создать аккаунт: любой, только по приглашению или никто.'),
+    ).toBeInTheDocument();
+  });
+
+  it('rejects broken JSON on the client — no request is sent', async () => {
+    asAdmin();
+    renderPage();
+    await findSetting('features.flags');
+
+    const editor = screen.getByLabelText('features.flags');
+    await userEvent.clear(editor);
+    await userEvent.click(editor);
+    await userEvent.paste('{not json');
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The text is not valid JSON')).toBeInTheDocument();
+    // The draft stays dirty: Save is still shown.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('edits a flat bool-map as a checkbox group', async () => {
+    asAdmin();
+    const { queryClient } = renderPage();
+    await findSetting('access.login_methods');
+
+    const github = screen.getByRole('checkbox', { name: 'github' });
+    await userEvent.click(github);
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument(),
+    );
+
+    const data = queryClient.getQueryData<{ settings: { key: string; value: unknown }[] }>(
+      getAdminSettingsQueryKey(),
+    );
+    expect(data?.settings.find((s) => s.key === 'access.login_methods')?.value).toEqual({
+      password: true,
+      emailLink: true,
+      github: false,
+    });
+  });
+});

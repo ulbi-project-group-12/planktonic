@@ -1,0 +1,1 @@
+export { AdminJournalPage } from './ui';
