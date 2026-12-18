@@ -109,7 +109,9 @@ jobs:
   integration:
     name: integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The suite runs its files one by one (fileParallelism: false) and took ~8.5 min of tests
+    # plus setup on 2026-12-17, so 10 min cancelled green runs; 20 leaves room to grow.
+    timeout-minutes: 20
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a

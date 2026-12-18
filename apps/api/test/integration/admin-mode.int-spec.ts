@@ -3,6 +3,7 @@
 // and a wrong code are journaled; and 2FA cannot be turned off while the account holds the role.
 import {
   AdminModeResponseSchema,
+  AuditLogExportResponseSchema,
   AuditLogPageResponseSchema,
   LoginResponseSchema,
   TwoFactorSetupConfirmResponseSchema,
@@ -436,6 +437,58 @@ describe('GET /api/admin/audit (UL-542)', () => {
     expect([...seen].sort().reverse()).toEqual(seen);
   });
 
+  it('filters by target type and target id, and ignores a target id alone', async () => {
+    const admin = await createAdmin();
+    expect((await enter(admin, nextTotp(admin))).status).toBe(200);
+    await stand.prisma.auditLog.createMany({
+      data: [
+        {
+          actorKind: 'USER',
+          actorUserId: admin.id,
+          action: 'settings.update',
+          targetType: 'setting',
+          targetId: 'files.max_size_mb',
+        },
+        {
+          actorKind: 'USER',
+          actorUserId: admin.id,
+          action: 'settings.update',
+          targetType: 'setting',
+          targetId: 'features.flags',
+        },
+        {
+          actorKind: 'USER',
+          actorUserId: admin.id,
+          action: 'user.rename',
+          targetType: 'user',
+          targetId: '0193b6f0-0000-7000-8000-0000000000ab',
+        },
+        { actorKind: 'SYSTEM', action: 'system.sweep' },
+      ],
+    });
+
+    const read = async (query: string) => {
+      const response = await journal(admin, query);
+      expect(response.status).toBe(200);
+      return AuditLogPageResponseSchema.parse(await response.json());
+    };
+
+    expect((await read('?targetType=setting')).entries.map((entry) => entry.targetId)).toEqual([
+      'features.flags',
+      'files.max_size_mb',
+    ]);
+    expect((await read('?targetType=setting&targetId=files.max_size_mb')).entries).toHaveLength(1);
+    // createAdmin's 2FA confirmation journals its own `two_factor.enable` about the user.
+    expect((await read('?targetType=user')).entries.map((entry) => entry.action).sort()).toEqual([
+      'two_factor.enable',
+      'user.rename',
+    ]);
+    // A bare targetId is not a filter: without a targetType it matches nothing extra.
+    expect((await read('?targetId=files.max_size_mb')).entries).toHaveLength(
+      (await read('')).entries.length,
+    );
+  });
+
   it('rejects an invalid filter with 400', async () => {
     const admin = await createAdmin();
     expect((await enter(admin, nextTotp(admin))).status).toBe(200);
@@ -458,5 +511,130 @@ describe('GET /api/admin/audit (UL-542)', () => {
       404,
     );
     await expect(auditRows('admin_mode.enter')).resolves.toHaveLength(1);
+  });
+});
+
+describe('POST /api/admin/audit/export (UL-546)', () => {
+  const exportJournal = (admin: Admin, body: unknown = {}): Promise<Response> =>
+    post('/api/admin/audit/export', body, admin.accessToken);
+
+  it('is hidden from an ordinary user and closed without the mode', async () => {
+    const user = await createAdmin(null);
+    expect((await exportJournal(user)).status).toBe(404);
+
+    const admin = await createAdmin();
+    const closed = await exportJournal(admin);
+    expect(closed.status).toBe(403);
+    await expect(closed.json()).resolves.toMatchObject({
+      code: 'platform.admin_mode_required',
+    });
+  });
+
+  it('answers the filtered journal as CSV and journals the export itself', async () => {
+    const admin = await createAdmin();
+    expect((await enter(admin, nextTotp(admin))).status).toBe(200);
+    await stand.prisma.auditLog.createMany({
+      data: [
+        {
+          actorKind: 'USER',
+          actorUserId: admin.id,
+          action: 'settings.update',
+          targetType: 'setting',
+          targetId: 'files.max_size_mb',
+          before: { overridden: true, value: 50 },
+          after: { overridden: true, value: 100 },
+          reason: 'ticket 7',
+        },
+        {
+          actorKind: 'CLI',
+          action: 'platform_role.grant',
+          meta: { host: 'h', osUser: 'u' },
+        },
+      ],
+    });
+
+    const response = await exportJournal(admin, { action: 'settings.*' });
+    expect(response.status).toBe(200);
+    const { csv, filename } = AuditLogExportResponseSchema.parse(await response.json());
+    expect(filename).toMatch(/^audit-\d{4}-\d{2}-\d{2}\.csv$/);
+
+    const lines = csv.trimEnd().split('\r\n');
+    expect(lines[0]).toBe(
+      '"id","created_at","actor_kind","actor_user_id","subject_user_id","impersonation_id","session_id","action","target_type","target_id","reason","request_id","ip","user_agent","before","after","meta"',
+    );
+    // The filter keeps the settings row only: no admin_mode.enter, no platform_role.grant.
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('"settings.update"');
+    expect(lines[1]).toContain('"files.max_size_mb"');
+    expect(csv).not.toContain('admin_mode.enter');
+    expect(csv).not.toContain('platform_role.grant');
+
+    // The export is itself journaled (ADR-0007 §6), with the filters and the row count.
+    const [record] = await auditRows('audit.export');
+    expect(record).toMatchObject({
+      actorKind: 'USER',
+      actorUserId: admin.id,
+      action: 'audit.export',
+      meta: { filters: { action: 'settings.*' }, count: 1 },
+    });
+
+    // A bare targetId filters nothing, so the record does not claim it did.
+    expect((await exportJournal(admin, { targetId: 'files.max_size_mb' })).status).toBe(200);
+    const bare = (await auditRows('audit.export')).find(
+      (row) => (row.meta as { filters: Record<string, string> }).filters.action === undefined,
+    );
+    expect((bare?.meta as { filters: Record<string, string> } | undefined)?.filters).toEqual({});
+  });
+
+  it('exports every matching row without filters, escaping commas and quotes', async () => {
+    const admin = await createAdmin();
+    expect((await enter(admin, nextTotp(admin))).status).toBe(200);
+    await stand.prisma.auditLog.create({
+      data: {
+        actorKind: 'USER',
+        actorUserId: admin.id,
+        action: 'settings.update',
+        reason: 'comma, and "quotes"',
+      },
+    });
+
+    const response = await exportJournal(admin);
+    expect(response.status).toBe(200);
+    const { csv } = AuditLogExportResponseSchema.parse(await response.json());
+    // Both seeded rows and the admin's own admin_mode.enter, newest first.
+    expect(csv).toContain('"comma, and ""quotes"""');
+    expect(csv).toContain('admin_mode.enter');
+  });
+
+  it('defuses spreadsheet formulas in free-text cells', async () => {
+    const admin = await createAdmin();
+    expect((await enter(admin, nextTotp(admin))).status).toBe(200);
+    await stand.prisma.auditLog.create({
+      data: {
+        actorKind: 'USER',
+        actorUserId: admin.id,
+        action: 'settings.update',
+        reason: '=HYPERLINK("http://example.test","x")',
+      },
+    });
+
+    const response = await exportJournal(admin, { action: 'settings.*' });
+    expect(response.status).toBe(200);
+    const { csv } = AuditLogExportResponseSchema.parse(await response.json());
+    expect(csv).toContain(`"'=HYPERLINK(""http://example.test"",""x"")"`);
+  });
+
+  it('rejects invalid filters with 400', async () => {
+    const admin = await createAdmin();
+    expect((await enter(admin, nextTotp(admin))).status).toBe(200);
+
+    for (const body of [
+      { actor: 'nobody' },
+      { action: 'Drop table' },
+      { targetType: 'Settings' },
+      { from: '2026-12-10T00:00:00Z', to: '2026-12-01T00:00:00Z' },
+    ]) {
+      expect((await exportJournal(admin, body)).status).toBe(400);
+    }
   });
 });

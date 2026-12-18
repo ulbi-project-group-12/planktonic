@@ -1,0 +1,303 @@
+import {
+  AdminModeResponseSchema,
+  AuditLogExportResponseSchema,
+  AuditLogPageResponseSchema,
+  SystemSettingSchema,
+  SystemSettingsResponseSchema,
+  type SystemSetting,
+} from '@app/contracts';
+import { expect, it } from 'vitest';
+import { createAdminHandlers, MOCK_ADMIN_CODE, MOCK_ADMIN_RATE_LIMITED_CODE } from '.';
+import { server } from '../api-mocks-node';
+
+const API = 'http://api.example.invalid';
+
+function adminFetch(path: string, init?: RequestInit) {
+  return fetch(`${API}/api${path}`, {
+    headers: { 'content-type': 'application/json' },
+    ...init,
+  });
+}
+
+/** The mock's journal only opens once Admin Mode is on — every read goes through this. */
+async function enterMode() {
+  const response = await adminFetch('/admin/mode', {
+    method: 'POST',
+    body: JSON.stringify({ code: MOCK_ADMIN_CODE }),
+  });
+  expect(response.status).toBe(200);
+}
+
+const settings = async () =>
+  SystemSettingsResponseSchema.parse(await (await adminFetch('/admin/settings')).json());
+
+const setting = async (key: string): Promise<SystemSetting> => {
+  const found = (await settings()).settings.find((item) => item.key === key);
+  expect(found, `setting ${key}`).toBeDefined();
+  return found!;
+};
+
+const audit = async (query = '') =>
+  AuditLogPageResponseSchema.parse(await (await adminFetch(`/admin/audit${query}`)).json()).entries;
+
+it('answers 404 to every /api/admin/* route for an ordinary user', async () => {
+  // The default handler set mocks no platform role, like the api (ADR-0007 §2).
+  for (const [method, path] of [
+    ['GET', '/admin/mode'],
+    ['POST', '/admin/mode'],
+    ['GET', '/admin/settings'],
+    ['GET', '/admin/audit'],
+  ] as const) {
+    const response = await adminFetch(path, { method });
+    expect(response.status, `${method} ${path}`).toBe(404);
+  }
+});
+
+it('opens Admin Mode for a platform admin on the right code only', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+
+  const closed = AdminModeResponseSchema.parse(await (await adminFetch('/admin/mode')).json());
+  expect(closed).toEqual({ active: false, expiresAt: null });
+  // The journal is behind the mode, like every platform route.
+  expect((await adminFetch('/admin/audit')).status).toBe(403);
+
+  const wrong = await adminFetch('/admin/mode', {
+    method: 'POST',
+    body: JSON.stringify({ code: '123456' }),
+  });
+  expect(wrong.status).toBe(403);
+  await expect(wrong.json()).resolves.toMatchObject({ code: 'auth.two_factor_invalid' });
+
+  await enterMode();
+  const open = AdminModeResponseSchema.parse(await (await adminFetch('/admin/mode')).json());
+  expect(open.active).toBe(true);
+  expect(Date.parse(open.expiresAt ?? '')).toBeGreaterThan(Date.now());
+
+  const exited = AdminModeResponseSchema.parse(
+    await (await adminFetch('/admin/mode', { method: 'DELETE' })).json(),
+  );
+  expect(exited).toEqual({ active: false, expiresAt: null });
+});
+
+it('answers 429 with Retry-After on the rate-limited code', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  const response = await adminFetch('/admin/mode', {
+    method: 'POST',
+    body: JSON.stringify({ code: MOCK_ADMIN_RATE_LIMITED_CODE }),
+  });
+  expect(response.status).toBe(429);
+  expect(response.headers.get('Retry-After')).toBe('60');
+  await expect(response.json()).resolves.toMatchObject({
+    code: 'auth.too_many_two_factor_attempts',
+  });
+});
+
+it('lists every setting with env-only ones read-only and secrets masked', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  const all = (await settings()).settings;
+  expect(all.length).toBeGreaterThanOrEqual(20);
+  const categories = new Set(all.map((item) => item.category));
+  for (const category of ['A', 'B', 'C', 'D', 'H', 'K', 'N']) {
+    expect(categories.has(category as SystemSetting['category']), category).toBe(true);
+  }
+
+  const smtp = await setting('mail.smtp_url');
+  expect(smtp).toMatchObject({
+    storage: 'ENV',
+    secret: true,
+    value: null,
+    isSet: true,
+    readOnly: true,
+    lockedByEnv: true,
+  });
+
+  const locked = await setting('files.max_size_mb');
+  expect(locked).toMatchObject({ lockedByEnv: true, readOnly: true, source: 'env' });
+});
+
+it('updates a setting, journals the change and rolls it back on restore', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  const updated = SystemSettingSchema.parse(
+    await (
+      await adminFetch('/admin/settings/files.upload_enabled', {
+        method: 'PUT',
+        body: JSON.stringify({ value: false }),
+      })
+    ).json(),
+  );
+  expect(updated).toMatchObject({ value: false, source: 'db', version: 1 });
+
+  const [change] = await audit('?action=settings.update');
+  expect(change).toMatchObject({
+    action: 'settings.update',
+    targetType: 'setting',
+    targetId: 'files.upload_enabled',
+    before: { overridden: false },
+    after: { overridden: true, value: false },
+  });
+
+  const restored = SystemSettingSchema.parse(
+    await (
+      await adminFetch('/admin/settings/restore', {
+        method: 'POST',
+        body: JSON.stringify({ auditId: change!.id }),
+      })
+    ).json(),
+  );
+  // The override is gone: the key resolves to its default again.
+  expect(restored).toMatchObject({ value: true, source: 'default', version: null });
+  expect(await audit('?action=settings.restore')).toHaveLength(1);
+});
+
+it('refuses the change the api refuses', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  const put = (key: string, body: unknown) =>
+    adminFetch(`/admin/settings/${key}`, { method: 'PUT', body: JSON.stringify(body) });
+
+  await expect((await put('no.such.key', { value: 1 })).json()).resolves.toMatchObject({
+    statusCode: 404,
+    code: 'settings.unknown_key',
+  });
+  await expect((await put('mail.smtp_url', { value: 'x' })).json()).resolves.toMatchObject({
+    statusCode: 409,
+    code: 'settings.env_only',
+  });
+  await expect((await put('files.max_size_mb', { value: 1 })).json()).resolves.toMatchObject({
+    statusCode: 409,
+    code: 'settings.locked_by_env',
+  });
+  await expect((await put('maintenance.enabled', { value: true })).json()).resolves.toMatchObject({
+    statusCode: 400,
+    code: 'settings.reason_required',
+  });
+  await expect((await put('files.upload_enabled', { value: 'yes' })).json()).resolves.toMatchObject(
+    { statusCode: 400, code: 'settings.invalid_value' },
+  );
+});
+
+it('filters and pages the journal', async () => {
+  server.use(
+    ...createAdminHandlers({
+      role: 'platform_admin',
+      audit: [
+        {
+          id: '019a8f00-0000-7000-8000-000000000101',
+          createdAt: '2026-12-10T10:00:00.000Z',
+          actorKind: 'CLI',
+          actorUserId: null,
+          subjectUserId: null,
+          impersonationId: null,
+          sessionId: null,
+          action: 'platform_role.grant',
+          targetType: 'user',
+          targetId: 'user-1',
+          before: null,
+          after: null,
+          reason: null,
+          requestId: null,
+          ip: null,
+          userAgent: null,
+          meta: null,
+        },
+        {
+          id: '019a8f00-0000-7000-8000-000000000102',
+          createdAt: '2026-12-11T10:00:00.000Z',
+          actorKind: 'USER',
+          actorUserId: '019a8f00-0000-7000-8000-00000000aa01',
+          subjectUserId: null,
+          impersonationId: null,
+          sessionId: null,
+          action: 'settings.update',
+          targetType: 'setting',
+          targetId: 'product.name',
+          before: { overridden: false },
+          after: { overridden: true, value: 'X' },
+          reason: 'test',
+          requestId: null,
+          ip: null,
+          userAgent: null,
+          meta: null,
+        },
+      ],
+    }),
+  );
+  await enterMode();
+  // Newest first: admin_mode.enter (just opened), then the two seeded rows.
+
+  const cliOnly = await audit('?actorKind=CLI');
+  expect(cliOnly.map((e) => e.action)).toEqual(['platform_role.grant']);
+
+  const settingsOnly = await audit('?action=settings.*');
+  expect(settingsOnly.map((e) => e.action)).toEqual(['settings.update']);
+
+  const exact = await audit('?action=admin_mode.enter');
+  expect(exact.map((e) => e.action)).toEqual(['admin_mode.enter']);
+
+  // The period compares instants: 11:00+01:00 is 10:00Z, the CLI row's own moment.
+  const fromOffset = await audit(
+    `?actorKind=CLI&from=${encodeURIComponent('2026-12-10T11:00:00.000+01:00')}`,
+  );
+  expect(fromOffset.map((e) => e.action)).toEqual(['platform_role.grant']);
+  const toOffset = await audit(
+    `?actorKind=CLI&to=${encodeURIComponent('2026-12-10T11:00:00.000+01:00')}`,
+  );
+  expect(toOffset).toEqual([]);
+
+  const firstPage = AuditLogPageResponseSchema.parse(
+    await (await adminFetch('/admin/audit?limit=1')).json(),
+  );
+  expect(firstPage.entries).toHaveLength(1);
+  expect(firstPage.nextCursor).not.toBeNull();
+
+  const secondPage = AuditLogPageResponseSchema.parse(
+    await (await adminFetch(`/admin/audit?before=${String(firstPage.nextCursor)}`)).json(),
+  );
+  expect(secondPage.entries.map((e) => e.action)).toEqual([
+    'settings.update',
+    'platform_role.grant',
+  ]);
+  expect(secondPage.nextCursor).toBeNull();
+});
+
+it('filters the journal by target and exports it as CSV, journaled itself', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+  await adminFetch('/admin/settings/product.name', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ value: 'Renamed' }),
+  });
+
+  const byType = await audit('?targetType=setting');
+  expect(byType.map((e) => e.targetId)).toEqual(['product.name']);
+  expect(await audit('?targetType=setting&targetId=other.key')).toHaveLength(0);
+  // A bare targetId is not a filter (same as the api): two rows are already journaled.
+  expect(await audit('?targetId=product.name')).toHaveLength(2);
+
+  const response = await adminFetch('/admin/audit/export', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'settings.*', targetType: 'setting' }),
+  });
+  expect(response.status).toBe(200);
+  const { csv, filename } = AuditLogExportResponseSchema.parse(await response.json());
+  expect(filename).toMatch(/^audit-\d{4}-\d{2}-\d{2}\.csv$/);
+  const lines = csv.trimEnd().split('\r\n');
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toContain('"action"');
+  expect(lines[1]).toContain('"settings.update"');
+  expect(csv).not.toContain('admin_mode.enter');
+
+  // The export itself is journaled with the filters and the row count.
+  const [exported] = await audit('?action=audit.export');
+  expect(exported?.meta).toEqual({
+    filters: { action: 'settings.*', targetType: 'setting' },
+    count: 1,
+  });
+});

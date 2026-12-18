@@ -71,6 +71,7 @@
     "nestjs-pino": "catalog:",
     "nodemailer": "catalog:",
     "openai": "catalog:",
+    "otplib": "catalog:",
     "pg": "catalog:",
     "pino": "catalog:",
     "pino-http": "catalog:",

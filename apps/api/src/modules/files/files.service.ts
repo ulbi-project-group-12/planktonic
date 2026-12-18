@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type CreateUploadUrlBody,
@@ -152,6 +152,8 @@ function tooLarge() {
  */
 @Injectable()
 export class FilesService {
+  private readonly logger = new Logger(FilesService.name);
+
   constructor(
     private readonly repository: FilesRepository,
     private readonly access: AccessService,
@@ -450,13 +452,18 @@ export class FilesService {
     );
     const servable = [...files.values()].filter(isServable);
     const user = { id: userId };
-    // One look-up of the readable channels covers every message file (ADR-0002 §4); task files
-    // check `canReadAttachment` once per distinct project, memoized, so a feed page of one
-    // project costs one pair of role reads, not one per file.
-    const readableChannels =
-      servable.length === 0
-        ? new Set<string>()
-        : new Set(await this.access.listAllReadableChannelIds(user));
+    // One look-up of the readable channels covers every message file (ADR-0002 §4) — and runs
+    // only when the batch has any: a batch of task files never waits for a list it does not
+    // use, just as `download` skips it for a task file (UL-765). Task files check
+    // `canReadAttachment` once per distinct project, memoized, so a feed page of one
+    // project costs one pair of role reads, not one per file. Kept as a promise and awaited inside
+    // each element, so a failed look-up degrades the message files only, never the task files.
+    const readableChannels: Promise<Set<string>> = servable.some((file) => file.message !== null)
+      ? this.access.listAllReadableChannelIds(user).then((channelIds) => new Set(channelIds))
+      : Promise.resolve(new Set<string>());
+    // Handled per element below; this keeps a batch without message waiters from an unhandled
+    // rejection.
+    readableChannels.catch(() => undefined);
     // The promise is memoized, not its result: the files are signed in parallel, so a stored
     // boolean would still let every file of one project start its own check before any ended.
     const readableProjects = new Map<string, Promise<boolean>>();
@@ -473,14 +480,25 @@ export class FilesService {
     const expiresAt = new Date(Date.now() + FILE_SIGN_URL_TTL_SECONDS * 1000);
     const signed = await Promise.all(
       unique.map(async (id): Promise<SignedFile> => {
-        const file = files.get(id);
-        if (!isServable(file)) return { id, status: 'unavailable' };
-        const readable =
-          file.message !== null
-            ? readableChannels.has(file.message.channelId)
-            : await taskReadable(file as DownloadTargetRow & { task: { projectId: string } });
-        if (!readable) return { id, status: 'unavailable' };
-        return { id, status: 'signed', ...(await this.signWithPreviews(file)) };
+        // Every element is isolated (UL-765): an exception inside one — a dropped connection in
+        // the channel or project check, a race with a deleted row — degrades that id to the same answer a
+        // foreign one gives instead of failing the whole batch and stripping the other files of
+        // their links.
+        try {
+          const file = files.get(id);
+          if (!isServable(file)) return { id, status: 'unavailable' };
+          const readable =
+            file.message !== null
+              ? (await readableChannels).has(file.message.channelId)
+              : await taskReadable(file as DownloadTargetRow & { task: { projectId: string } });
+          if (!readable) return { id, status: 'unavailable' };
+          return { id, status: 'signed', ...(await this.signWithPreviews(file)) };
+        } catch (error) {
+          this.logger.warn(
+            `sign: file ${id} degraded to unavailable: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          return { id, status: 'unavailable' };
+        }
       }),
     );
     return { files: signed, expiresAt: expiresAt.toISOString() };

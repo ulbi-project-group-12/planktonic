@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TwoFactorKeyRing } from '../../../core/config/env.js';
-import { base32Decode, base32Encode, matchTotpStep, totpAt } from './totp.js';
+import { generateTotpSecret, matchTotpStep, totpAt } from './totp.js';
 import {
   backupCodeHash,
   backupCodeHashCandidates,
@@ -50,10 +50,31 @@ describe('TOTP', () => {
     expect(matchTotpStep(RFC6238_SECRET, '000000', now)).toBeNull();
   });
 
-  it('round-trips unpadded base32 secrets', () => {
-    const bytes = Buffer.from('12345678901234567890', 'ascii');
-    expect(base32Encode(bytes)).toBe(RFC6238_SECRET);
-    expect(base32Decode(RFC6238_SECRET)).toEqual(bytes);
+  it('keeps the window to exactly one step around period boundaries', () => {
+    for (const milliseconds of [90_000, 119_999, 120_000, 149_999, 150_000]) {
+      const now = new Date(milliseconds);
+      const current = Math.floor(milliseconds / 1000 / 30);
+
+      for (const offset of [-1, 0, 1]) {
+        expect(matchTotpStep(RFC6238_SECRET, totpAt(RFC6238_SECRET, current + offset), now)).toBe(
+          current + offset,
+        );
+      }
+      expect(matchTotpStep(RFC6238_SECRET, totpAt(RFC6238_SECRET, current - 2), now)).toBeNull();
+      expect(matchTotpStep(RFC6238_SECRET, totpAt(RFC6238_SECRET, current + 2), now)).toBeNull();
+    }
+  });
+
+  it('generates a fresh 160-bit base32 secret for manual entry', () => {
+    const secret = generateTotpSecret();
+
+    expect(secret).toMatch(/^[A-Z2-7]{32}$/u);
+    expect(generateTotpSecret()).not.toBe(secret);
+  });
+
+  it('rejects malformed codes before verification', () => {
+    expect(matchTotpStep(RFC6238_SECRET, '12345', new Date(59_000))).toBeNull();
+    expect(matchTotpStep(RFC6238_SECRET, 'abcdef', new Date(59_000))).toBeNull();
   });
 });
 
