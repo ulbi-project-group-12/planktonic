@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RefreshTokenSchema } from './refresh.js';
+import { TokenPairSchema } from './refresh.js';
 import { EMAIL_MAX_LENGTH, PASSWORD_MAX_LENGTH } from './register.js';
 
 export const LoginRequestSchema = z.object({
@@ -17,14 +17,7 @@ export const LoginRequestSchema = z.object({
 
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
-export const LoginResponseSchema = z.object({
-  accessToken: z.string().min(1),
-  refreshToken: RefreshTokenSchema.optional(),
-  next: z.string().optional().meta({
-    description:
-      'The in-app path kept with the sign-in challenge, returned only after every required factor.',
-  }),
-});
+export const LoginResponseSchema = TokenPairSchema;
 
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
 

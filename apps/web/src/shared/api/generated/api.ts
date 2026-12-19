@@ -84,7 +84,6 @@ import type {
   AiRequestGet400,
   AiRequestGet401,
   AiRequestGet404,
-  AuthAppleAndroidComplete200,
   AuthAppleAndroidComplete400,
   AuthAppleAndroidComplete401,
   AuthAppleAndroidComplete403,
@@ -99,7 +98,6 @@ import type {
   AuthAppleNonce200,
   AuthAppleNonce429,
   AuthAppleNonce503,
-  AuthAppleSignIn200,
   AuthAppleSignIn400,
   AuthAppleSignIn401,
   AuthAppleSignIn403,
@@ -113,7 +111,6 @@ import type {
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
   AuthCompleteGithubLinkBody,
-  AuthCompleteGithubNative200,
   AuthCompleteGithubNative400,
   AuthCompleteGithubNative401,
   AuthCompleteGithubNative403,
@@ -140,7 +137,6 @@ import type {
   AuthExchangeImpersonation403,
   AuthExchangeImpersonation404,
   AuthExchangeImpersonationBody,
-  AuthGithubComplete200,
   AuthGithubComplete400,
   AuthGithubComplete401,
   AuthGithubComplete429,
@@ -149,7 +145,6 @@ import type {
   AuthGoogleNonce200,
   AuthGoogleNonce429,
   AuthGoogleNonce503,
-  AuthGoogleSignIn200,
   AuthGoogleSignIn400,
   AuthGoogleSignIn401,
   AuthGoogleSignIn403,
@@ -162,7 +157,6 @@ import type {
   AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
-  AuthLogin200,
   AuthLogin400,
   AuthLogin401,
   AuthLogin429,
@@ -183,7 +177,6 @@ import type {
   AuthPasskeyDeleteBody,
   AuthPasskeyList200,
   AuthPasskeyList401,
-  AuthPasskeyLogin200,
   AuthPasskeyLogin400,
   AuthPasskeyLogin401,
   AuthPasskeyLogin429,
@@ -220,7 +213,6 @@ import type {
   AuthReauthSendCode503,
   AuthReauthStatus200,
   AuthReauthStatus401,
-  AuthRefresh200,
   AuthRefresh400,
   AuthRefresh401,
   AuthRefresh503,
@@ -268,7 +260,6 @@ import type {
   AuthTwoFactorDisable409,
   AuthTwoFactorDisable429,
   AuthTwoFactorDisableBody,
-  AuthTwoFactorLogin200,
   AuthTwoFactorLogin400,
   AuthTwoFactorLogin401,
   AuthTwoFactorLogin429,
@@ -308,7 +299,6 @@ import type {
   AuthUnlinkGithub200,
   AuthUnlinkGithub404,
   AuthUnlinkGithub409,
-  AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
   AuthVerifyEmailLink401,
   AuthVerifyEmailLink429,
@@ -511,6 +501,7 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  NativeTokenPair,
   NotificationList200,
   NotificationList400,
   NotificationList401,
@@ -769,6 +760,7 @@ import type {
   ThreadsUpdate404,
   ThreadsUpdate409,
   ThreadsUpdateBody,
+  TokenPair,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -1067,7 +1059,7 @@ export const getAuthLoginUrl = () => {
 export const authLogin = async (
   authLoginBody: AuthLoginBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthLogin200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -1087,7 +1079,7 @@ export const authLogin = async (
     }
     return headers;
   };
-  return apiFetch<AuthLogin200>(getAuthLoginUrl(), {
+  return apiFetch<TokenPair>(getAuthLoginUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -1286,7 +1278,7 @@ export const getAuthRefreshUrl = () => {
 export const authRefresh = async (
   authRefreshBody: AuthRefreshBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthRefresh200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -1306,7 +1298,7 @@ export const authRefresh = async (
     }
     return headers;
   };
-  return apiFetch<AuthRefresh200>(getAuthRefreshUrl(), {
+  return apiFetch<TokenPair>(getAuthRefreshUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -1613,7 +1605,7 @@ export const getAuthVerifyEmailLinkUrl = () => {
 export const authVerifyEmailLink = async (
   authVerifyEmailLinkBody: AuthVerifyEmailLinkBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthVerifyEmailLink200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -1633,7 +1625,7 @@ export const authVerifyEmailLink = async (
     }
     return headers;
   };
-  return apiFetch<AuthVerifyEmailLink200>(getAuthVerifyEmailLinkUrl(), {
+  return apiFetch<TokenPair>(getAuthVerifyEmailLinkUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -3068,7 +3060,7 @@ export const getAuthTwoFactorLoginUrl = () => {
 export const authTwoFactorLogin = async (
   authTwoFactorLoginBody: AuthTwoFactorLoginBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthTwoFactorLogin200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -3088,7 +3080,7 @@ export const authTwoFactorLogin = async (
     }
     return headers;
   };
-  return apiFetch<AuthTwoFactorLogin200>(getAuthTwoFactorLoginUrl(), {
+  return apiFetch<TokenPair>(getAuthTwoFactorLoginUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -4064,7 +4056,7 @@ export const getAuthPasskeyLoginUrl = () => {
 export const authPasskeyLogin = async (
   authPasskeyLoginBody: AuthPasskeyLoginBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthPasskeyLogin200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -4084,7 +4076,7 @@ export const authPasskeyLogin = async (
     }
     return headers;
   };
-  return apiFetch<AuthPasskeyLogin200>(getAuthPasskeyLoginUrl(), {
+  return apiFetch<TokenPair>(getAuthPasskeyLoginUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -4435,7 +4427,7 @@ export const getAuthGithubCompleteUrl = () => {
 export const authGithubComplete = async (
   authGithubCompleteBody: AuthGithubCompleteBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthGithubComplete200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -4455,7 +4447,7 @@ export const authGithubComplete = async (
     }
     return headers;
   };
-  return apiFetch<AuthGithubComplete200>(getAuthGithubCompleteUrl(), {
+  return apiFetch<TokenPair>(getAuthGithubCompleteUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -4669,7 +4661,7 @@ export const getAuthCompleteGithubNativeUrl = () => {
 export const authCompleteGithubNative = async (
   authCompleteGithubNativeBody: AuthCompleteGithubNativeBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthCompleteGithubNative200> => {
+): Promise<NativeTokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -4689,7 +4681,7 @@ export const authCompleteGithubNative = async (
     }
     return headers;
   };
-  return apiFetch<AuthCompleteGithubNative200>(getAuthCompleteGithubNativeUrl(), {
+  return apiFetch<NativeTokenPair>(getAuthCompleteGithubNativeUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -5336,7 +5328,7 @@ export const getAuthGoogleSignInUrl = () => {
 export const authGoogleSignIn = async (
   authGoogleSignInBody: AuthGoogleSignInBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthGoogleSignIn200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -5356,7 +5348,7 @@ export const authGoogleSignIn = async (
     }
     return headers;
   };
-  return apiFetch<AuthGoogleSignIn200>(getAuthGoogleSignInUrl(), {
+  return apiFetch<TokenPair>(getAuthGoogleSignInUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -5531,7 +5523,7 @@ export const getAuthAppleSignInUrl = () => {
 export const authAppleSignIn = async (
   authAppleSignInBody: AuthAppleSignInBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthAppleSignIn200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -5551,7 +5543,7 @@ export const authAppleSignIn = async (
     }
     return headers;
   };
-  return apiFetch<AuthAppleSignIn200>(getAuthAppleSignInUrl(), {
+  return apiFetch<TokenPair>(getAuthAppleSignInUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -5777,7 +5769,7 @@ export const getAuthAppleAndroidCompleteUrl = () => {
 export const authAppleAndroidComplete = async (
   authAppleAndroidCompleteBody: AuthAppleAndroidCompleteBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthAppleAndroidComplete200> => {
+): Promise<TokenPair> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -5797,7 +5789,7 @@ export const authAppleAndroidComplete = async (
     }
     return headers;
   };
-  return apiFetch<AuthAppleAndroidComplete200>(getAuthAppleAndroidCompleteUrl(), {
+  return apiFetch<TokenPair>(getAuthAppleAndroidCompleteUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },

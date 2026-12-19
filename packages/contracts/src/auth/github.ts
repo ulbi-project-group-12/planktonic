@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { HttpErrorResponse, ValidationErrorResponse } from '../errors.js';
-import { RefreshTokenSchema } from './refresh.js';
+import { NativeTokenPairSchema, TokenPairSchema } from './refresh.js';
 
 /**
  * Sign-in with GitHub (UL-160). The browser flow is a chain of redirects, so it carries no
@@ -49,12 +49,7 @@ export const GithubCompleteRequestSchema = z.strictObject({
 export type GithubCompleteRequest = z.infer<typeof GithubCompleteRequestSchema>;
 
 /** The session of a password login, plus the return address stored with the flow's state. */
-export const GithubCompleteResponseSchema = z.object({
-  accessToken: z.string().min(1),
-  next: z.string().optional().meta({
-    description: 'The in-app path the sign-in was requested from, if any (`/invite/abc`).',
-  }),
-});
+export const GithubCompleteResponseSchema = TokenPairSchema;
 
 export type GithubCompleteResponse = z.infer<typeof GithubCompleteResponseSchema>;
 
@@ -237,10 +232,7 @@ export const GithubNativeCompleteRequestSchema = z.strictObject({
 export type GithubNativeCompleteRequest = z.infer<typeof GithubNativeCompleteRequestSchema>;
 
 /** A native session: both tokens in the body, nothing in cookies. */
-export const GithubNativeCompleteResponseSchema = z.object({
-  accessToken: z.string().min(1),
-  refreshToken: RefreshTokenSchema,
-});
+export const GithubNativeCompleteResponseSchema = NativeTokenPairSchema;
 
 export type GithubNativeCompleteResponse = z.infer<typeof GithubNativeCompleteResponseSchema>;
 

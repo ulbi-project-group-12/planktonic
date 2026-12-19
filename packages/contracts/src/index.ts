@@ -724,6 +724,8 @@ export {
   EmailVerificationResendResponseSchema,
 } from './auth/email-verification.js';
 export {
+  type NativeTokenPair,
+  NativeTokenPairSchema,
   REFRESH_TOKEN_MAX_LENGTH,
   type RefreshRequest,
   RefreshRequestSchema,
@@ -732,6 +734,8 @@ export {
   RefreshTokenSchema,
   RefreshUnauthorizedResponseSchema,
   RefreshUnavailableResponseSchema,
+  type TokenPair,
+  TokenPairSchema,
 } from './auth/refresh.js';
 export { type MeResponse, MeResponseSchema } from './auth/me.js';
 export { type LogoutResponse, LogoutResponseSchema } from './auth/logout.js';

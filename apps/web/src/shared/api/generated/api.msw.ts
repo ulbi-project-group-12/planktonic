@@ -73,7 +73,6 @@ import type {
   AiRequestGet400,
   AiRequestGet401,
   AiRequestGet404,
-  AuthAppleAndroidComplete200,
   AuthAppleAndroidComplete400,
   AuthAppleAndroidComplete401,
   AuthAppleAndroidComplete403,
@@ -88,7 +87,6 @@ import type {
   AuthAppleNonce200,
   AuthAppleNonce429,
   AuthAppleNonce503,
-  AuthAppleSignIn200,
   AuthAppleSignIn400,
   AuthAppleSignIn401,
   AuthAppleSignIn403,
@@ -102,7 +100,6 @@ import type {
   AuthCompleteGithubLink429,
   AuthCompleteGithubLink503,
   AuthCompleteGithubLinkBody,
-  AuthCompleteGithubNative200,
   AuthCompleteGithubNative400,
   AuthCompleteGithubNative401,
   AuthCompleteGithubNative403,
@@ -129,7 +126,6 @@ import type {
   AuthExchangeImpersonation403,
   AuthExchangeImpersonation404,
   AuthExchangeImpersonationBody,
-  AuthGithubComplete200,
   AuthGithubComplete400,
   AuthGithubComplete401,
   AuthGithubComplete429,
@@ -138,7 +134,6 @@ import type {
   AuthGoogleNonce200,
   AuthGoogleNonce429,
   AuthGoogleNonce503,
-  AuthGoogleSignIn200,
   AuthGoogleSignIn400,
   AuthGoogleSignIn401,
   AuthGoogleSignIn403,
@@ -151,7 +146,6 @@ import type {
   AuthListLinkedAccounts200Item,
   AuthListSessions200Item,
   AuthListSessions401,
-  AuthLogin200,
   AuthLogin400,
   AuthLogin401,
   AuthLogin429,
@@ -172,7 +166,6 @@ import type {
   AuthPasskeyDeleteBody,
   AuthPasskeyList200,
   AuthPasskeyList401,
-  AuthPasskeyLogin200,
   AuthPasskeyLogin400,
   AuthPasskeyLogin401,
   AuthPasskeyLogin429,
@@ -209,7 +202,6 @@ import type {
   AuthReauthSendCode503,
   AuthReauthStatus200,
   AuthReauthStatus401,
-  AuthRefresh200,
   AuthRefresh400,
   AuthRefresh401,
   AuthRefresh503,
@@ -257,7 +249,6 @@ import type {
   AuthTwoFactorDisable409,
   AuthTwoFactorDisable429,
   AuthTwoFactorDisableBody,
-  AuthTwoFactorLogin200,
   AuthTwoFactorLogin400,
   AuthTwoFactorLogin401,
   AuthTwoFactorLogin429,
@@ -297,7 +288,6 @@ import type {
   AuthUnlinkGithub200,
   AuthUnlinkGithub404,
   AuthUnlinkGithub409,
-  AuthVerifyEmailLink200,
   AuthVerifyEmailLink400,
   AuthVerifyEmailLink401,
   AuthVerifyEmailLink429,
@@ -498,6 +488,7 @@ import type {
   MessagesUpdate409,
   MessagesUpdateBody,
   MobileConfigResponse,
+  NativeTokenPair,
   NotificationList200,
   NotificationList400,
   NotificationList401,
@@ -748,6 +739,7 @@ import type {
   ThreadsUpdate404,
   ThreadsUpdate409,
   ThreadsUpdateBody,
+  TokenPair,
   UsersUpdateMe200,
   UsersUpdateMe400,
   UsersUpdateMe401,
@@ -908,8 +900,8 @@ export const getAuthRegisterResponseMock409 = (
 });
 
 export const getAuthLoginResponseMock = (
-  overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
-): AuthLogin200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -923,8 +915,8 @@ export const getAuthLoginResponseMock = (
 });
 
 export const getAuthLoginResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthLogin200, object>> = {},
-): AuthLogin200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -1025,22 +1017,30 @@ export const getAuthMeResponseMock401 = (
 });
 
 export const getAuthRefreshResponseMock = (
-  overrideResponse: Partial<Extract<AuthRefresh200, object>> = {},
-): AuthRefresh200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
   ]),
   ...overrideResponse,
 });
 
 export const getAuthRefreshResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthRefresh200, object>> = {},
-): AuthRefresh200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
+  next: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
   ]),
   ...overrideResponse,
@@ -1223,8 +1223,8 @@ export const getAuthRequestEmailLinkResponseMock503 = (
 });
 
 export const getAuthVerifyEmailLinkResponseMock = (
-  overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
-): AuthVerifyEmailLink200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -1238,8 +1238,8 @@ export const getAuthVerifyEmailLinkResponseMock = (
 });
 
 export const getAuthVerifyEmailLinkResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthVerifyEmailLink200, object>> = {},
-): AuthVerifyEmailLink200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -2159,8 +2159,8 @@ export const getAuthTwoFactorRecoveryCancelResponseMock429 = (
 });
 
 export const getAuthTwoFactorLoginResponseMock = (
-  overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
-): AuthTwoFactorLogin200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -2174,8 +2174,8 @@ export const getAuthTwoFactorLoginResponseMock = (
 });
 
 export const getAuthTwoFactorLoginResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthTwoFactorLogin200, object>> = {},
-): AuthTwoFactorLogin200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -3126,8 +3126,8 @@ export const getAuthPasskeyLoginOptionsResponseMock503 = (
 });
 
 export const getAuthPasskeyLoginResponseMock = (
-  overrideResponse: Partial<Extract<AuthPasskeyLogin200, object>> = {},
-): AuthPasskeyLogin200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -3141,8 +3141,8 @@ export const getAuthPasskeyLoginResponseMock = (
 });
 
 export const getAuthPasskeyLoginResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthPasskeyLogin200, object>> = {},
-): AuthPasskeyLogin200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -3235,9 +3235,13 @@ export const getAuthPasskeyLoginResponseMock503 = (
 });
 
 export const getAuthGithubCompleteResponseMock = (
-  overrideResponse: Partial<Extract<AuthGithubComplete200, object>> = {},
-): AuthGithubComplete200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -3246,9 +3250,13 @@ export const getAuthGithubCompleteResponseMock = (
 });
 
 export const getAuthGithubCompleteResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthGithubComplete200, object>> = {},
-): AuthGithubComplete200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
+  refreshToken: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 4096 } }),
+    undefined,
+  ]),
   next: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 10, max: 20 } }),
     undefined,
@@ -3430,16 +3438,16 @@ export const getAuthStartGithubNativeResponseMock503 = (
 });
 
 export const getAuthCompleteGithubNativeResponseMock = (
-  overrideResponse: Partial<Extract<AuthCompleteGithubNative200, object>> = {},
-): AuthCompleteGithubNative200 => ({
+  overrideResponse: Partial<Extract<NativeTokenPair, object>> = {},
+): NativeTokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.string.alpha({ length: { min: 1, max: 4096 } }),
   ...overrideResponse,
 });
 
 export const getAuthCompleteGithubNativeResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthCompleteGithubNative200, object>> = {},
-): AuthCompleteGithubNative200 => ({
+  overrideResponse: Partial<Extract<NativeTokenPair, object>> = {},
+): NativeTokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.string.alpha({ length: { min: 1, max: 4096 } }),
   ...overrideResponse,
@@ -4139,8 +4147,8 @@ export const getAuthGoogleNonceResponseMock503 = (
 });
 
 export const getAuthGoogleSignInResponseMock = (
-  overrideResponse: Partial<Extract<AuthGoogleSignIn200, object>> = {},
-): AuthGoogleSignIn200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -4154,8 +4162,8 @@ export const getAuthGoogleSignInResponseMock = (
 });
 
 export const getAuthGoogleSignInResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthGoogleSignIn200, object>> = {},
-): AuthGoogleSignIn200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -4360,8 +4368,8 @@ export const getAuthAppleNonceResponseMock503 = (
 });
 
 export const getAuthAppleSignInResponseMock = (
-  overrideResponse: Partial<Extract<AuthAppleSignIn200, object>> = {},
-): AuthAppleSignIn200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -4375,8 +4383,8 @@ export const getAuthAppleSignInResponseMock = (
 });
 
 export const getAuthAppleSignInResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthAppleSignIn200, object>> = {},
-): AuthAppleSignIn200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -4594,8 +4602,8 @@ export const getAuthAppleAndroidStartResponseMock503 = (
 });
 
 export const getAuthAppleAndroidCompleteResponseMock = (
-  overrideResponse: Partial<Extract<AuthAppleAndroidComplete200, object>> = {},
-): AuthAppleAndroidComplete200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -4609,8 +4617,8 @@ export const getAuthAppleAndroidCompleteResponseMock = (
 });
 
 export const getAuthAppleAndroidCompleteResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthAppleAndroidComplete200, object>> = {},
-): AuthAppleAndroidComplete200 => ({
+  overrideResponse: Partial<Extract<TokenPair, object>> = {},
+): TokenPair => ({
   accessToken: faker.string.alpha({ length: { min: 1, max: 20 } }),
   refreshToken: faker.helpers.arrayElement([
     faker.string.alpha({ length: { min: 1, max: 4096 } }),
@@ -19652,10 +19660,10 @@ export const getAuthRegisterMockHandler409 = (
 
 export const getAuthLoginMockHandler = (
   overrideResponse?:
-    | AuthLogin200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthLoginBody>>[0],
-      ) => Promise<AuthLogin200> | AuthLogin200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthLoginBody>(
@@ -19676,10 +19684,10 @@ export const getAuthLoginMockHandler = (
 
 export const getAuthLoginMockHandler200 = (
   overrideResponse?:
-    | AuthLogin200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthLoginBody>>[0],
-      ) => Promise<AuthLogin200> | AuthLogin200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthLoginBody>(
@@ -19859,10 +19867,10 @@ export const getAuthMeMockHandler401 = (
 
 export const getAuthRefreshMockHandler = (
   overrideResponse?:
-    | AuthRefresh200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0],
-      ) => Promise<AuthRefresh200> | AuthRefresh200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthRefreshBody>(
@@ -19883,10 +19891,10 @@ export const getAuthRefreshMockHandler = (
 
 export const getAuthRefreshMockHandler200 = (
   overrideResponse?:
-    | AuthRefresh200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthRefreshBody>>[0],
-      ) => Promise<AuthRefresh200> | AuthRefresh200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthRefreshBody>(
@@ -20195,10 +20203,10 @@ export const getAuthRequestEmailLinkMockHandler503 = (
 
 export const getAuthVerifyEmailLinkMockHandler = (
   overrideResponse?:
-    | AuthVerifyEmailLink200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
-      ) => Promise<AuthVerifyEmailLink200> | AuthVerifyEmailLink200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthVerifyEmailLinkBody>(
@@ -20219,10 +20227,10 @@ export const getAuthVerifyEmailLinkMockHandler = (
 
 export const getAuthVerifyEmailLinkMockHandler200 = (
   overrideResponse?:
-    | AuthVerifyEmailLink200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthVerifyEmailLinkBody>>[0],
-      ) => Promise<AuthVerifyEmailLink200> | AuthVerifyEmailLink200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthVerifyEmailLinkBody>(
@@ -21889,10 +21897,10 @@ export const getAuthTwoFactorRecoveryCancelMockHandler429 = (
 
 export const getAuthTwoFactorLoginMockHandler = (
   overrideResponse?:
-    | AuthTwoFactorLogin200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorLoginBody>>[0],
-      ) => Promise<AuthTwoFactorLogin200> | AuthTwoFactorLogin200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthTwoFactorLoginBody>(
@@ -21913,10 +21921,10 @@ export const getAuthTwoFactorLoginMockHandler = (
 
 export const getAuthTwoFactorLoginMockHandler200 = (
   overrideResponse?:
-    | AuthTwoFactorLogin200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthTwoFactorLoginBody>>[0],
-      ) => Promise<AuthTwoFactorLogin200> | AuthTwoFactorLogin200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthTwoFactorLoginBody>(
@@ -23105,10 +23113,10 @@ export const getAuthPasskeyLoginOptionsMockHandler503 = (
 
 export const getAuthPasskeyLoginMockHandler = (
   overrideResponse?:
-    | AuthPasskeyLogin200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
-      ) => Promise<AuthPasskeyLogin200> | AuthPasskeyLogin200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthPasskeyLoginBody>(
@@ -23129,10 +23137,10 @@ export const getAuthPasskeyLoginMockHandler = (
 
 export const getAuthPasskeyLoginMockHandler200 = (
   overrideResponse?:
-    | AuthPasskeyLogin200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthPasskeyLoginBody>>[0],
-      ) => Promise<AuthPasskeyLogin200> | AuthPasskeyLogin200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthPasskeyLoginBody>(
@@ -23317,10 +23325,10 @@ export const getAuthGithubCallbackMockHandler200 = (
 
 export const getAuthGithubCompleteMockHandler = (
   overrideResponse?:
-    | AuthGithubComplete200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthGithubCompleteBody>>[0],
-      ) => Promise<AuthGithubComplete200> | AuthGithubComplete200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthGithubCompleteBody>(
@@ -23341,10 +23349,10 @@ export const getAuthGithubCompleteMockHandler = (
 
 export const getAuthGithubCompleteMockHandler200 = (
   overrideResponse?:
-    | AuthGithubComplete200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthGithubCompleteBody>>[0],
-      ) => Promise<AuthGithubComplete200> | AuthGithubComplete200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthGithubCompleteBody>(
@@ -23581,10 +23589,10 @@ export const getAuthStartGithubNativeMockHandler503 = (
 
 export const getAuthCompleteGithubNativeMockHandler = (
   overrideResponse?:
-    | AuthCompleteGithubNative200
+    | NativeTokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubNativeBody>>[0],
-      ) => Promise<AuthCompleteGithubNative200> | AuthCompleteGithubNative200),
+      ) => Promise<NativeTokenPair> | NativeTokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthCompleteGithubNativeBody>(
@@ -23605,10 +23613,10 @@ export const getAuthCompleteGithubNativeMockHandler = (
 
 export const getAuthCompleteGithubNativeMockHandler200 = (
   overrideResponse?:
-    | AuthCompleteGithubNative200
+    | NativeTokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthCompleteGithubNativeBody>>[0],
-      ) => Promise<AuthCompleteGithubNative200> | AuthCompleteGithubNative200),
+      ) => Promise<NativeTokenPair> | NativeTokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthCompleteGithubNativeBody>(
@@ -24521,10 +24529,10 @@ export const getAuthGoogleNonceMockHandler503 = (
 
 export const getAuthGoogleSignInMockHandler = (
   overrideResponse?:
-    | AuthGoogleSignIn200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
-      ) => Promise<AuthGoogleSignIn200> | AuthGoogleSignIn200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthGoogleSignInBody>(
@@ -24545,10 +24553,10 @@ export const getAuthGoogleSignInMockHandler = (
 
 export const getAuthGoogleSignInMockHandler200 = (
   overrideResponse?:
-    | AuthGoogleSignIn200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthGoogleSignInBody>>[0],
-      ) => Promise<AuthGoogleSignIn200> | AuthGoogleSignIn200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthGoogleSignInBody>(
@@ -24785,10 +24793,10 @@ export const getAuthAppleNonceMockHandler503 = (
 
 export const getAuthAppleSignInMockHandler = (
   overrideResponse?:
-    | AuthAppleSignIn200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
-      ) => Promise<AuthAppleSignIn200> | AuthAppleSignIn200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthAppleSignInBody>(
@@ -24809,10 +24817,10 @@ export const getAuthAppleSignInMockHandler = (
 
 export const getAuthAppleSignInMockHandler200 = (
   overrideResponse?:
-    | AuthAppleSignIn200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthAppleSignInBody>>[0],
-      ) => Promise<AuthAppleSignIn200> | AuthAppleSignIn200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthAppleSignInBody>(
@@ -25073,10 +25081,10 @@ export const getAuthAppleAndroidStartMockHandler503 = (
 
 export const getAuthAppleAndroidCompleteMockHandler = (
   overrideResponse?:
-    | AuthAppleAndroidComplete200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
-      ) => Promise<AuthAppleAndroidComplete200> | AuthAppleAndroidComplete200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthAppleAndroidCompleteBody>(
@@ -25097,10 +25105,10 @@ export const getAuthAppleAndroidCompleteMockHandler = (
 
 export const getAuthAppleAndroidCompleteMockHandler200 = (
   overrideResponse?:
-    | AuthAppleAndroidComplete200
+    | TokenPair
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthAppleAndroidCompleteBody>>[0],
-      ) => Promise<AuthAppleAndroidComplete200> | AuthAppleAndroidComplete200),
+      ) => Promise<TokenPair> | TokenPair),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthAppleAndroidCompleteBody>(
