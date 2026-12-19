@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { recordEvents } from './support/events.js';
-import { authorization, createChannel } from './support/http.js';
+import { authorization, createChannel, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
@@ -67,13 +67,37 @@ describe('read:updated (UL-230)', () => {
     await markRead(0, DEFAULT_AUTHOR_ID, channelId, '50');
     await onA.waitForCount(1);
     await onB.waitForCount(1);
-    expect(onA.events).toEqual([{ channelId, lastReadSeq: '50', mentionCount: 0 }]);
-    expect(onB.events).toEqual([{ channelId, lastReadSeq: '50', mentionCount: 0 }]);
+    expect(onA.events).toEqual([
+      { channelId, lastReadSeq: '50', unreadCount: 10, mentionCount: 0 },
+    ]);
+    expect(onB.events).toEqual([
+      { channelId, lastReadSeq: '50', unreadCount: 10, mentionCount: 0 },
+    ]);
 
     // The control: the other user's own mark, from the same instance, comes after the author's.
     await markRead(0, other.id, channelId, '10');
     await onOther.waitForCount(1);
-    expect(onOther.events).toEqual([{ channelId, lastReadSeq: '10', mentionCount: 0 }]);
+    expect(onOther.events).toEqual([
+      { channelId, lastReadSeq: '10', unreadCount: 50, mentionCount: 0 },
+    ]);
+  });
+
+  it('carries the exact foreign unread count, excluding messages the reader sent', async () => {
+    const { channelId, other } = await sharedChannel(0n);
+    const tab = await stand.connect(apps[0]!, 'A');
+    const events = recordEvents(tab, READ_UPDATED_EVENT, ReadUpdatedEvent.parse);
+    const send = (body: string, userId = DEFAULT_AUTHOR_ID) =>
+      postMessage(apps[0]!, channelId, body, undefined, userId);
+
+    expect((await send('mine')).status).toBe(201); // seq 1, the author's pointer.
+    expect((await send('foreign', other.id)).status).toBe(201); // seq 2, unread.
+    expect((await send('mine again')).status).toBe(201); // seq 3, never unread to its author.
+
+    await markRead(0, DEFAULT_AUTHOR_ID, channelId, '2');
+    await events.waitForCount(1);
+    expect(events.events).toEqual([
+      { channelId, lastReadSeq: '2', unreadCount: 0, mentionCount: 0 },
+    ]);
   });
 
   it('carries the stored pointer, not the requested one', async () => {
@@ -85,6 +109,12 @@ describe('read:updated (UL-230)', () => {
     await markRead(0, DEFAULT_AUTHOR_ID, channelId, '40');
     await markRead(0, DEFAULT_AUTHOR_ID, channelId, '999');
     await events.waitForCount(3);
-    expect(events.events.map(({ lastReadSeq }) => lastReadSeq)).toEqual(['50', '50', '60']);
+    expect(
+      events.events.map(({ lastReadSeq, unreadCount }) => ({ lastReadSeq, unreadCount })),
+    ).toEqual([
+      { lastReadSeq: '50', unreadCount: 10 },
+      { lastReadSeq: '50', unreadCount: 10 },
+      { lastReadSeq: '60', unreadCount: 0 },
+    ]);
   });
 });
