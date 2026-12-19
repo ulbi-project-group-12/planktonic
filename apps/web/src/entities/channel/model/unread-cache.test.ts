@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import type { ListChannelsResponse } from '@app/contracts';
+import {
+  createQueryClient,
+  getAuthMeQueryKey,
+  getChannelListDirectMessagesQueryKey,
+  getChannelListQueryKey,
+} from '@/shared/api';
+import {
+  applyChannelMention,
+  applyChannelMessage,
+  applyChannelOwnMessage,
+  applyChannelRead,
+  findChannelUnread,
+} from './unread-cache';
+
+const CHANNEL = '019a8f00-0000-7000-8000-0000000000e1';
+
+function entry(lastReadSeq: string, unreadCount: number, mentionCount = 0) {
+  return {
+    id: CHANNEL,
+    name: 'general',
+    description: '',
+    type: 'PUBLIC' as const,
+    archivedAt: null,
+    lastReadSeq,
+    unreadCount,
+    mentionCount,
+  };
+}
+
+function setup(lastReadSeq: string, unreadCount: number, mentionCount = 0) {
+  const queryClient = createQueryClient({ retry: false });
+  const key = getChannelListQueryKey('team', 'WEB');
+  queryClient.setQueryData<ListChannelsResponse>(key, [
+    entry(lastReadSeq, unreadCount, mentionCount),
+  ]);
+  return {
+    queryClient,
+    unread: () => findChannelUnread(queryClient, CHANNEL),
+  };
+}
+
+describe('unread cache arithmetic (UL-788)', () => {
+  it('a foreign message adds one, never the seq distance, and a repeated event adds nothing', () => {
+    const { queryClient, unread } = setup('10', 2);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '30' });
+    expect(unread()).toMatchObject({ lastReadSeq: '10', unreadCount: 3 });
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '30' });
+    expect(unread()?.unreadCount).toBe(3);
+  });
+
+  it('an own message moves the pointer along consecutive proven own positions', () => {
+    const { queryClient, unread } = setup('10', 0);
+    expect(applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '11' })).toBe('moved');
+    expect(applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '12' })).toBe('moved');
+    expect(unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 0 });
+  });
+
+  it('does not guess across an unknown position before an own message', () => {
+    const { queryClient, unread } = setup('10', 0);
+    expect(applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '12' })).toBe(
+      'uncertain',
+    );
+    expect(unread()).toMatchObject({ lastReadSeq: '10', unreadCount: 0 });
+
+    // The delayed event proves position 11 foreign: the guessed move that did not happen would
+    // have hidden it behind the read pointer for this visit.
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '11' });
+    expect(unread()).toMatchObject({ lastReadSeq: '10', unreadCount: 1 });
+  });
+
+  it('an own message never clears foreign unread messages that were already there', () => {
+    const { queryClient, unread } = setup('10', 2);
+    applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '12' });
+    expect(unread()).toMatchObject({ lastReadSeq: '10', unreadCount: 2 });
+  });
+
+  it('does not decide the first-send edge at a zero pointer locally', () => {
+    const { queryClient, unread } = setup('0', 0);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '11' });
+    // With no positive read pointer there may be no read-state row at all. The server then starts
+    // a first own send at its own seq even though foreign 11 lies before it; with a row it blocks.
+    expect(applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '12' })).toBe(
+      'uncertain',
+    );
+    expect(unread()).toMatchObject({ lastReadSeq: '0', unreadCount: 1 });
+  });
+
+  it('lets one uncertain cached copy of the channel ask the server instead of trusting another', () => {
+    const { queryClient } = setup('0', 0);
+    // Positions 11 and 12 are facts. A fresh copy read through 10 can prove the own chain; a
+    // stale copy of the same channel still at zero cannot, because positions 1..10 are unknown.
+    applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '11' });
+    applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '12' });
+    applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '10', unreadCount: 0 });
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey('team'), [
+      { channelId: CHANNEL, lastReadSeq: '0', unreadCount: 0, mentionCount: 0 },
+    ]);
+
+    expect(applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '12' })).toBe(
+      'uncertain',
+    );
+  });
+
+  it('a foreign message that arrived before a delayed own event blocks it only when it is before it', () => {
+    const before = setup('10', 0);
+    applyChannelMessage(before.queryClient, { channelId: CHANNEL, seq: '11' });
+    applyChannelOwnMessage(before.queryClient, { channelId: CHANNEL, seq: '12' });
+    expect(before.unread()).toMatchObject({ lastReadSeq: '10', unreadCount: 1 });
+
+    // A foreign 13 is after the own 12 and does not block it. The own events themselves may be
+    // overtaken too: once 11 arrives, the consecutive own 11–12 chain proves the interval.
+    const after = setup('10', 0);
+    applyChannelMessage(after.queryClient, { channelId: CHANNEL, seq: '13' });
+    expect(applyChannelOwnMessage(after.queryClient, { channelId: CHANNEL, seq: '12' })).toBe(
+      'uncertain',
+    );
+    expect(applyChannelOwnMessage(after.queryClient, { channelId: CHANNEL, seq: '11' })).toBe(
+      'moved',
+    );
+    expect(after.unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 1 });
+  });
+
+  it('a mention and its message are one foreign unread position whichever event arrives first', () => {
+    const mentionFirst = setup('10', 0);
+    applyChannelMention(mentionFirst.queryClient, { channelId: CHANNEL, seq: '11' });
+    applyChannelMessage(mentionFirst.queryClient, { channelId: CHANNEL, seq: '11' });
+    expect(mentionFirst.unread()).toMatchObject({ unreadCount: 1, mentionCount: 1 });
+
+    const messageFirst = setup('10', 0);
+    applyChannelMessage(messageFirst.queryClient, { channelId: CHANNEL, seq: '11' });
+    applyChannelMention(messageFirst.queryClient, { channelId: CHANNEL, seq: '11' });
+    expect(messageFirst.unread()).toMatchObject({ unreadCount: 1, mentionCount: 1 });
+  });
+
+  it('a newer server read state wins without seq-distance arithmetic, and an older one is ignored', () => {
+    const { queryClient, unread } = setup('10', 5, 2);
+    applyChannelRead(queryClient, {
+      channelId: CHANNEL,
+      lastReadSeq: '12',
+      unreadCount: 4,
+      mentionCount: 1,
+    });
+    expect(unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 4, mentionCount: 1 });
+
+    applyChannelRead(queryClient, {
+      channelId: CHANNEL,
+      lastReadSeq: '11',
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+    expect(unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 4, mentionCount: 1 });
+  });
+
+  it('a foreign message known after the server computed a mark is not erased by that mark', () => {
+    const { queryClient, unread } = setup('10', 5, 0);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '17' });
+    applyChannelMention(queryClient, { channelId: CHANNEL, seq: '17' });
+    applyChannelRead(queryClient, {
+      channelId: CHANNEL,
+      lastReadSeq: '16',
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+    expect(unread()).toMatchObject({ lastReadSeq: '16', unreadCount: 1, mentionCount: 1 });
+  });
+
+  it('without server counts, a legacy read subtracts only known foreign positions', () => {
+    const { queryClient, unread } = setup('10', 5);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '11' });
+    applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '15' });
+    // Five baseline foreign positions may be own-free or not; without the server count the cache
+    // does not guess from the seq distance. Only the factually known foreign 11 is subtracted.
+    expect(unread()).toMatchObject({ lastReadSeq: '15', unreadCount: 5 });
+  });
+
+  it("does not lower the next user's count by what the previous one knew, before auth/me loads", () => {
+    const { queryClient, unread } = setup('10', 5);
+    queryClient.setQueryData(getAuthMeQueryKey(), { id: 'first-user' });
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '11' });
+    queryClient.removeQueries();
+    queryClient.setQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB'), [
+      entry('10', 3),
+    ]);
+    applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '12' });
+    expect(unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 3 });
+  });
+});

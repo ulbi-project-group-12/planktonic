@@ -5,8 +5,15 @@ export const MARK_READ_DELAY_MS = 1_000;
 export interface ReadTracker {
   /** A message row entered (`onScreen`) or left the viewport of the feed. */
   update(row: object, seq: string, onScreen: boolean): void;
+  /** A loaded message is the reader's own, whether or not its row is mounted or visible. */
+  noteOwn(seq: string): void;
   /** The tab became visible and focused (`true`), or hidden or blurred (`false`). */
   setActive(active: boolean): void;
+  /**
+   * The stored read pointer moved forward (a mark reply, or `read:updated` from another tab).
+   * Never backwards: the tracker keeps the furthest contiguous position it knows.
+   */
+  setReadThrough(seq: string): void;
   /** Sends what was read and not sent yet now (leaving the channel) and stops the tracker. */
   dispose(): void;
 }
@@ -27,36 +34,96 @@ interface Row {
  * person may be looking elsewhere, and a message left unread there is cheaper than one wrongly
  * marked read. Leaving the screen, hiding the tab or blurring the window restarts the count.
  *
- * The highest seq read goes out at once, then at most once per `MARK_READ_DELAY_MS`; never a seq
- * at or below one already sent. A failed mark is forgotten, so the next read or the next return to
- * the tab sends it again.
+ * UL-788 adds the contiguous rule: the mark starts at the first unread position and moves only
+ * while every foreign position in between has been read. `seq` is gapless, so an unknown position
+ * is a foreign message until the feed proves otherwise — it blocks the stretch. The reader's own
+ * messages never block: the loaded message data proves authorship (`noteOwn`), whether or not the
+ * virtual list ever mounts the row. Rows read ahead after a jump stay in `seenForeign` for this visit:
+ * they are not sent early, and count immediately once the contiguous stretch reaches them.
+ *
+ * The furthest contiguously read seq goes out at once, then at most once per
+ * `MARK_READ_DELAY_MS`; never a seq at or below one already sent. A failed mark is retried by the
+ * next read or the next return to the tab.
  */
 export function createReadTracker(
   send: (seq: string) => Promise<unknown>,
-  { active: initiallyActive, delayMs = MARK_READ_DELAY_MS }: { active: boolean; delayMs?: number },
+  {
+    active: initiallyActive,
+    readThroughSeq,
+    onReadThrough,
+    delayMs = MARK_READ_DELAY_MS,
+  }: {
+    active: boolean;
+    readThroughSeq: string;
+    /**
+     * The contiguous stretch grew: at once, before the server has answered the mark. When the mark
+     * fails, the stretch is back where the server has it.
+     */
+    onReadThrough?: (seq: string) => void;
+    delayMs?: number;
+  },
 ): ReadTracker {
   const rows = new Map<object, Row>();
+  /** Foreign rows whose full second is done, including ones beyond a gap. */
+  const seenForeign = new Set<bigint>();
+  /** Positions the feed has proven to be the reader's own messages. */
+  const knownOwn = new Set<bigint>();
   let active = initiallyActive;
-  let seen = 0n;
-  let sent = 0n;
+  let readThrough = BigInt(readThroughSeq);
+  /** The newest value the server is known to have accepted (or already had). */
+  let confirmed = readThrough;
+  /** The newest value a request was started for; a failure rolls it back to `confirmed`. */
+  let attempted = readThrough;
   let cooldown: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  /** The last position given to `onReadThrough`. */
+  let reported = readThrough;
+
+  const report = (value: bigint) => {
+    reported = value;
+    onReadThrough?.(value.toString());
+  };
 
   const sendSeen = () => {
-    const previous = sent;
-    const value = seen;
-    sent = value;
-    send(value.toString()).then(undefined, () => {
-      if (sent === value) sent = previous;
-    });
+    const value = readThrough;
+    attempted = value;
+    send(value.toString()).then(
+      () => {
+        if (value > confirmed) confirmed = value;
+        // A retry that worked: the failure before it had taken the position back.
+        if (!disposed && confirmed > reported) report(confirmed);
+      },
+      () => {
+        if (attempted !== value) return;
+        attempted = confirmed;
+        if (!disposed) report(confirmed);
+      },
+    );
   };
 
   const flush = () => {
-    if (seen <= sent || cooldown !== undefined) return;
+    if (readThrough <= attempted || cooldown !== undefined) return;
     sendSeen();
     cooldown = setTimeout(() => {
       cooldown = undefined;
       flush();
     }, delayMs);
+  };
+
+  /** Moves the contiguous frontier over positions proven foreign-read or own. */
+  const advance = () => {
+    let moved = false;
+    for (;;) {
+      const next = readThrough + 1n;
+      const foreignRead = seenForeign.delete(next);
+      const own = knownOwn.delete(next);
+      if (!foreignRead && !own) break;
+      readThrough = next;
+      moved = true;
+    }
+    if (moved) report(readThrough);
+    // Also when the frontier stayed: a mark that failed goes out again with the next row read.
+    flush();
   };
 
   const stopDwell = (row: Row) => {
@@ -65,13 +132,14 @@ export function createReadTracker(
     row.dwell = undefined;
   };
 
-  const markRead = (row: Row) => {
+  const finishDwell = (row: Row) => {
+    row.dwell = undefined;
     row.read = true;
-    if (row.seq > seen) seen = row.seq;
+    seenForeign.add(row.seq);
   };
 
   const startDwell = (row: Row) => {
-    if (row.read || row.dwell !== undefined) return;
+    if (row.read || row.dwell !== undefined || row.seq <= readThrough) return;
     row.readAt = Date.now() + delayMs;
     row.dwell = setTimeout(() => {
       // Rows whose second is up as well are read with this one, so they go out in one mark.
@@ -79,12 +147,11 @@ export function createReadTracker(
       for (const other of rows.values()) {
         if (other.dwell !== undefined && other !== row && other.readAt <= now) {
           stopDwell(other);
-          markRead(other);
+          finishDwell(other);
         }
       }
-      row.dwell = undefined;
-      markRead(row);
-      flush();
+      finishDwell(row);
+      advance();
     }, delayMs);
   };
 
@@ -96,10 +163,17 @@ export function createReadTracker(
         rows.delete(element);
         return;
       }
-      if (current) return;
-      const row: Row = { seq: BigInt(seq), readAt: 0, read: false };
+      const value = BigInt(seq);
+      if (current || value <= readThrough) return;
+      const row: Row = { seq: value, readAt: 0, read: false };
       rows.set(element, row);
       if (active) startDwell(row);
+    },
+    noteOwn(seq) {
+      const value = BigInt(seq);
+      if (value <= readThrough) return;
+      knownOwn.add(value);
+      advance();
     },
     setActive(next) {
       active = next;
@@ -109,12 +183,26 @@ export function createReadTracker(
       }
       if (next) flush();
     },
+    setReadThrough(seq) {
+      const next = BigInt(seq);
+      // Also behind the local position: a mark that fails goes back to what the server has.
+      if (next > confirmed) confirmed = next;
+      if (next <= readThrough) return;
+      readThrough = next;
+      if (next > attempted) attempted = next;
+      for (const value of seenForeign) if (value <= next) seenForeign.delete(value);
+      for (const value of knownOwn) if (value <= next) knownOwn.delete(value);
+      // Rows read ahead in this visit count as soon as the stored stretch reaches them; an
+      // explicit mark from another device is one way the stretch can move without a row event here.
+      advance();
+    },
     dispose() {
+      disposed = true;
       for (const row of rows.values()) stopDwell(row);
       rows.clear();
       if (cooldown !== undefined) clearTimeout(cooldown);
       cooldown = undefined;
-      if (seen > sent) sendSeen();
+      if (readThrough > attempted) sendSeen();
     },
   };
 }

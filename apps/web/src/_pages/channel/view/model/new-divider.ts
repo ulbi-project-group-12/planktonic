@@ -73,21 +73,43 @@ export function useNewMessagesDivider(channelId: string): string | null | undefi
  * The key of the feed row the divider stands above: the first loaded message at or after the
  * frozen seq, but only when the boundary is inside what is loaded — an older message is loaded
  * too, or there is no older history — so it never sits above a page that merely starts later.
+ *
+ * The frozen seq is only the first position above the pointer. Own rows there were never unread
+ * (UL-787), so the divider advances over them while the loaded rows are contiguous enough to prove
+ * authorship. A gap stops that proof: the fallback stays at the earliest loaded position, the
+ * conservative side that cannot visually skip a foreign unread row hidden in the gap.
  */
 export function dividerRowKey(
   rows: readonly FeedRow[],
   firstUnreadSeq: string | null | undefined,
   hasOlder: boolean,
+  currentUserId?: string,
 ): string | undefined {
   if (firstUnreadSeq === null || firstUnreadSeq === undefined) return undefined;
   const boundary = BigInt(firstUnreadSeq);
-  let olderLoaded = false;
-  for (const row of rows) {
-    if (row.status !== 'confirmed') continue;
-    if (BigInt(row.message.seq) >= boundary) {
-      return olderLoaded || !hasOlder ? row.key : undefined;
+  const confirmed = rows.filter((row) => row.status === 'confirmed');
+  const firstIndex = confirmed.findIndex((row) => BigInt(row.message.seq) >= boundary);
+  if (firstIndex < 0) return undefined;
+  const first = confirmed[firstIndex];
+  if (first === undefined) return undefined;
+  const olderLoaded = confirmed.slice(0, firstIndex).length > 0;
+  if (!olderLoaded && hasOlder) return undefined;
+
+  let target = first;
+  if (currentUserId !== undefined && BigInt(first.message.seq) === boundary) {
+    const me = currentUserId.toLowerCase();
+    let expected = boundary;
+    let index = firstIndex;
+    for (;;) {
+      const row = confirmed[index];
+      if (row === undefined || BigInt(row.message.seq) !== expected) break;
+      if (row.message.authorId.toLowerCase() !== me) {
+        target = row;
+        break;
+      }
+      expected += 1n;
+      index += 1;
     }
-    olderLoaded = true;
   }
-  return undefined;
+  return target.key;
 }

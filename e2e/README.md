@@ -86,6 +86,12 @@ api with both seed users: someone outside the channel gets 403, a member removed
 on a new download request, and a link past its lifetime serves nothing. `scripts/e2e.mjs` sets
 `FILE_DOWNLOAD_URL_TTL_SECONDS=5` for the stand, so the last case waits seconds, not two minutes.
 
+`tests/unread-messages.spec.ts` covers messages skipped by a jump (UL-788): they stay unread after
+"Back to latest messages" and a reload, "Mark all read" in one tab reaches the others live, and
+messages that arrive while the tab is away and never reach the screen stay unread. The second a
+message must stay on screen is moved with `page.clock`, not waited for. In a channel longer than one
+page, a reader at the end sees each message that arrives.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to

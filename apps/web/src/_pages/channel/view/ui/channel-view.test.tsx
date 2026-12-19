@@ -1398,9 +1398,14 @@ describe('ChannelView', () => {
         },
         { timeout: HISTORY_WAIT_MS },
       );
-    for (let expected = 2; expected <= 10; expected += 1) {
+    // As a person scrolls: right after an arrival, a scroll without input is the list settling.
+    const scrollToTop = () => {
+      fireEvent.wheel(feed);
       feed.scrollTop = 0;
       fireEvent.scroll(feed);
+    };
+    for (let expected = 2; expected <= 10; expected += 1) {
+      scrollToTop();
       await waitFor(
         () => {
           expect(
@@ -1411,8 +1416,7 @@ describe('ChannelView', () => {
       );
       await prependSettled();
     }
-    feed.scrollTop = 0;
-    fireEvent.scroll(feed);
+    scrollToTop();
     // The last read evicted the live page: the feed offers the way back to the latest messages.
     await screen.findByRole(
       'button',
@@ -2049,6 +2053,15 @@ describe('ChannelView', () => {
     const user = userEvent.setup();
     const { queryClient } = renderWithApi(view(channel.id));
     const restoreLayout = layOutFeed();
+    // The failed reset leaves the outgoing row alone in the feed: its height must shrink with it.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const list = this.querySelector<HTMLElement>('[data-testid="virtuoso-item-list"]');
+      if (!list) return 0;
+      const unmounted = parseFloat(list.style.paddingTop) + parseFloat(list.style.paddingBottom);
+      return Math.max(300, (unmounted || 0) + list.childElementCount * 60);
+    });
 
     await screen.findByRole('log', { name: 'Channel messages' });
     await screen.findByText('seed 55');
@@ -2855,6 +2868,8 @@ describe('ChannelView', () => {
 
       // The reader scrolls up, though not far enough to load older messages; 51 commits, and
       // event 53 pins the window with 52 as its newest row.
+      // Wheel first, as a person scrolls: it cancels the frame that still follows the arrival of 52.
+      fireEvent.wheel(feed);
       feed.scrollTop = 300;
       fireEvent.scroll(feed);
       await waitFor(() => {
@@ -2964,6 +2979,7 @@ describe('ChannelView', () => {
       const unsubscribe = getNewMessagesStore(queryClient, channel.id).subscribe(({ count }) => {
         counts.push(count);
       });
+      fireEvent.wheel(feed);
       feed.scrollTop = 0;
       fireEvent.scroll(feed);
       await waitFor(
