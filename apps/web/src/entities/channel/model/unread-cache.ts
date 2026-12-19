@@ -8,7 +8,7 @@ const UNREAD_LIST_KEY =
 type ListEntry = ChannelUnread & { id?: string; channelId?: string };
 
 /**
- * Foreign messages and mentions this tab has seen as live events. The list entry has only
+ * Foreign and own messages and mentions this tab has seen as live events. The list entry has only
  * aggregate counts; these positions are the difference between arithmetic and facts. They make a
  * repeated event idempotent, decide whether a delayed own send may move its pointer, and keep a
  * message that reached the tab after the server computed a read mark from being erased by that
@@ -16,6 +16,11 @@ type ListEntry = ChannelUnread & { id?: string; channelId?: string };
  */
 interface LiveUnreadPositions {
   foreign: Set<string>;
+  /**
+   * Own positions are facts too: an event stream that may arrive out of order cannot otherwise
+   * prove that a gap before an own send holds no foreign message.
+   */
+  own: Set<string>;
   mentions: Set<string>;
 }
 
@@ -35,7 +40,7 @@ function positionsFor(
   }
   let positions = byChannel.get(id);
   if (!positions && create) {
-    positions = { foreign: new Set(), mentions: new Set() };
+    positions = { foreign: new Set(), own: new Set(), mentions: new Set() };
     byChannel.set(id, positions);
   }
   return positions;
@@ -53,6 +58,10 @@ function noteForeign(queryClient: QueryClient, channelId: string, seq: string): 
   if (positions.foreign.has(canonical)) return false;
   positions.foreign.add(canonical);
   return true;
+}
+
+function noteOwn(queryClient: QueryClient, channelId: string, seq: string): void {
+  positionsFor(queryClient, channelId, true)?.own.add(canonicalSeq(seq));
 }
 
 function noteMention(queryClient: QueryClient, channelId: string, seq: string): boolean {
@@ -76,6 +85,7 @@ function liveAbove(
 function pruneThrough(positions: LiveUnreadPositions | undefined, readSeq: bigint): void {
   if (!positions) return;
   for (const seq of positions.foreign) if (BigInt(seq) <= readSeq) positions.foreign.delete(seq);
+  for (const seq of positions.own) if (BigInt(seq) <= readSeq) positions.own.delete(seq);
   for (const seq of positions.mentions) if (BigInt(seq) <= readSeq) positions.mentions.delete(seq);
 }
 
@@ -91,6 +101,17 @@ function liveForeignBetween(
     if (value > from && value < to) return true;
   }
   return false;
+}
+
+/**
+ * The furthest position reachable from `from` through consecutive known own rows. Because seq is
+ * gapless, every position in `(from, result]` is proven to be the reader's own.
+ */
+function provenOwnThrough(positions: LiveUnreadPositions | undefined, from: bigint): bigint {
+  if (!positions) return from;
+  let furthest = from;
+  while (positions.own.has((furthest + 1n).toString())) furthest += 1n;
+  return furthest;
 }
 
 /** Whether a query key is one of the sidebar lists that carry unread counts. */
@@ -243,32 +264,77 @@ export function applyChannelMessage(
   });
 }
 
+/** What the cache could prove about the sender's own live message. */
+export type ChannelOwnMessageEffect = 'moved' | 'blocked' | 'uncertain' | 'absent';
+
 /**
  * The caller's own `message:new` (UL-787, UL-788). The server moves the sender's pointer in the
- * send transaction only when no foreign position lies between the old pointer and the new message;
- * the local cache follows the same rule. The count itself is never cleared by an own send. Foreign
- * positions that arrived out of order after the own message do not block it, because they are not
- * in that interval.
+ * send transaction only when no foreign position lies between the old pointer and the new message.
+ * The local cache may mirror that move only when it can prove the same interval foreign-free:
+ * events are allowed to arrive out of order, so an empty unread count or the absence of a delayed
+ * foreign event is not proof. Every position in the interval must be a known own row (an adjacent
+ * send has an empty interval and needs none). Otherwise the pointer stays conservative and the
+ * caller reloads the server state; moving it on a guess would rebase the read tracker over a
+ * foreign message whose event is still in flight.
+ *
+ * The count itself is never cleared by an own send. Foreign positions that arrive out of order
+ * after the own message do not block it, because they are not in that interval.
  */
 export function applyChannelOwnMessage(
   queryClient: QueryClient,
   message: { channelId: string; seq: string },
-): void {
+): ChannelOwnMessageEffect {
   const seq = BigInt(message.seq);
+  noteOwn(queryClient, message.channelId, message.seq);
   const positions = positionsFor(queryClient, message.channelId);
+  const hadEntry = findChannelUnread(queryClient, message.channelId) !== undefined;
+  const effects: ({ effect: 'moved'; target: bigint } | { effect: 'uncertain' | 'blocked' })[] = [];
   updateEntries(queryClient, message.channelId, (entry) => {
     const previous = BigInt(entry.lastReadSeq);
-    if (seq <= previous) return entry;
+    if (seq <= previous) {
+      effects.push({ effect: 'blocked' });
+      return entry;
+    }
 
-    const trackedAbove = liveAbove(positions, 'foreign', previous).length;
-    // A part of the count not explained by live events came from the server/list baseline. Such
-    // a foreign message existed before the own send was allocated its seq, so it blocks the move.
-    // Live positions are checked individually: one overtaking the own event is after its end and
-    // does not block it.
-    const baselineForeign = Math.max(0, entry.unreadCount - trackedAbove);
-    if (baselineForeign > 0 || liveForeignBetween(positions, previous, seq)) return entry;
-    return { ...entry, lastReadSeq: canonicalSeq(message.seq) };
+    // A live foreign position inside the open interval blocks the move once a positive pointer
+    // proves that a read-state row exists. At zero it may not: UL-787 starts a first own send at
+    // its own seq unconditionally, so only the server can settle this case. A foreign position
+    // after the own row does not block it, even when it overtook the own event on the way here.
+    if (liveForeignBetween(positions, previous, seq)) {
+      effects.push({ effect: previous === 0n ? 'uncertain' : 'blocked' });
+      return entry;
+    }
+
+    // Seq is gapless. A consecutive chain of known own rows proves the interval foreign-free;
+    // without it, an event for a foreign one can still be on its way and the server state has to
+    // answer instead. Known own rows overtaking this event advance with it in the same proof. The
+    // aggregate unread count is not part of this decision: once the chain reaches the own row,
+    // every foreign position in that count is necessarily after it.
+    const target = provenOwnThrough(positions, previous);
+    if (target < seq) {
+      effects.push({ effect: 'uncertain' });
+      return entry;
+    }
+    effects.push({ effect: 'moved', target });
+    return { ...entry, lastReadSeq: target.toString() };
   });
+  if (!hadEntry) return 'absent';
+  const movedTo = effects.reduce<bigint | undefined>(
+    (furthest, effect) =>
+      effect.effect === 'moved' && (furthest === undefined || effect.target > furthest)
+        ? effect.target
+        : furthest,
+    undefined,
+  );
+  // One stale copy of the same channel can have an older pointer than another. When that copy
+  // cannot prove its interval, the server state has to settle the channel even if the fresher
+  // copy moved: reloading is cheap, a guessed rebase is not.
+  if (effects.some((effect) => effect.effect === 'uncertain')) return 'uncertain';
+  if (movedTo !== undefined) {
+    pruneThrough(positions, movedTo);
+    return 'moved';
+  }
+  return 'blocked';
 }
 
 /**

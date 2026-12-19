@@ -31,7 +31,9 @@ import {
  *   message is read only once it has been on screen in an active tab (UL-231), and then the mark's
  *   reply brings the counter down. The user's own message moves the local pointer only when no
  *   foreign unread position lies before it, exactly as the server decided in its transaction
- *   (UL-787); it never clears foreign unread messages by itself (UL-788);
+ *   (UL-787), and only as far as the live positions prove that interval; an unproven gap reloads
+ *   the server state instead of guessing. It never clears foreign unread messages by itself
+ *   (UL-788);
  * - `mention:new` raises the channel's mention counter (UL-236), the open channel's too, for the
  *   same reason; the mark's reply brings it down with the unread count;
  * - `message:updated` / `message:deleted` may take a mention away (the server drops it with the
@@ -59,11 +61,20 @@ export function subscribeToUnread(
     // next list load rather than count the user's own message as unread.
     if (me === undefined) return;
     if (me.toLowerCase() === authorId.toLowerCase()) {
-      applyChannelOwnMessage(queryClient, { channelId, seq });
+      const effect = applyChannelOwnMessage(queryClient, { channelId, seq });
+      if (effect === 'uncertain') {
+        // Events may be overtaken. When the rows before this own send are not all known, only the
+        // server can say whether its transaction moved the pointer; reload the unread lists.
+        void queryClient.invalidateQueries({
+          predicate: (query) => isUnreadListKey(query.queryKey),
+        });
+      } else {
+        refetchLoadingUnreadLists(queryClient);
+      }
     } else {
       applyChannelMessage(queryClient, { channelId, seq });
+      refetchLoadingUnreadLists(queryClient);
     }
-    refetchLoadingUnreadLists(queryClient);
   };
   const onMentionNew = (payload: unknown) => {
     const parsed = MentionNewEvent.safeParse(payload);

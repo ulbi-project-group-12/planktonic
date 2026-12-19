@@ -141,6 +141,17 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '10', unreadCount: 5 });
   });
 
+  it('reloads the server state instead of guessing across an unknown gap before an own send', () => {
+    const { socket, list, queryClient } = setup();
+    // RANDOM was read at 3. Its own 5 may be perfectly valid, but position 4 is still unknown to
+    // this tab; only the server knows whether a foreign event for it is still on the way.
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '5', ME));
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 0 });
+    expect(queryClient.getQueryState(getChannelListQueryKey('team', 'WEB'))?.isInvalidated).toBe(
+      true,
+    );
+  });
+
   it("keeps a newer message from someone else when the user's own older one arrives after it", () => {
     const { socket, list } = setup();
     // RANDOM was fully read at 3. A peer's 5 can overtake the user's own 4 on the way; 5 is
