@@ -1,8 +1,8 @@
-import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient, type RedisClientType } from 'redis';
 import type { Env } from '../../config/env.js';
-import { PRESENCE_TIMINGS } from './presence.timings.js';
+import { PRESENCE_TIMINGS_TOKEN, type PresenceServiceTimings } from './presence.timings.js';
 import { PresenceStore } from './presence.store.js';
 
 const REDIS_OPERATION_TIMEOUT_MS = 2_000;
@@ -18,7 +18,10 @@ export class PresenceConnection implements OnApplicationShutdown {
   private client?: RedisClientType;
   private connecting?: Promise<unknown>;
 
-  constructor(private readonly config: ConfigService<Env, true>) {}
+  constructor(
+    private readonly config: ConfigService<Env, true>,
+    @Inject(PRESENCE_TIMINGS_TOKEN) private readonly timings: PresenceServiceTimings,
+  ) {}
 
   async run<T>(operation: (store: PresenceStore) => Promise<T>): Promise<T> {
     let timeout: NodeJS.Timeout | undefined;
@@ -51,7 +54,7 @@ export class PresenceConnection implements OnApplicationShutdown {
       await this.connecting;
     }
     if (this.client !== client) throw new Error('Presence Redis client was replaced');
-    return operation(new PresenceStore(client, PRESENCE_TIMINGS));
+    return operation(new PresenceStore(client, this.timings));
   }
 
   onApplicationShutdown(): void {

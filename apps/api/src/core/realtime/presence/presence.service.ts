@@ -1,16 +1,14 @@
-import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { PRESENCE_CHANGED_EVENT, type PresenceStatus } from '@app/contracts';
 import { reportSocketError } from '../../errors/report-error.js';
 import { RealtimePublisher } from '../realtime-publisher.js';
 import { PresenceConnection } from './presence.connection.js';
 import { PresenceRepository } from './presence.repository.js';
 import {
-  PRESENCE_HEARTBEAT_MS,
-  PRESENCE_SETTLE_MARGIN_MS,
   PRESENCE_SWEEP_BATCH,
   PRESENCE_SWEEP_MAX_ROUNDS,
-  PRESENCE_SWEEP_MS,
-  PRESENCE_TIMINGS,
+  PRESENCE_TIMINGS_TOKEN,
+  type PresenceServiceTimings,
 } from './presence.timings.js';
 
 /** A socket as presence sees it: its id, its user, and whether it is still open. */
@@ -27,7 +25,7 @@ export interface PresenceSocket {
 /**
  * Presence of users across replicas (STACK §4.5, UL-237). The gateway reports every admitted
  * socket that opens and closes; this service keeps the user's entries in Redis (PresenceStore),
- * refreshes the entries of this replica's live sockets every {@link PRESENCE_HEARTBEAT_MS}, and
+ * refreshes the entries of this replica's live sockets every `heartbeatMs` of its timings, and
  * announces `presence:changed` when the user's first socket opens or when the grace period after
  * the last one closing passes with no socket back.
  *
@@ -36,7 +34,7 @@ export interface PresenceSocket {
  * later close moves the deadline to that close's own timer.
  *
  * A replica killed without closing its sockets sends no `disconnect` and loses its timers. Every
- * replica therefore also sweeps every {@link PRESENCE_SWEEP_MS} (UL-238): it takes the users whose
+ * replica therefore also sweeps every `sweepMs` of its timings (UL-238): it takes the users whose
  * entries have all expired (or whose grace deadline passed) and announces their offline. The sweep
  * of one user is one Redis script that deletes the state it settles, so when both replicas sweep
  * the same user, or a grace timer fires as well, only one of them announces.
@@ -57,6 +55,7 @@ export class PresenceService implements OnApplicationShutdown {
     private readonly connection: PresenceConnection,
     private readonly repository: PresenceRepository,
     private readonly publisher: RealtimePublisher,
+    @Inject(PRESENCE_TIMINGS_TOKEN) private readonly timings: PresenceServiceTimings,
   ) {}
 
   /**
@@ -67,12 +66,12 @@ export class PresenceService implements OnApplicationShutdown {
     clearInterval(this.heartbeat);
     this.heartbeat = setInterval(() => {
       void this.beat(sockets());
-    }, PRESENCE_HEARTBEAT_MS);
+    }, this.timings.heartbeatMs);
     this.heartbeat.unref();
     clearInterval(this.sweeper);
     this.sweeper = setInterval(() => {
       void this.sweep();
-    }, PRESENCE_SWEEP_MS);
+    }, this.timings.sweepMs);
     this.sweeper.unref();
   }
 
@@ -158,7 +157,7 @@ export class PresenceService implements OnApplicationShutdown {
     const timer = setTimeout(() => {
       this.graceTimers.delete(userId);
       void this.settle(userId);
-    }, PRESENCE_TIMINGS.graceMs + PRESENCE_SETTLE_MARGIN_MS);
+    }, this.timings.graceMs + this.timings.settleMarginMs);
     timer.unref();
     this.graceTimers.set(userId, timer);
   }
