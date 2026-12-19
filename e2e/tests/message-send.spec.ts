@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { newClientMsgId } from '../support/client-msg-id.js';
 import { t } from '../support/messages.js';
 import { seedWorkspace } from '../support/seed-users.js';
 import { expect, test } from '../support/test.js';
@@ -16,20 +17,6 @@ import { resetMessageSendQuota } from '../support/rate-limits.js';
 const CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
 const CHANNEL_PATH = `/workspaces/${seedWorkspace.slug}/channels/${CHANNEL_ID}`;
 const MESSAGES_URL = `/api/channels/${CHANNEL_ID}/messages`;
-
-/** A UUIDv7 for `clientMsgId`: the API contract accepts only v7 keys (UL-126). */
-function newClientMsgId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  let rest = Date.now();
-  for (let index = 5; index >= 0; index -= 1) {
-    bytes[index] = rest % 256;
-    rest = Math.floor(rest / 256);
-  }
-  bytes[6] = 0x70 | ((bytes[6] ?? 0) & 0x0f);
-  bytes[8] = 0x80 | ((bytes[8] ?? 0) & 0x3f);
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 /** Installs a one-shot browser `online` listener; evaluate and await before restoring the
  * network, so the event cannot fire before the listener exists. */
