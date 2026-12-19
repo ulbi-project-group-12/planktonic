@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ChannelUnread } from '@app/contracts';
 import { firstUnreadInLoaded, type SeqAndAuthor, uniqueBySeq } from './unread-window';
+import { VISIBLE_SHARE } from './visible-share';
 
 /** Where the reader was in one channel: a row's `seq` means nothing in another channel. */
 export interface ReadingPosition {
@@ -30,7 +31,27 @@ export function readFeedPosition(
 }
 
 /**
- * The seq of the first row visible in the currently shown feed, `undefined` while `enabled` is
+ * The first row shown well enough to be read there (the rule of `useMarkRead`). A row cut off
+ * further than that can only be read by scrolling up, so for the unread bar it lies above. When no
+ * row is shown that well, the first one on screen at all.
+ */
+function firstReadableSeq(scroller: HTMLElement): string | undefined {
+  const { top, bottom } = scroller.getBoundingClientRect();
+  let firstOnScreen: string | undefined;
+  for (const row of scroller.querySelectorAll<HTMLElement>('[data-message-seq]')) {
+    const rect = row.getBoundingClientRect();
+    const seq = row.dataset.messageSeq;
+    if (!seq || rect.bottom <= top) continue;
+    if (rect.top >= bottom) break;
+    const shown = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
+    if (shown >= Math.min(rect.height, bottom - top) * VISIBLE_SHARE) return seq;
+    firstOnScreen ??= seq;
+  }
+  return firstOnScreen;
+}
+
+/**
+ * The seq of the first row readable in the currently shown feed, `undefined` while `enabled` is
  * false. Read at most once a frame, and the state only changes when that row does. Scrolling
  * changes it all the time: call this from a small component, not from the feed.
  */
@@ -47,14 +68,14 @@ export function useFirstVisibleSeq(
     let frame: number | undefined;
     const read = () => {
       frame = undefined;
-      const next = readFeedPosition(scroller, channelId);
+      const seq = firstReadableSeq(scroller);
       setPosition((current) => {
-        if (!next) return current?.scroller === scroller ? undefined : current;
+        if (seq === undefined) return current?.scroller === scroller ? undefined : current;
         return current?.scroller === scroller &&
-          current.channelId === next.channelId &&
-          current.seq === next.seq
+          current.channelId === channelId &&
+          current.seq === seq
           ? current
-          : { scroller, ...next };
+          : { scroller, channelId, seq };
       });
     };
     // Measured in a frame: Virtuoso writes the rows of a new scroll offset after the scroll event.

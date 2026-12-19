@@ -170,6 +170,21 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 1 });
   });
 
+  it("takes nothing the previous user of this tab knew for the next user's own messages", () => {
+    const { socket, list, queryClient } = setup();
+    const key = getChannelListQueryKey('team', 'WEB');
+    // The first user's own 12, behind a gap that keeps the position remembered.
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '12', ME));
+
+    // They sign out; PEER signs in to the same tab, with 12 unread after their pointer.
+    queryClient.removeQueries();
+    queryClient.setQueryData(getAuthMeQueryKey(), { id: PEER });
+    queryClient.setQueryData<ListChannelsResponse>(key, [channel(GENERAL, '11', 1)]);
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '13', PEER));
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '11', unreadCount: 1 });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   it('counts nothing until it knows who the user is', () => {
     const { socket, list, queryClient } = setup();
     queryClient.removeQueries({ queryKey: getAuthMeQueryKey() });

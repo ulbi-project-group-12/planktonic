@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { ChannelUnread } from '@app/contracts';
+import { getAuthMeQueryKey } from '@/shared/api';
 
 /** Every sidebar list that carries unread counts (UL-229): project channels, DMs and groups. */
 const UNREAD_LIST_KEY =
@@ -24,7 +25,30 @@ interface LiveUnreadPositions {
   mentions: Set<string>;
 }
 
-const liveUnreadPositions = new WeakMap<QueryClient, Map<string, LiveUnreadPositions>>();
+/** `userId` is `undefined` until the signed-in user is known. */
+interface UserPositions {
+  userId: string | undefined;
+  byChannel: Map<string, LiveUnreadPositions>;
+}
+
+const liveUnreadPositions = new WeakMap<QueryClient, UserPositions>();
+
+/**
+ * The positions of whoever is signed in. The query client outlives a sign-out, and what is own for
+ * one user is foreign for the next one in the same tab: another user starts with none.
+ */
+function currentPositions(queryClient: QueryClient): UserPositions | undefined {
+  const known = liveUnreadPositions.get(queryClient);
+  if (!known) return undefined;
+  const userId = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey())?.id.toLowerCase();
+  if (userId === undefined || userId === known.userId) return known;
+  if (known.userId === undefined) {
+    known.userId = userId;
+    return known;
+  }
+  liveUnreadPositions.delete(queryClient);
+  return undefined;
+}
 
 function positionsFor(
   queryClient: QueryClient,
@@ -32,12 +56,14 @@ function positionsFor(
   create = false,
 ): LiveUnreadPositions | undefined {
   const id = channelId.toLowerCase();
-  let byChannel = liveUnreadPositions.get(queryClient);
-  if (!byChannel) {
+  let current = currentPositions(queryClient);
+  if (!current) {
     if (!create) return undefined;
-    byChannel = new Map();
-    liveUnreadPositions.set(queryClient, byChannel);
+    const me = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey());
+    current = { userId: me?.id.toLowerCase(), byChannel: new Map() };
+    liveUnreadPositions.set(queryClient, current);
   }
+  const { byChannel } = current;
   let positions = byChannel.get(id);
   if (!positions && create) {
     positions = { foreign: new Set(), own: new Set(), mentions: new Set() };

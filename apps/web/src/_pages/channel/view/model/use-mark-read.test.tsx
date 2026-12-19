@@ -153,6 +153,38 @@ describe('useMarkRead (UL-231)', () => {
     expect(send.mock.calls).toEqual([[CHANNEL_ID, '5']]);
   });
 
+  it.each(['blur', 'hide'] as const)(
+    'reads nothing when the reader left (%s) before the feed was on screen',
+    (how) => {
+      const { rerender } = render(<Feed scroller={null} />);
+      act(() => {
+        setActivity(how === 'blur' ? { focused: false } : { visible: false, focused: false });
+      });
+      const scroller = scrollerWithRows('1');
+      rerender(<Feed scroller={scroller} />);
+      act(() => {
+        FakeIntersectionObserver.current!.report(row(scroller, '1'), 1);
+        vi.advanceTimersByTime(MARK_READ_DELAY_MS * 3);
+      });
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads a feed that appears after the reader came back to the tab', () => {
+    focused = false;
+    const { rerender } = render(<Feed scroller={null} />);
+    act(() => {
+      setActivity({ focused: true });
+    });
+    const scroller = scrollerWithRows('1');
+    rerender(<Feed scroller={scroller} />);
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(scroller, '1'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '1']]);
+  });
+
   it('watches rows the virtual list mounts later, and forgets unmounted ones', async () => {
     const scroller = scrollerWithRows('6');
     render(<Feed scroller={scroller} readThroughSeq="5" />);

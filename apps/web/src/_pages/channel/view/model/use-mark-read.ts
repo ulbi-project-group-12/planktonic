@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createStore, type StoreApi } from 'zustand';
 import { useSendChannelRead } from '@/entities/channel';
 import { createReadTracker, type ReadTracker } from './read-tracker';
+import { VISIBLE_SHARE } from './visible-share';
 
 /** How far the open channel has been read without a gap in this tab, ahead of the server's answer. */
 export interface ReadThrough {
@@ -11,9 +12,6 @@ export interface ReadThrough {
 
 /** The rows of the feed carry their seq (MessageRow); pending sends have none and never count. */
 const ROW_SELECTOR = '[data-message-seq]';
-
-/** At least this share of a row, or of the viewport for a row taller than it, must be visible. */
-const VISIBLE_SHARE = 0.5;
 
 /**
  * Callbacks every 5 % of a row: a row much taller than the viewport never reaches
@@ -73,7 +71,18 @@ export function useMarkRead(
       },
     });
     trackerRef.current = tracker;
+    // Followed for as long as the tracker lives, not only while a feed is on screen: the reader can
+    // leave or come back while the first page or a window is still loading.
+    const onActivity = () => {
+      tracker.setActive(isTabActive());
+    };
+    document.addEventListener('visibilitychange', onActivity);
+    window.addEventListener('focus', onActivity);
+    window.addEventListener('blur', onActivity);
     return () => {
+      document.removeEventListener('visibilitychange', onActivity);
+      window.removeEventListener('focus', onActivity);
+      window.removeEventListener('blur', onActivity);
       if (trackerRef.current === tracker) trackerRef.current = null;
       tracker.dispose();
     };
@@ -138,17 +147,7 @@ export function useMarkRead(
     });
     watch(scroller);
     mutations.observe(scroller, { childList: true, subtree: true });
-
-    const onActivity = () => {
-      tracker.setActive(isTabActive());
-    };
-    document.addEventListener('visibilitychange', onActivity);
-    window.addEventListener('focus', onActivity);
-    window.addEventListener('blur', onActivity);
     return () => {
-      document.removeEventListener('visibilitychange', onActivity);
-      window.removeEventListener('focus', onActivity);
-      window.removeEventListener('blur', onActivity);
       mutations.disconnect();
       // The scroller itself can go away without per-row mutations (a feed swap or a reconnect).
       // Incomplete dwells must not finish off screen; rows whose second already completed stay in
