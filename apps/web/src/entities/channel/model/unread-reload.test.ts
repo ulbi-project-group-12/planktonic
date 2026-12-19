@@ -41,6 +41,7 @@ function open() {
     channels: CHANNELS.map((id) => ({ id, last: 50, read: 50, own: new Set<number>() })),
     fail: undefined as (() => Error) | undefined,
     loads: 0,
+    mentions: 0,
   };
   const at = (index: number) => {
     const channel = server.channels[index];
@@ -60,7 +61,7 @@ function open() {
       archivedAt: null,
       lastReadSeq: String(read),
       unreadCount: truth(index),
-      mentionCount: 0,
+      mentionCount: index === 0 ? server.mentions : 0,
     }));
   const queryKey = getChannelListQueryKey('team', 'WEB');
   const observer = new QueryObserver<ListChannelsResponse>(queryClient, {
@@ -117,6 +118,7 @@ function open() {
     },
     count: (index = 0) =>
       queryClient.getQueryData<ListChannelsResponse>(queryKey)?.[index]?.unreadCount,
+    mentions: () => queryClient.getQueryData<ListChannelsResponse>(queryKey)?.[0]?.mentionCount,
     state: () => queryClient.getQueryState(queryKey),
     hide: () => {
       stopObserving();
@@ -249,7 +251,7 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.count()).toBe(20);
   });
 
-  it('does not repeat a 401, also while messages arrive', async () => {
+  it('repeats a 401 a few times only, also while messages arrive', async () => {
     tab.server.fail = apiError(401);
     tab.reconnect();
     await pass(1_000);
@@ -257,13 +259,23 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
       tab.send();
       await pass(10_000);
     }
-    expect(tab.server.loads).toBe(1);
+    expect(tab.server.loads).toBe(6);
     // The next connection loads the list.
     tab.server.fail = undefined;
     tab.reconnect();
     await pass(1_000);
     expect(tab.count()).toBe(60);
     expect(tab.state()?.isInvalidated).toBe(false);
+  });
+
+  it('recovers from a 401 of a token refresh that was unavailable for a minute', async () => {
+    tab.miss(20);
+    tab.server.fail = apiError(401);
+    tab.reconnect();
+    await pass(60_000);
+    tab.server.fail = undefined;
+    await pass(60_000);
+    expect(tab.count()).toBe(20);
   });
 
   it('loads nothing after the sign-out', async () => {
@@ -324,6 +336,64 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.server.loads).toBeLessThanOrEqual(1);
   });
 
+  it.each([
+    ['after a reconnect that loaded the list', true],
+    ['after one lost event', false],
+  ])(
+    'own messages written elsewhere before a live own one are not unread %s',
+    async (_n, again) => {
+      tab.send();
+      await pass(20_000);
+      tab.missOwn(again ? 8 : 1);
+      if (again) tab.reconnect();
+      await pass(40_000);
+      expect(tab.count()).toBe(1);
+      tab.missOwn(1);
+      tab.server.loads = 0;
+      tab.deliver(tab.server.channels[0]?.last ?? 0, { own: true });
+      // Not for a moment: the server is asked at once instead.
+      expect(tab.count()).toBe(1);
+      await pass(1_000);
+      expect(tab.server.loads).toBe(1);
+      expect(tab.count()).toBe(1);
+      await pass(600_000);
+      expect(tab.server.loads).toBe(1);
+    },
+  );
+
+  it('finds a foreign message lost before a live own one at once', async () => {
+    tab.send();
+    await pass(20_000);
+    tab.miss(1);
+    tab.missOwn(1);
+    tab.deliver(53, { own: true });
+    await pass(1_000);
+    expect(tab.count()).toBe(2);
+  });
+
+  it('counts the gap before an own message while the list fails to load', async () => {
+    tab.send();
+    tab.miss(20);
+    tab.server.fail = apiError(503);
+    tab.reconnect();
+    await pass(20_000);
+    tab.missOwn(1);
+    tab.deliver(72, { own: true });
+    expect(tab.count()).toBe(21);
+  });
+
+  it('counts the gap before an own message with the next foreign one, until the list answers', async () => {
+    tab.send();
+    await pass(20_000);
+    tab.miss(2);
+    tab.missOwn(1);
+    tab.deliver(54, { own: true });
+    tab.send();
+    expect(tab.count()).toBe(4);
+    await pass(10_000);
+    expect(tab.count()).toBe(4);
+  });
+
   it('takes back a skipped seq when its event turns out to be an own message', () => {
     tab.send();
     tab.missOwn(1);
@@ -375,6 +445,95 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     await pass(LATENCY_MS);
     expect(tab.count()).toBe(4);
     expect(tab.server.loads).toBe(1);
+  });
+
+  const mentionOf = (seq: number) => ({
+    channelId: CHANNELS[0],
+    messageId: '019a8f00-0000-7000-8000-0000000000f3',
+    seq: String(seq),
+    authorId: PEER,
+    kind: 'USER',
+  });
+
+  it('keeps a mention that arrives while the list loads, and loads the list once more', async () => {
+    tab.reconnect();
+    await pass(LATENCY_MS * 0.75);
+    tab.send();
+    tab.server.mentions = 1;
+    tab.emit(MENTION_NEW_EVENT, mentionOf(51));
+    expect(tab.server.loads).toBe(1);
+    // The first answer was counted before the mention.
+    await pass(LATENCY_MS * 0.5);
+    expect(tab.mentions()).toBe(1);
+    expect(tab.server.loads).toBe(2);
+    await pass(60_000);
+    expect(tab.mentions()).toBe(1);
+    expect(tab.server.loads).toBe(2);
+  });
+
+  it('forgets its guesses once a load has settled them', async () => {
+    tab.send();
+    tab.missOwn(1);
+    tab.send();
+    expect(tab.count()).toBe(3);
+    await pass(10_000);
+    expect(tab.count()).toBe(2);
+    // The late event of the own message takes nothing back: the load has done that.
+    tab.deliver(52, { own: true });
+    expect(tab.count()).toBe(2);
+  });
+
+  it('a read in another tab does not hide the skipped messages above it', () => {
+    tab.send();
+    tab.miss(2);
+    tab.send();
+    expect(tab.count()).toBe(4);
+    // The server counted before 52 to 54 existed.
+    const read = { channelId: CHANNELS[0], lastReadSeq: '51', unreadCount: 0, mentionCount: 0 };
+    tab.emit(READ_UPDATED_EVENT, read);
+    expect(tab.count()).toBe(3);
+  });
+
+  it('what a read has counted is not counted again with the next message', () => {
+    tab.send();
+    tab.miss(8);
+    tab.missOwn(2);
+    const [channel] = tab.server.channels;
+    if (!channel) throw new Error('no channel');
+    channel.read = 53;
+    const counted = tab.truth();
+    const read = { channelId: CHANNELS[0], lastReadSeq: '53', unreadCount: counted };
+    tab.emit(READ_UPDATED_EVENT, { ...read, mentionCount: 0 });
+    expect(tab.count()).toBe(6);
+    tab.send();
+    // Never more than the distance from the pointer: 60 and 61, the own ones, are the only error.
+    expect(tab.count()).toBe(9);
+  });
+
+  it('mentions do not cut the pause of a failing list short', async () => {
+    tab.server.fail = apiError(429);
+    tab.reconnect();
+    await pass(100_000);
+    tab.server.loads = 0;
+    for (let sent = 0; sent < 20; sent += 1) {
+      tab.send();
+      tab.emit(MENTION_NEW_EVENT, mentionOf(51 + sent));
+      await pass(1_000);
+    }
+    expect(tab.server.loads).toBeLessThanOrEqual(1);
+  });
+
+  it('doubts do not cut the pause of a failing list short', async () => {
+    tab.server.fail = apiError(429);
+    tab.reconnect();
+    await pass(76_000);
+    tab.server.loads = 0;
+    // The next attempt is a minute away; a skipped seq asks for a check after five seconds.
+    tab.send();
+    tab.miss(1);
+    tab.send();
+    await pass(10_000);
+    expect(tab.server.loads).toBe(0);
   });
 
   it('keeps a channel read while the list loads, and checks it later', async () => {

@@ -201,18 +201,24 @@ function sight(
   const last = newestSinceLoad ?? newest;
   const unseen: PositionRange | undefined =
     last !== undefined && seq > last + 1n ? [last + 1n, seq - 1n] : undefined;
-  if (unseen && unseen[1] - unseen[0] < MAX_GUESSED) {
+  if (unseen && !own && unseen[1] - unseen[0] < MAX_GUESSED) {
     for (let guess = unseen[0]; guess <= unseen[1]; guess += 1n) {
-      positions.guessed.add(guess.toString());
+      const position = guess.toString();
+      if (!positions.own.has(position)) positions.guessed.add(position);
     }
   }
   if (newest === undefined || seq > newest) positions.newest = seq;
-  if (newestSinceLoad === undefined || seq > newestSinceLoad) positions.newestSinceLoad = seq;
+  // The gap before an own message is not counted, so it stays open: the next foreign message counts
+  // it, unless the reload the own message asks for has answered by then.
+  const gapLeftOpen = own && unseen !== undefined;
+  if (!gapLeftOpen && (newestSinceLoad === undefined || seq > newestSinceLoad)) {
+    positions.newestSinceLoad = seq;
+  }
   for (const { byChannel } of loadingLists.get(queryClient)?.values() ?? []) {
     const id = message.channelId.toLowerCase();
     const notes = byChannel.get(id) ?? { foreign: [], mentions: [], newest: 0n };
     if (first && !own) notes.foreign.push([seq, seq]);
-    if (unseen) notes.foreign.push(unseen);
+    if (unseen && !own) notes.foreign.push(unseen);
     if (seq > notes.newest) notes.newest = seq;
     byChannel.set(id, notes);
   }
@@ -246,10 +252,19 @@ function isOwedLoad(query: Query): boolean {
   return status === 'error' || isInvalidated || fetchFailureCount > 0;
 }
 
+/** The last attempt to load the list failed: an answer may be a long way off. */
+function isFailing(query: Query): boolean {
+  return query.state.status === 'error' || query.state.fetchFailureCount > 0;
+}
+
 /**
  * The unread count after a live event: never below what the server counts, and at most every position
  * that is not the user's own. Positions no event has named count as unread until a list load says
  * otherwise; after a failed load with no event since, so does everything above the pointer.
+ *
+ * The gap before an own message is most likely the user's own too, written on another device or while
+ * this tab was offline. Counting it would flash a wrong badge at everyone who does that, so the caller
+ * asks the server at once instead; only while the list fails to load does the gap count.
  */
 function countAfter(entry: ListEntry, sighting: Sighting, query: Query): number {
   const { seq, positions, own, added, unseen } = sighting;
@@ -257,6 +272,7 @@ function countAfter(entry: ListEntry, sighting: Sighting, query: Query): number 
   if (seq <= read) return entry.unreadCount;
   const most = mostUnread(positions, read);
   if (own && added) return entry.unreadCount > most + 1 ? entry.unreadCount : entry.unreadCount - 1;
+  if (own && !isFailing(query)) return entry.unreadCount;
   if (sighting.firstSinceLoad && isOwedLoad(query)) {
     return Math.max(entry.unreadCount, most);
   }
@@ -428,11 +444,6 @@ export function applyChannelRead(
     };
   });
   pruneThrough(positions, next);
-  if (positions?.newestSinceLoad !== undefined && state.unreadCount !== undefined) {
-    // The server has counted at least this far: a later event does not count it again.
-    const counted = next + BigInt(state.unreadCount);
-    if (counted > positions.newestSinceLoad) positions.newestSinceLoad = counted;
-  }
 }
 
 /**
@@ -555,9 +566,9 @@ export type ChannelOwnMessageEffect = 'moved' | 'blocked' | 'uncertain' | 'absen
  * caller reloads the server state; moving it on a guess would rebase the read tracker over a
  * foreign message whose event is still in flight.
  *
- * The count itself is never cleared by an own send; the positions its `seq` skipped are added to it
- * (UL-800). Foreign positions that arrive out of order
- * after the own message do not block it, because they are not in that interval.
+ * The count itself is never cleared by an own send. Positions its `seq` skipped make the effect
+ * 'uncertain', also where a foreign message blocks the pointer (UL-800). Foreign positions that
+ * arrive out of order after the own message do not block it, because they are not in that interval.
  */
 export function applyChannelOwnMessage(
   queryClient: QueryClient,
@@ -582,7 +593,10 @@ export function applyChannelOwnMessage(
     // its own seq unconditionally, so only the server can settle this case. A foreign position
     // after the own row does not block it, even when it overtook the own event on the way here.
     if (liveForeignBetween(positions, previous, seq)) {
-      effects.push({ effect: previous === 0n ? 'uncertain' : 'blocked' });
+      // Blocked either way, but positions no event has named may be unread (UL-800).
+      const gap =
+        sighting?.unseen !== undefined && unreadCount < mostUnread(sighting.positions, previous);
+      effects.push({ effect: previous === 0n || gap ? 'uncertain' : 'blocked' });
       return entry;
     }
 

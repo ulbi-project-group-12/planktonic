@@ -23,6 +23,11 @@ const RETRY_MS = 5_000;
 const LONGEST_RETRY_MS = 60_000;
 /** Up to this part is added to each pause, so that all tabs do not come back at the same moment. */
 const RETRY_SPREAD = 0.2;
+/**
+ * A 401 with the session still there is a token refresh that did not get through: worth a few more
+ * attempts, not endless ones. A refused refresh ends the session, and with it this subscription.
+ */
+const UNAUTHORIZED_RETRIES = 5;
 
 interface ListState {
   /** When the server last answered; `undefined` before the first answer seen here. */
@@ -46,8 +51,8 @@ interface ListState {
 /**
  * Keeps the unread lists converging with the server without any action by the user (UL-800):
  * - a list whose load failed is loaded again after a growing pause until a load succeeds. A live
- *   event written into it does not make it look loaded. A 401 is not repeated: the session is over,
- *   or the next connection loads the lists;
+ *   event written into it does not make it look loaded. A 401 is repeated a few times only; after
+ *   that the next connection loads the lists;
  * - a list whose count is in doubt is loaded once, after a pause in the chat;
  * - an answer keeps what arrived while it was on its way, so messages never restart a load.
  */
@@ -152,7 +157,8 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
   };
   const retryLater = (query: Query, state: ListState) => {
     clearTimeout(state.retry);
-    if (hasApiStatus(query.state.error, 401)) return;
+    const unauthorized = hasApiStatus(query.state.error, 401);
+    if (unauthorized && state.failures > UNAUTHORIZED_RETRIES) return;
     const pause = Math.min(LONGEST_RETRY_MS, RETRY_MS * 2 ** Math.max(0, state.failures - 1));
     state.retry = setTimeout(
       () => {
@@ -222,6 +228,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
   for (const query of cache.findAll({ predicate: isUnreadList })) {
     const state = stateOf(query.queryHash);
     state.stale = query.state.isInvalidated;
+    if (query.state.dataUpdatedAt > 0) state.loadedAt = query.state.dataUpdatedAt;
     if (query.state.fetchStatus !== 'idle') onFetch(query.queryHash, state);
     else if (query.state.status === 'error') onError(query, state);
   }
