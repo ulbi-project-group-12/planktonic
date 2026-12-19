@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { StandupQuestionSchema } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { ChannelType, Prisma } from '../../generated/prisma/client.js';
-import { markOwnMessageRead } from '../read-state/read-state.repository.js';
 import { standupLocalDate, standupLocalWeekday } from './standup-schedule.js';
 
 export type OpenRunResult =
@@ -149,8 +148,6 @@ export class StandupRunRepository {
         },
         select: { id: true },
       });
-      // A standup is a channel send too: it must not mark foreign unread messages read (UL-787).
-      await markOwnMessageRead(tx, author.id, config.channel_id, sequence.last_seq);
       await tx.standupRun.update({
         where: { id: run.id },
         data: { threadRootId: message.id },

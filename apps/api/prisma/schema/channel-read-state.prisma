@@ -1,7 +1,8 @@
 /// One read pointer per reader and channel (UL-229, ADR-0003 "How seq works" §4): the highest `seq`
 /// the user has read there. A separate table, not a `channel_members` column: a PUBLIC channel has no
 /// member row, yet every member of its project reads it. No row means nothing has been read yet
-/// (`lastReadSeq` 0), so the unread count of a channel is `last_seq - COALESCE(last_read_seq, 0)`.
+/// (`lastReadSeq` 0), so the unread count of a channel is `last_seq - COALESCE(last_read_seq, 0)`
+/// less the reader's own messages above the pointer (UL-787, ADR-0009).
 model ChannelReadState {
   userId      String   @map("user_id") @db.Uuid
   channelId   String   @map("channel_id") @db.Uuid

@@ -213,7 +213,7 @@ describe('standup runs (UL-371)', () => {
     ).resolves.toBe(1);
   });
 
-  it("moves the standup author's pointer only when no foreign unread message is between", async () => {
+  it("leaves the standup author's read pointer alone and never counts the standup as unread", async () => {
     const { slug, admin, project, channel } = await fixture();
     const colleague = await stand.prisma.user.create({
       data: {
@@ -242,25 +242,24 @@ describe('standup runs (UL-371)', () => {
       });
 
     expect(
-      (await postMessage(stand.apps[0]!, channel.id, 'ordinary', undefined, admin.id)).status,
+      (await postMessage(stand.apps[0]!, channel.id, 'foreign', undefined, colleague.id)).status,
     ).toBe(201);
     const first = await runs.openRun(config.id, new Date('2026-12-09T23:00:00.000Z'));
     expect(first).toMatchObject({ status: 'created' });
-    // No foreign message was between the ordinary send and the standup root: it is read to its author.
-    expect((await pointer())?.lastReadSeq).toBe(2n);
-    expect(await listedChannel(slug, admin.id, channel.id)).toMatchObject({ unreadCount: 0 });
+    // Posted by the schedule, not by the admin, who has not opened the channel: the foreign
+    // message stays unread.
+    expect(await pointer()).toBeNull();
+    expect(await listedChannel(slug, admin.id, channel.id)).toMatchObject({ unreadCount: 1 });
 
-    expect(
-      (await postMessage(stand.apps[0]!, channel.id, 'foreign', undefined, colleague.id)).status,
-    ).toBe(201);
+    await stand.prisma.channelReadState.create({
+      data: { userId: admin.id, channelId: channel.id, lastReadSeq: 1n },
+    });
     const second = await runs.openRun(config.id, new Date('2026-12-10T23:00:00.000Z'));
     expect(second).toMatchObject({ status: 'created' });
 
-    // The foreign seq 3 stays unread; the standup root at seq 4 is the author's own and does not count.
-    expect((await pointer())?.lastReadSeq).toBe(2n);
     expect(await listedChannel(slug, admin.id, channel.id)).toMatchObject({
-      lastReadSeq: '2',
-      unreadCount: 1,
+      lastReadSeq: '1',
+      unreadCount: 0,
     });
   });
 });
