@@ -6,6 +6,8 @@ import {
   ListDirectMessagesResponseSchema,
   ListGroupConversationsResponseSchema,
   MarkChannelReadResponseSchema,
+  MessageResponse,
+  ScheduledMessageResponse,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
@@ -89,7 +91,7 @@ async function createChannel(
 async function api(
   userId: string,
   path: string,
-  init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
 ): Promise<Response> {
   const app = stand.apps[0]!;
   const method = init.method ?? ('body' in init ? 'POST' : 'GET');
@@ -114,6 +116,35 @@ async function send(userId: string, channelId: string, body = 'hello') {
     body: { clientMsgId: randomUUIDv7(), body },
   });
   expect(response.status).toBe(201);
+  return MessageResponse.parse(await response.json());
+}
+
+async function forward(
+  userId: string,
+  sourceChannelId: string,
+  messageId: string,
+  targetChannelId: string,
+) {
+  const response = await api(userId, `/channels/${sourceChannelId}/messages/${messageId}/forward`, {
+    body: { targetChannelId, clientMsgId: randomUUIDv7() },
+  });
+  expect(response.status).toBe(201);
+  return MessageResponse.parse(await response.json());
+}
+
+async function sendScheduledNow(userId: string, channelId: string) {
+  const scheduledResponse = await api(userId, `/channels/${channelId}/scheduled-messages`, {
+    body: {
+      clientMsgId: randomUUIDv7(),
+      body: 'scheduled',
+      sendAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    },
+  });
+  expect(scheduledResponse.status).toBe(201);
+  const scheduled = ScheduledMessageResponse.parse(await scheduledResponse.json());
+  const sent = await api(userId, `/scheduled-messages/${scheduled.id}/send`, { method: 'POST' });
+  expect(sent.status).toBe(201);
+  return MessageResponse.parse(await sent.json());
 }
 
 async function listChannels(userId: string) {
@@ -249,8 +280,197 @@ describe('POST /channels/:channelId/read (UL-229)', () => {
   });
 });
 
+describe("a sender's own messages (UL-787)", () => {
+  it('keeps a foreign unread message before own sends, and a mark counts only what is foreign', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+
+    await send(scope.member.id, channel.id, 'mine'); // seq 1: the pointer starts here.
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign'); // seq 2, unread to member.
+    await send(scope.member.id, channel.id, 'after foreign'); // seq 3.
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      lastReadSeq: '1',
+      unreadCount: 1,
+    });
+
+    await send(scope.member.id, channel.id, 'still after foreign'); // seq 4.
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 1 });
+
+    // Reading the foreign seq 2 leaves own seqs 3 and 4 above the pointer, and they are not unread.
+    expect(await markRead(scope.member.id, channel.id, '2')).toMatchObject({
+      lastReadSeq: '2',
+      unreadCount: 0,
+    });
+    await send(scope.member.id, channel.id, 'caught up'); // seq 5: nothing foreign is between.
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(5n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 0 });
+  });
+
+  it("moves over a run made only of the sender's own messages", async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+
+    await send(scope.member.id, channel.id, 'one');
+    await send(scope.member.id, channel.id, 'two');
+    await send(scope.member.id, channel.id, 'three');
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(3n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      lastReadSeq: '3',
+      unreadCount: 0,
+    });
+  });
+
+  it('a first own send in a channel with history still starts at that message', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'old one');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'old two');
+
+    await send(scope.member.id, channel.id, 'my first');
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(3n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      lastReadSeq: '3',
+      unreadCount: 0,
+    });
+  });
+
+  it('treats a forwarded copy as an own send without skipping the foreign unread before it', async () => {
+    const scope = await setup();
+    const source = await createChannel(scope, 'source');
+    const target = await createChannel(scope, 'target');
+    await send(scope.member.id, target.id, 'mine');
+    await send(DEFAULT_AUTHOR_ID, target.id, 'foreign');
+    const original = await send(DEFAULT_AUTHOR_ID, source.id, 'worth forwarding');
+
+    await forward(scope.member.id, source.id, original.id, target.id);
+
+    expect(await storedPointer(scope.member.id, target.id)).toBe(1n);
+    const listed = await listChannels(scope.member.id);
+    expect(listed.find((channel) => channel.id === target.id)).toMatchObject({ unreadCount: 1 });
+  });
+
+  it('treats a scheduled message as an own send without skipping the foreign unread before it', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    await send(scope.member.id, channel.id, 'mine');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign');
+
+    await sendScheduledNow(scope.member.id, channel.id);
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 1 });
+  });
+
+  it('a thread reply leaves the channel pointer and the foreign unread count alone', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    const root = await send(scope.member.id, channel.id, 'root');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign');
+
+    const reply = await api(
+      scope.member.id,
+      `/channels/${channel.id}/messages/${root.id}/replies`,
+      {
+        body: { clientMsgId: randomUUIDv7(), body: 'reply' },
+      },
+    );
+    expect(reply.status).toBe(201);
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      lastReadSeq: '1',
+      unreadCount: 1,
+    });
+  });
+
+  it('a deleted foreign message still holds its unread seq position', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    await send(scope.member.id, channel.id, 'mine');
+    const foreign = await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign');
+    const deleted = await api(DEFAULT_AUTHOR_ID, `/channels/${channel.id}/messages/${foreign.id}`, {
+      method: 'DELETE',
+    });
+    expect(deleted.status).toBe(200);
+
+    await send(scope.member.id, channel.id, 'after the tombstone');
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 1 });
+  });
+
+  it('parallel own sends with nothing foreign between end at the newest own seq', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+
+    await Promise.all([
+      send(scope.member.id, channel.id, 'parallel one'),
+      send(scope.member.id, channel.id, 'parallel two'),
+    ]);
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(2n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({
+      lastReadSeq: '2',
+      unreadCount: 0,
+    });
+  });
+
+  it('parallel own sends behind a foreign unread message neither move the pointer nor hide it', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    await send(scope.member.id, channel.id, 'mine');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign');
+
+    await Promise.all([
+      send(scope.member.id, channel.id, 'parallel one'),
+      send(scope.member.id, channel.id, 'parallel two'),
+    ]);
+
+    expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 1 });
+  });
+
+  it('a send racing a foreign message never loses that foreign message', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    await send(scope.member.id, channel.id, 'mine');
+
+    await Promise.all([
+      send(scope.member.id, channel.id, 'racing mine'),
+      send(DEFAULT_AUTHOR_ID, channel.id, 'racing foreign'),
+    ]);
+
+    // Either order is possible. If the foreign one got seq 2 the pointer stays at 1; if the own
+    // one got it first the pointer may be 2. In both cases exactly the foreign message is unread.
+    expect([1n, 2n]).toContain(await storedPointer(scope.member.id, channel.id));
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 1 });
+  });
+
+  it('a send racing a mark that reads the foreign message ends with nothing unread', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    await send(scope.member.id, channel.id, 'mine');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign');
+
+    await Promise.all([
+      send(scope.member.id, channel.id, 'racing mine'),
+      markRead(scope.member.id, channel.id, '2'),
+    ]);
+
+    // The mark may win first (the send then moves to 3) or after the send's decision (it stays at
+    // 2). It never moves back, and the only foreign message was explicitly read either way.
+    expect([2n, 3n]).toContain(await storedPointer(scope.member.id, channel.id));
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 0 });
+  });
+});
+
 describe('unread counts in the lists (UL-229)', () => {
-  it('sends each project channel with last_seq − last_read_seq, all unread without a mark', async () => {
+  it('sends each project channel with its foreign unread positions, all unread without a mark', async () => {
     const scope = await setup();
     const read = await createChannel(scope, 'a-read', 10n);
     const never = await createChannel(scope, 'b-never', 4n);
@@ -293,17 +513,25 @@ describe('unread counts in the lists (UL-229)', () => {
     expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 0 });
   });
 
-  it('a retried send does not touch the pointer again', async () => {
+  it('a retried send creates nothing and does not touch the pointer again', async () => {
     const scope = await setup();
     const channel = await createChannel(scope, 'general');
+    await send(scope.member.id, channel.id, 'mine');
+    await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign');
     const clientMsgId = randomUUIDv7();
+    const responses: MessageResponse[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await api(scope.member.id, `/channels/${channel.id}/messages`, {
         body: { clientMsgId, body: 'once' },
       });
       expect(response.status).toBe(201);
+      responses.push(MessageResponse.parse(await response.json()));
     }
+
+    expect(responses[1]).toMatchObject({ id: responses[0]!.id, seq: '3' });
+    expect(await stand.prisma.message.count({ where: { channelId: channel.id } })).toBe(3);
     expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
+    expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 1 });
   });
 
   it('sends DMs and groups with their unread counts', async () => {
@@ -354,6 +582,55 @@ describe('unread counts in the lists (UL-229)', () => {
     const authorDms = await api(DEFAULT_AUTHOR_ID, '/workspaces/team/direct-messages');
     expect(ListDirectMessagesResponseSchema.parse(await authorDms.json())).toEqual([
       expect.objectContaining({ channelId: dm.id, lastReadSeq: '2', unreadCount: 0 }),
+    ]);
+  });
+
+  it("DM and group counts exclude the caller's own messages above the pointer", async () => {
+    const scope = await setup();
+    const dm = await stand.prisma.channel.create({
+      data: {
+        workspaceId: scope.workspace.id,
+        type: ChannelType.DM,
+        dmKey: `${scope.workspace.id}:dm-own`,
+        createdById: DEFAULT_AUTHOR_ID,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: ChannelRole.MEMBER },
+            { userId: scope.member.id, role: ChannelRole.MEMBER },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    const group = await stand.prisma.channel.create({
+      data: {
+        workspaceId: scope.workspace.id,
+        type: ChannelType.GROUP,
+        createdById: DEFAULT_AUTHOR_ID,
+        members: {
+          create: [
+            { userId: DEFAULT_AUTHOR_ID, role: ChannelRole.MEMBER },
+            { userId: scope.member.id, role: ChannelRole.MEMBER },
+            { userId: scope.wsMember.id, role: ChannelRole.MEMBER },
+          ],
+        },
+      },
+      select: { id: true },
+    });
+
+    for (const channel of [dm, group]) {
+      await send(scope.member.id, channel.id, 'mine');
+      await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign');
+      await send(scope.member.id, channel.id, 'mine again');
+    }
+
+    const dms = await api(scope.member.id, '/workspaces/team/direct-messages');
+    expect(ListDirectMessagesResponseSchema.parse(await dms.json())).toEqual([
+      expect.objectContaining({ channelId: dm.id, lastReadSeq: '1', unreadCount: 1 }),
+    ]);
+    const groups = await api(scope.member.id, '/workspaces/team/group-conversations');
+    expect(ListGroupConversationsResponseSchema.parse(await groups.json())).toEqual([
+      expect.objectContaining({ channelId: group.id, lastReadSeq: '1', unreadCount: 1 }),
     ]);
   });
 });
