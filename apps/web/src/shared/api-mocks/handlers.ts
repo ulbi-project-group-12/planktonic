@@ -1270,26 +1270,43 @@ interface MockChannel {
 }
 
 /**
- * The mock user's read pointers (UL-229), shared by the channel lists and the message handlers:
- * the lists report `last seq − pointer`, a send or `POST …/read` moves the pointer forward. In
- * memory only: a reload starts with everything unread, which is what a new reader sees.
+ * The mock user's read pointers (UL-229), shared by the channel lists and the message handlers.
+ * Unread means foreign positions above the pointer, never `last seq − pointer`: the reader's own
+ * messages are excluded and deleted foreign rows still occupy their positions (UL-787). In memory
+ * only: a reload starts with everything unread, which is what a new reader sees.
  */
 interface MockReadState {
   pointers: Map<string, number>;
   /** The newest seq of a channel; the message handlers fill it in. */
   lastSeq: (channelId: string) => number;
+  /** Foreign messages above a read pointer; the message handlers fill it in. */
+  foreignAfter: (channelId: string, lastReadSeq: number) => number;
+  /** Whether a foreign message lies in `(fromExclusive, toExclusive)`. */
+  hasForeignBetween: (channelId: string, fromExclusive: number, toExclusive: number) => boolean;
 }
 
 function mockUnread(readState: MockReadState, channelId: string) {
   const lastSeq = readState.lastSeq(channelId);
   const lastReadSeq = Math.min(readState.pointers.get(channelId) ?? 0, lastSeq);
   // The mock writes no mention rows: the mention badge (UL-236) stays at zero in the demo.
-  return { lastReadSeq: String(lastReadSeq), unreadCount: lastSeq - lastReadSeq, mentionCount: 0 };
+  return {
+    lastReadSeq: String(lastReadSeq),
+    unreadCount: readState.foreignAfter(channelId, lastReadSeq),
+    mentionCount: 0,
+  };
 }
 
+/** An explicit read mark may cross skipped positions: the person asked for exactly that. */
 function markMockRead(readState: MockReadState, channelId: string, seq: number) {
   const clamped = Math.min(seq, readState.lastSeq(channelId));
   readState.pointers.set(channelId, Math.max(readState.pointers.get(channelId) ?? 0, clamped));
+}
+
+/** The server rule for the sender's own message: it never jumps over foreign unread rows. */
+function markMockOwnMessage(readState: MockReadState, channelId: string, seq: number) {
+  const current = readState.pointers.get(channelId) ?? 0;
+  if (seq <= current || readState.hasForeignBetween(channelId, current, seq)) return;
+  readState.pointers.set(channelId, seq);
 }
 
 /**
@@ -2066,6 +2083,17 @@ function createMessageHandlers(
     messagesByChannel.set(channelId, list.map(normalizeMessage));
   }
   readState.lastSeq = (channelId) => messagesByChannel.get(channelId)?.at(-1)?.seq ?? 0;
+  readState.foreignAfter = (channelId, lastReadSeq) =>
+    (messagesByChannel.get(channelId) ?? []).filter(
+      (message) => message.seq > lastReadSeq && message.authorId !== currentUser.id,
+    ).length;
+  readState.hasForeignBetween = (channelId, fromExclusive, toExclusive) =>
+    (messagesByChannel.get(channelId) ?? []).some(
+      (message) =>
+        message.seq > fromExclusive &&
+        message.seq < toExclusive &&
+        message.authorId !== currentUser.id,
+    );
   const saved = new Map<string, { channelId: string; savedAt: string }>();
   const saveMessages = () => {
     saveMap(MESSAGES_KEY, messagesByChannel);
@@ -2248,8 +2276,9 @@ function createMessageHandlers(
         };
         messagesByChannel.set(channelId, [...list, message]);
         saveMessages();
-        // The sender's own message is never unread to them.
-        markMockRead(readState, channelId, message.seq);
+        // The sender's own message is never unread to them, but it does not jump over foreign
+        // unread positions allocated before it (UL-787).
+        markMockOwnMessage(readState, channelId, message.seq);
         return HttpResponse.json(toMessageResponse(message), { status: 201 });
       },
     ),
@@ -2754,7 +2783,12 @@ export function createApiHandlers(options: CreateApiHandlersOptions = {}) {
   );
   // One roster map for the channel details (`canManageChannel`) and the roster handlers.
   const channelRosters = loadMap<MockChannelMember[]>(CHANNEL_ROSTERS_KEY);
-  const readState: MockReadState = { pointers: new Map(), lastSeq: () => 0 };
+  const readState: MockReadState = {
+    pointers: new Map(),
+    lastSeq: () => 0,
+    foreignAfter: () => 0,
+    hasForeignBetween: () => false,
+  };
   return [
     getAuthLoginMockHandler({ accessToken: 'msw-access-token' }),
     http.post('*/api/auth/refresh', () =>
