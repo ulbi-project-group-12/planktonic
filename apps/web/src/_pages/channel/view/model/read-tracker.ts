@@ -193,6 +193,9 @@ export function createReadTracker(
       if (next > attempted) attempted = next;
       for (const value of seenForeign) if (value <= next) seenForeign.delete(value);
       for (const value of knownOwn) if (value <= next) knownOwn.delete(value);
+      // Rows read ahead in this visit count as soon as the stored stretch reaches them; an
+      // explicit mark from another device is one way the stretch can move without a row event here.
+      advance();
     },
     dispose() {
       for (const row of rows.values()) stopDwell(row);

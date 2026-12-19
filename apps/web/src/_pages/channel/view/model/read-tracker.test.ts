@@ -195,6 +195,19 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('counts rows read ahead as soon as a newer stored pointer reaches them', () => {
+    const send = sender();
+    const tracker = trackerFor(send, '10');
+    tracker.update({}, '20', true);
+    vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    expect(send).not.toHaveBeenCalled();
+
+    // Another device explicitly read through 19. Nothing else has to happen here: the row read
+    // ahead in this visit now completes the contiguous stretch.
+    tracker.setReadThrough('19');
+    expect(send.mock.calls).toEqual([['20']]);
+  });
+
   it('sends a failed mark again on the next return to the tab', async () => {
     const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('offline')));
     const tracker = trackerFor(send, '2');
