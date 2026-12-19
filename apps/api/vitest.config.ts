@@ -8,6 +8,11 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.spec.ts', 'load/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
+    // UL-764: the e2e specs boot the whole AppModule in beforeAll. With every spec file running
+    // in its own worker the cold boot does not fit the 10 s default hookTimeout on a slow machine
+    // (Windows especially), while it passes in isolation and in CI. The timeout bounds nothing the
+    // assertions check — a boot is meant to finish — so only a genuinely hanging hook reports later.
+    hookTimeout: 60_000,
     // Set before AppModule is imported (ConfigModule validates then). No database listens on
     // 127.0.0.1:1, so the e2e spec proves the app boots and fails readiness without one.
     env: {
