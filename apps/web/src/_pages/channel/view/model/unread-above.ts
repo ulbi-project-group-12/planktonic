@@ -125,7 +125,9 @@ function foreignAtOrAfterCovered(
  * be subtracted, and own messages anywhere in the channel are already excluded by the server
  * count. When that coverage is incomplete (a jump across pages not loaded yet), the client cannot
  * know how the remaining foreign positions distribute across the gap without an api change. The
- * count then conservatively stays at the exact channel total rather than risking the loss of one.
+ * count then conservatively stays at the exact channel total rather than risking the loss of one —
+ * except at or before the first unread position itself, where ordering alone proves that none is
+ * above the viewport.
  */
 export function countUnreadAbove({
   unread,
@@ -144,9 +146,11 @@ export function countUnreadAbove({
   if (!unread || unread.unreadCount <= 0 || firstVisibleSeq === undefined) return 0;
   const pointer = BigInt(unread.lastReadSeq);
   const firstVisible = BigInt(firstVisibleSeq);
-  // Every unread position is above the pointer. If the viewport is at or before it, none of them
-  // can be above the viewport yet.
-  if (firstVisible <= pointer) return 0;
+  // Nothing unread can lie above the first unread position itself. That ordering fact holds even
+  // when the pages after it are not loaded, in which case the subtraction below cannot distribute
+  // the aggregate count and has to stay conservative.
+  const firstUnread = firstUnreadPosition(unread, messages, currentUserId);
+  if (firstUnread !== null && firstVisible <= BigInt(firstUnread)) return 0;
   if (currentUserId === undefined || !liveReachesEnd) return unread.unreadCount;
 
   const start = firstVisible > pointer + 1n ? firstVisible : pointer + 1n;
@@ -157,8 +161,9 @@ export function countUnreadAbove({
 
 /**
  * Where “go to the first unread” jumps. Loaded contiguous rows may prove a later foreign position
- * when own rows immediately follow the pointer; otherwise the server invariant makes
- * `lastReadSeq + 1` the first unread position.
+ * when own rows immediately follow the pointer; otherwise `lastReadSeq + 1` is the earliest
+ * possible unread position. If that position turns out to be the reader's own, the window simply
+ * starts immediately before the first foreign one.
  */
 export function firstUnreadPosition(
   unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'> | undefined,

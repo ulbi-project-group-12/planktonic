@@ -65,6 +65,36 @@ describe('countUnreadAbove (UL-788)', () => {
     ).toBe(7);
   });
 
+  it('is zero at the first unread even when pages after it are not loaded', () => {
+    // Nothing can lie above the first unread row itself. The gap after row 2 must not turn that
+    // ordering fact back into the conservative channel total.
+    const messages = [msg(1), msg(2), msg(50), msg(51)];
+    expect(
+      countUnreadAbove({
+        unread: { lastReadSeq: '0', unreadCount: 20 },
+        firstVisibleSeq: '1',
+        messages,
+        currentUserId: ME,
+        liveReachesEnd: true,
+      }),
+    ).toBe(0);
+  });
+
+  it('is zero before a later first unread proven over leading own rows', () => {
+    // Positions 11 and 12 are the reader's own, so the first foreign unread is 13. A viewport at
+    // 12 still has no unread row above it even though the rows after 14 are not contiguously loaded.
+    const messages = [msg(10), msg(11, ME), msg(12, ME), msg(13), msg(14), msg(30)];
+    expect(
+      countUnreadAbove({
+        unread: { lastReadSeq: '10', unreadCount: 2 },
+        firstVisibleSeq: '12',
+        messages,
+        currentUserId: ME,
+        liveReachesEnd: true,
+      }),
+    ).toBe(0);
+  });
+
   it('does not subtract rows while authorship is unknown or the live end is evicted', () => {
     const input = {
       unread: { lastReadSeq: '10', unreadCount: 4 },

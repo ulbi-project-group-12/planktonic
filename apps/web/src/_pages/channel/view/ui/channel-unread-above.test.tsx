@@ -146,7 +146,9 @@ describe('ChannelMessages unread-above bar', () => {
         expect(marked).toEqual(['20']);
       });
       await waitFor(() => {
-        expect(screen.queryByText(/unread messages above/)).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('region', { name: 'Unread messages above' }),
+        ).not.toBeInTheDocument();
       });
       const feed = screen.getByRole('log', { name: 'Channel messages' });
       expect(feed).toHaveFocus();
@@ -180,7 +182,9 @@ describe('ChannelMessages unread-above bar', () => {
         lastReadSeq: '0',
         unreadCount: 20,
       });
-      expect(screen.queryByText(/unread messages above/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('region', { name: 'Unread messages above' }),
+      ).not.toBeInTheDocument();
     } finally {
       rect.mockRestore();
     }
