@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { VirtuosoMockContext } from 'react-virtuoso';
+import type { Ref } from 'react';
+import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
@@ -23,6 +24,35 @@ vi.mock('../model/unread-window', async (importOriginal) => {
       return original.useUnreadWindowTarget(...args);
     },
   };
+});
+
+// In its mock context the list scrolls only in its own state: `scrollToIndex` moves the element as
+// well, at once and no further than its end, as it does in a browser.
+vi.mock('react-virtuoso', async (importOriginal) => {
+  const original = await importOriginal<typeof import('react-virtuoso')>();
+  const { createElement, useImperativeHandle, useRef } = await import('react');
+  const Virtuoso = ({
+    ref,
+    ...props
+  }: VirtuosoProps<unknown, unknown> & { ref?: Ref<VirtuosoHandle> }) => {
+    const innerRef = useRef<VirtuosoHandle>(null);
+    useImperativeHandle(ref, () => {
+      const handle = innerRef.current;
+      if (!handle) throw new Error('the list has no handle');
+      return {
+        ...handle,
+        scrollToIndex: (location) => {
+          handle.scrollToIndex(location);
+          const list = document.querySelector('[data-virtuoso-scroller]');
+          if (!list || typeof location !== 'object' || !('index' in location)) return;
+          const end = list.scrollHeight - list.clientHeight;
+          list.scrollTop = location.index === 'LAST' ? end : Math.min(end, location.index * 50);
+        },
+      };
+    });
+    return createElement(original.Virtuoso, { ...props, ref: innerRef });
+  };
+  return { ...original, Virtuoso };
 });
 
 // jsdom does not implement scrollIntoView; the feed's focus handler calls it.
@@ -219,6 +249,7 @@ describe('ChannelMessages unread-above bar', () => {
     jumpToSeq: string | null = null,
     jumpRequest: JumpRequest | null = null,
     sendCount = 0,
+    targetMessageId?: string,
   ) => (
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
       <ChannelMessages
@@ -228,6 +259,7 @@ describe('ChannelMessages unread-above bar', () => {
         jumpToSeq={jumpToSeq}
         jumpRequest={jumpRequest}
         sendCount={sendCount}
+        targetMessageId={targetMessageId}
       />
     </VirtuosoMockContext>
   );
@@ -412,6 +444,35 @@ describe('ChannelMessages unread-above bar', () => {
   });
 
   describe('at the end of the feed', () => {
+    const DOWN = { deltaY: 400 };
+
+    /** Keeps animation frames back until the test runs them; a cancelled one never runs. */
+    function holdFrames() {
+      const held = new Map<number, FrameRequestCallback>();
+      let last = 0;
+      const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        last += 1;
+        held.set(last, callback);
+        return last;
+      });
+      const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+        held.delete(id);
+      });
+      return {
+        run: () => {
+          const due = [...held.values()];
+          held.clear();
+          act(() => {
+            for (const frame of due) frame(0);
+          });
+        },
+        restore: () => {
+          request.mockRestore();
+          cancel.mockRestore();
+        },
+      };
+    }
+
     /** A feed of 1000 px in a 300 px viewport, read to its end, with a clock the test moves. */
     async function openAtEnd() {
       const { channel } = await serveUnreadChannel({ lastReadSeq: 20 });
@@ -462,6 +523,9 @@ describe('ChannelMessages unread-above bar', () => {
           });
           rerender(subject(channel.id, null, null, 1));
         },
+        openLinkTo: (seq: number) => {
+          rerender(subject(channel.id, null, null, 0, message(seq, channel.id).id));
+        },
         pill: () => screen.queryByRole('button', { name: /new message/ }),
         restore: () => {
           for (const spy of [...spies, height]) spy.mockRestore();
@@ -509,6 +573,13 @@ describe('ChannelMessages unread-above bar', () => {
         view.scrollTo(750);
         expect(view.feed.scrollTop).toBe(762);
 
+        // So does a fling, for as long as it goes on.
+        for (const top of [752, 754, 756]) {
+          view.wait(250);
+          view.scrollTo(top);
+          expect(view.feed.scrollTop).toBe(762);
+        }
+
         // From here on a scroll of the reader's is theirs again.
         fireEvent.wheel(view.feed);
         view.scrollTo(500);
@@ -520,28 +591,91 @@ describe('ChannelMessages unread-above bar', () => {
 
     it('finishes following an arrival although the reader has just touched the feed', async () => {
       const view = await openAtEnd();
-      const frames: FrameRequestCallback[] = [];
-      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-        frames.push(callback);
-        return 0;
-      });
+      const frames = holdFrames();
       try {
-        fireEvent.keyDown(view.feed, { key: 'End' });
+        fireEvent.pointerDown(view.feed);
         view.wait(800);
         view.growTo(1062);
         view.arrive(21);
         await screen.findByText('foreign 21');
-        // The first step falls short, and the key could still explain it: the second one corrects it.
+        // The first step falls short, and the press could still explain it: the second one corrects it.
         view.scrollTo(700);
         expect(view.feed.scrollTop).toBe(700);
-        act(() => {
-          for (const frame of frames.splice(0)) frame(0);
-        });
+        frames.run();
         view.wait(250);
         view.scrollTo(700);
         expect(view.feed.scrollTop).toBe(762);
       } finally {
-        raf.mockRestore();
+        frames.restore();
+        view.restore();
+      }
+    });
+
+    it('does not finish following an arrival after a pin was chosen', async () => {
+      const view = await openAtEnd();
+      const frames = holdFrames();
+      try {
+        view.growTo(1062);
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        view.jumpToPin(8);
+        view.scrollTo(400);
+        frames.run();
+        expect(view.feed.scrollTop).toBe(400);
+      } finally {
+        frames.restore();
+        view.restore();
+      }
+    });
+
+    it.each([
+      ['with the scrollbar', false, (feed: HTMLElement) => fireEvent.pointerDown(feed)],
+      ['with the wheel in a burst', true, (feed: HTMLElement) => fireEvent.wheel(feed, DOWN)],
+      ['with End in a burst', true, (feed: HTMLElement) => fireEvent.keyDown(feed, { key: 'End' })],
+      [
+        'with a finger in a burst',
+        true,
+        (feed: HTMLElement) => {
+          fireEvent.touchStart(feed, { touches: [{ clientY: 400 }] });
+          fireEvent.touchMove(feed, { touches: [{ clientY: 100 }] });
+        },
+      ],
+    ])('follows right after the reader came back down %s', async (_way, burst, goDown) => {
+      const view = await openAtEnd();
+      try {
+        if (burst) {
+          view.arrive(21);
+          await screen.findByText('foreign 21');
+        }
+        fireEvent.wheel(view.feed, { deltaY: -400 });
+        view.scrollTo(300);
+        goDown(view.feed);
+        view.scrollTo(700);
+        view.arrive(22);
+        await screen.findByText('foreign 22');
+        view.growTo(1062);
+        view.scrollTo(700);
+        expect(view.feed.scrollTop).toBe(762);
+        expect(view.pill()).not.toBeInTheDocument();
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('lets a drag that began in a burst leave the end', async () => {
+      const view = await openAtEnd();
+      try {
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        // The press on the scrollbar; the list falls short of its end and corrects itself.
+        fireEvent.pointerDown(view.feed);
+        view.growTo(1062);
+        view.scrollTo(700);
+        view.scrollTo(762);
+        // The drag itself sends no input events.
+        view.scrollTo(500);
+        expect(view.feed.scrollTop).toBe(500);
+      } finally {
         view.restore();
       }
     });
@@ -569,6 +703,30 @@ describe('ChannelMessages unread-above bar', () => {
         view.wait(1_000);
         view.scrollTo(400);
         expect(view.feed.scrollTop).toBe(400);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it.each(['a pin', 'a link'])('still follows after %s led to the last message', async (way) => {
+      const view = await openAtEnd();
+      try {
+        if (way === 'a pin') view.jumpToPin(20);
+        else view.openLinkTo(20);
+        // The feed was at its end already: nothing scrolls, so no event says where it stands.
+        await waitFor(() => {
+          expect(document.querySelector('[data-message-seq="20"]')).toBeInTheDocument();
+        });
+        await act(async () => {
+          await new Promise(requestAnimationFrame);
+        });
+        view.growTo(1062);
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        // Also when the list falls short of its end at first, right after the jump.
+        view.scrollTo(700);
+        expect(view.feed.scrollTop).toBe(762);
+        expect(view.pill()).not.toBeInTheDocument();
       } finally {
         view.restore();
       }

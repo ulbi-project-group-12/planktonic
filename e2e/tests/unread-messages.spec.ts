@@ -254,3 +254,52 @@ test('messages that arrive while the tab is away and never reach the screen stay
   await expect(unreadBadge(page, channel, total - 1)).toBeVisible();
   expect(marks.readThrough()).toBe(1);
 });
+
+/** How far the feed is from its end once it has stood still for longer than it corrects itself. */
+function settledGap(page: Page): Promise<number> {
+  return feed(page).evaluate(
+    (list: { scrollHeight: number; scrollTop: number; clientHeight: number }) =>
+      new Promise<number>((done) => {
+        let top = list.scrollTop;
+        let since = performance.now();
+        const look = () => {
+          if (list.scrollTop !== top) {
+            top = list.scrollTop;
+            since = performance.now();
+          }
+          if (performance.now() - since < 500) setTimeout(look, 16);
+          else done(list.scrollHeight - list.scrollTop - list.clientHeight);
+        };
+        look();
+      }),
+  );
+}
+
+test('a reader at the end of a channel longer than one page sees each message that arrives', async ({
+  page,
+  baseURL,
+}) => {
+  // Over one page (50): the feed drops its oldest row for each new one, so the content keeps its
+  // height while every row moves up. Two scrolls used to undo each other there.
+  const total = 60;
+  const channel = await createChannel(baseURL!);
+  await channel.fillTo(total);
+  await page.goto(channel.path);
+  await expect(message(page, 1)).toBeInViewport();
+  await page.getByRole('button', { name: t('chat.feed.backToLatest') }).click();
+  await unreadBar(page)
+    .getByRole('button', { name: t('chat.feed.unreadAbove.markAll') })
+    .click();
+  await expect(unreadBar(page)).toBeHidden();
+  // With nothing unread the channel opens at its end.
+  await page.reload();
+  await expect(message(page, total)).toBeInViewport({ ratio: 1 });
+  expect(await settledGap(page)).toBeLessThanOrEqual(1);
+
+  for (const seq of [total + 1, total + 2, total + 3]) {
+    await channel.fillTo(seq);
+    await expect(message(page, seq)).toBeInViewport({ ratio: 1 });
+    expect(await settledGap(page)).toBeLessThanOrEqual(1);
+    await expect(page.getByRole('button', { name: /^\d+ new messages?$/ })).toBeHidden();
+  }
+});

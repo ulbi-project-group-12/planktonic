@@ -26,6 +26,46 @@ import {
   reloadMentionedUnreadLists,
 } from './unread-cache';
 
+/** A list loaded at most this long before a `message:new` may have counted that message already. */
+const COUNTED_ALREADY_MS = 2_000;
+/** How long such a list waits for its reload, so a busy chat reloads it at most this often. */
+const RECOUNT_DELAY_MS = 5_000;
+
+/**
+ * Loads a list again when a message may be in its count twice: the server counted it, and its event
+ * came after the list. The count is too high until then, never too low.
+ */
+function createRecount(queryClient: QueryClient) {
+  const loadedAt = new Map<string, number>();
+  const suspects = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (!isUnreadListKey(event.query.queryKey as readonly unknown[])) return;
+    if (event.type === 'removed') loadedAt.delete(event.query.queryHash);
+    // A server answer, not an edit of the cache.
+    if (event.type === 'updated' && event.action.type === 'success' && !event.action.manual) {
+      loadedAt.set(event.query.queryHash, Date.now());
+    }
+  });
+  return {
+    messageCounted: () => {
+      const now = Date.now();
+      for (const [hash, at] of loadedAt) if (now - at < COUNTED_ALREADY_MS) suspects.add(hash);
+      if (suspects.size === 0) return;
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        const hashes = new Set(suspects);
+        suspects.clear();
+        void queryClient.invalidateQueries({ predicate: (query) => hashes.has(query.queryHash) });
+      }, RECOUNT_DELAY_MS);
+    },
+    stop: () => {
+      unsubscribe();
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
+}
+
 /**
  * The live sidebar counters (UL-230), one subscription per app:
  * - `read:updated` (another tab or device of this user read a channel) moves the pointer forward;
@@ -48,6 +88,7 @@ export function subscribeToUnread(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'>,
 ): () => void {
+  const recount = createRecount(queryClient);
   const onReadUpdated = (payload: unknown) => {
     const parsed = ReadUpdatedEvent.safeParse(payload);
     if (!parsed.success) return;
@@ -85,6 +126,7 @@ export function subscribeToUnread(
     } else {
       applyChannelMessage(queryClient, { channelId, seq });
       refetchLoadingUnreadLists(queryClient);
+      recount.messageCounted();
     }
   };
   const onMentionNew = (payload: unknown) => {
@@ -109,6 +151,7 @@ export function subscribeToUnread(
   socket.on(MESSAGE_UPDATED_EVENT, onMessageUpdated);
   socket.on(MESSAGE_DELETED_EVENT, onMessageDeleted);
   return () => {
+    recount.stop();
     socket.off(READ_UPDATED_EVENT, onReadUpdated);
     socket.off(MESSAGE_NEW_EVENT, onMessageNew);
     socket.off(MENTION_NEW_EVENT, onMentionNew);

@@ -89,7 +89,8 @@ on a new download request, and a link past its lifetime serves nothing. `scripts
 `tests/unread-messages.spec.ts` covers messages skipped by a jump (UL-788): they stay unread after
 "Back to latest messages" and a reload, "Mark all read" in one tab reaches the others live, and
 messages that arrive while the tab is away and never reach the screen stay unread. The second a
-message must stay on screen is moved with `page.clock`, not waited for.
+message must stay on screen is moved with `page.clock`, not waited for. In a channel longer than one
+page, a reader at the end sees each message that arrives.
 
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import

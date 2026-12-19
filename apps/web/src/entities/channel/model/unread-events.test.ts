@@ -189,6 +189,44 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
+  it('settles a message the list had counted before its event on the server count', async () => {
+    vi.useFakeTimers();
+    const { socket, list, queryClient, unsubscribe } = setup();
+    const queryKey = getChannelListQueryKey('team', 'WEB');
+    let loads = 0;
+    const observer = new QueryObserver<ListChannelsResponse>(queryClient, {
+      queryKey,
+      staleTime: Infinity,
+      queryFn: () => {
+        loads += 1;
+        return [channel(GENERAL, '10', 6), channel(RANDOM, '3', 0)];
+      },
+    });
+    const stopObserving = observer.subscribe(() => undefined);
+    try {
+      // The answer already counts 16; its event comes a moment later.
+      await queryClient.refetchQueries({ queryKey });
+      expect(loads).toBe(1);
+      await vi.advanceTimersByTimeAsync(500);
+      socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16'));
+      expect(list()?.[0]?.unreadCount).toBe(7);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(loads).toBe(2);
+      expect(list()?.[0]?.unreadCount).toBe(6);
+
+      // Long after the load an event is simply new: no request.
+      await vi.advanceTimersByTimeAsync(3_000);
+      socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '17'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(loads).toBe(2);
+      expect(list()?.[0]?.unreadCount).toBe(7);
+    } finally {
+      stopObserving();
+      unsubscribe();
+      vi.useRealTimers();
+    }
+  });
+
   it("takes nothing the previous user of this tab knew for the next user's own messages", () => {
     const { socket, list, queryClient } = setup();
     const key = getChannelListQueryKey('team', 'WEB');

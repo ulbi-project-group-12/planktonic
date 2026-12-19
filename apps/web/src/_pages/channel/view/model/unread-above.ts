@@ -99,6 +99,18 @@ export function useFirstVisibleSeq(
     : undefined;
 }
 
+/** How many of the ascending `seqs` lie before `seq` (a binary search). */
+function countBefore(seqs: readonly bigint[], seq: bigint): number {
+  let low = 0;
+  let high = seqs.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((seqs[middle] ?? seq) < seq) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 /** See `createUnreadAboveCounter`. */
 type UnreadAboveCounter = (
   firstVisibleSeq: string | undefined,
@@ -109,11 +121,12 @@ type UnreadAboveCounter = (
  * How many unread messages lie above the first visible row. The loaded rows are walked once here;
  * the returned function runs while the person scrolls and only looks numbers up.
  *
- * `seq` is gapless and the api returns every position, tombstones included, so the rows loaded
- * without a hole up to the live end say exactly how many foreign messages lie at or after a
- * position in them. The server's count is exact but only aggregate. When a hole lies between the
- * viewport and the live end (a jump across pages not loaded yet), the client cannot know on which
- * side of the viewport the messages in the hole are, and the count stays at the channel's total.
+ * `seq` is gapless and the api returns every position, tombstones included. When every position from
+ * the first unread one to the viewport is loaded, the foreign ones among them are the answer.
+ * Otherwise the rows loaded without a hole up to the live end say how many foreign messages lie at
+ * or after a position in them, and the rest of the server's count lies above. With a hole on both
+ * sides of the viewport (a jump across pages not loaded yet) the client cannot know on which side
+ * the messages in the holes are, and the count stays at the channel's total.
  *
  * The total can lag behind rows the feed has recovered itself, so the count is never below the
  * foreign rows loaded above the viewport.
@@ -161,17 +174,10 @@ export function createUnreadAboveCounter({
   const foreignFrom = (seq: bigint): number | undefined =>
     newest === undefined ? undefined : foreignFromEnd[Number(newest - seq)];
 
-  /** How many loaded foreign positions lie before `seq` (a binary search). */
-  const loadedForeignBefore = (seq: bigint): number => {
-    let low = 0;
-    let high = loadedForeign.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if ((loadedForeign[middle] ?? seq) < seq) low = middle + 1;
-      else high = middle;
-    }
-    return low;
-  };
+  const loadedSeqs = loaded.map((message) => BigInt(message.seq));
+  /** How many of the ascending `seqs` lie in `[from, to)`. */
+  const countBetween = (seqs: readonly bigint[], from: bigint, to: bigint): number =>
+    countBefore(seqs, to) - countBefore(seqs, from);
 
   return (firstVisibleSeq, readThroughSeq) => {
     if (firstVisibleSeq === undefined) return 0;
@@ -180,7 +186,9 @@ export function createUnreadAboveCounter({
     const next = (local > pointer ? local : pointer) + 1n;
     // Nothing unread lies above the first unread position, whatever is loaded after it.
     if (visible <= next || visible <= BigInt(firstUnread)) return 0;
-    const provenAbove = loadedForeignBefore(visible) - loadedForeignBefore(next);
+    const provenAbove = countBetween(loadedForeign, next, visible);
+    // Every position above is loaded: the number is known, whatever the total says.
+    if (countBetween(loadedSeqs, next, visible) === Number(visible - next)) return provenAbove;
     const below = foreignFrom(visible);
     if (below === undefined) return Math.max(provenAbove, unreadCount);
     return Math.max(provenAbove, (foreignFrom(next) ?? unreadCount) - below);

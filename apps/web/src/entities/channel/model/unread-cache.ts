@@ -291,8 +291,8 @@ export function applyChannelMention(
 /**
  * A foreign `message:new` adds exactly one unread position above the pointer (UL-788). It never
  * uses `seq − lastReadSeq`: that distance contains the reader's own messages. The live-position
- * set makes a repeated event idempotent; a message already counted by a racing list load is
- * reconciled by the next list read (an in-flight one is dropped by the caller).
+ * set makes a repeated event idempotent. A list loaded just before the event may have counted the
+ * message already: the caller loads such a list again (and restarts one still in flight).
  */
 export function applyChannelMessage(
   queryClient: QueryClient,

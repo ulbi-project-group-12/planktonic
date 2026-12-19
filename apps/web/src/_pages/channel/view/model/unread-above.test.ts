@@ -134,11 +134,28 @@ describe('createUnreadAboveCounter (UL-788)', () => {
     expect(countUnreadAbove({ ...input, firstVisibleSeq: '16', readThroughSeq: '13' })).toBe(2);
   });
 
+  it('counts the loaded rows above exactly although the pages below are not loaded', () => {
+    // The window 75..124 of a channel read through 100 with 200 unread; 102 is own.
+    const messages = Array.from({ length: 50 }, (_, index) =>
+      msg(index + 75, index + 75 === 102 ? ME : FOREIGN),
+    );
+    const input = {
+      unread: { lastReadSeq: '100', unreadCount: 200 },
+      messages,
+      currentUserId: ME,
+      liveReachesEnd: false,
+    };
+    expect(countUnreadAbove({ ...input, firstVisibleSeq: '104' })).toBe(2);
+    // One position above is not loaded: the number is not known any more.
+    const holed = messages.filter(({ seq }) => seq !== '103');
+    expect(countUnreadAbove({ ...input, messages: holed, firstVisibleSeq: '104' })).toBe(200);
+  });
+
   it('does not subtract rows while authorship is unknown or the live end is evicted', () => {
     const input = {
       unread: { lastReadSeq: '10', unreadCount: 4 },
-      firstVisibleSeq: '12',
-      messages: [msg(10), msg(11), msg(12)],
+      firstVisibleSeq: '13',
+      messages: [msg(10), msg(11), msg(13), msg(14)],
       liveReachesEnd: true,
     };
     expect(countUnreadAbove({ ...input, currentUserId: undefined })).toBe(4);

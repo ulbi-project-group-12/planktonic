@@ -1399,10 +1399,13 @@ describe('ChannelView', () => {
         { timeout: HISTORY_WAIT_MS },
       );
     // As a person scrolls: right after an arrival, a scroll without input is the list settling.
-    fireEvent.wheel(feed);
-    for (let expected = 2; expected <= 10; expected += 1) {
+    const scrollToTop = () => {
+      fireEvent.wheel(feed);
       feed.scrollTop = 0;
       fireEvent.scroll(feed);
+    };
+    for (let expected = 2; expected <= 10; expected += 1) {
+      scrollToTop();
       await waitFor(
         () => {
           expect(
@@ -1413,8 +1416,7 @@ describe('ChannelView', () => {
       );
       await prependSettled();
     }
-    feed.scrollTop = 0;
-    fireEvent.scroll(feed);
+    scrollToTop();
     // The last read evicted the live page: the feed offers the way back to the latest messages.
     await screen.findByRole(
       'button',
