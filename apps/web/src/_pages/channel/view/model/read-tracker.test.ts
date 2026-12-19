@@ -83,7 +83,7 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     const send = sender();
     const tracker = trackerFor(send, '10');
     tracker.update({}, '11', true);
-    tracker.update({}, '12', true, true);
+    tracker.noteOwn('12');
     tracker.update({}, '13', true);
     vi.advanceTimersByTime(MARK_READ_DELAY_MS);
     expect(send.mock.calls).toEqual([['13']]);
@@ -99,18 +99,6 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['20']]);
   });
 
-  it('knows an own row mounted outside the viewport: authorship is not read dwell', () => {
-    const send = sender();
-    const tracker = trackerFor(send, '10');
-    tracker.update({}, '11', true);
-    // Overscan mounts the row, but it never intersects the viewport. Being the reader's own is
-    // still a fact the feed has proven, and position 12 must not stay an unknown blocker.
-    tracker.update({}, '12', false, true);
-    tracker.update({}, '13', true);
-    vi.advanceTimersByTime(MARK_READ_DELAY_MS);
-    expect(send.mock.calls).toEqual([['13']]);
-  });
-
   it('an unknown position blocks the stretch until the feed proves it foreign-read or own', () => {
     const send = sender();
     const tracker = trackerFor(send, '10');
@@ -120,9 +108,24 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['11']]);
 
     // Position 12 turns out to be the reader's own row: the remembered foreign row 13 now counts.
-    tracker.update({}, '12', true, true);
+    tracker.noteOwn('12');
     vi.advanceTimersByTime(MARK_READ_DELAY_MS);
     expect(send.mock.calls).toEqual([['11'], ['13']]);
+  });
+
+  it('reports how far it has read at once, before the mark is answered or even sent', () => {
+    const reported: string[] = [];
+    const tracker = createReadTracker(() => new Promise(() => undefined), {
+      active: true,
+      readThroughSeq: '10',
+      onReadThrough: (seq) => reported.push(seq),
+    });
+    tracker.update({}, '11', true);
+    tracker.update({}, '20', true);
+    vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    // 12 waits for the cooldown of the first mark; 20 lies beyond a gap.
+    tracker.noteOwn('12');
+    expect(reported).toEqual(['11', '12']);
   });
 
   it('sends at most one mark per second', () => {

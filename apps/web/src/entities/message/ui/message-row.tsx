@@ -152,7 +152,6 @@ const MessageRow = memo(function MessageRow({
       tabIndex={tabIndex}
       data-message-id={message.id}
       {...(message.seq !== undefined ? { 'data-message-seq': message.seq } : {})}
-      data-message-own={isOwnMessage ? 'true' : 'false'}
       className={cn(
         'group relative flex gap-3 rounded-button px-3 py-2 hover:bg-sunken focus-within:bg-sunken',
         className,

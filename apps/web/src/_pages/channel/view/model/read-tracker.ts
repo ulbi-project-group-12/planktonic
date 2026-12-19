@@ -4,7 +4,7 @@ export const MARK_READ_DELAY_MS = 1_000;
 
 export interface ReadTracker {
   /** A message row entered (`onScreen`) or left the viewport of the feed. */
-  update(row: object, seq: string, onScreen: boolean, own?: boolean): void;
+  update(row: object, seq: string, onScreen: boolean): void;
   /** A loaded message is the reader's own, whether or not its row is mounted or visible. */
   noteOwn(seq: string): void;
   /** The tab became visible and focused (`true`), or hidden or blurred (`false`). */
@@ -20,7 +20,6 @@ export interface ReadTracker {
 
 interface Row {
   seq: bigint;
-  own: boolean;
   /** Running while the row is on screen in an active tab and has not been read yet. */
   dwell?: ReturnType<typeof setTimeout>;
   /** When the running dwell ends (`Date.now()` time). */
@@ -38,8 +37,8 @@ interface Row {
  * UL-788 adds the contiguous rule: the mark starts at the first unread position and moves only
  * while every foreign position in between has been read. `seq` is gapless, so an unknown position
  * is a foreign message until the feed proves otherwise — it blocks the stretch. The reader's own
- * rows never count and never block; loaded message data proves authorship even when the virtual
- * list never mounts the row. Rows read ahead after a jump stay in `seenForeign` for this visit:
+ * messages never block: the loaded message data proves authorship (`noteOwn`), whether or not the
+ * virtual list ever mounts the row. Rows read ahead after a jump stay in `seenForeign` for this visit:
  * they are not sent early, and count immediately once the contiguous stretch reaches them.
  *
  * The furthest contiguously read seq goes out at once, then at most once per
@@ -51,8 +50,15 @@ export function createReadTracker(
   {
     active: initiallyActive,
     readThroughSeq,
+    onReadThrough,
     delayMs = MARK_READ_DELAY_MS,
-  }: { active: boolean; readThroughSeq: string; delayMs?: number },
+  }: {
+    active: boolean;
+    readThroughSeq: string;
+    /** The contiguous stretch grew: at once, before the server has answered the mark. */
+    onReadThrough?: (seq: string) => void;
+    delayMs?: number;
+  },
 ): ReadTracker {
   const rows = new Map<object, Row>();
   /** Foreign rows whose full second is done, including ones beyond a gap. */
@@ -100,7 +106,9 @@ export function createReadTracker(
       readThrough = next;
       moved = true;
     }
-    if (moved) flush();
+    if (!moved) return;
+    onReadThrough?.(readThrough.toString());
+    flush();
   };
 
   const stopDwell = (row: Row) => {
@@ -116,7 +124,7 @@ export function createReadTracker(
   };
 
   const startDwell = (row: Row) => {
-    if (row.read || row.dwell !== undefined || row.own || row.seq <= readThrough) return;
+    if (row.read || row.dwell !== undefined || row.seq <= readThrough) return;
     row.readAt = Date.now() + delayMs;
     row.dwell = setTimeout(() => {
       // Rows whose second is up as well are read with this one, so they go out in one mark.
@@ -133,41 +141,16 @@ export function createReadTracker(
   };
 
   return {
-    update(element, seq, onScreen, own = false) {
-      const value = BigInt(seq);
+    update(element, seq, onScreen) {
       const current = rows.get(element);
       if (!onScreen) {
         if (current) stopDwell(current);
         rows.delete(element);
-        // Authorship is a fact of the loaded row, not something the reader must look at for a
-        // second: own messages never block the contiguous stretch. The virtual list also mounts
-        // overscan rows outside the viewport; without recording them here a small own row the
-        // viewport skipped over would stay an unknown foreign position forever.
-        if (own && value > readThrough) {
-          knownOwn.add(value);
-          advance();
-        }
         return;
       }
-      if (current) {
-        // The author id can arrive after the row did: an own row stops being a possible foreign
-        // one, while the opposite direction is only a stale-row oddity and is corrected too.
-        if (current.own !== own) {
-          stopDwell(current);
-          rows.delete(element);
-        } else {
-          return;
-        }
-      }
-      if (own) {
-        if (value > readThrough) {
-          knownOwn.add(value);
-          advance();
-        }
-        return;
-      }
-      if (value <= readThrough) return;
-      const row: Row = { seq: value, own, readAt: 0, read: false };
+      const value = BigInt(seq);
+      if (current || value <= readThrough) return;
+      const row: Row = { seq: value, readAt: 0, read: false };
       rows.set(element, row);
       if (active) startDwell(row);
     },

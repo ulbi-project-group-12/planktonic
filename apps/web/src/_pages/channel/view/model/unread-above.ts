@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { ChannelUnread, MessageResponse } from '@app/contracts';
-import { firstUnreadInLoaded } from './unread-window';
-
-type SeqAndAuthor = Pick<MessageResponse, 'seq' | 'authorId'>;
+import type { ChannelUnread } from '@app/contracts';
+import { firstUnreadInLoaded, type SeqAndAuthor, uniqueBySeq } from './unread-window';
 
 /** Where the reader was in one channel: a row's `seq` means nothing in another channel. */
 export interface ReadingPosition {
@@ -32,19 +30,23 @@ export function readFeedPosition(
 }
 
 /**
- * The seq of the first row visible in the currently shown feed. Kept as state because the unread
- * bar depends on it; the value only changes when that first row's seq does, not on every pixel.
+ * The seq of the first row visible in the currently shown feed, `undefined` while `enabled` is
+ * false. Read at most once a frame, and the state only changes when that row does. Scrolling
+ * changes it all the time: call this from a small component, not from the feed.
  */
 export function useFirstVisibleSeq(
   channelId: string,
   scroller: HTMLElement | null,
+  enabled: boolean,
 ): string | undefined {
   const [position, setPosition] = useState<
     { scroller: HTMLElement; channelId: string; seq: string } | undefined
   >();
   useEffect(() => {
-    if (!scroller) return undefined;
-    const update = () => {
+    if (!scroller || !enabled) return undefined;
+    let frame: number | undefined;
+    const read = () => {
+      frame = undefined;
       const next = readFeedPosition(scroller, channelId);
       setPosition((current) => {
         if (!next) return current?.scroller === scroller ? undefined : current;
@@ -56,107 +58,90 @@ export function useFirstVisibleSeq(
       });
     };
     // Measured in a frame: Virtuoso writes the rows of a new scroll offset after the scroll event.
-    const frame = requestAnimationFrame(update);
+    const update = () => {
+      frame ??= requestAnimationFrame(read);
+    };
+    update();
     const mutations = new MutationObserver(update);
     mutations.observe(scroller, { childList: true, subtree: true });
     scroller.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
     return () => {
-      cancelAnimationFrame(frame);
+      if (frame !== undefined) cancelAnimationFrame(frame);
       mutations.disconnect();
       scroller.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
     };
-  }, [channelId, scroller]);
-  return position?.scroller === scroller && position.channelId === channelId
+  }, [channelId, enabled, scroller]);
+  return enabled && position?.scroller === scroller && position.channelId === channelId
     ? position.seq
     : undefined;
 }
 
-function bySeq(a: SeqAndAuthor, b: SeqAndAuthor): number {
-  const left = BigInt(a.seq);
-  const right = BigInt(b.seq);
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function uniqueSorted(messages: readonly SeqAndAuthor[]): SeqAndAuthor[] {
-  const byPosition = new Map<string, SeqAndAuthor>();
-  for (const message of messages) byPosition.set(BigInt(message.seq).toString(), message);
-  return [...byPosition.values()].sort(bySeq);
-}
+/** See `createUnreadAboveCounter`. */
+type UnreadAboveCounter = (
+  firstVisibleSeq: string | undefined,
+  readThroughSeq: string | undefined,
+) => number;
 
 /**
- * Foreign unread messages above `start` can be subtracted exactly only when the loaded rows cover
- * every seq position from `start` through the newest known live row. Seq is gapless and every
- * position, including a tombstone, is returned by the api; a hole therefore means authorship is
- * unknown, not that the position does not exist.
+ * How many unread messages lie above the first visible row. The loaded rows are walked once here;
+ * the returned function runs while the person scrolls and only looks numbers up.
+ *
+ * `seq` is gapless and the api returns every position, tombstones included, so the rows loaded
+ * without a hole up to the live end say exactly how many foreign messages lie at or after a
+ * position in them. The server's count is exact but only aggregate. When a hole lies between the
+ * viewport and the live end (a jump across pages not loaded yet), the client cannot know on which
+ * side of the viewport the messages in the hole are, and the count stays at the channel's total.
+ *
+ * `readThroughSeq` is how far this visit has read: the server confirms it a moment later, and
+ * messages just read must not show up as skipped meanwhile.
  */
-function foreignAtOrAfterCovered(
-  messages: readonly SeqAndAuthor[],
-  start: bigint,
-  currentUserId: string,
-): { complete: boolean; count: number } {
-  const rows = uniqueSorted(messages);
-  const newest = rows.at(-1);
-  if (!newest || start > BigInt(newest.seq)) return { complete: true, count: 0 };
-  const firstIndex = rows.findIndex((message) => BigInt(message.seq) >= start);
-  if (firstIndex < 0) return { complete: true, count: 0 };
-  const firstRow = rows[firstIndex];
-  if (firstRow === undefined) return { complete: true, count: 0 };
-  const first = BigInt(firstRow.seq);
-  if (first !== start) return { complete: false, count: 0 };
-
-  let expected = start;
-  let count = 0;
-  const me = currentUserId.toLowerCase();
-  for (const message of rows.slice(firstIndex)) {
-    const seq = BigInt(message.seq);
-    if (seq !== expected) return { complete: false, count: 0 };
-    if (message.authorId.toLowerCase() !== me) count += 1;
-    expected = seq + 1n;
-  }
-  return { complete: true, count };
-}
-
-/**
- * How many unread messages lie above the first visible row. The server's count is exact but only
- * aggregate; the exact spatial count is available when the rows from the viewport to the newest
- * live end are contiguously loaded: then every unread foreign message at or after the viewport can
- * be subtracted, and own messages anywhere in the channel are already excluded by the server
- * count. When that coverage is incomplete (a jump across pages not loaded yet), the client cannot
- * know how the remaining foreign positions distribute across the gap without an api change. The
- * count then conservatively stays at the exact channel total rather than risking the loss of one —
- * except at or before the first unread position itself, where ordering alone proves that none is
- * above the viewport.
- */
-export function countUnreadAbove({
+export function createUnreadAboveCounter({
   unread,
-  firstVisibleSeq,
   messages,
   currentUserId,
   liveReachesEnd,
 }: {
   unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'> | undefined;
-  firstVisibleSeq: string | undefined;
   messages: readonly SeqAndAuthor[];
   currentUserId: string | undefined;
   /** Whether the live rows' newest end is the channel's newest end, not an evicted history page. */
   liveReachesEnd: boolean;
-}): number {
-  if (!unread || unread.unreadCount <= 0 || firstVisibleSeq === undefined) return 0;
-  const pointer = BigInt(unread.lastReadSeq);
-  const firstVisible = BigInt(firstVisibleSeq);
-  // Nothing unread can lie above the first unread position itself. That ordering fact holds even
-  // when the pages after it are not loaded, in which case the subtraction below cannot distribute
-  // the aggregate count and has to stay conservative.
+}): UnreadAboveCounter {
   const firstUnread = firstUnreadPosition(unread, messages, currentUserId);
-  if (firstUnread !== null && firstVisible <= BigInt(firstUnread)) return 0;
-  if (currentUserId === undefined || !liveReachesEnd) return unread.unreadCount;
+  if (!unread || firstUnread === null) return () => 0;
+  const { unreadCount } = unread;
+  const pointer = BigInt(unread.lastReadSeq);
 
-  const start = firstVisible > pointer + 1n ? firstVisible : pointer + 1n;
-  const covered = foreignAtOrAfterCovered(messages, start, currentUserId);
-  if (!covered.complete) return unread.unreadCount;
-  return Math.max(0, unread.unreadCount - covered.count);
+  /** Foreign messages from each covered position to the live end, newest first. */
+  const foreignFromEnd: number[] = [];
+  let newest: bigint | undefined;
+  if (currentUserId !== undefined && liveReachesEnd) {
+    const me = currentUserId.toLowerCase();
+    let foreign = 0;
+    for (const message of uniqueBySeq(messages, currentUserId).reverse()) {
+      const seq = BigInt(message.seq);
+      newest ??= seq;
+      if (seq <= pointer || newest - seq !== BigInt(foreignFromEnd.length)) break;
+      if (message.authorId.toLowerCase() !== me) foreign += 1;
+      foreignFromEnd.push(foreign);
+    }
+  }
+  const foreignFrom = (seq: bigint): number | undefined =>
+    newest === undefined ? undefined : foreignFromEnd[Number(newest - seq)];
+
+  return (firstVisibleSeq, readThroughSeq) => {
+    if (firstVisibleSeq === undefined) return 0;
+    const visible = BigInt(firstVisibleSeq);
+    const local = BigInt(readThroughSeq ?? 0);
+    const next = (local > pointer ? local : pointer) + 1n;
+    // Nothing unread lies above the first unread position, whatever is loaded after it.
+    if (visible <= next || visible <= BigInt(firstUnread)) return 0;
+    const below = foreignFrom(visible);
+    if (below === undefined) return unreadCount;
+    return Math.max(0, (foreignFrom(next) ?? unreadCount) - below);
+  };
 }
 
 /**

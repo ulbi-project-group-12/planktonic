@@ -1,6 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createStore, type StoreApi } from 'zustand';
 import { useSendChannelRead } from '@/entities/channel';
 import { createReadTracker, type ReadTracker } from './read-tracker';
+
+/** How far the open channel has been read without a gap in this tab, ahead of the server's answer. */
+export interface ReadThrough {
+  channelId: string;
+  seq: string;
+}
 
 /** The rows of the feed carry their seq (MessageRow); pending sends have none and never count. */
 const ROW_SELECTOR = '[data-message-seq]';
@@ -27,10 +34,6 @@ function isOnScreen(entry: IntersectionObserverEntry): boolean {
   );
 }
 
-function isOwnRow(row: Element): boolean {
-  return row instanceof HTMLElement && row.dataset.messageOwn === 'true';
-}
-
 /**
  * Marks the open channel read as its messages are actually read (UL-231, UL-788): the feed's rows
  * are watched with an `IntersectionObserver` rooted at the scroller, and a `MutationObserver`
@@ -39,14 +42,18 @@ function isOwnRow(row: Element): boolean {
  * independent of the scroller: a jump window, the live feed and "back to latest" share one
  * per-visit memory of rows already read ahead, while switching channels starts a new one. Nothing
  * is read before the channel's stored pointer is known.
+ *
+ * Returns how far this visit has read as a store, not as state: it changes while the person scrolls,
+ * and only the unread bar follows it.
  */
 export function useMarkRead(
   channelId: string,
   scroller: HTMLElement | null,
   readThroughSeq: string | undefined,
   loadedOwnSeqs: readonly string[] = [],
-): void {
+): StoreApi<ReadThrough | null> {
   const send = useSendChannelRead();
+  const [readThrough] = useState(() => createStore<ReadThrough | null>(() => null));
   const trackerRef = useRef<ReadTracker | null>(null);
   const readThroughRef = useRef(readThroughSeq);
   readThroughRef.current = readThroughSeq;
@@ -61,13 +68,16 @@ export function useMarkRead(
     const tracker = createReadTracker((seq) => send(channelId, seq), {
       active: isTabActive(),
       readThroughSeq: initial,
+      onReadThrough: (seq) => {
+        readThrough.setState({ channelId, seq }, true);
+      },
     });
     trackerRef.current = tracker;
     return () => {
       if (trackerRef.current === tracker) trackerRef.current = null;
       tracker.dispose();
     };
-  }, [channelId, ready, send]);
+  }, [channelId, ready, readThrough, send]);
 
   // A mark reply or `read:updated` from another device moves the base forward. A stale list load
   // or a late older event can never move it back (`setReadThrough` is forward-only).
@@ -87,22 +97,18 @@ export function useMarkRead(
   useEffect(() => {
     const tracker = trackerRef.current;
     if (!scroller || !tracker || typeof IntersectionObserver === 'undefined') return undefined;
-    const visibility = new Map<Element, boolean>();
     const watched = new Set<Element>();
     const intersections = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const seq = (entry.target as HTMLElement).dataset.messageSeq;
-          const onScreen = isOnScreen(entry);
-          visibility.set(entry.target, onScreen);
-          if (seq) tracker.update(entry.target, seq, onScreen, isOwnRow(entry.target));
+          updateRow(entry.target, isOnScreen(entry));
         }
       },
       { root: scroller, threshold: THRESHOLDS },
     );
     const updateRow = (row: Element, onScreen: boolean) => {
       const seq = (row as HTMLElement).dataset.messageSeq;
-      if (seq) tracker.update(row, seq, onScreen, isOwnRow(row));
+      if (seq) tracker.update(row, seq, onScreen);
     };
     const watch = (node: Node) => {
       if (!(node instanceof HTMLElement)) return;
@@ -121,31 +127,17 @@ export function useMarkRead(
       for (const row of rows) {
         watched.delete(row);
         intersections.unobserve(row);
-        visibility.delete(row);
         updateRow(row, false);
       }
     };
     const mutations = new MutationObserver((records) => {
       for (const record of records) {
-        if (record.type === 'attributes') {
-          // Authorship can resolve after a row mounts; resubmit it with its last observed
-          // visibility. This edge exists only while `me` is still loading.
-          if (record.target instanceof HTMLElement) {
-            updateRow(record.target, visibility.get(record.target) ?? false);
-          }
-          continue;
-        }
         record.addedNodes.forEach(watch);
         record.removedNodes.forEach(forget);
       }
     });
     watch(scroller);
-    mutations.observe(scroller, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-message-own'],
-    });
+    mutations.observe(scroller, { childList: true, subtree: true });
 
     const onActivity = () => {
       tracker.setActive(isTabActive());
@@ -168,4 +160,6 @@ export function useMarkRead(
       // scrollers. It is disposed by the per-channel effect above.
     };
   }, [channelId, scroller, ready]);
+
+  return readThrough;
 }

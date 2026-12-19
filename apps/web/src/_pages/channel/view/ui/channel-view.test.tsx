@@ -2855,6 +2855,8 @@ describe('ChannelView', () => {
 
       // The reader scrolls up, though not far enough to load older messages; 51 commits, and
       // event 53 pins the window with 52 as its newest row.
+      // Wheel first, as a person scrolls: it cancels the frame that still follows the arrival of 52.
+      fireEvent.wheel(feed);
       feed.scrollTop = 300;
       fireEvent.scroll(feed);
       await waitFor(() => {

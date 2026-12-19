@@ -1,5 +1,5 @@
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { Virtuoso } from 'react-virtuoso';
 import type { MessageResponse } from '@app/contracts';
@@ -145,10 +145,6 @@ export function UnreadWindowFeed({
     isFetchingNextPage,
     isFetchingPreviousPage,
   } = feed;
-  // Virtuoso may report an already-at-bottom window once, before the reader has moved. That first
-  // report is not a hand-over: opening or jumping to the first unread must not become a jump to
-  // the end. A later rise off the bottom and return is the reader reaching the newest messages.
-  const leftBottomRef = useRef(false);
 
   if (!feed.data) {
     return (
@@ -205,15 +201,8 @@ export function UnreadWindowFeed({
         }}
         scrollerRef={scrollerRef}
         atBottomStateChange={(atBottom) => {
-          if (!atBottom) {
-            leftBottomRef.current = true;
-            return;
-          }
-          // The newest message is on screen after the reader moved there: the live feed shows the
-          // same end, and keeps it live.
-          if (leftBottomRef.current && !hasNextPage && !feed.isFetching) {
-            onLeave(messages.at(-1)?.seq);
-          }
+          // The newest message is on screen: the live feed shows the same end, and keeps it live.
+          if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
         }}
         itemContent={(_, row) => (
           <FeedRowFrame row={row} highlightSeq={highlightSeq}>

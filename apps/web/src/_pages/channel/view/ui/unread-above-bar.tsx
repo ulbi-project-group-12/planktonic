@@ -9,11 +9,10 @@ interface UnreadAboveBarProps {
   markPending: boolean;
   /** The last explicit mark failed; the bar stays and its button becomes Retry. */
   markError: unknown;
-  /** The explicit mark succeeded; focus returns to the feed before the bar disappears. */
+  /** The explicit mark succeeded: announced, since the bar is gone by then. */
   markSucceeded: boolean;
   onGo: () => void;
   onMarkAllRead: () => void;
-  onFocusFeed: () => void;
 }
 
 /**
@@ -29,7 +28,6 @@ export function UnreadAboveBar({
   markSucceeded,
   onGo,
   onMarkAllRead,
-  onFocusFeed,
 }: UnreadAboveBarProps) {
   const t = useTranslations('chat.feed.unreadAbove');
   const tCommon = useTranslations('common.actions');
@@ -67,14 +65,13 @@ export function UnreadAboveBar({
 
   useEffect(() => {
     if (!markSucceeded) return undefined;
-    onFocusFeed();
     const frame = requestAnimationFrame(() => {
       announce(t('marked'));
     });
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [markSucceeded, onFocusFeed, t, announce]);
+  }, [markSucceeded, t, announce]);
 
   return (
     <>

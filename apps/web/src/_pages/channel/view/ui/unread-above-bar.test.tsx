@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
@@ -12,7 +12,6 @@ function props(overrides: Partial<Parameters<typeof UnreadAboveBar>[0]> = {}) {
     markSucceeded: false,
     onGo: vi.fn(),
     onMarkAllRead: vi.fn(),
-    onFocusFeed: vi.fn(),
     ...overrides,
   };
 }
@@ -51,13 +50,8 @@ describe('UnreadAboveBar (UL-788)', () => {
     expect(input.onMarkAllRead).toHaveBeenCalledOnce();
   });
 
-  it('returns focus to the feed and announces success once a mark succeeds', async () => {
-    const input = props({ markSucceeded: true, count: 0 });
-    renderWithIntl(<UnreadAboveBar {...input} />);
-
-    await waitFor(() => {
-      expect(input.onFocusFeed).toHaveBeenCalledOnce();
-    });
+  it('announces success once a mark succeeds, when the bar is gone', async () => {
+    renderWithIntl(<UnreadAboveBar {...props({ markSucceeded: true, count: 0 })} />);
     expect(await screen.findByText('Channel marked as read.')).toBeInTheDocument();
   });
 

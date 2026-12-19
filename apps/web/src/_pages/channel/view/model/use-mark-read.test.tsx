@@ -48,12 +48,14 @@ function Feed({
   scroller,
   readThroughSeq = '0',
   ownSeqs = [],
+  channelId = CHANNEL_ID,
 }: {
+  channelId?: string;
   scroller: HTMLElement | null;
   readThroughSeq?: string | null;
   ownSeqs?: readonly string[];
 }) {
-  useMarkRead(CHANNEL_ID, scroller, readThroughSeq ?? undefined, ownSeqs);
+  useMarkRead(channelId, scroller, readThroughSeq ?? undefined, ownSeqs);
   return null;
 }
 
@@ -263,26 +265,26 @@ describe('useMarkRead (UL-231)', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('an own row never blocks the stretch, including when authorship resolves after mount', async () => {
+  it('an own row never blocks the stretch, including when authorship resolves after mount', () => {
     const scroller = scrollerWithRows('11', '12', '13');
-    render(<Feed scroller={scroller} readThroughSeq="10" />);
+    const { rerender } = render(<Feed scroller={scroller} readThroughSeq="10" />);
     const observer = FakeIntersectionObserver.current!;
-    const ownLate = row(scroller, '12');
     act(() => {
       observer.report(row(scroller, '11'), 1);
-      observer.report(ownLate, 1);
-    });
-
-    // `me` resolved after the row mounted: the attribute flip is what proves position 12 own.
-    (ownLate as HTMLElement).dataset.messageOwn = 'true';
-    await act(async () => {
-      await Promise.resolve();
-    });
-    act(() => {
       observer.report(row(scroller, '13'), 1);
       vi.advanceTimersByTime(MARK_READ_DELAY_MS);
     });
-    expect(send.mock.calls).toEqual([[CHANNEL_ID, '13']]);
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '11']]);
+
+    // `me` resolved after the rows mounted: position 12 turns out to be the reader's own.
+    rerender(<Feed scroller={scroller} readThroughSeq="10" ownSeqs={['12']} />);
+    act(() => {
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([
+      [CHANNEL_ID, '11'],
+      [CHANNEL_ID, '13'],
+    ]);
   });
 
   it('uses loaded authorship for an all-own gap even when its rows never mount', () => {
@@ -315,21 +317,6 @@ describe('useMarkRead (UL-231)', () => {
       vi.advanceTimersByTime(MARK_READ_DELAY_MS);
     });
     expect(send.mock.calls).toEqual([[CHANNEL_ID, '20']]);
-  });
-
-  it('passes overscan authorship to the tracker: an own row off screen does not block', () => {
-    const scroller = scrollerWithRows('11', '12', '13');
-    (row(scroller, '12') as HTMLElement).dataset.messageOwn = 'true';
-    render(<Feed scroller={scroller} readThroughSeq="10" />);
-    const observer = FakeIntersectionObserver.current!;
-    act(() => {
-      observer.report(row(scroller, '11'), 1);
-      // Mounted by the virtual list's overscan, but outside the viewport.
-      observer.report(row(scroller, '12'), 0);
-      observer.report(row(scroller, '13'), 1);
-      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
-    });
-    expect(send.mock.calls).toEqual([[CHANNEL_ID, '13']]);
   });
 
   it('a newer pointer from another tab rebases the open tracker and an older one is ignored', () => {
@@ -404,6 +391,21 @@ describe('useMarkRead (UL-231)', () => {
       vi.advanceTimersByTime(MARK_READ_DELAY_MS);
     });
     expect(send.mock.calls).toEqual([[CHANNEL_ID, '20']]);
+  });
+
+  it('an own row of the channel just left proves nothing in the next one', () => {
+    const left = scrollerWithRows('11');
+    (row(left, '11') as HTMLElement).dataset.messageOwn = 'true';
+    const { rerender } = render(<Feed scroller={left} readThroughSeq="20" ownSeqs={['11']} />);
+
+    // The old list is unmounted, but its scroller is still the one known for one more render.
+    const next = '019a8f00-0000-7000-8000-0000000000c2';
+    rerender(<Feed channelId={next} scroller={left} readThroughSeq="10" />);
+    rerender(<Feed channelId={next} scroller={scrollerWithRows('12')} readThroughSeq="10" />);
+    act(() => {
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS * 2);
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('does not watch or mark rows before the stored read pointer is known', () => {

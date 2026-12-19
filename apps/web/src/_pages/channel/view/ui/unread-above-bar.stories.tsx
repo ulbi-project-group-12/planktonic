@@ -12,7 +12,6 @@ const meta = {
     markSucceeded: false,
     onGo: fn(),
     onMarkAllRead: fn(),
-    onFocusFeed: fn(),
   },
   parameters: { layout: 'padded' },
 } satisfies Meta<typeof UnreadAboveBar>;

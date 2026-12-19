@@ -1,14 +1,32 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
-import { findChannelUnread } from '@/entities/channel';
+import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/entities/channel';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
+import { applyMessageNewEvent } from '../model/messages';
+import { getNewMessagesStore } from '../model/new-messages';
 import { ChannelMessages } from './channel-messages';
+
+// Every render of the feed calls this hook once: lets a test count them.
+const { feedRenders } = vi.hoisted(() => ({ feedRenders: { count: 0 } }));
+vi.mock('../model/unread-window', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../model/unread-window')>();
+  return {
+    ...original,
+    useUnreadWindowTarget: (...args: Parameters<typeof original.useUnreadWindowTarget>) => {
+      feedRenders.count += 1;
+      return original.useUnreadWindowTarget(...args);
+    },
+  };
+});
+
+// jsdom does not implement scrollIntoView; the feed's focus handler calls it.
+(Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
 
 const SLUG = 'unread-above';
 const KEY = 'WEB';
@@ -62,8 +80,8 @@ async function postChannel(name: string): Promise<{ id: string }> {
   return (await response.json()) as { id: string };
 }
 
-/** jsdom has no layout: the feed is 300 px tall and only seq 20 intersects it. */
-function layOutFeedAtNewest() {
+/** jsdom has no layout: the feed is 300 px tall and only the row of `visible` intersects it. */
+function layOutFeed(visible = { seq: 20 }) {
   const original = Element.prototype.getBoundingClientRect;
   return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: Element,
@@ -74,7 +92,7 @@ function layOutFeedAtNewest() {
     if (!(this instanceof HTMLElement) || this.dataset.messageSeq === undefined) {
       return original.call(this);
     }
-    const top = Number(this.dataset.messageSeq) === 20 ? 100 : -120;
+    const top = Number(this.dataset.messageSeq) === visible.seq ? 100 : -120;
     return DOMRect.fromRect({ x: 0, y: top, width: 500, height: 60 });
   });
 }
@@ -86,7 +104,7 @@ describe('ChannelMessages unread-above bar', () => {
     await postProject();
   });
 
-  async function serveUnreadChannel() {
+  async function serveUnreadChannel({ lastReadSeq = 0, loadedFrom = 1 } = {}) {
     const channel = await postChannel(`unread-${uuidv7()}`);
     const messages = Array.from({ length: 20 }, (_, index) => message(index + 1, channel.id));
     const listResponse = await fetch(
@@ -98,7 +116,14 @@ describe('ChannelMessages unread-above bar', () => {
     const aroundRequests: string[] = [];
     server.use(
       http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, () =>
-        HttpResponse.json([{ ...entry, lastReadSeq: '0', unreadCount: 20, mentionCount: 0 }]),
+        HttpResponse.json([
+          {
+            ...entry,
+            lastReadSeq: String(lastReadSeq),
+            unreadCount: 20 - lastReadSeq,
+            mentionCount: 0,
+          },
+        ]),
       ),
       http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
         const params = new URL(request.url).searchParams;
@@ -107,15 +132,27 @@ describe('ChannelMessages unread-above bar', () => {
         if (params.get('afterSeq') !== null || params.get('beforeSeq') !== null) {
           return HttpResponse.json({ messages: [], hasMore: false });
         }
-        return HttpResponse.json({ messages, hasMore: false, hasMoreAfter: false });
+        // The live page may start later than the history does; a window holds its beginning.
+        return aroundSeq === null
+          ? HttpResponse.json({ messages: messages.slice(loadedFrom - 1), hasMore: loadedFrom > 1 })
+          : HttpResponse.json({
+              messages: messages.slice(0, 10),
+              hasMore: false,
+              hasMoreAfter: true,
+            });
       }),
     );
     return { channel, aroundRequests };
   }
 
-  const subject = (channelId: string) => (
+  const subject = (channelId: string, jumpToSeq: string | null = null) => (
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
-      <ChannelMessages workspaceSlug={SLUG} channelId={channelId} channelProjectKey={KEY} />
+      <ChannelMessages
+        workspaceSlug={SLUG}
+        channelId={channelId}
+        channelProjectKey={KEY}
+        jumpToSeq={jumpToSeq}
+      />
     </VirtuosoMockContext>
   );
 
@@ -134,7 +171,7 @@ describe('ChannelMessages unread-above bar', () => {
         });
       }),
     );
-    const rect = layOutFeedAtNewest();
+    const rect = layOutFeed();
     try {
       const user = userEvent.setup();
       renderWithApi(subject(channel.id));
@@ -157,9 +194,9 @@ describe('ChannelMessages unread-above bar', () => {
     }
   });
 
-  it('opens the first unread window from Go and puts keyboard focus on that row', async () => {
+  it('goes to a first unread message of the live feed without a window, and focuses its row', async () => {
     const { channel, aroundRequests } = await serveUnreadChannel();
-    const rect = layOutFeedAtNewest();
+    const rect = layOutFeed();
     try {
       const user = userEvent.setup();
       const { queryClient } = renderWithApi(subject(channel.id));
@@ -167,9 +204,6 @@ describe('ChannelMessages unread-above bar', () => {
       await screen.findByText('19 unread messages above');
       await user.click(screen.getByRole('button', { name: 'Go to first unread' }));
 
-      await waitFor(() => {
-        expect(aroundRequests).toContain('1');
-      });
       const first = await screen.findByText('foreign 1');
       const row = first.closest('article');
       expect(row).toHaveAttribute('data-message-seq', '1');
@@ -177,16 +211,328 @@ describe('ChannelMessages unread-above bar', () => {
         expect(row).toHaveFocus();
       });
       // The explicit jump did not mark anything: the channel still has the server's twenty.
-      // At the first unread row itself nothing unread lies above the viewport, so the bar hides.
       expect(findChannelUnread(queryClient, channel.id, SLUG)).toMatchObject({
         lastReadSeq: '0',
         unreadCount: 20,
       });
-      expect(
-        screen.queryByRole('region', { name: 'Unread messages above' }),
-      ).not.toBeInTheDocument();
+      expect(aroundRequests).toEqual([]);
     } finally {
       rect.mockRestore();
+    }
+  });
+
+  it('opens a window for a first unread message that is not loaded, and focuses its row', async () => {
+    const { channel, aroundRequests } = await serveUnreadChannel({ loadedFrom: 15 });
+    const visible = { seq: 20 };
+    const rect = layOutFeed(visible);
+    // Taller than the viewport: without it the window would be at its end from the start.
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const client = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
+    try {
+      const user = userEvent.setup();
+      renderWithApi(subject(channel.id));
+      // The channel opens in that window already; the reader leaves it for the newest messages.
+      await user.click(await screen.findByRole('button', { name: 'Back to latest messages' }));
+      expect(await screen.findByText('19 unread messages above')).toBeInTheDocument();
+      aroundRequests.length = 0;
+
+      visible.seq = 1;
+      await user.click(screen.getByRole('button', { name: 'Go to first unread' }));
+      const row = (await screen.findByText('foreign 1')).closest('article');
+      await waitFor(() => {
+        expect(row).toHaveFocus();
+      });
+      expect(aroundRequests).toEqual(['1']);
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('region', { name: 'Unread messages above' }),
+        ).not.toBeInTheDocument();
+      });
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it('leaves a jump window for the live feed when the first unread message is loaded there', async () => {
+    const { channel, aroundRequests } = await serveUnreadChannel();
+    const visible = { seq: 3 };
+    const rect = layOutFeed(visible);
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const client = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
+    try {
+      const user = userEvent.setup();
+      renderWithApi(subject(channel.id, '3'));
+      await screen.findByRole('button', { name: 'Back to latest messages' });
+      await screen.findByText('2 unread messages above');
+
+      visible.seq = 1;
+      await user.click(screen.getByRole('button', { name: 'Go to first unread' }));
+      await waitFor(() => {
+        expect(screen.getByText('foreign 1').closest('article')).toHaveFocus();
+      });
+      expect(
+        screen.queryByRole('button', { name: 'Back to latest messages' }),
+      ).not.toBeInTheDocument();
+      expect(aroundRequests).toEqual(['3']);
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it('keeps a reader at the end there when the bar takes height from the feed, and only them', async () => {
+    const { channel } = await serveUnreadChannel();
+    const visible = { seq: 1 };
+    const rect = layOutFeed(visible);
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+      const { queryClient } = renderWithApi(subject(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      const store = getNewMessagesStore(queryClient, channel.id);
+      /** `seq` becomes the first visible row; at 1 nothing unread is above it. */
+      const moveTo = async (seq: number) => {
+        const shown = seq > 1;
+        visible.seq = seq;
+        act(() => {
+          // The mocked list does not scroll for real: going to the end shows in its pill, which
+          // goes away there.
+          if (shown) store.setState({ count: 3 });
+          window.dispatchEvent(new Event('resize'));
+        });
+        await waitFor(() => {
+          expect(screen.queryAllByRole('region', { name: 'Unread messages above' })).toHaveLength(
+            shown ? 1 : 0,
+          );
+        });
+      };
+      await moveTo(20);
+      expect(screen.queryByRole('button', { name: '3 new messages' })).not.toBeInTheDocument();
+
+      await moveTo(1);
+      feed.scrollTop = 300;
+      fireEvent.scroll(feed);
+      await moveTo(8);
+      expect(screen.getByRole('button', { name: '3 new messages' })).toBeInTheDocument();
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it('does not render the feed again when only the first visible row changes', async () => {
+    const { channel } = await serveUnreadChannel();
+    const visible = { seq: 20 };
+    const rect = layOutFeed(visible);
+    try {
+      renderWithApi(subject(channel.id));
+      await screen.findByText('19 unread messages above');
+      const feed = screen.getByRole('log', { name: 'Channel messages' });
+      const before = feedRenders.count;
+      visible.seq = 18;
+      // The event only: Virtuoso's own reaction to a new offset is not what is measured.
+      window.dispatchEvent(new Event('resize'));
+      expect(await screen.findByText('17 unread messages above')).toBeInTheDocument();
+      expect(feedRenders.count).toBe(before);
+      expect(feed).toBeInTheDocument();
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('follows a read mark made on another device', async () => {
+    const { channel } = await serveUnreadChannel();
+    const rect = layOutFeed();
+    try {
+      const { queryClient } = renderWithApi(subject(channel.id));
+      await screen.findByText('19 unread messages above');
+      act(() => {
+        applyChannelRead(queryClient, {
+          channelId: channel.id,
+          lastReadSeq: '15',
+          unreadCount: 5,
+          mentionCount: 0,
+        });
+      });
+      expect(await screen.findByText('4 unread messages above')).toBeInTheDocument();
+      act(() => {
+        applyChannelRead(queryClient, {
+          channelId: channel.id,
+          lastReadSeq: '20',
+          unreadCount: 0,
+          mentionCount: 0,
+        });
+      });
+      await waitFor(() => {
+        expect(screen.queryByText(/unread messages? above/)).not.toBeInTheDocument();
+      });
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('does not carry a failed mark over to the next time the bar shows', async () => {
+    const { channel } = await serveUnreadChannel();
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, () => HttpResponse.json({}, { status: 500 })),
+    );
+    const visible = { seq: 20 };
+    const rect = layOutFeed(visible);
+    const moveTo = (seq: number) => {
+      visible.seq = seq;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+    };
+    try {
+      const user = userEvent.setup();
+      renderWithApi(subject(channel.id));
+      await user.click(await screen.findByRole('button', { name: 'Mark all read' }));
+      expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(screen.getByText('19 unread messages above')).toBeInTheDocument();
+
+      moveTo(1);
+      await waitFor(() => {
+        expect(screen.queryByText(/unread messages? above/)).not.toBeInTheDocument();
+      });
+      moveTo(20);
+      expect(await screen.findByRole('button', { name: 'Mark all read' })).toBeInTheDocument();
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('leaves the focus alone when the mark succeeds after the reader moved on', async () => {
+    const { channel } = await serveUnreadChannel();
+    let answer: (() => void) | undefined;
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, async () => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json({
+          channelId: channel.id,
+          lastReadSeq: '20',
+          unreadCount: 0,
+          mentionCount: 0,
+        });
+      }),
+    );
+    const rect = layOutFeed();
+    try {
+      const user = userEvent.setup();
+      renderWithApi(
+        <>
+          {subject(channel.id)}
+          <input aria-label="composer" />
+        </>,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Mark all read' }));
+      await waitFor(() => {
+        expect(answer).toBeDefined();
+      });
+      const composer = screen.getByRole('textbox', { name: 'composer' });
+      await user.click(composer);
+      answer?.();
+      expect(await screen.findByText('Channel marked as read.')).toBeInTheDocument();
+      expect(composer).toHaveFocus();
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('keeps messages unread that arrived while the tab was away and were never on screen', async () => {
+    const observers = new Set<{ report: (isVisible: (seq: number) => boolean) => void }>();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private readonly rows = new Set<Element>();
+        private readonly callback: (entries: unknown[]) => void;
+        constructor(callback: (entries: unknown[]) => void) {
+          this.callback = callback;
+          observers.add(this);
+        }
+        observe(row: Element) {
+          this.rows.add(row);
+        }
+        unobserve(row: Element) {
+          this.rows.delete(row);
+        }
+        disconnect() {
+          observers.delete(this);
+        }
+        report(isVisible: (seq: number) => boolean) {
+          this.callback(
+            [...this.rows].map((target) => {
+              const shown = isVisible(Number((target as HTMLElement).dataset.messageSeq));
+              return {
+                target,
+                isIntersecting: shown,
+                intersectionRatio: shown ? 1 : 0,
+                intersectionRect: { height: shown ? 60 : 0 },
+                rootBounds: { height: 300 },
+              };
+            }),
+          );
+        }
+      },
+    );
+    let active = true;
+    const hidden = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockImplementation(() => (active ? 'visible' : 'hidden'));
+    const focus = vi.spyOn(document, 'hasFocus').mockImplementation(() => active);
+    const setActive = (next: boolean) => {
+      active = next;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+    const visible = { seq: 20 };
+    const rect = layOutFeed(visible);
+    const { channel } = await serveUnreadChannel({ lastReadSeq: 20 });
+    const marked: string[] = [];
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+        marked.push(((await request.json()) as { seq: string }).seq);
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    try {
+      const { queryClient } = renderWithApi(subject(channel.id));
+      await screen.findByText('foreign 20');
+      setActive(false);
+      act(() => {
+        for (let seq = 21; seq <= 40; seq += 1) {
+          const arrived = message(seq, channel.id);
+          applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+          applyChannelMessage(queryClient, { channelId: channel.id, seq: String(seq) });
+        }
+      });
+      // The feed followed its end, as it does for a reader who is there.
+      await screen.findByText('foreign 40');
+      visible.seq = 36;
+      setActive(true);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+        for (const observer of observers) observer.report((seq) => seq >= 36);
+      });
+      expect(await screen.findByText('15 unread messages above')).toBeInTheDocument();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 1_200)));
+
+      expect(marked).toEqual([]);
+      expect(findChannelUnread(queryClient, channel.id, SLUG)).toMatchObject({
+        lastReadSeq: '20',
+        unreadCount: 20,
+      });
+      expect(screen.getByText('15 unread messages above')).toBeInTheDocument();
+    } finally {
+      rect.mockRestore();
+      hidden.mockRestore();
+      focus.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 });

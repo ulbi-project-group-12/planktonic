@@ -47,7 +47,24 @@ export function unreadWindowKey(channelId: string, aroundSeq: string) {
   return [...unreadWindowsKey(channelId), aroundSeq] as const;
 }
 
-type SeqAndAuthor = Pick<MessageResponse, 'seq' | 'authorId'>;
+export type SeqAndAuthor = Pick<MessageResponse, 'seq' | 'authorId'>;
+
+/**
+ * One row per position, in order. Live and window rows can both contain one position. Normally the
+ * copies agree; if a racing copy disagrees, treating the position as foreign is the safe direction.
+ */
+export function uniqueBySeq(
+  messages: readonly SeqAndAuthor[],
+  currentUserId: string,
+): SeqAndAuthor[] {
+  const me = currentUserId.toLowerCase();
+  const byPosition = new Map<string, SeqAndAuthor>();
+  for (const message of messages) {
+    if (byPosition.has(message.seq) && message.authorId.toLowerCase() === me) continue;
+    byPosition.set(message.seq, message);
+  }
+  return [...byPosition.values()].sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : 1));
+}
 
 /**
  * The first foreign unread position when `messages` prove it: they must cover every seq position
@@ -63,20 +80,7 @@ export function firstUnreadInLoaded(
   if (currentUserId === undefined || messages.length === 0) return null;
   const boundary = BigInt(lastReadSeq) + 1n;
   const me = currentUserId.toLowerCase();
-  // Live and window rows can both contain one position. Normally the copies agree; if a malformed
-  // or racing copy disagrees, treating the position as foreign is the safe direction.
-  const byPosition = new Map<string, SeqAndAuthor>();
-  for (const message of messages) {
-    const key = BigInt(message.seq).toString();
-    const previous = byPosition.get(key);
-    if (
-      !previous ||
-      (previous.authorId.toLowerCase() === me && message.authorId.toLowerCase() !== me)
-    ) {
-      byPosition.set(key, message);
-    }
-  }
-  const rows = [...byPosition.values()].sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : 1));
+  const rows = uniqueBySeq(messages, currentUserId);
   const firstRow = rows[0];
   if (firstRow === undefined) return null;
   const first = BigInt(firstRow.seq);
@@ -200,7 +204,12 @@ export function useUnreadWindowTarget(
   workspaceSlug: string,
   channelId: string,
   scope: { projectKey: string | null; isConversation: boolean },
-  liveFeed: { messages: readonly SeqAndAuthor[] | undefined; settled: boolean },
+  liveFeed: {
+    messages: readonly SeqAndAuthor[] | undefined;
+    settled: boolean;
+    /** The feed still brings its newest end up to date: not failed, not a pinned history page. */
+    catchesUp: boolean;
+  },
   currentUserId: string | undefined,
   jumpTo: string | null = null,
 ): {
@@ -220,13 +229,24 @@ export function useUnreadWindowTarget(
     query: { enabled: scope.isConversation },
   });
   const groups = useGroupConversations(workspaceSlug, scope.isConversation);
-  const settled = (query: { isSuccess: boolean; isError: boolean }) =>
-    query.isSuccess || query.isError;
+  // Reading `data` is what subscribes this component to it (tracked query properties): the pointer
+  // and the count below change with marks and live events long after the lists have loaded.
+  const settled = (query: { data: unknown; isError: boolean }) =>
+    query.data !== undefined || query.isError;
   const listsSettled = scope.isConversation
     ? settled(directMessages) && settled(groups)
     : scope.projectKey === null || settled(channels);
   const unread = findChannelUnread(queryClient, channelId, workspaceSlug);
   const unreadReady = unread !== undefined || listsSettled;
+  // A channel visited before opens on its cached page, which may end before the first unread
+  // message. That page says nothing about how far the unread is from the live end: wait for it.
+  const newestLive = liveFeed.messages?.at(-1);
+  const liveIsBehind =
+    liveFeed.catchesUp &&
+    newestLive !== undefined &&
+    unread !== undefined &&
+    unread.unreadCount > 0 &&
+    BigInt(newestLive.seq) <= BigInt(unread.lastReadSeq);
 
   interface TargetState {
     channelId: string;
@@ -244,7 +264,13 @@ export function useUnreadWindowTarget(
   if (current.channelId !== channelId || current.jumpTo !== jumpTo) {
     current = opened();
   }
-  if (!current.decided && unreadReady && liveFeed.settled && currentUserId !== undefined) {
+  if (
+    !current.decided &&
+    unreadReady &&
+    liveFeed.settled &&
+    !liveIsBehind &&
+    currentUserId !== undefined
+  ) {
     current = {
       ...current,
       aroundSeq: firstUnreadTarget(unread, liveFeed.messages, currentUserId),
@@ -261,6 +287,12 @@ export function useUnreadWindowTarget(
       setTarget((state) => ({ ...state, aroundSeq: null, decided: true }));
     },
     open: (seq) => {
+      // A window already open at this seq may have dropped the page that holds it (`maxPages`).
+      const key = unreadWindowKey(channelId, seq);
+      const cached = queryClient.getQueryData<UnreadWindowData>(key);
+      if (cached && !cached.pages.some((page) => page.messages.some((row) => row.seq === seq))) {
+        void queryClient.resetQueries({ queryKey: key, exact: true });
+      }
       setTarget((state) => ({
         ...state,
         channelId,

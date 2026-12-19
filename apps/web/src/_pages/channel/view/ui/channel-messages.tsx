@@ -27,7 +27,6 @@ import {
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useStore } from 'zustand';
 import type { ChannelType, MessageResponse } from '@app/contracts';
-import { useMarkChannelEndRead } from '@/entities/channel';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { CreateTaskFromMessageDialog } from '@/features/create-task-from-message';
 import { LinkMessageToTaskDialog } from '@/features/link-message-to-task';
@@ -41,13 +40,7 @@ import {
 } from '@/features/pin-message';
 import { ReactionPicker } from '@/features/react';
 import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-message';
-import {
-  countUnreadAbove,
-  firstUnreadPosition,
-  readFeedPosition,
-  type ReadingPosition,
-  useFirstVisibleSeq,
-} from '../model/unread-above';
+import { firstUnreadPosition, readFeedPosition, type ReadingPosition } from '../model/unread-above';
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
@@ -88,7 +81,7 @@ import {
 import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
 import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
-import { UnreadAboveBar } from './unread-above-bar';
+import { ChannelUnreadAbove } from './channel-unread-above';
 import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
@@ -227,6 +220,7 @@ export function ChannelMessages({
     {
       messages: messages.data?.messages,
       settled: messages.data !== undefined || messages.isError,
+      catchesUp: !messages.isError && messages.data?.isViewingHistory !== true,
     },
     currentUserId,
     jumpToSeq,
@@ -249,12 +243,17 @@ export function ChannelMessages({
   const setWindowScrollerElement = useCallback((element: HTMLElement | Window | null) => {
     setWindowScroller(element instanceof HTMLElement ? element : null);
   }, []);
-  // Where the live feed opens after the window reached its end: at the window's last message,
-  // so messages that arrived meanwhile wait below instead of being skipped over.
-  const [liveAnchor, setLiveAnchor] = useState<{ channelId: string; seq: string } | null>(null);
+  // Where the live feed opens after the window: at the window's last message when the window reached
+  // its end, so messages that arrived meanwhile wait below instead of being skipped over, or with
+  // the first unread message at the top.
+  const [liveAnchor, setLiveAnchor] = useState<{
+    channelId: string;
+    seq: string;
+    align: 'start' | 'end';
+  } | null>(null);
   const leaveWindowAt = useCallback(
     (newestSeq?: string) => {
-      setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq });
+      setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq, align: 'end' });
       leaveUnreadWindow();
     },
     [channelId, leaveUnreadWindow],
@@ -331,11 +330,6 @@ export function ChannelMessages({
     scrollerRef.current = element instanceof HTMLElement ? element : null;
     setScrollerElement(scrollerRef.current);
   }, []);
-  const markAllRead = useMarkChannelEndRead();
-  const resetMarkAllRead = markAllRead.reset;
-  useEffect(() => {
-    resetMarkAllRead();
-  }, [channelId, resetMarkAllRead]);
   const deferredOlderChannelRef = useRef<string | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
@@ -362,7 +356,7 @@ export function ChannelMessages({
     [confirmed, pendingSends, currentUserId],
   );
   // Live rows and window rows are two views of one contiguous history. Their union is enough to
-  // subtract the unread rows at and after the viewport when their coverage has no unknown gap.
+  // tell the unread rows above the viewport from those below it when no page between is missing.
   const loadedUnreadRows = useMemo(
     () => (windowMessages ? [...confirmed, ...windowMessages] : confirmed),
     [confirmed, windowMessages],
@@ -386,19 +380,11 @@ export function ChannelMessages({
     : inUnreadWindow
       ? windowScroller
       : scrollerElement;
-  useMarkRead(channelId, activeReadScroller, unreadTarget.unread?.lastReadSeq, loadedOwnSeqs);
-  const firstVisibleSeq = useFirstVisibleSeq(channelId, activeReadScroller);
-  const unreadAboveCount = countUnreadAbove({
-    unread: unreadTarget.unread,
-    firstVisibleSeq,
-    messages: loadedUnreadRows,
-    currentUserId,
-    liveReachesEnd: messages.data !== undefined && !viewingHistory,
-  });
-  const firstUnreadPositionSeq = firstUnreadPosition(
-    unreadTarget.unread,
-    loadedUnreadRows,
-    currentUserId,
+  const readThrough = useMarkRead(
+    channelId,
+    activeReadScroller,
+    unreadTarget.unread?.lastReadSeq,
+    loadedOwnSeqs,
   );
   // «New» stands above the first message that was unread when the channel was opened (UL-232).
   const firstUnreadSeq = useNewMessagesDivider(channelId);
@@ -818,28 +804,30 @@ export function ChannelMessages({
     if (!onFocusComposer?.()) scrollerRef.current?.focus();
   };
 
-  const focusFeed = useCallback(() => {
-    (inUnreadWindow ? windowScroller : scrollerElement)?.focus();
-  }, [inUnreadWindow, scrollerElement, windowScroller]);
-
-  // The bar's Go action explicitly opens the first-unread window. Remembering the seq lets focus
-  // land on the row once the window has loaded it; the bar button itself disappears as expected.
+  // The bar's Go button disappears with the click: the row it leads to takes the focus as soon as a
+  // feed has rendered it.
   const [focusUnreadRequest, setFocusUnreadRequest] = useState<{
     channelId: string;
     seq: string;
-    nonce: number;
   } | null>(null);
-  const focusUnreadNonceRef = useRef(0);
-  const goToFirstUnread = useCallback(() => {
-    if (firstUnreadPositionSeq === null) return;
-    unreadTarget.open(firstUnreadPositionSeq);
-    focusUnreadNonceRef.current += 1;
-    setFocusUnreadRequest({
-      channelId,
-      seq: firstUnreadPositionSeq,
-      nonce: focusUnreadNonceRef.current,
-    });
-  }, [channelId, firstUnreadPositionSeq, unreadTarget]);
+  const goToFirstUnread = () => {
+    const seq = firstUnreadPosition(unreadTarget.unread, loadedUnreadRows, currentUserId);
+    if (seq === null) return;
+    setFocusUnreadRequest({ channelId, seq });
+    const index = rows.findIndex((row) => row.status === 'confirmed' && row.message.seq === seq);
+    if (index < 0) {
+      unreadTarget.open(seq);
+      return;
+    }
+    // Already in the live feed: no window, which would miss the messages that arrive meanwhile.
+    atBottomRef.current = false;
+    if (inUnreadWindow) {
+      setLiveAnchor({ channelId, seq, align: 'start' });
+      leaveUnreadWindow();
+    } else {
+      listRef.current?.scrollToIndex({ index, align: 'start' });
+    }
+  };
 
   useEffect(() => {
     if (focusUnreadRequest?.channelId !== channelId) return undefined;
@@ -1304,17 +1292,20 @@ export function ChannelMessages({
     <MentionsProvider value={mentionDirectory}>
       {statusRegion}
       {feedStatusRegion}
-      <UnreadAboveBar
+      <ChannelUnreadAbove
         key={`unread-above:${channelId}`}
-        count={unreadAboveCount}
-        markPending={markAllRead.isPending}
-        markError={markAllRead.error}
-        markSucceeded={markAllRead.isSuccess}
+        channelId={channelId}
+        scroller={activeReadScroller}
+        unread={unreadTarget.unread}
+        messages={loadedUnreadRows}
+        currentUserId={currentUserId}
+        liveReachesEnd={messages.data !== undefined && !viewingHistory}
+        readThrough={readThrough}
         onGo={goToFirstUnread}
-        onMarkAllRead={() => {
-          markAllRead.mutate(channelId);
+        onShown={() => {
+          // The bar makes the feed shorter: a reader at its end must not lose the last message.
+          if (!inUnreadWindow && atBottomRef.current) scrollToNewest();
         }}
-        onFocusFeed={focusFeed}
       />
       {feed}
       {dialogs}
@@ -1385,7 +1376,7 @@ export function ChannelMessages({
       : -1;
   const liveStartIndex =
     anchorIndex >= 0 && anchorIndex < rows.length - 1
-      ? { index: anchorIndex, align: 'end' as const }
+      ? { index: anchorIndex, align: liveAnchor?.align ?? ('end' as const) }
       : { index: 'LAST' as const, align: 'end' as const };
 
   return withStatus(

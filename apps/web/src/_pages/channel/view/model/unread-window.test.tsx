@@ -285,12 +285,16 @@ describe('useUnreadWindowTarget', () => {
     projectKey = null,
     jumpTo = null,
     authorshipLoading = false,
+    live = [],
+    catchesUp = true,
     observe,
   }: {
     channelId: string;
     projectKey?: string | null;
     jumpTo?: string | null;
     authorshipLoading?: boolean;
+    live?: readonly MessageResponse[];
+    catchesUp?: boolean;
     observe: (target: ReturnType<typeof useUnreadWindowTarget>) => void;
   }) {
     observe(
@@ -298,7 +302,7 @@ describe('useUnreadWindowTarget', () => {
         SLUG,
         channelId,
         { projectKey, isConversation: projectKey === null },
-        { messages: [], settled: true },
+        { messages: live, settled: true, catchesUp },
         authorshipLoading ? undefined : ME,
         jumpTo,
       ),
@@ -455,6 +459,80 @@ describe('useUnreadWindowTarget', () => {
       target?.open('101');
     });
     expect(target).toMatchObject({ aroundSeq: '101', revision: (revision ?? 0) + 1 });
+  });
+
+  it('waits for a cached live page that ends before the first unread message', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
+      {
+        channelId: CHANNEL,
+        peer: { userId: AUTHOR, name: 'Boris', active: true },
+        lastReadSeq: '100',
+        unreadCount: 3,
+        mentionCount: 0,
+      },
+    ]);
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    const observe = (next: typeof target) => (target = next);
+    const { rerender } = renderWithApi(
+      <TargetProbe channelId={CHANNEL} live={range(51, 100)} observe={observe} />,
+      { queryClient },
+    );
+    expect(target).toMatchObject({ pending: true, aroundSeq: null });
+
+    // The three new messages arrived: they are on the live page, no window is needed.
+    rerender(<TargetProbe channelId={CHANNEL} live={range(54, 103)} observe={observe} />);
+    expect(target).toMatchObject({ pending: false, aroundSeq: null });
+  });
+
+  it('does not wait for a live page that no longer catches up', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
+      {
+        channelId: CHANNEL,
+        peer: { userId: AUTHOR, name: 'Boris', active: true },
+        lastReadSeq: '100',
+        unreadCount: 3,
+        mentionCount: 0,
+      },
+    ]);
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    renderWithApi(
+      <TargetProbe
+        channelId={CHANNEL}
+        live={range(51, 100)}
+        catchesUp={false}
+        observe={(next) => (target = next)}
+      />,
+      { queryClient },
+    );
+    expect(target).toMatchObject({ pending: false, aroundSeq: '101' });
+  });
+
+  it('loads the window again when paging dropped the page it opened on', () => {
+    const queryClient = createQueryClient({ retry: false });
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    renderWithApi(<TargetProbe channelId={CHANNEL} observe={(next) => (target = next)} />, {
+      queryClient,
+    });
+    const key = unreadWindowKey(CHANNEL, '101');
+    const cache = (messages: MessageResponse[]) => {
+      queryClient.setQueryData(key, {
+        pages: [{ messages, hasMore: true }],
+        pageParams: [{ afterSeq: '1' }],
+      });
+    };
+    cache(range(90, 139));
+    act(() => {
+      target?.open('101');
+    });
+    expect(queryClient.getQueryData(key)).toBeDefined();
+
+    cache(range(200, 249));
+    act(() => {
+      target?.open('101');
+    });
+    expect(queryClient.getQueryData(key)).toBeUndefined();
   });
 
   describe('a jump to a message (UL-366)', () => {

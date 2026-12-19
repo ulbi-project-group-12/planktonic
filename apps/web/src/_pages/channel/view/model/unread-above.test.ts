@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { countUnreadAbove, firstUnreadPosition } from './unread-above';
+import { createUnreadAboveCounter, firstUnreadPosition } from './unread-above';
 
 const FOREIGN = '00000000-0000-7000-8000-0000000000a2';
 const ME = '00000000-0000-7000-8000-0000000000a3';
@@ -9,7 +9,18 @@ function msg(seq: number, authorId = FOREIGN): Pick<MessageResponse, 'seq' | 'au
   return { seq: String(seq), authorId };
 }
 
-describe('countUnreadAbove (UL-788)', () => {
+function countUnreadAbove({
+  firstVisibleSeq,
+  readThroughSeq,
+  ...input
+}: Parameters<typeof createUnreadAboveCounter>[0] & {
+  firstVisibleSeq: string | undefined;
+  readThroughSeq?: string;
+}): number {
+  return createUnreadAboveCounter(input)(firstVisibleSeq, readThroughSeq);
+}
+
+describe('createUnreadAboveCounter (UL-788)', () => {
   it('subtracts foreign unread messages at and after the viewport when coverage is complete', () => {
     // Ten foreign unread positions start at 11. The viewport is at 16, so 11..15 are above it.
     const messages = Array.from({ length: 20 }, (_, index) => msg(index + 1));
@@ -93,6 +104,18 @@ describe('countUnreadAbove (UL-788)', () => {
         liveReachesEnd: true,
       }),
     ).toBe(0);
+  });
+
+  it('does not show messages just read as skipped while the server has not confirmed them', () => {
+    const input = {
+      unread: { lastReadSeq: '10', unreadCount: 10 },
+      messages: Array.from({ length: 20 }, (_, index) => msg(index + 1)),
+      currentUserId: ME,
+      liveReachesEnd: true,
+    };
+    expect(countUnreadAbove({ ...input, firstVisibleSeq: '14', readThroughSeq: '13' })).toBe(0);
+    // 14 and 15 went by without a second on screen: only they are skipped.
+    expect(countUnreadAbove({ ...input, firstVisibleSeq: '16', readThroughSeq: '13' })).toBe(2);
   });
 
   it('does not subtract rows while authorship is unknown or the live end is evicted', () => {
