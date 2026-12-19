@@ -115,6 +115,15 @@ function pruneThrough(positions: LiveUnreadPositions | undefined, readSeq: bigin
   for (const seq of positions.mentions) if (BigInt(seq) <= readSeq) positions.mentions.delete(seq);
 }
 
+/** The newest foreign position this tab knows from a live event; `0n` when there is none. */
+export function newestLiveForeign(queryClient: QueryClient, channelId: string): bigint {
+  let newest = 0n;
+  for (const seq of positionsFor(queryClient, channelId)?.foreign ?? []) {
+    if (BigInt(seq) > newest) newest = BigInt(seq);
+  }
+  return newest;
+}
+
 /** Whether a live foreign seq is known in `(from, to)`, half-open like a read interval. */
 function liveForeignBetween(
   positions: LiveUnreadPositions | undefined,
@@ -368,7 +377,8 @@ export function applyChannelOwnMessage(
  * deleted or edited so that it no longer names the user, and the change can only lower a mention
  * badge that is still showing. The lists that show mentions above the pointer for the message's
  * channel are reloaded, and the server count wins. Every other edit or delete (the common case)
- * costs nothing: no badge to fix, no request.
+ * costs nothing: no badge to fix, no request. The position is forgotten either way, or the next mark
+ * would count the mention again.
  */
 export function reloadMentionedUnreadLists(
   queryClient: QueryClient,
@@ -376,6 +386,7 @@ export function reloadMentionedUnreadLists(
 ): void {
   const id = message.channelId.toLowerCase();
   const seq = BigInt(message.seq);
+  positionsFor(queryClient, message.channelId)?.mentions.delete(canonicalSeq(message.seq));
   void queryClient.invalidateQueries({
     predicate: (query) => {
       if (!isUnreadListKey(query.queryKey)) return false;

@@ -11,7 +11,7 @@ import {
   getChannelListQueryKey,
 } from '@/shared/api';
 import { useMarkChannelEndRead, useSendChannelRead } from './read-state';
-import { findChannelUnread } from '../model/unread-cache';
+import { applyChannelMessage, findChannelUnread } from '../model/unread-cache';
 
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 const OTHER_ID = '019a8f00-0000-7000-8000-0000000000c2';
@@ -68,6 +68,37 @@ describe('useSendChannelRead (UL-229)', () => {
       ]);
     });
     expect(marks).toEqual([{ channelId: CHANNEL_ID, seq: '5' }]);
+  });
+
+  it.each([
+    ['loads the lists again when a message arrived while the mark was under way', true],
+    ['trusts the reply about a message that arrived before the mark', false],
+  ])('%s', async (_name, inFlight) => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 4)]);
+    const arrive = () => {
+      applyChannelMessage(queryClient, { channelId: CHANNEL_ID, seq: '15' });
+    };
+    server.use(
+      http.post('*/api/channels/:channelId/read', () => {
+        if (inFlight) arrive();
+        return HttpResponse.json({
+          channelId: CHANNEL_ID,
+          lastReadSeq: '11',
+          unreadCount: 4,
+          mentionCount: 0,
+        });
+      }),
+    );
+    if (!inFlight) arrive();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useSendChannelRead(), { wrapper });
+    await result.current(CHANNEL_ID, '11');
+    expect(findChannelUnread(queryClient, CHANNEL_ID)?.lastReadSeq).toBe('11');
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(inFlight);
   });
 });
 

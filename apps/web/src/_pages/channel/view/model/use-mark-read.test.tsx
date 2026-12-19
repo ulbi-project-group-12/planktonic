@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MARK_READ_DELAY_MS } from './read-tracker';
 import { useMarkRead } from './use-mark-read';
@@ -438,6 +438,23 @@ describe('useMarkRead (UL-231)', () => {
       vi.advanceTimersByTime(MARK_READ_DELAY_MS * 2);
     });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('forgets what an earlier visit read without the server confirming it', () => {
+    const scroller = scrollerWithRows('11');
+    const { result, rerender } = renderHook(
+      ({ channelId }: { channelId: string }) => useMarkRead(channelId, scroller, '10'),
+      { initialProps: { channelId: CHANNEL_ID } },
+    );
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(scroller, '11'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(result.current.getState()).toEqual({ channelId: CHANNEL_ID, seq: '11' });
+
+    rerender({ channelId: '019a8f00-0000-7000-8000-0000000000c2' });
+    rerender({ channelId: CHANNEL_ID });
+    expect(result.current.getState()).toBeNull();
   });
 
   it('does not watch or mark rows before the stored read pointer is known', () => {

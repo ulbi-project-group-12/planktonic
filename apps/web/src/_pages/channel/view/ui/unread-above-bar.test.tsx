@@ -50,6 +50,14 @@ describe('UnreadAboveBar (UL-788)', () => {
     expect(input.onMarkAllRead).toHaveBeenCalledOnce();
   });
 
+  it('announces itself also when the count changes right after it appeared', async () => {
+    const { rerender } = renderWithIntl(<UnreadAboveBar {...props({ count: 19 })} />);
+    rerender(<UnreadAboveBar {...props({ count: 18 })} />);
+    expect(
+      await screen.findByText(/There are unread messages above the current position/),
+    ).toBeInTheDocument();
+  });
+
   it('announces success once a mark succeeds, when the bar is gone', async () => {
     renderWithIntl(<UnreadAboveBar {...props({ markSucceeded: true, count: 0 })} />);
     expect(await screen.findByText('Channel marked as read.')).toBeInTheDocument();

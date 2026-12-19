@@ -225,6 +225,30 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['3'], ['3']]);
   });
 
+  it('sends a failed mark again with the next row read, even one beyond a gap', async () => {
+    const send = sender();
+    let fail: (() => void) | undefined;
+    send.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => {
+            reject(new Error('down'));
+          };
+        }),
+    );
+    const tracker = trackerFor(send, '10');
+    tracker.update({}, '11', true);
+    // The answer comes only after the pause between marks is over: no timer is left to retry.
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 3);
+    fail?.();
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 3);
+    expect(send.mock.calls).toEqual([['11']]);
+
+    tracker.update({}, '20', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    expect(send.mock.calls).toEqual([['11'], ['11']]);
+  });
+
   it('on dispose sends only what was contiguously read, at once', () => {
     const send = sender();
     const tracker = trackerFor(send, '7');

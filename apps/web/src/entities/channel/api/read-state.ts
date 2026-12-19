@@ -1,7 +1,29 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { channelMarkRead, messagesList } from '@/shared/api';
-import { applyChannelRead, refetchLoadingUnreadLists } from '../model/unread-cache';
+import {
+  applyChannelRead,
+  isUnreadListKey,
+  newestLiveForeign,
+  refetchLoadingUnreadLists,
+} from '../model/unread-cache';
+
+/**
+ * Sends a mark and writes the stored state into the cached lists. A message that arrived while the
+ * mark was under way may or may not be in the reply's count, so the lists are loaded again then.
+ */
+async function markRead(queryClient: QueryClient, channelId: string, seq: string) {
+  const before = newestLiveForeign(queryClient, channelId);
+  const state = await channelMarkRead(channelId, { seq });
+  const newest = newestLiveForeign(queryClient, channelId);
+  applyChannelRead(queryClient, state);
+  if (newest > before && newest > BigInt(state.lastReadSeq)) {
+    void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
+  } else {
+    refetchLoadingUnreadLists(queryClient);
+  }
+  return state;
+}
 
 /**
  * Sends a read mark (`POST /channels/:id/read`, UL-229) and writes the stored state into the
@@ -13,9 +35,7 @@ export function useSendChannelRead(): (channelId: string, seq: string) => Promis
   const queryClient = useQueryClient();
   return useCallback(
     async (channelId: string, seq: string) => {
-      const state = await channelMarkRead(channelId, { seq });
-      applyChannelRead(queryClient, state);
-      refetchLoadingUnreadLists(queryClient);
+      await markRead(queryClient, channelId, seq);
     },
     [queryClient],
   );
@@ -34,10 +54,7 @@ export function useMarkChannelEndRead() {
       const page = await messagesList(channelId, { limit: '1' });
       const newest = page.messages.at(-1);
       if (!newest) throw new Error('Cannot mark an empty channel read');
-      const state = await channelMarkRead(channelId, { seq: newest.seq });
-      applyChannelRead(queryClient, state);
-      refetchLoadingUnreadLists(queryClient);
-      return state;
+      return markRead(queryClient, channelId, newest.seq);
     },
   });
 }

@@ -320,6 +320,19 @@ describe('mentions taken away by a delete or an edit (UL-587)', () => {
     return { ...context, queryFn, stop };
   }
 
+  it('does not bring a taken away mention back with the next mark', () => {
+    const { socket, list, queryClient } = setup();
+    socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '16'));
+    socket.emit(MESSAGE_UPDATED_EVENT, edited(GENERAL, '16'));
+    applyChannelRead(queryClient, {
+      channelId: GENERAL,
+      lastReadSeq: '15',
+      unreadCount: 1,
+      mentionCount: 0,
+    });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '15', unreadCount: 1, mentionCount: 0 });
+  });
+
   it.each([
     ['message:deleted', MESSAGE_DELETED_EVENT, deleted],
     ['message:updated', MESSAGE_UPDATED_EVENT, edited],

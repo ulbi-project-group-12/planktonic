@@ -106,8 +106,8 @@ export function createReadTracker(
       readThrough = next;
       moved = true;
     }
-    if (!moved) return;
-    onReadThrough?.(readThrough.toString());
+    if (moved) onReadThrough?.(readThrough.toString());
+    // Also when the frontier stayed: a mark that failed goes out again with the next row read.
     flush();
   };
 

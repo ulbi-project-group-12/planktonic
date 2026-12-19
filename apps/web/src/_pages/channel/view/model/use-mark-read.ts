@@ -60,6 +60,8 @@ export function useMarkRead(
   // One tracker per visit of the channel. It deliberately does not depend on the scroller: the
   // unread window and the live feed are two views of the same contiguous reading session.
   useEffect(() => {
+    // What an earlier visit read and the server never confirmed is not read in this one.
+    readThrough.setState(null, true);
     if (!ready) return undefined;
     const initial = readThroughRef.current;
     if (initial === undefined) return undefined;

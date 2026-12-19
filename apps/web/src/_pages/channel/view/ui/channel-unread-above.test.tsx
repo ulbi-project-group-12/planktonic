@@ -9,7 +9,6 @@ import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/enti
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { applyMessageNewEvent } from '../model/messages';
-import { getNewMessagesStore } from '../model/new-messages';
 import { ChannelMessages } from './channel-messages';
 
 // Every render of the feed calls this hook once: lets a test count them.
@@ -27,6 +26,13 @@ vi.mock('../model/unread-window', async (importOriginal) => {
 
 // jsdom does not implement scrollIntoView; the feed's focus handler calls it.
 (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
+// Nor scrollBy, which takes the feed back to its end.
+(Element.prototype as { scrollBy?: (options: ScrollToOptions) => void }).scrollBy ??= function (
+  this: Element,
+  { top = 0 },
+) {
+  this.scrollTop += top;
+};
 
 const SLUG = 'unread-above';
 const KEY = 'WEB';
@@ -345,44 +351,138 @@ describe('ChannelMessages unread-above bar', () => {
     }
   });
 
-  it('keeps a reader at the end there when the bar takes height from the feed, and only them', async () => {
+  it('keeps a reader at the end there when the feed loses height, and only them', async () => {
+    const resized = new Set<() => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly callback: () => void;
+        constructor(callback: () => void) {
+          this.callback = callback;
+        }
+        observe(element: Element) {
+          if (element.getAttribute('role') === 'log') resized.add(this.callback);
+        }
+        unobserve() {
+          resized.delete(this.callback);
+        }
+        disconnect() {
+          resized.delete(this.callback);
+        }
+      },
+    );
     const { channel } = await serveUnreadChannel();
-    const visible = { seq: 1 };
-    const rect = layOutFeed(visible);
+    const rect = layOutFeed();
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    const shrinkTo = (value: number) => {
+      client.mockReturnValue(value);
+      act(() => {
+        for (const callback of resized) callback();
+      });
+    };
+    try {
+      renderWithApi(subject(channel.id));
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      feed.scrollTop = 700;
+      fireEvent.scroll(feed);
+      // The bar took 54 px: no scroll event tells the feed about it.
+      shrinkTo(246);
+      expect(feed.scrollTop).toBe(754);
+
+      fireEvent.wheel(feed);
+      feed.scrollTop = 300;
+      fireEvent.scroll(feed);
+      shrinkTo(200);
+      expect(feed.scrollTop).toBe(300);
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('follows messages in a burst until the reader scrolls up', async () => {
+    const { channel } = await serveUnreadChannel({ lastReadSeq: 20 });
+    const rect = layOutFeed();
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
     const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
     try {
       const { queryClient } = renderWithApi(subject(channel.id));
       const feed = await screen.findByRole('log', { name: 'Channel messages' });
-      const store = getNewMessagesStore(queryClient, channel.id);
-      /** `seq` becomes the first visible row; at 1 nothing unread is above it. */
-      const moveTo = async (seq: number) => {
-        const shown = seq > 1;
-        visible.seq = seq;
+      const arrive = (seq: number) => {
         act(() => {
-          // The mocked list does not scroll for real: going to the end shows in its pill, which
-          // goes away there.
-          if (shown) store.setState({ count: 3 });
-          window.dispatchEvent(new Event('resize'));
-        });
-        await waitFor(() => {
-          expect(screen.queryAllByRole('region', { name: 'Unread messages above' })).toHaveLength(
-            shown ? 1 : 0,
-          );
+          applyMessageNewEvent(queryClient, channel.id, { message: message(seq, channel.id) }, 'x');
         });
       };
-      await moveTo(20);
-      expect(screen.queryByRole('button', { name: '3 new messages' })).not.toBeInTheDocument();
-
-      await moveTo(1);
-      feed.scrollTop = 300;
+      const pill = () => screen.queryByRole('button', { name: /new message/ });
+      feed.scrollTop = 700;
       fireEvent.scroll(feed);
-      await moveTo(8);
-      expect(screen.getByRole('button', { name: '3 new messages' })).toBeInTheDocument();
+      // The scroll event of one message comes when the next one is already laid out below.
+      height.mockReturnValue(1062);
+      fireEvent.scroll(feed);
+      arrive(21);
+      await screen.findByText('foreign 21');
+      expect(pill()).not.toBeInTheDocument();
+      expect(feed.scrollTop).toBe(762);
+
+      // The reader scrolls up while the next one is being laid out.
+      fireEvent.wheel(feed);
+      height.mockReturnValue(1124);
+      feed.scrollTop = 500;
+      fireEvent.scroll(feed);
+      arrive(22);
+      await waitFor(() => {
+        expect(pill()).toBeInTheDocument();
+      });
+      expect(feed.scrollTop).toBe(500);
     } finally {
       height.mockRestore();
       client.mockRestore();
       rect.mockRestore();
+    }
+  });
+
+  it('goes to the first message this visit has not read, ahead of the server', async () => {
+    const observers = stubIntersections();
+    const tab = controlTab();
+    const { channel } = await serveUnreadChannel({ lastReadSeq: 12 });
+    let asked = false;
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, async () => {
+        asked = true;
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    const visible = { seq: 13 };
+    const rect = layOutFeed(visible);
+    try {
+      const user = userEvent.setup();
+      renderWithApi(subject(channel.id));
+      await screen.findByText('foreign 20');
+      act(() => {
+        for (const observer of observers) observer.report((seq) => seq === 13);
+      });
+      await waitFor(
+        () => {
+          expect(asked).toBe(true);
+        },
+        { timeout: 4_000 },
+      );
+      visible.seq = 17;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      await screen.findByText('3 unread messages above');
+      await user.click(screen.getByRole('button', { name: 'Go to first unread' }));
+      await waitFor(() => {
+        expect(document.activeElement).toHaveAttribute('data-message-seq', '14');
+      });
+    } finally {
+      rect.mockRestore();
+      tab.restore();
+      vi.unstubAllGlobals();
     }
   });
 
@@ -430,7 +530,9 @@ describe('ChannelMessages unread-above bar', () => {
         });
       });
       await waitFor(() => {
-        expect(screen.queryByText(/unread messages? above/)).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('region', { name: 'Unread messages above' }),
+        ).not.toBeInTheDocument();
       });
     } finally {
       rect.mockRestore();
@@ -459,7 +561,9 @@ describe('ChannelMessages unread-above bar', () => {
 
       moveTo(1);
       await waitFor(() => {
-        expect(screen.queryByText(/unread messages? above/)).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole('region', { name: 'Unread messages above' }),
+        ).not.toBeInTheDocument();
       });
       moveTo(20);
       expect(await screen.findByRole('button', { name: 'Mark all read' })).toBeInTheDocument();

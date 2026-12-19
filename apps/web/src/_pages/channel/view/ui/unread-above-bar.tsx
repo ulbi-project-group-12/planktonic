@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowUp, CheckCheck } from 'lucide-react';
 import { Button, Typography } from '@/shared/ui';
@@ -32,17 +32,15 @@ export function UnreadAboveBar({
   const t = useTranslations('chat.feed.unreadAbove');
   const tCommon = useTranslations('common.actions');
   const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
-  const visibleRef = useRef(false);
   const errorId = useId();
 
   const announce = useCallback((text: string) => {
     setAnnouncement((current) => ({ id: (current?.id ?? 0) + 1, text }));
   }, []);
 
+  const shown = count > 0;
   useEffect(() => {
-    const appeared = count > 0 && !visibleRef.current;
-    visibleRef.current = count > 0;
-    if (!appeared) return undefined;
+    if (!shown) return undefined;
     // A live region update is posted after the render that made the bar visible, so the
     // announcement is not swallowed with the region's own appearance.
     const frame = requestAnimationFrame(() => {
@@ -51,7 +49,7 @@ export function UnreadAboveBar({
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [count, t, announce]);
+  }, [shown, t, announce]);
 
   useEffect(() => {
     if (markError == null) return undefined;
@@ -78,7 +76,7 @@ export function UnreadAboveBar({
       <p role="status" aria-label={t('statusRegion')} className="sr-only">
         {announcement ? <span key={announcement.id}>{announcement.text}</span> : null}
       </p>
-      {count > 0 ? (
+      {shown ? (
         <div
           role="region"
           className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-button border border-line bg-surface px-3 py-2 shadow-sm"

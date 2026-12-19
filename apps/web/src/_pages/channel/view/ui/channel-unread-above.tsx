@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand';
 import type { ChannelUnread } from '@app/contracts';
@@ -18,8 +18,6 @@ interface ChannelUnreadAboveProps {
   liveReachesEnd: boolean;
   readThrough: StoreApi<ReadThrough | null>;
   onGo: () => void;
-  /** The bar took its height from the feed. */
-  onShown: () => void;
 }
 
 /**
@@ -35,7 +33,6 @@ export function ChannelUnreadAbove({
   liveReachesEnd,
   readThrough,
   onGo,
-  onShown,
 }: ChannelUnreadAboveProps) {
   const lastReadSeq = unread?.lastReadSeq;
   const unreadCount = unread?.unreadCount ?? 0;
@@ -55,12 +52,6 @@ export function ChannelUnreadAbove({
   );
   const count = countAbove(firstVisibleSeq, readThroughSeq);
   const shown = count > 0;
-
-  const onShownRef = useRef(onShown);
-  onShownRef.current = onShown;
-  useLayoutEffect(() => {
-    if (shown) onShownRef.current();
-  }, [shown]);
 
   const markAllRead = useMarkChannelEndRead();
   const { isError, reset } = markAllRead;
