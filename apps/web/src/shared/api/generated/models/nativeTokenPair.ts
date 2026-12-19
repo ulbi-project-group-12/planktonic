@@ -5,7 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type AuthRefresh200 = {
+export interface NativeTokenPair {
   /** @minLength 1 */
   accessToken: string;
   /**
@@ -13,5 +13,5 @@ export type AuthRefresh200 = {
    * @minLength 1
    * @maxLength 4096
    */
-  refreshToken?: string;
-};
+  refreshToken: string;
+}

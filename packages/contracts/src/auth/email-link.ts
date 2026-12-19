@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RefreshTokenSchema } from './refresh.js';
+import { TokenPairSchema } from './refresh.js';
 import { LoginRequestSchema } from './login.js';
 
 /**
@@ -74,13 +74,7 @@ export const EmailLinkVerifyRequestSchema = z.union([
 export type EmailLinkVerifyRequest = z.infer<typeof EmailLinkVerifyRequestSchema>;
 
 /** The session of a password login, plus the return address stored with the link. */
-export const EmailLinkVerifyResponseSchema = z.object({
-  accessToken: z.string().min(1),
-  refreshToken: RefreshTokenSchema.optional(),
-  next: z.string().optional().meta({
-    description: 'The in-app path the sign-in was requested from, if any (`/invite/abc`).',
-  }),
-});
+export const EmailLinkVerifyResponseSchema = TokenPairSchema;
 
 export type EmailLinkVerifyResponse = z.infer<typeof EmailLinkVerifyResponseSchema>;
 

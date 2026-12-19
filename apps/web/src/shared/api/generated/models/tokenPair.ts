@@ -5,7 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type AuthTwoFactorLogin200 = {
+export interface TokenPair {
   /** @minLength 1 */
   accessToken: string;
   /**
@@ -14,6 +14,6 @@ export type AuthTwoFactorLogin200 = {
    * @maxLength 4096
    */
   refreshToken?: string;
-  /** The in-app path kept with the sign-in challenge, returned only after every required factor. */
+  /** Sign-in only: the in-app path the sign-in was requested from, if any (`/invite/abc`), returned only after every required factor. */
   next?: string;
-};
+}

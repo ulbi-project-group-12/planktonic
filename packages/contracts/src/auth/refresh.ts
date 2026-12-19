@@ -24,13 +24,38 @@ export const RefreshRequestSchema = z
 export type RefreshRequest = z.infer<typeof RefreshRequestSchema>;
 
 /**
- * Response body of POST /api/auth/refresh: a new short-lived access token, and for a native app
- * the rotated refresh token. The web's refresh token travels only in the httpOnly cookie.
+ * The tokens every sign-in and `/auth/refresh` answer with: a short-lived access token, and for a
+ * native app the refresh token. The web's refresh token travels only in the httpOnly cookie.
+ *
+ * One named component (UL-586). Without the `id`, generators name the model after whichever
+ * operation sorts first, so a new sign-in route renamed it and broke the native apps. A new
+ * endpoint that returns tokens uses this schema.
  */
-export const RefreshResponseSchema = z.object({
-  accessToken: z.string().min(1),
-  refreshToken: RefreshTokenSchema.optional(),
-});
+export const TokenPairSchema = z
+  .object({
+    accessToken: z.string().min(1),
+    refreshToken: RefreshTokenSchema.optional(),
+    next: z.string().optional().meta({
+      description:
+        'Sign-in only: the in-app path the sign-in was requested from, if any (`/invite/abc`), returned only after every required factor.',
+    }),
+  })
+  .meta({ id: 'TokenPair' });
+
+export type TokenPair = z.infer<typeof TokenPairSchema>;
+
+/** The tokens of a route only native apps call: the refresh token is always in the body. */
+export const NativeTokenPairSchema = z
+  .object({
+    accessToken: z.string().min(1),
+    refreshToken: RefreshTokenSchema,
+  })
+  .meta({ id: 'NativeTokenPair' });
+
+export type NativeTokenPair = z.infer<typeof NativeTokenPairSchema>;
+
+/** Response body of POST /api/auth/refresh. Never carries `next`. */
+export const RefreshResponseSchema = TokenPairSchema;
 
 export type RefreshResponse = z.infer<typeof RefreshResponseSchema>;
 

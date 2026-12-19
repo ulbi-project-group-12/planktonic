@@ -539,6 +539,49 @@ describe('pnpm openapi:export', () => {
     expect(text).not.toMatch(/"426"/);
   });
 
+  it('names the token pair of every sign-in and refresh (UL-586)', () => {
+    // An anonymous shared schema is named after the operation that sorts first, so one more
+    // sign-in route renames the model in the native clients. A new route that returns an access
+    // token answers with TokenPair (or NativeTokenPair) and is added here.
+    const answers: Record<string, string> = {};
+    for (const item of Object.values(document.paths)) {
+      for (const operation of Object.values(item)) {
+        const responses = operation.responses as Record<
+          string,
+          { content?: Record<string, { schema?: { $ref?: string } }> }
+        >;
+        for (const [status, response] of Object.entries(responses)) {
+          const schema = response.content?.['application/json']?.schema;
+          const name = schema?.$ref?.replace('#/components/schemas/', '');
+          const resolved = name ? document.components?.schemas?.[name] : schema;
+          if (!JSON.stringify(resolved ?? {}).includes('"accessToken"')) continue;
+          answers[`${String(operation.operationId)} ${status}`] = name ?? 'anonymous';
+        }
+      }
+    }
+    expect(answers).toEqual({
+      'Auth_appleAndroidComplete 200': 'TokenPair',
+      'Auth_appleSignIn 200': 'TokenPair',
+      'Auth_completeGithubNative 200': 'NativeTokenPair',
+      // Not a pair: an access token with its expiry, and no refresh token exists.
+      'Auth_exchangeImpersonation 200': 'anonymous',
+      'Auth_githubComplete 200': 'TokenPair',
+      'Auth_googleSignIn 200': 'TokenPair',
+      'Auth_login 200': 'TokenPair',
+      'Auth_passkeyLogin 200': 'TokenPair',
+      'Auth_refresh 200': 'TokenPair',
+      'Auth_twoFactorLogin 200': 'TokenPair',
+      'Auth_verifyEmailLink 200': 'TokenPair',
+    });
+    expect(document.components?.schemas?.TokenPair).toMatchObject({
+      required: ['accessToken'],
+      properties: { accessToken: { type: 'string' } },
+    });
+    expect(document.components?.schemas?.NativeTokenPair).toMatchObject({
+      required: ['accessToken', 'refreshToken'],
+    });
+  });
+
   it('holds only OpenAPI 3.0 schemas with resolvable references', () => {
     expect(text).not.toContain('"$schema"');
     expect(text).not.toContain('"$defs"');
