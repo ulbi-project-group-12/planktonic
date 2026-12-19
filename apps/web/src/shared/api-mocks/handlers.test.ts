@@ -143,13 +143,22 @@ it('counts only foreign unread messages and does not let an own send jump over t
     };
     expect(await list()).toMatchObject({ lastReadSeq: '0', unreadCount: 2 });
 
+    // Once a read-state row exists, foreign 3 blocks the next own send. (Without any row the
+    // server's first-send exception starts the sender at the send's own seq instead.)
+    const firstMark = await fetch(`http://api.example.invalid/api/channels/${channel.id}/read`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ seq: '1' }),
+    });
+    expect(await firstMark.json()).toMatchObject({ lastReadSeq: '1', unreadCount: 1 });
+
     const postOwn = await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ clientMsgId: uuidv7(), body: 'mine' }),
     });
     expect(postOwn.status).toBe(201);
-    expect(await list()).toMatchObject({ lastReadSeq: '0', unreadCount: 2 });
+    expect(await list()).toMatchObject({ lastReadSeq: '1', unreadCount: 1 });
 
     const mark = await fetch(`http://api.example.invalid/api/channels/${channel.id}/read`, {
       method: 'POST',
@@ -165,6 +174,64 @@ it('counts only foreign unread messages and does not let an own send jump over t
     });
     expect(nextOwn.status).toBe(201);
     expect(await list()).toMatchObject({ lastReadSeq: '5', unreadCount: 0 });
+  } finally {
+    if (before === null) localStorage.removeItem('api-mocks.messages');
+    else localStorage.setItem('api-mocks.messages', before);
+    server.resetHandlers(...createApiHandlers());
+  }
+});
+
+it("mirrors the server's first-send exception when no read-state row exists", async () => {
+  await postWorkspace({ name: 'First Send Team', slug: 'first-send-team' });
+  await postProject('first-send-team', { name: 'Web', key: 'WEB' });
+  const createdChannel = await fetch(
+    'http://api.example.invalid/api/workspaces/first-send-team/projects/WEB/channels',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'general' }),
+    },
+  );
+  const channel = (await createdChannel.json()) as { id: string };
+  const before = localStorage.getItem('api-mocks.messages');
+  try {
+    localStorage.setItem(
+      'api-mocks.messages',
+      JSON.stringify([
+        [
+          channel.id,
+          [
+            {
+              id: uuidv7(),
+              seq: 1,
+              channelId: channel.id,
+              authorId: '019a8f00-0000-7000-8000-000000000201',
+              clientMsgId: uuidv7(),
+              body: 'foreign history',
+              createdAt: '2026-12-10T10:00:00.000Z',
+              version: 1,
+              editedAt: null,
+              deletedAt: null,
+              deletedByModerator: false,
+            },
+          ],
+        ],
+      ]),
+    );
+    server.resetHandlers(...createApiHandlers());
+
+    const response = await fetch(`http://api.example.invalid/api/channels/${channel.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientMsgId: uuidv7(), body: 'first own send' }),
+    });
+    expect(response.status).toBe(201);
+    const list = await fetch(
+      'http://api.example.invalid/api/workspaces/first-send-team/projects/WEB/channels',
+    );
+    expect(
+      ((await list.json()) as { lastReadSeq: string; unreadCount: number }[])[0],
+    ).toMatchObject({ lastReadSeq: '2', unreadCount: 0 });
   } finally {
     if (before === null) localStorage.removeItem('api-mocks.messages');
     else localStorage.setItem('api-mocks.messages', before);

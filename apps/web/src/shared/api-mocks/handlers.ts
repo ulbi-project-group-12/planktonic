@@ -1302,8 +1302,16 @@ function markMockRead(readState: MockReadState, channelId: string, seq: number) 
   readState.pointers.set(channelId, Math.max(readState.pointers.get(channelId) ?? 0, clamped));
 }
 
-/** The server rule for the sender's own message: it never jumps over foreign unread rows. */
+/**
+ * The server rule for the sender's own message: it never jumps over foreign unread rows once a
+ * read-state row exists. Without that row the server starts the first own send at its own seq
+ * unconditionally (UL-787), rather than turning all earlier history unread.
+ */
 function markMockOwnMessage(readState: MockReadState, channelId: string, seq: number) {
+  if (!readState.pointers.has(channelId)) {
+    readState.pointers.set(channelId, seq);
+    return;
+  }
   const current = readState.pointers.get(channelId) ?? 0;
   if (seq <= current || readState.hasForeignBetween(channelId, current, seq)) return;
   readState.pointers.set(channelId, seq);
