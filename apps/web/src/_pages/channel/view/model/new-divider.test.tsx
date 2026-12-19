@@ -35,8 +35,11 @@ function renderDivider(queryClient: QueryClient, channelId: string) {
   });
 }
 
-function confirmed(seq: string): FeedRow {
-  return { status: 'confirmed', key: `m${seq}`, message: { seq } as MessageResponse };
+const AUTHOR = '019a8f00-0000-7000-8000-0000000000b1';
+const ME = '019a8f00-0000-7000-8000-0000000000b2';
+
+function confirmed(seq: string, authorId = AUTHOR): FeedRow {
+  return { status: 'confirmed', key: `m${seq}`, message: { seq, authorId } as MessageResponse };
 }
 
 describe('useNewMessagesDivider (UL-232)', () => {
@@ -98,5 +101,22 @@ describe('dividerRowKey', () => {
 
   it('is shown above the very first message when there is no older history', () => {
     expect(dividerRowKey(rows, '1', false)).toBe('m3');
+  });
+
+  it('advances over contiguous own rows after the pointer: they were never unread', () => {
+    expect(
+      dividerRowKey(
+        [confirmed('3'), confirmed('4', ME), confirmed('5', ME), confirmed('6')],
+        '4',
+        true,
+        ME,
+      ),
+    ).toBe('m6');
+  });
+
+  it('does not advance over own rows across an unloaded gap', () => {
+    expect(dividerRowKey([confirmed('3'), confirmed('4', ME), confirmed('6')], '4', true, ME)).toBe(
+      'm4',
+    );
   });
 });

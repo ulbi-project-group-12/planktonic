@@ -17,8 +17,11 @@ import { type AppSocket, getAuthMeQueryKey, getSocket, sessionStore } from '@/sh
 import {
   applyChannelMention,
   applyChannelMessage,
+  applyChannelOwnMessage,
   applyChannelRead,
+  findChannelUnread,
   isUnreadListKey,
+  newestLiveForeign,
   refetchLoadingUnreadLists,
   reloadMentionedUnreadLists,
 } from './unread-cache';
@@ -26,9 +29,13 @@ import {
 /**
  * The live sidebar counters (UL-230), one subscription per app:
  * - `read:updated` (another tab or device of this user read a channel) moves the pointer forward;
- * - `message:new` from someone else raises the channel's counter, the open channel's too: a message
- *   is read only once it has been on screen in an active tab (UL-231), and then the mark's reply
- *   brings the counter down. The user's own message counts as read, as it does on the server;
+ * - `message:new` from someone else adds one to the channel's counter, the open channel's too: a
+ *   message is read only once it has been on screen in an active tab (UL-231), and then the mark's
+ *   reply brings the counter down. The user's own message moves the local pointer only when no
+ *   foreign unread position lies before it, exactly as the server decided in its transaction
+ *   (UL-787), and only as far as the live positions prove that interval; an unproven gap reloads
+ *   the server state instead of guessing. It never clears foreign unread messages by itself
+ *   (UL-788);
  * - `mention:new` raises the channel's mention counter (UL-236), the open channel's too, for the
  *   same reason; the mark's reply brings it down with the unread count;
  * - `message:updated` / `message:deleted` may take a mention away (the server drops it with the
@@ -44,8 +51,17 @@ export function subscribeToUnread(
   const onReadUpdated = (payload: unknown) => {
     const parsed = ReadUpdatedEvent.safeParse(payload);
     if (!parsed.success) return;
+    const { channelId, lastReadSeq } = parsed.data;
+    const read = BigInt(lastReadSeq);
+    const before = findChannelUnread(queryClient, channelId);
     applyChannelRead(queryClient, parsed.data);
-    refetchLoadingUnreadLists(queryClient);
+    const moved = before !== undefined && read > BigInt(before.lastReadSeq);
+    if (moved && newestLiveForeign(queryClient, channelId) > read) {
+      // The server may have counted before that message: only a fresh list knows.
+      void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
+    } else {
+      refetchLoadingUnreadLists(queryClient);
+    }
   };
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);
@@ -56,12 +72,20 @@ export function subscribeToUnread(
     // next list load rather than count the user's own message as unread.
     if (me === undefined) return;
     if (me.toLowerCase() === authorId.toLowerCase()) {
-      // No server count: a newer message from someone else may have arrived first.
-      applyChannelRead(queryClient, { channelId, lastReadSeq: seq });
+      const effect = applyChannelOwnMessage(queryClient, { channelId, seq });
+      if (effect === 'uncertain') {
+        // Events may be overtaken. When the rows before this own send are not all known, only the
+        // server can say whether its transaction moved the pointer; reload the unread lists.
+        void queryClient.invalidateQueries({
+          predicate: (query) => isUnreadListKey(query.queryKey),
+        });
+      } else {
+        refetchLoadingUnreadLists(queryClient);
+      }
     } else {
       applyChannelMessage(queryClient, { channelId, seq });
+      refetchLoadingUnreadLists(queryClient);
     }
-    refetchLoadingUnreadLists(queryClient);
   };
   const onMentionNew = (payload: unknown) => {
     const parsed = MentionNewEvent.safeParse(payload);

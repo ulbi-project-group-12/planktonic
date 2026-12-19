@@ -40,6 +40,7 @@ import {
 } from '@/features/pin-message';
 import { ReactionPicker } from '@/features/react';
 import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-message';
+import { firstUnreadPosition, readFeedPosition, type ReadingPosition } from '../model/unread-above';
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
@@ -58,7 +59,6 @@ import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
   buildFeedRows,
-  CHANNEL_MESSAGES_LIMIT,
   type FeedRow,
   keyOf,
   removeOutgoingMessage,
@@ -81,6 +81,7 @@ import {
 import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
 import { openThread, useLiveThreads } from '../model/thread';
 import { MessageDeleteDialog } from './message-delete-dialog';
+import { ChannelUnreadAbove } from './channel-unread-above';
 import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
@@ -143,37 +144,25 @@ const AT_BOTTOM_SLACK_PX = 48;
 const LOAD_OLDER_THRESHOLD_PX = 120;
 // Virtuoso requires positive indices. Leave room to prepend the channel's history.
 const INITIAL_ITEM_INDEX = 1_000_000_000;
+/** How long after the feed was sent to its end, or its rows grew, the list may correct its offset. */
+const SETTLE_MS = 300;
+/** How long after the reader's input a scroll is still theirs: a smooth one takes many frames. */
+const READER_SCROLL_MS = 1_000;
 /** Frames over which a prepend keeps the reading position while rows are measured. */
 const RESTORE_FRAMES = 6;
 /** Input that starts a scroll of the user's own: it ends the restoring of the reading position. */
 const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
+function scrollToEnd(list: HTMLElement): void {
+  list.scrollBy({ top: list.scrollHeight - list.clientHeight - list.scrollTop });
+}
+
+function measureFeed(list: HTMLElement) {
+  return { list, content: list.scrollHeight, viewport: list.clientHeight };
+}
+
 function isAtBottom(list: HTMLElement): boolean {
   return list.scrollHeight - list.scrollTop - list.clientHeight <= AT_BOTTOM_SLACK_PX;
-}
-
-/** Where the reader was in one channel: a row's `seq` means nothing in another channel. */
-interface ReadingPosition {
-  channelId: string;
-  seq: string;
-  top: number;
-}
-
-/**
- * The first message row on screen. A virtual list renders the rows of a new scroll offset a frame
- * or more after the scroll: until then the rows in the DOM can all lie outside the viewport, and
- * none of them is where the reader is, so there is no position to read.
- */
-function readPosition(scroller: HTMLElement, channelId: string): ReadingPosition | undefined {
-  const { top, bottom } = scroller.getBoundingClientRect();
-  for (const row of scroller.querySelectorAll<HTMLElement>('[data-message-seq]')) {
-    const rect = row.getBoundingClientRect();
-    const seq = row.dataset.messageSeq;
-    if (seq && rect.bottom > top) {
-      return rect.top < bottom ? { channelId, seq, top: rect.top - top } : undefined;
-    }
-  }
-  return undefined;
 }
 
 function failureText(
@@ -240,7 +229,12 @@ export function ChannelMessages({
     workspaceSlug,
     channelId,
     { projectKey: channelProjectKey, isConversation },
-    CHANNEL_MESSAGES_LIMIT,
+    {
+      messages: messages.data?.messages,
+      settled: messages.data !== undefined || messages.isError,
+      catchesUp: !messages.isError && messages.data?.isViewingHistory !== true,
+    },
+    currentUserId,
     jumpToSeq,
   );
   const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
@@ -261,15 +255,28 @@ export function ChannelMessages({
   const setWindowScrollerElement = useCallback((element: HTMLElement | Window | null) => {
     setWindowScroller(element instanceof HTMLElement ? element : null);
   }, []);
-  // Where the live feed opens after the window reached its end: at the window's last message,
-  // so messages that arrived meanwhile wait below instead of being skipped over.
-  const [liveAnchor, setLiveAnchor] = useState<{ channelId: string; seq: string } | null>(null);
+  // Where the live feed opens after the window: at the window's last message when the window reached
+  // its end, so messages that arrived meanwhile wait below instead of being skipped over, or with
+  // the first unread message at the top.
+  const [liveAnchor, setLiveAnchor] = useState<{
+    channelId: string;
+    seq: string;
+    align: 'start' | 'end';
+  } | null>(null);
+  // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
+  // describes the position the user chose, not the one a new message pushed the content to. Every
+  // jump away from the end says so here: its scroll would look like the list settling.
+  const atBottomRef = useRef(true);
+  const newestLiveSeq = messages.data?.messages.at(-1)?.seq;
   const leaveWindowAt = useCallback(
     (newestSeq?: string) => {
-      setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq });
+      if (newestSeq !== undefined && newestLiveSeq !== undefined) {
+        atBottomRef.current = BigInt(newestLiveSeq) <= BigInt(newestSeq);
+      }
+      setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq, align: 'end' });
       leaveUnreadWindow();
     },
-    [channelId, leaveUnreadWindow],
+    [channelId, leaveUnreadWindow, newestLiveSeq],
   );
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
@@ -343,13 +350,6 @@ export function ChannelMessages({
     scrollerRef.current = element instanceof HTMLElement ? element : null;
     setScrollerElement(scrollerRef.current);
   }, []);
-  // Messages count as read once on screen in a visible, focused tab (UL-231), in the live feed or
-  // in the unread window, whichever is shown. Nothing is read before the window decision is made
-  // (UL-233): a mark sent first would move the pointer the decision is made from.
-  useMarkRead(
-    channelId,
-    unreadTarget.pending ? null : inUnreadWindow ? windowScroller : scrollerElement,
-  );
   const deferredOlderChannelRef = useRef<string | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
@@ -375,9 +375,40 @@ export function ChannelMessages({
     () => buildFeedRows(confirmed, pendingSends, currentUserId),
     [confirmed, pendingSends, currentUserId],
   );
+  // Live rows and window rows are two views of one contiguous history. Their union is enough to
+  // tell the unread rows above the viewport from those below it when no page between is missing.
+  const loadedUnreadRows = useMemo(
+    () => (windowMessages ? [...confirmed, ...windowMessages] : confirmed),
+    [confirmed, windowMessages],
+  );
+  const loadedOwnSeqs = useMemo(() => {
+    if (currentUserId === undefined) return [];
+    const me = currentUserId.toLowerCase();
+    return [
+      ...new Set(
+        loadedUnreadRows
+          .filter((message) => message.authorId.toLowerCase() === me)
+          .map((message) => message.seq),
+      ),
+    ];
+  }, [currentUserId, loadedUnreadRows]);
+  // Messages count as read once on screen in a visible, focused tab (UL-231), in the live feed or
+  // in the unread window, whichever is shown. Nothing is read before the window decision is made
+  // (UL-233): a mark sent first would move the pointer the decision is made from.
+  const activeReadScroller = unreadTarget.pending
+    ? null
+    : inUnreadWindow
+      ? windowScroller
+      : scrollerElement;
+  const readThrough = useMarkRead(
+    channelId,
+    activeReadScroller,
+    unreadTarget.unread?.lastReadSeq,
+    loadedOwnSeqs,
+  );
   // «New» stands above the first message that was unread when the channel was opened (UL-232).
   const firstUnreadSeq = useNewMessagesDivider(channelId);
-  const dividerKey = dividerRowKey(rows, firstUnreadSeq, hasNextPage);
+  const dividerKey = dividerRowKey(rows, firstUnreadSeq, hasNextPage, currentUserId);
   // Moving the first index back by the number of prepended rows keeps the reading position.
   const firstItemIndex = INITIAL_ITEM_INDEX + (messages.data?.offset ?? 0);
 
@@ -649,7 +680,7 @@ export function ChannelMessages({
   const loadOlder = useCallback(() => {
     if (!hasNextPage || isFetching) return;
     const scroller = scrollerRef.current;
-    readingPositionRef.current = scroller ? readPosition(scroller, channelId) : undefined;
+    readingPositionRef.current = scroller ? readFeedPosition(scroller, channelId) : undefined;
     void fetchNextPage({ cancelRefetch: false });
   }, [channelId, fetchNextPage, hasNextPage, isFetching]);
 
@@ -678,7 +709,7 @@ export function ChannelMessages({
     let frame = 0;
     const track = () => {
       const scroller = scrollerRef.current;
-      const position = scroller ? readPosition(scroller, channelId) : undefined;
+      const position = scroller ? readFeedPosition(scroller, channelId) : undefined;
       if (position) readingPositionRef.current = position;
       frame = requestAnimationFrame(track);
     };
@@ -752,9 +783,15 @@ export function ChannelMessages({
     if (inUnreadWindow) leaveUnreadWindow();
   }, [sendCount, inUnreadWindow, leaveUnreadWindow]);
 
-  // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
-  // describes the position the user chose, not the one a new message pushed the content to.
-  const atBottomRef = useRef(true);
+  /** When the reader last touched the feed. */
+  const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** When the feed was last sent to its end. */
+  const followedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** The size of the feed at its last scroll, and when the height of its rows last changed. */
+  const feedSizeRef = useRef<{ list: HTMLElement; content: number; viewport: number } | null>(null);
+  const resizedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** Cancels the second step of a follow (`followNewest`) that has not run yet. */
+  const pendingFollowRef = useRef<(() => void) | null>(null);
   const seenSendCountRef = useRef(sendCount);
   const seenLiveSeqsRef = useRef<
     { through: bigint; ahead: Set<bigint>; oldest: bigint | undefined } | undefined
@@ -775,6 +812,27 @@ export function ChannelMessages({
     if (editedDeleted) closeEditor();
   }, [editedDeleted, closeEditor]);
 
+  // Messages in a burst, or the unread bar taking its height, leave the feed short of its end for a
+  // moment, and Virtuoso corrects its offset by sizes that are already old, up as well as down. The
+  // reader did not leave the end then: they touched nothing, and the feed is still settling. Any
+  // other scroll (a find in the page, a screen reader) is the reader's, with no input to tell it by.
+  const staysAtBottom = (list: HTMLElement): boolean => {
+    const before = feedSizeRef.current;
+    feedSizeRef.current = measureFeed(list);
+    const now = performance.now();
+    // A message can grow with no scroll to tell it by, so an old change of size says nothing.
+    const resized =
+      now - resizedAtRef.current < SETTLE_MS &&
+      before?.list === list &&
+      (before.content !== list.scrollHeight || before.viewport !== list.clientHeight);
+    const settling = resized || now - followedAtRef.current < SETTLE_MS;
+    const byReader = now - readerInputAtRef.current < READER_SCROLL_MS;
+    if (!atBottomRef.current || byReader || !settling) return isAtBottom(list);
+    // To the very end, not just near it: a scroll animation still running can stop in between.
+    if (list.scrollHeight - list.scrollTop - list.clientHeight > 1) scrollToEnd(list);
+    return true;
+  };
+
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
@@ -793,12 +851,98 @@ export function ChannelMessages({
     if (!onFocusComposer?.()) scrollerRef.current?.focus();
   };
 
+  // The bar's Go button disappears with the click: the row it leads to takes the focus as soon as a
+  // feed has rendered it.
+  const [focusUnreadRequest, setFocusUnreadRequest] = useState<{
+    channelId: string;
+    seq: string;
+  } | null>(null);
+  // A jump away from the end. Its scroll would look like the list settling, and a follow still
+  // pending from an arrival would undo it.
+  const leaveEnd = useCallback(() => {
+    atBottomRef.current = false;
+    pendingFollowRef.current?.();
+  }, []);
+
+  const goToFirstUnread = () => {
+    const { unread } = unreadTarget;
+    const local = readThrough.getState();
+    // Like the bar's count: from where this visit has read, ahead of the server's answer.
+    const ahead =
+      unread && local?.channelId === channelId && BigInt(local.seq) > BigInt(unread.lastReadSeq);
+    const seq = firstUnreadPosition(
+      ahead ? { ...unread, lastReadSeq: local.seq } : unread,
+      loadedUnreadRows,
+      currentUserId,
+    );
+    if (seq === null) return;
+    setFocusUnreadRequest({ channelId, seq });
+    const index = rows.findIndex((row) => row.status === 'confirmed' && row.message.seq === seq);
+    if (index < 0) {
+      unreadTarget.open(seq);
+      return;
+    }
+    // Already in the live feed: no window, which would miss the messages that arrive meanwhile.
+    leaveEnd();
+    if (inUnreadWindow) {
+      setLiveAnchor({ channelId, seq, align: 'start' });
+      leaveUnreadWindow();
+    } else {
+      listRef.current?.scrollToIndex({ index, align: 'start' });
+    }
+  };
+
+  useEffect(() => {
+    if (focusUnreadRequest?.channelId !== channelId) return undefined;
+    const scroller = inUnreadWindow ? windowScroller : scrollerElement;
+    if (!scroller) return undefined;
+    let attempts = 0;
+    let frame = 0;
+    const focusRow = () => {
+      const row = scroller.querySelector<HTMLElement>(
+        `[data-message-seq="${focusUnreadRequest.seq}"]`,
+      );
+      if (row) {
+        row.focus({ preventScroll: true });
+        setFocusUnreadRequest(null);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 120) {
+        frame = requestAnimationFrame(focusRow);
+      } else {
+        scroller.focus();
+        setFocusUnreadRequest(null);
+      }
+    };
+    frame = requestAnimationFrame(focusRow);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [
+    channelId,
+    focusUnreadRequest,
+    inUnreadWindow,
+    scrollerElement,
+    windowScroller,
+    windowMessages,
+  ]);
+
   const scrollToNewest = useCallback(() => {
     listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
     atBottomRef.current = true;
+    const list = scrollerRef.current;
+    feedSizeRef.current = list && measureFeed(list);
+    followedAtRef.current = performance.now();
     unseenStore.setState({ isReadingHistory: false });
     unseenStore.getState().clear();
   }, [unseenStore]);
+
+  // The reader asked for the end (an own message, the "new messages" button): what they did in the
+  // feed before that no longer explains its scrolls.
+  const forgetReaderInput = () => {
+    readerInputAtRef.current = Number.NEGATIVE_INFINITY;
+  };
 
   const followNewest = useCallback(() => {
     scrollToNewest();
@@ -820,11 +964,44 @@ export function ChannelMessages({
       cancelAnimationFrame(frame);
       userInput.abort();
     };
+    pendingFollowRef.current = cancel;
     for (const type of USER_SCROLL_EVENTS) {
       scroller.addEventListener(type, cancel, { passive: true, signal: userInput.signal });
     }
     return cancel;
   }, [scrollToNewest]);
+
+  useEffect(() => {
+    if (!scrollerElement) return undefined;
+    const onInput = () => {
+      readerInputAtRef.current = performance.now();
+    };
+    // A finger that moves slowly is still the reader's long after it touched the feed.
+    const types = [...USER_SCROLL_EVENTS, 'touchmove'];
+    for (const type of types) scrollerElement.addEventListener(type, onInput, { passive: true });
+    return () => {
+      for (const type of types) scrollerElement.removeEventListener(type, onInput);
+    };
+  }, [scrollerElement]);
+
+  // The unread bar, a growing composer or the window take height from the feed, and nothing scrolls
+  // then: a reader at the end must not lose the last message. Measured after the layout, which
+  // Virtuoso's own `scrollToIndex` does not know yet.
+  useEffect(() => {
+    if (!scrollerElement || typeof ResizeObserver === 'undefined') return undefined; // jsdom
+    let height = scrollerElement.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (scrollerElement.clientHeight === height) return;
+      height = scrollerElement.clientHeight;
+      if (!atBottomRef.current) return;
+      followedAtRef.current = performance.now();
+      scrollToEnd(scrollerElement);
+    });
+    observer.observe(scrollerElement);
+    return () => {
+      observer.disconnect();
+    };
+  }, [scrollerElement]);
 
   useEffect(
     () => () => {
@@ -847,6 +1024,7 @@ export function ChannelMessages({
   useEffect(() => {
     const justSent = seenSendCountRef.current !== sendCount;
     seenSendCountRef.current = sendCount;
+    if (justSent) forgetReaderInput();
     const cancelOwnFollow = justSent ? followNewest() : undefined;
     if (viewingHistory || !messages.data) return cancelOwnFollow;
 
@@ -885,7 +1063,9 @@ export function ChannelMessages({
     unseenStore.setState({ seenThrough: seen.through, seenAhead: new Set(seen.ahead) });
     if (arrivals.length === 0 || justSent) return cancelOwnFollow;
 
-    if (atBottomRef.current || arrivals.some((message) => message.authorId === currentUserId)) {
+    const ownArrived = arrivals.some((message) => message.authorId === currentUserId);
+    if (ownArrived) forgetReaderInput();
+    if (atBottomRef.current || ownArrived) {
       return followNewest();
     }
     unseenStore.setState(({ count }) => ({ count: count + arrivals.length }));
@@ -925,13 +1105,13 @@ export function ChannelMessages({
       // rows) leaves the jump to the next run.
       jumpedToRef.current = jumpKey;
       listRef.current?.scrollToIndex({ index, align: 'center' });
-      atBottomRef.current = false;
+      leaveEnd();
       setHighlightedId(targetMessageId);
     });
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [channelId, rows, targetMessageId]);
+  }, [channelId, leaveEnd, rows, targetMessageId]);
 
   // A pin chosen in the panel: scroll to it in the loaded pages and focus the row (UL-248). A
   // message older than the loaded history is not fetched here: that needs a window around its
@@ -949,6 +1129,7 @@ export function ChannelMessages({
       return;
     }
     listRef.current?.scrollToIndex({ index, align: 'center' });
+    leaveEnd();
     // The row is mounted once Virtuoso has scrolled to it: focus it then, which also shows the ring.
     let attempts = 0;
     let frame = 0;
@@ -967,7 +1148,7 @@ export function ChannelMessages({
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [jumpRequest, channelId, messages.data, rows, tPins]);
+  }, [jumpRequest, channelId, leaveEnd, messages.data, rows, tPins]);
 
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
@@ -1220,6 +1401,17 @@ export function ChannelMessages({
     <MentionsProvider value={mentionDirectory}>
       {statusRegion}
       {feedStatusRegion}
+      <ChannelUnreadAbove
+        key={`unread-above:${channelId}`}
+        channelId={channelId}
+        scroller={activeReadScroller}
+        unread={unreadTarget.unread}
+        messages={loadedUnreadRows}
+        currentUserId={currentUserId}
+        liveReachesEnd={messages.data !== undefined && !viewingHistory}
+        readThrough={readThrough}
+        onGo={goToFirstUnread}
+      />
       {feed}
       {dialogs}
     </MentionsProvider>
@@ -1228,6 +1420,7 @@ export function ChannelMessages({
   if (unreadTarget.aroundSeq !== null && !accessDenied) {
     return withStatus(
       <UnreadWindowFeed
+        key={`${channelId}:${unreadTarget.aroundSeq}:${String(unreadTarget.revision)}`}
         channelId={channelId}
         aroundSeq={unreadTarget.aroundSeq}
         feed={unreadWindow}
@@ -1288,7 +1481,7 @@ export function ChannelMessages({
       : -1;
   const liveStartIndex =
     anchorIndex >= 0 && anchorIndex < rows.length - 1
-      ? { index: anchorIndex, align: 'end' as const }
+      ? { index: anchorIndex, align: liveAnchor?.align ?? ('end' as const) }
       : { index: 'LAST' as const, align: 'end' as const };
 
   return withStatus(
@@ -1308,20 +1501,22 @@ export function ChannelMessages({
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
         totalListHeightChanged={(height) => {
+          resizedAtRef.current = performance.now();
           const viewport = scrollerRef.current?.clientHeight ?? 0;
           setFitsIn(viewport > 0 && height <= viewport ? channelId : null);
         }}
         onFocus={(event) => {
           if (event.target !== event.currentTarget && event.target instanceof HTMLElement) {
+            readerInputAtRef.current = performance.now();
             event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }
         }}
         onScroll={(event) => {
           if (messages.isFetchingNextPage) {
-            const position = readPosition(event.currentTarget, channelId);
+            const position = readFeedPosition(event.currentTarget, channelId);
             if (position) readingPositionRef.current = position;
           }
-          atBottomRef.current = isAtBottom(event.currentTarget);
+          atBottomRef.current = staysAtBottom(event.currentTarget);
           const isReadingHistory = !atBottomRef.current;
           if (unseenStore.getState().isReadingHistory !== isReadingHistory) {
             unseenStore.setState({ isReadingHistory });
@@ -1408,6 +1603,7 @@ export function ChannelMessages({
               returnToLatestMessages(queryClient, channelId);
               unseenStore.getState().clear();
             } else {
+              forgetReaderInput();
               scrollToNewest();
             }
           }}
