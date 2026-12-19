@@ -72,10 +72,7 @@ it('documents the login request and responses', async () => {
         200: {
           content: {
             'application/json': {
-              schema: {
-                required: ['accessToken'],
-                properties: { accessToken: { type: 'string' } },
-              },
+              schema: { $ref: '#/components/schemas/TokenPair' },
             },
           },
         },

@@ -573,7 +573,10 @@ describe('pnpm openapi:export', () => {
       'Auth_twoFactorLogin 200': 'TokenPair',
       'Auth_verifyEmailLink 200': 'TokenPair',
     });
-    expect(document.components?.schemas?.TokenPair).toMatchObject({ required: ['accessToken'] });
+    expect(document.components?.schemas?.TokenPair).toMatchObject({
+      required: ['accessToken'],
+      properties: { accessToken: { type: 'string' } },
+    });
     expect(document.components?.schemas?.NativeTokenPair).toMatchObject({
       required: ['accessToken', 'refreshToken'],
     });
