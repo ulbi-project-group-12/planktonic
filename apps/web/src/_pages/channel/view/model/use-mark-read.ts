@@ -44,6 +44,7 @@ export function useMarkRead(
   channelId: string,
   scroller: HTMLElement | null,
   readThroughSeq: string | undefined,
+  loadedOwnSeqs: readonly string[] = [],
 ): void {
   const send = useSendChannelRead();
   const trackerRef = useRef<ReadTracker | null>(null);
@@ -73,6 +74,15 @@ export function useMarkRead(
   useEffect(() => {
     if (readThroughSeq !== undefined) trackerRef.current?.setReadThrough(readThroughSeq);
   }, [readThroughSeq]);
+
+  // Authorship belongs to the loaded message data, not to visibility: an own position never needs
+  // a second on screen and never blocks the stretch. This matters when every skipped position is
+  // own — the reader need not scroll through their own rows merely so the virtual list mounts them.
+  useEffect(() => {
+    const tracker = trackerRef.current;
+    if (!tracker) return;
+    for (const seq of loadedOwnSeqs) tracker.noteOwn(seq);
+  }, [channelId, ready, loadedOwnSeqs]);
 
   useEffect(() => {
     const tracker = trackerRef.current;

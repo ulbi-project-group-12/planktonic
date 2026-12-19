@@ -47,11 +47,13 @@ let focused = true;
 function Feed({
   scroller,
   readThroughSeq = '0',
+  ownSeqs = [],
 }: {
   scroller: HTMLElement | null;
   readThroughSeq?: string | null;
+  ownSeqs?: readonly string[];
 }) {
-  useMarkRead(CHANNEL_ID, scroller, readThroughSeq ?? undefined);
+  useMarkRead(CHANNEL_ID, scroller, readThroughSeq ?? undefined, ownSeqs);
   return null;
 }
 
@@ -277,6 +279,53 @@ describe('useMarkRead (UL-231)', () => {
       await Promise.resolve();
     });
     act(() => {
+      observer.report(row(scroller, '13'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '13']]);
+  });
+
+  it('uses loaded authorship for an all-own gap even when its rows never mount', () => {
+    const scroller = scrollerWithRows('11', '20');
+    render(
+      <Feed
+        scroller={scroller}
+        readThroughSeq="10"
+        ownSeqs={['12', '13', '14', '15', '16', '17', '18', '19']}
+      />,
+    );
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(scroller, '11'), 1);
+      FakeIntersectionObserver.current!.report(row(scroller, '20'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '20']]);
+  });
+
+  it('gives loaded authorship to a tracker that starts only when the pointer arrives', () => {
+    const scroller = scrollerWithRows('11', '20');
+    const ownSeqs = ['12', '13', '14', '15', '16', '17', '18', '19'];
+    const { rerender } = render(
+      <Feed scroller={scroller} readThroughSeq={null} ownSeqs={ownSeqs} />,
+    );
+    rerender(<Feed scroller={scroller} readThroughSeq="10" ownSeqs={ownSeqs} />);
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(scroller, '11'), 1);
+      FakeIntersectionObserver.current!.report(row(scroller, '20'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '20']]);
+  });
+
+  it('passes overscan authorship to the tracker: an own row off screen does not block', () => {
+    const scroller = scrollerWithRows('11', '12', '13');
+    (row(scroller, '12') as HTMLElement).dataset.messageOwn = 'true';
+    render(<Feed scroller={scroller} readThroughSeq="10" />);
+    const observer = FakeIntersectionObserver.current!;
+    act(() => {
+      observer.report(row(scroller, '11'), 1);
+      // Mounted by the virtual list's overscan, but outside the viewport.
+      observer.report(row(scroller, '12'), 0);
       observer.report(row(scroller, '13'), 1);
       vi.advanceTimersByTime(MARK_READ_DELAY_MS);
     });

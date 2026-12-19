@@ -331,16 +331,6 @@ export function ChannelMessages({
     scrollerRef.current = element instanceof HTMLElement ? element : null;
     setScrollerElement(scrollerRef.current);
   }, []);
-  // Messages count as read once on screen in a visible, focused tab (UL-231), in the live feed or
-  // in the unread window, whichever is shown. Nothing is read before the window decision is made
-  // (UL-233): a mark sent first would move the pointer the decision is made from.
-  const activeReadScroller = unreadTarget.pending
-    ? null
-    : inUnreadWindow
-      ? windowScroller
-      : scrollerElement;
-  useMarkRead(channelId, activeReadScroller, unreadTarget.unread?.lastReadSeq);
-  const firstVisibleSeq = useFirstVisibleSeq(channelId, activeReadScroller);
   const markAllRead = useMarkChannelEndRead();
   const resetMarkAllRead = markAllRead.reset;
   useEffect(() => {
@@ -377,6 +367,27 @@ export function ChannelMessages({
     () => (windowMessages ? [...confirmed, ...windowMessages] : confirmed),
     [confirmed, windowMessages],
   );
+  const loadedOwnSeqs = useMemo(() => {
+    if (currentUserId === undefined) return [];
+    const me = currentUserId.toLowerCase();
+    return [
+      ...new Set(
+        loadedUnreadRows
+          .filter((message) => message.authorId.toLowerCase() === me)
+          .map((message) => message.seq),
+      ),
+    ];
+  }, [currentUserId, loadedUnreadRows]);
+  // Messages count as read once on screen in a visible, focused tab (UL-231), in the live feed or
+  // in the unread window, whichever is shown. Nothing is read before the window decision is made
+  // (UL-233): a mark sent first would move the pointer the decision is made from.
+  const activeReadScroller = unreadTarget.pending
+    ? null
+    : inUnreadWindow
+      ? windowScroller
+      : scrollerElement;
+  useMarkRead(channelId, activeReadScroller, unreadTarget.unread?.lastReadSeq, loadedOwnSeqs);
+  const firstVisibleSeq = useFirstVisibleSeq(channelId, activeReadScroller);
   const unreadAboveCount = countUnreadAbove({
     unread: unreadTarget.unread,
     firstVisibleSeq,
@@ -391,7 +402,7 @@ export function ChannelMessages({
   );
   // «New» stands above the first message that was unread when the channel was opened (UL-232).
   const firstUnreadSeq = useNewMessagesDivider(channelId);
-  const dividerKey = dividerRowKey(rows, firstUnreadSeq, hasNextPage);
+  const dividerKey = dividerRowKey(rows, firstUnreadSeq, hasNextPage, currentUserId);
   // Moving the first index back by the number of prepended rows keeps the reading position.
   const firstItemIndex = INITIAL_ITEM_INDEX + (messages.data?.offset ?? 0);
 

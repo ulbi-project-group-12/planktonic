@@ -89,6 +89,28 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['13']]);
   });
 
+  it('advances over own positions proven by loaded message data, mounted or not', () => {
+    const send = sender();
+    const tracker = trackerFor(send, '10');
+    tracker.update({}, '11', true);
+    for (const seq of ['12', '13', '14', '15', '16', '17', '18', '19']) tracker.noteOwn(seq);
+    tracker.update({}, '20', true);
+    vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    expect(send.mock.calls).toEqual([['20']]);
+  });
+
+  it('knows an own row mounted outside the viewport: authorship is not read dwell', () => {
+    const send = sender();
+    const tracker = trackerFor(send, '10');
+    tracker.update({}, '11', true);
+    // Overscan mounts the row, but it never intersects the viewport. Being the reader's own is
+    // still a fact the feed has proven, and position 12 must not stay an unknown blocker.
+    tracker.update({}, '12', false, true);
+    tracker.update({}, '13', true);
+    vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    expect(send.mock.calls).toEqual([['13']]);
+  });
+
   it('an unknown position blocks the stretch until the feed proves it foreign-read or own', () => {
     const send = sender();
     const tracker = trackerFor(send, '10');

@@ -5,6 +5,8 @@ export const MARK_READ_DELAY_MS = 1_000;
 export interface ReadTracker {
   /** A message row entered (`onScreen`) or left the viewport of the feed. */
   update(row: object, seq: string, onScreen: boolean, own?: boolean): void;
+  /** A loaded message is the reader's own, whether or not its row is mounted or visible. */
+  noteOwn(seq: string): void;
   /** The tab became visible and focused (`true`), or hidden or blurred (`false`). */
   setActive(active: boolean): void;
   /**
@@ -36,9 +38,9 @@ interface Row {
  * UL-788 adds the contiguous rule: the mark starts at the first unread position and moves only
  * while every foreign position in between has been read. `seq` is gapless, so an unknown position
  * is a foreign message until the feed proves otherwise — it blocks the stretch. The reader's own
- * rows never count and never block, but the tracker knows they are own only once the feed has
- * shown them. Rows read ahead after a jump stay in `seenForeign` for this visit: they are not sent
- * early, and count immediately once the contiguous stretch reaches them.
+ * rows never count and never block; loaded message data proves authorship even when the virtual
+ * list never mounts the row. Rows read ahead after a jump stay in `seenForeign` for this visit:
+ * they are not sent early, and count immediately once the contiguous stretch reaches them.
  *
  * The furthest contiguously read seq goes out at once, then at most once per
  * `MARK_READ_DELAY_MS`; never a seq at or below one already sent. A failed mark is retried by the
@@ -137,6 +139,14 @@ export function createReadTracker(
       if (!onScreen) {
         if (current) stopDwell(current);
         rows.delete(element);
+        // Authorship is a fact of the loaded row, not something the reader must look at for a
+        // second: own messages never block the contiguous stretch. The virtual list also mounts
+        // overscan rows outside the viewport; without recording them here a small own row the
+        // viewport skipped over would stay an unknown foreign position forever.
+        if (own && value > readThrough) {
+          knownOwn.add(value);
+          advance();
+        }
         return;
       }
       if (current) {
@@ -160,6 +170,12 @@ export function createReadTracker(
       const row: Row = { seq: value, own, readAt: 0, read: false };
       rows.set(element, row);
       if (active) startDwell(row);
+    },
+    noteOwn(seq) {
+      const value = BigInt(seq);
+      if (value <= readThrough) return;
+      knownOwn.add(value);
+      advance();
     },
     setActive(next) {
       active = next;
