@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListChannelsResponse, ListDirectMessagesResponse } from '@app/contracts';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { server } from '@/shared/api-mocks-node';
 import {
   createQueryClient,
@@ -225,6 +225,56 @@ describe('useMarkChannelEndRead (UL-788)', () => {
     });
     expect(marks).toEqual([]);
   });
+
+  it.each(['GET', 'POST'])(
+    'fails at once when the %s finds no network, and marks nothing once it is back',
+    async (failing) => {
+      let newest = '42';
+      let online = false;
+      const requests: string[] = [];
+      server.use(
+        http.get('*/api/channels/:channelId/messages', () => {
+          requests.push('GET');
+          return failing === 'GET' && !online
+            ? HttpResponse.error()
+            : HttpResponse.json(messagePage(newest));
+        }),
+        http.post('*/api/channels/:channelId/read', async ({ request }) => {
+          const { seq } = (await request.json()) as { seq: string };
+          requests.push(`POST ${seq}`);
+          return online
+            ? HttpResponse.json({
+                channelId: CHANNEL_ID,
+                lastReadSeq: seq,
+                unreadCount: 0,
+                mentionCount: 0,
+              })
+            : HttpResponse.error();
+        }),
+      );
+      const queryClient = createQueryClient();
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      );
+      const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
+      onlineManager.setOnline(false);
+      try {
+        result.current.mutate(CHANNEL_ID);
+        await waitFor(() => {
+          expect(result.current.isError).toBe(true);
+        });
+        // A message arrives after the press, then the network is back.
+        newest = '43';
+        online = true;
+        onlineManager.setOnline(true);
+        await queryClient.resumePausedMutations();
+        expect(result.current.isError).toBe(true);
+        expect(requests).toEqual(failing === 'GET' ? ['GET'] : ['GET', 'POST 42']);
+      } finally {
+        onlineManager.setOnline(true);
+      }
+    },
+  );
 
   it('a failed explicit mark changes no cached pointer or count', async () => {
     server.use(

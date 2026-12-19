@@ -126,7 +126,8 @@ type UnreadAboveCounter = (
  * Otherwise the rows loaded without a hole up to the live end say how many foreign messages lie at
  * or after a position in them, and the rest of the server's count lies above. With a hole on both
  * sides of the viewport (a jump across pages not loaded yet) the client cannot know on which side
- * the messages in the holes are, and the count stays at the channel's total.
+ * the messages in the holes are, and the count stays at the channel's total, or at the number of
+ * positions above that can be unread when that is less.
  *
  * The total can lag behind rows the feed has recovered itself. Once the loaded rows prove that, the
  * positions above that are not loaded count as unread: rather too many than too few.
@@ -191,8 +192,9 @@ export function createUnreadAboveCounter({
     // Every position above is loaded: the number is known, whatever the total says.
     if (unloadedAbove === 0) return provenAbove;
     // More is loaded than the total counts, so it is old: any position not loaded may be unread.
-    if (loadedForeign.length > unreadCount) return provenAbove + unloadedAbove;
-    return Math.max(provenAbove, unreadCount - (foreignFrom(visible) ?? 0));
+    const most = provenAbove + unloadedAbove;
+    if (loadedForeign.length > unreadCount) return most;
+    return Math.min(most, Math.max(provenAbove, unreadCount - (foreignFrom(visible) ?? 0)));
   };
 }
 

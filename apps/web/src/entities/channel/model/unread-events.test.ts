@@ -194,6 +194,22 @@ describe('subscribeToUnread (UL-230)', () => {
     vi.useRealTimers();
   });
 
+  it('loads the lists again after a read that came without counts, but not after an old one', () => {
+    vi.useFakeTimers();
+    const { socket, list, queryClient, unsubscribe } = setup();
+    const state = () => queryClient.getQueryState(getChannelListQueryKey('team', 'WEB'));
+    // 11..15 came with the list, so this tab cannot tell that all five are read now.
+    socket.emit(READ_UPDATED_EVENT, { channelId: GENERAL, lastReadSeq: '9' });
+    vi.advanceTimersByTime(60_000);
+    expect(state()?.isInvalidated).toBe(false);
+    socket.emit(READ_UPDATED_EVENT, { channelId: GENERAL, lastReadSeq: '15' });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '15', unreadCount: 5 });
+    vi.advanceTimersByTime(5_000);
+    expect(state()?.isInvalidated).toBe(true);
+    unsubscribe();
+    vi.useRealTimers();
+  });
+
   it('waits for a pause in the chat before it loads a suspect list again', async () => {
     vi.useFakeTimers();
     const { socket, queryClient, unsubscribe } = setup();
@@ -435,6 +451,24 @@ describe('mentions taken away by a delete or an edit (UL-587)', () => {
       mentionCount: 0,
     });
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '15', unreadCount: 1, mentionCount: 0 });
+  });
+
+  it('does not count a mention whose message was deleted before its event came', () => {
+    const { socket, list, queryClient } = setup();
+    socket.emit(MESSAGE_DELETED_EVENT, deleted(GENERAL, '16'));
+    socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '16'));
+    // The deleted message keeps its unread position.
+    expect(list()?.[0]).toMatchObject({ unreadCount: 6, mentionCount: 0 });
+    applyChannelRead(queryClient, {
+      channelId: GENERAL,
+      lastReadSeq: '15',
+      unreadCount: 1,
+      mentionCount: 0,
+    });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '15', unreadCount: 1, mentionCount: 0 });
+
+    socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '17'));
+    expect(list()?.[0]).toMatchObject({ unreadCount: 2, mentionCount: 1 });
   });
 
   it.each([

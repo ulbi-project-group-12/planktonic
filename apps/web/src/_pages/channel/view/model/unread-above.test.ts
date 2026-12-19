@@ -147,16 +147,30 @@ describe('createUnreadAboveCounter (UL-788)', () => {
       liveReachesEnd: false,
     };
     expect(countUnreadAbove({ ...input, firstVisibleSeq: '104' })).toBe(2);
-    // One position above is not loaded: the number is not known any more.
+    // One position above is not loaded: at most it and 101 are unread, not all 200.
     const holed = messages.filter(({ seq }) => seq !== '103');
-    expect(countUnreadAbove({ ...input, messages: holed, firstVisibleSeq: '104' })).toBe(200);
+    expect(countUnreadAbove({ ...input, messages: holed, firstVisibleSeq: '104' })).toBe(2);
+  });
+
+  it('is never more than the positions above that can be unread', () => {
+    // 11..13 were read in this visit, 14 is not loaded, and the total still counts 11..15.
+    expect(
+      countUnreadAbove({
+        unread: { lastReadSeq: '10', unreadCount: 5 },
+        firstVisibleSeq: '15',
+        readThroughSeq: '13',
+        messages: [msg(15)],
+        currentUserId: ME,
+        liveReachesEnd: true,
+      }),
+    ).toBe(1);
   });
 
   it('does not subtract rows while authorship is unknown or the live end is evicted', () => {
     const input = {
       unread: { lastReadSeq: '10', unreadCount: 4 },
-      firstVisibleSeq: '13',
-      messages: [msg(10), msg(11), msg(13), msg(14)],
+      firstVisibleSeq: '20',
+      messages: [msg(10), msg(11), msg(20), msg(21)],
       liveReachesEnd: true,
     };
     expect(countUnreadAbove({ ...input, currentUserId: undefined })).toBe(4);

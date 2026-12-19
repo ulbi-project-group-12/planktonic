@@ -268,6 +268,64 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(reported).toEqual(['11', '10']);
   });
 
+  it.each([
+    ['reports the position again once a retry worked', false, ['11', '10', '11']],
+    ['reports nothing for a retry that worked after dispose', true, ['11', '10']],
+  ])('%s', async (_name, leave, expected) => {
+    const send = sender();
+    const answers: { resolve: () => void; reject: () => void }[] = [];
+    send.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push({
+            resolve,
+            reject: () => {
+              reject(new Error('down'));
+            },
+          });
+        }),
+    );
+    const reported: string[] = [];
+    const tracker = createReadTracker(send, {
+      active: true,
+      readThroughSeq: '10',
+      onReadThrough: (seq) => reported.push(seq),
+    });
+    tracker.update({}, '11', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 3);
+    answers[0]?.reject();
+    await vi.advanceTimersByTimeAsync(0);
+    // A row beyond a gap moves nothing, but sends the failed mark again.
+    tracker.update({}, '20', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    expect(send.mock.calls).toEqual([['11'], ['11']]);
+    if (leave) tracker.dispose();
+    answers[1]?.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reported).toEqual(expected);
+  });
+
+  it('goes back to what another tab confirmed when its own mark fails', async () => {
+    let fail: (() => void) | undefined;
+    const reported: string[] = [];
+    const tracker = createReadTracker(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => {
+            reject(new Error('down'));
+          };
+        }),
+      { active: true, readThroughSeq: '10', onReadThrough: (seq) => reported.push(seq) },
+    );
+    tracker.update({}, '11', true);
+    tracker.update({}, '12', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 3);
+    tracker.setReadThrough('11');
+    fail?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reported).toEqual(['12', '11']);
+  });
+
   it('on dispose sends only what was contiguously read, at once', () => {
     const send = sender();
     const tracker = trackerFor(send, '7');

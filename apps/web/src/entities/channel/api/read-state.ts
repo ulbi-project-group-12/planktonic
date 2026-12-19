@@ -58,6 +58,9 @@ export function useSendChannelRead(): (channelId: string, seq: string) => Promis
 export function useMarkChannelEndRead() {
   const queryClient = useQueryClient();
   return useMutation({
+    // Offline it fails at once. Paused, it would choose the newest message only when the network is
+    // back, and mark what arrived after the press.
+    networkMode: 'always',
     mutationFn: async (channelId: string) => {
       const generation = getSessionGeneration();
       const page = await messagesList(channelId, { limit: '1' });

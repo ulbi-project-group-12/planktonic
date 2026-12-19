@@ -22,6 +22,7 @@ import {
   findChannelUnread,
   isUnreadListKey,
   newestLiveForeign,
+  noteDeletedMessage,
   refetchLoadingUnreadLists,
   reloadMentionedUnreadLists,
 } from './unread-cache';
@@ -123,7 +124,10 @@ export function subscribeToUnread(
     const uncertain = moved && newestLiveForeign(queryClient, channelId) > read;
     applyChannelRead(queryClient, parsed.data, uncertain);
     refetchLoadingUnreadLists(queryClient);
-    if (uncertain) recount.readUncertain();
+    // An older api sends no counts: what this tab cannot subtract itself would stay for ever.
+    const uncounted =
+      moved && (parsed.data.unreadCount === undefined || parsed.data.mentionCount === undefined);
+    if (uncertain || uncounted) recount.readUncertain();
   };
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);
@@ -164,7 +168,9 @@ export function subscribeToUnread(
   };
   const onMessageDeleted = (payload: unknown) => {
     const parsed = MessageDeletedEvent.safeParse(payload);
-    if (parsed.success) reloadMentionedUnreadLists(queryClient, parsed.data.message);
+    if (!parsed.success) return;
+    noteDeletedMessage(queryClient, parsed.data.message);
+    reloadMentionedUnreadLists(queryClient, parsed.data.message);
   };
   socket.on(READ_UPDATED_EVENT, onReadUpdated);
   socket.on(MESSAGE_NEW_EVENT, onMessageNew);

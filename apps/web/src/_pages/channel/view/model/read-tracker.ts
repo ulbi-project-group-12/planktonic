@@ -76,6 +76,13 @@ export function createReadTracker(
   let attempted = readThrough;
   let cooldown: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  /** The last position given to `onReadThrough`. */
+  let reported = readThrough;
+
+  const report = (value: bigint) => {
+    reported = value;
+    onReadThrough?.(value.toString());
+  };
 
   const sendSeen = () => {
     const value = readThrough;
@@ -83,11 +90,13 @@ export function createReadTracker(
     send(value.toString()).then(
       () => {
         if (value > confirmed) confirmed = value;
+        // A retry that worked: the failure before it had taken the position back.
+        if (!disposed && confirmed > reported) report(confirmed);
       },
       () => {
         if (attempted !== value) return;
         attempted = confirmed;
-        if (!disposed) onReadThrough?.(confirmed.toString());
+        if (!disposed) report(confirmed);
       },
     );
   };
@@ -112,7 +121,7 @@ export function createReadTracker(
       readThrough = next;
       moved = true;
     }
-    if (moved) onReadThrough?.(readThrough.toString());
+    if (moved) report(readThrough);
     // Also when the frontier stayed: a mark that failed goes out again with the next row read.
     flush();
   };
@@ -176,9 +185,10 @@ export function createReadTracker(
     },
     setReadThrough(seq) {
       const next = BigInt(seq);
+      // Also behind the local position: a mark that fails goes back to what the server has.
+      if (next > confirmed) confirmed = next;
       if (next <= readThrough) return;
       readThrough = next;
-      if (next > confirmed) confirmed = next;
       if (next > attempted) attempted = next;
       for (const value of seenForeign) if (value <= next) seenForeign.delete(value);
       for (const value of knownOwn) if (value <= next) knownOwn.delete(value);

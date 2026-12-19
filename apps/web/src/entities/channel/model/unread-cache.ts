@@ -23,6 +23,8 @@ interface LiveUnreadPositions {
    */
   own: Set<string>;
   mentions: Set<string>;
+  /** Deleted messages: their mentions are gone, also one whose event is still on its way. */
+  deleted: Set<string>;
 }
 
 /** `userId` is `undefined` until the signed-in user is known. */
@@ -70,7 +72,7 @@ function positionsFor(
   const { byChannel } = current;
   let positions = byChannel.get(id);
   if (!positions && create) {
-    positions = { foreign: new Set(), own: new Set(), mentions: new Set() };
+    positions = { foreign: new Set(), own: new Set(), mentions: new Set(), deleted: new Set() };
     byChannel.set(id, positions);
   }
   return positions;
@@ -98,7 +100,7 @@ function noteMention(queryClient: QueryClient, channelId: string, seq: string): 
   const positions = positionsFor(queryClient, channelId, true);
   if (!positions) return false;
   const canonical = canonicalSeq(seq);
-  if (positions.mentions.has(canonical)) return false;
+  if (positions.mentions.has(canonical) || positions.deleted.has(canonical)) return false;
   positions.mentions.add(canonical);
   return true;
 }
@@ -117,6 +119,7 @@ function pruneThrough(positions: LiveUnreadPositions | undefined, readSeq: bigin
   for (const seq of positions.foreign) if (BigInt(seq) <= readSeq) positions.foreign.delete(seq);
   for (const seq of positions.own) if (BigInt(seq) <= readSeq) positions.own.delete(seq);
   for (const seq of positions.mentions) if (BigInt(seq) <= readSeq) positions.mentions.delete(seq);
+  for (const seq of positions.deleted) if (BigInt(seq) <= readSeq) positions.deleted.delete(seq);
 }
 
 /** The newest foreign position this tab knows from a live event; `0n` when there is none. */
@@ -388,6 +391,17 @@ export function applyChannelOwnMessage(
     return 'moved';
   }
   return 'blocked';
+}
+
+/**
+ * `message:deleted` can overtake the `mention:new` of the same message. The message keeps its unread
+ * position, but its mention must not be counted when that event comes.
+ */
+export function noteDeletedMessage(
+  queryClient: QueryClient,
+  message: { channelId: string; seq: string },
+): void {
+  positionsFor(queryClient, message.channelId, true)?.deleted.add(canonicalSeq(message.seq));
 }
 
 /**
