@@ -17,6 +17,7 @@ import { type AppSocket, getAuthMeQueryKey, getSocket, sessionStore } from '@/sh
 import {
   applyChannelMention,
   applyChannelMessage,
+  applyChannelOwnMessage,
   applyChannelRead,
   isUnreadListKey,
   refetchLoadingUnreadLists,
@@ -26,9 +27,11 @@ import {
 /**
  * The live sidebar counters (UL-230), one subscription per app:
  * - `read:updated` (another tab or device of this user read a channel) moves the pointer forward;
- * - `message:new` from someone else raises the channel's counter, the open channel's too: a message
- *   is read only once it has been on screen in an active tab (UL-231), and then the mark's reply
- *   brings the counter down. The user's own message counts as read, as it does on the server;
+ * - `message:new` from someone else adds one to the channel's counter, the open channel's too: a
+ *   message is read only once it has been on screen in an active tab (UL-231), and then the mark's
+ *   reply brings the counter down. The user's own message moves the local pointer only when no
+ *   foreign unread position lies before it, exactly as the server decided in its transaction
+ *   (UL-787); it never clears foreign unread messages by itself (UL-788);
  * - `mention:new` raises the channel's mention counter (UL-236), the open channel's too, for the
  *   same reason; the mark's reply brings it down with the unread count;
  * - `message:updated` / `message:deleted` may take a mention away (the server drops it with the
@@ -56,8 +59,7 @@ export function subscribeToUnread(
     // next list load rather than count the user's own message as unread.
     if (me === undefined) return;
     if (me.toLowerCase() === authorId.toLowerCase()) {
-      // No server count: a newer message from someone else may have arrived first.
-      applyChannelRead(queryClient, { channelId, lastReadSeq: seq });
+      applyChannelOwnMessage(queryClient, { channelId, seq });
     } else {
       applyChannelMessage(queryClient, { channelId, seq });
     }

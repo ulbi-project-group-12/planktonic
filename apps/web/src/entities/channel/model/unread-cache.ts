@@ -7,6 +7,92 @@ const UNREAD_LIST_KEY =
 
 type ListEntry = ChannelUnread & { id?: string; channelId?: string };
 
+/**
+ * Foreign messages and mentions this tab has seen as live events. The list entry has only
+ * aggregate counts; these positions are the difference between arithmetic and facts. They make a
+ * repeated event idempotent, decide whether a delayed own send may move its pointer, and keep a
+ * message that reached the tab after the server computed a read mark from being erased by that
+ * mark's older count. Seqs are stored in canonical decimal form.
+ */
+interface LiveUnreadPositions {
+  foreign: Set<string>;
+  mentions: Set<string>;
+}
+
+const liveUnreadPositions = new WeakMap<QueryClient, Map<string, LiveUnreadPositions>>();
+
+function positionsFor(
+  queryClient: QueryClient,
+  channelId: string,
+  create = false,
+): LiveUnreadPositions | undefined {
+  const id = channelId.toLowerCase();
+  let byChannel = liveUnreadPositions.get(queryClient);
+  if (!byChannel) {
+    if (!create) return undefined;
+    byChannel = new Map();
+    liveUnreadPositions.set(queryClient, byChannel);
+  }
+  let positions = byChannel.get(id);
+  if (!positions && create) {
+    positions = { foreign: new Set(), mentions: new Set() };
+    byChannel.set(id, positions);
+  }
+  return positions;
+}
+
+function canonicalSeq(seq: string): string {
+  return BigInt(seq).toString();
+}
+
+/** Records a foreign live position; `true` when this is the first time this tab saw it. */
+function noteForeign(queryClient: QueryClient, channelId: string, seq: string): boolean {
+  const positions = positionsFor(queryClient, channelId, true);
+  if (!positions) return false;
+  const canonical = canonicalSeq(seq);
+  if (positions.foreign.has(canonical)) return false;
+  positions.foreign.add(canonical);
+  return true;
+}
+
+function noteMention(queryClient: QueryClient, channelId: string, seq: string): boolean {
+  const positions = positionsFor(queryClient, channelId, true);
+  if (!positions) return false;
+  const canonical = canonicalSeq(seq);
+  if (positions.mentions.has(canonical)) return false;
+  positions.mentions.add(canonical);
+  return true;
+}
+
+function liveAbove(
+  positions: LiveUnreadPositions | undefined,
+  values: 'foreign' | 'mentions',
+  readSeq: bigint,
+): string[] {
+  if (!positions) return [];
+  return [...positions[values]].filter((seq) => BigInt(seq) > readSeq);
+}
+
+function pruneThrough(positions: LiveUnreadPositions | undefined, readSeq: bigint): void {
+  if (!positions) return;
+  for (const seq of positions.foreign) if (BigInt(seq) <= readSeq) positions.foreign.delete(seq);
+  for (const seq of positions.mentions) if (BigInt(seq) <= readSeq) positions.mentions.delete(seq);
+}
+
+/** Whether a live foreign seq is known in `(from, to)`, half-open like a read interval. */
+function liveForeignBetween(
+  positions: LiveUnreadPositions | undefined,
+  from: bigint,
+  to: bigint,
+): boolean {
+  if (!positions) return false;
+  for (const seq of positions.foreign) {
+    const value = BigInt(seq);
+    if (value > from && value < to) return true;
+  }
+  return false;
+}
+
 /** Whether a query key is one of the sidebar lists that carry unread counts. */
 export function isUnreadListKey(queryKey: readonly unknown[]): boolean {
   const [first] = queryKey;
@@ -64,72 +150,124 @@ function updateEntries(
 
 /**
  * The channel was read up to `lastReadSeq`: a mark's reply, or `read:updated` from another tab
- * (UL-230). Only forward: an older pointer — a reply that lost a race, an event that arrived after
- * a fresher list load — changes nothing. The count drops by how far the pointer moved
- * (`unread = lastSeq − lastReadSeq`, seqs are gapless), never below the server's count if any.
+ * (UL-230, UL-788). Only forward: an older pointer — a reply that lost a race, an event that
+ * arrived after a fresher list load — changes nothing. The server's counts are exact for the
+ * snapshot they were computed in and replace every distance-based local estimate. They are only
+ * raised by foreign positions this tab already knows as facts and the server snapshot cannot have
+ * counted (a message or mention that arrived while the mark was in flight); never by
+ * `seq − lastReadSeq`, because own positions are not unread (UL-787).
  */
 export function applyChannelRead(
   queryClient: QueryClient,
   state: { channelId: string; lastReadSeq: string; unreadCount?: number; mentionCount?: number },
 ): void {
   const next = BigInt(state.lastReadSeq);
+  const positions = positionsFor(queryClient, state.channelId);
   updateEntries(queryClient, state.channelId, (entry) => {
     const previous = BigInt(entry.lastReadSeq);
     if (next <= previous) return entry;
-    // The count drops by how far the pointer moved. A server count is a floor, not the answer:
-    // a message that arrived after the server computed it (a late mark reply) still counts.
-    const moved = Math.max(0, entry.unreadCount - Number(next - previous));
-    const unreadCount = Math.max(state.unreadCount ?? 0, moved);
-    // Mentions are counted above the pointer too (UL-236), so a read moves both counters. The
-    // server's count is the answer unless messages arrived after the server computed it (the
-    // unread floor kept more than the server counted): a mention among them must not be lost, so
-    // the cached count stays then. Mentions are unread messages, so never more than the unread
-    // count: reading everything clears them as well.
-    const newerThanServer = state.unreadCount !== undefined && unreadCount > state.unreadCount;
-    const counted =
-      state.mentionCount === undefined
-        ? entry.mentionCount
-        : newerThanServer
-          ? Math.max(state.mentionCount, entry.mentionCount)
-          : state.mentionCount;
-    const mentionCount = Math.min(counted, unreadCount);
-    return { ...entry, lastReadSeq: state.lastReadSeq, unreadCount, mentionCount };
+
+    const foreignAbove = liveAbove(positions, 'foreign', next).length;
+    const mentionsAbove = liveAbove(positions, 'mentions', next).length;
+    // During a rolling deploy an older api may omit the counts. Do not reintroduce seq-distance
+    // arithmetic there either: subtract only foreign positions this tab knows were read, and
+    // otherwise keep the conservative server/list count until the next list load.
+    const knownReadForeign = positions
+      ? [...positions.foreign].filter((seq) => {
+          const value = BigInt(seq);
+          return value > previous && value <= next;
+        }).length
+      : 0;
+    const knownReadMentions = positions
+      ? [...positions.mentions].filter((seq) => {
+          const value = BigInt(seq);
+          return value > previous && value <= next;
+        }).length
+      : 0;
+    const unreadCount =
+      state.unreadCount !== undefined
+        ? Math.max(state.unreadCount, foreignAbove)
+        : Math.max(0, entry.unreadCount - knownReadForeign);
+    const mentions =
+      state.mentionCount !== undefined
+        ? Math.max(state.mentionCount, mentionsAbove)
+        : Math.max(0, entry.mentionCount - knownReadMentions);
+    const mentionCount = Math.min(mentions, unreadCount);
+    return {
+      ...entry,
+      lastReadSeq: canonicalSeq(state.lastReadSeq),
+      unreadCount,
+      mentionCount,
+    };
   });
+  pruneThrough(positions, next);
 }
 
 /**
  * `mention:new` (UL-236): a message with `seq` names the user; in the open channel too, since it is
- * read only once on screen (UL-231).
- * A mention at or below the read pointer is already read and adds nothing. The message itself
- * arrives as `message:new` too and raises the unread count; the mention count stays within it.
- * Not idempotent on its own (a list load may already have counted the mention): the caller
- * reloads the lists after it, so the server count settles the badge.
+ * read only once on screen (UL-231). A mention is always a foreign unread message, so its position
+ * is counted exactly like `message:new` (UL-788); whichever of the two events arrives first owns
+ * the single increment. A mention at or below the read pointer is already read and adds nothing.
+ * The caller reloads the lists after it, so a count the list already had settles on the server.
  */
 export function applyChannelMention(
   queryClient: QueryClient,
   mention: { channelId: string; seq: string },
 ): void {
   const seq = BigInt(mention.seq);
+  const firstForeign = noteForeign(queryClient, mention.channelId, mention.seq);
+  const firstMention = noteMention(queryClient, mention.channelId, mention.seq);
   updateEntries(queryClient, mention.channelId, (entry) => {
     if (seq <= BigInt(entry.lastReadSeq)) return entry;
-    const unreadCount = Math.max(entry.unreadCount, Number(seq - BigInt(entry.lastReadSeq)));
-    return { ...entry, unreadCount, mentionCount: Math.min(entry.mentionCount + 1, unreadCount) };
+    const unreadCount = entry.unreadCount + (firstForeign ? 1 : 0);
+    const mentionCount = Math.min(entry.mentionCount + (firstMention ? 1 : 0), unreadCount);
+    return { ...entry, unreadCount, mentionCount };
   });
 }
 
 /**
- * A message with `seq` arrived in a channel that is not open (UL-230): its counter becomes
- * `seq − lastReadSeq` unless it already says more. Idempotent, so a repeated event or one the
- * list load already counted adds nothing.
+ * A foreign `message:new` adds exactly one unread position above the pointer (UL-788). It never
+ * uses `seq − lastReadSeq`: that distance contains the reader's own messages. The live-position
+ * set makes a repeated event idempotent; a message already counted by a racing list load is
+ * reconciled by the next list read (an in-flight one is dropped by the caller).
  */
 export function applyChannelMessage(
   queryClient: QueryClient,
   message: { channelId: string; seq: string },
 ): void {
   const seq = BigInt(message.seq);
+  const first = noteForeign(queryClient, message.channelId, message.seq);
   updateEntries(queryClient, message.channelId, (entry) => {
-    const unread = Number(seq - BigInt(entry.lastReadSeq));
-    return unread > entry.unreadCount ? { ...entry, unreadCount: unread } : entry;
+    if (!first || seq <= BigInt(entry.lastReadSeq)) return entry;
+    return { ...entry, unreadCount: entry.unreadCount + 1 };
+  });
+}
+
+/**
+ * The caller's own `message:new` (UL-787, UL-788). The server moves the sender's pointer in the
+ * send transaction only when no foreign position lies between the old pointer and the new message;
+ * the local cache follows the same rule. The count itself is never cleared by an own send. Foreign
+ * positions that arrived out of order after the own message do not block it, because they are not
+ * in that interval.
+ */
+export function applyChannelOwnMessage(
+  queryClient: QueryClient,
+  message: { channelId: string; seq: string },
+): void {
+  const seq = BigInt(message.seq);
+  const positions = positionsFor(queryClient, message.channelId);
+  updateEntries(queryClient, message.channelId, (entry) => {
+    const previous = BigInt(entry.lastReadSeq);
+    if (seq <= previous) return entry;
+
+    const trackedAbove = liveAbove(positions, 'foreign', previous).length;
+    // A part of the count not explained by live events came from the server/list baseline. Such
+    // a foreign message existed before the own send was allocated its seq, so it blocks the move.
+    // Live positions are checked individually: one overtaking the own event is after its end and
+    // does not block it.
+    const baselineForeign = Math.max(0, entry.unreadCount - trackedAbove);
+    if (baselineForeign > 0 || liveForeignBetween(positions, previous, seq)) return entry;
+    return { ...entry, lastReadSeq: canonicalSeq(message.seq) };
   });
 }
 

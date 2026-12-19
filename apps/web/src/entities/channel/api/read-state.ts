@@ -1,6 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { channelMarkRead } from '@/shared/api';
+import { channelMarkRead, messagesList } from '@/shared/api';
 import { applyChannelRead, refetchLoadingUnreadLists } from '../model/unread-cache';
 
 /**
@@ -19,4 +19,25 @@ export function useSendChannelRead(): (channelId: string, seq: string) => Promis
     },
     [queryClient],
   );
+}
+
+/**
+ * Marks the whole channel read at its newest message (UL-788). The seq is read fresh instead of
+ * trusting a feed cache that may be an evicted history window; a message that arrives after that
+ * read keeps its own newer seq and correctly stays unread. Used for the explicit "mark all read"
+ * action, so the two requests are one user action rather than background read tracking.
+ */
+export function useMarkChannelEndRead() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (channelId: string) => {
+      const page = await messagesList(channelId, { limit: '1' });
+      const newest = page.messages.at(-1);
+      if (!newest) throw new Error('Cannot mark an empty channel read');
+      const state = await channelMarkRead(channelId, { seq: newest.seq });
+      applyChannelRead(queryClient, state);
+      refetchLoadingUnreadLists(queryClient);
+      return state;
+    },
+  });
 }

@@ -10,7 +10,7 @@ import {
   getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
 } from '@/shared/api';
-import { useSendChannelRead } from './read-state';
+import { useMarkChannelEndRead, useSendChannelRead } from './read-state';
 import { findChannelUnread } from '../model/unread-cache';
 
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
@@ -68,6 +68,94 @@ describe('useSendChannelRead (UL-229)', () => {
       ]);
     });
     expect(marks).toEqual([{ channelId: CHANNEL_ID, seq: '5' }]);
+  });
+});
+
+describe('useMarkChannelEndRead (UL-788)', () => {
+  afterEach(() => {
+    server.resetHandlers();
+  });
+
+  function messagePage(seq: string) {
+    return {
+      messages: [
+        {
+          id: '10000000-0000-7000-8000-000000000042',
+          seq,
+          channelId: CHANNEL_ID,
+          authorId: PEER,
+          clientMsgId: '20000000-0000-7000-8000-000000000042',
+          body: 'newest',
+          createdAt: '2026-12-10T10:00:00.000Z',
+          version: 1,
+          editedAt: null,
+          deletedAt: null,
+          deletedByModerator: false,
+        },
+      ],
+      hasMore: true,
+    };
+  }
+
+  it('reads the newest seq fresh, marks it, and applies the returned server state', async () => {
+    const marks: string[] = [];
+    server.use(
+      http.get('*/api/channels/:channelId/messages', () => HttpResponse.json(messagePage('42'))),
+      http.post('*/api/channels/:channelId/read', async ({ request }) => {
+        const { seq } = (await request.json()) as { seq: string };
+        marks.push(seq);
+        return HttpResponse.json({
+          channelId: CHANNEL_ID,
+          lastReadSeq: seq,
+          unreadCount: 0,
+          mentionCount: 0,
+        });
+      }),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 7)]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
+    const reset = result.current.reset;
+
+    result.current.mutate(CHANNEL_ID);
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(result.current.reset).toBe(reset);
+    expect(marks).toEqual(['42']);
+    expect(queryClient.getQueryData<ListChannelsResponse>(listKey)?.[0]).toMatchObject({
+      lastReadSeq: '42',
+      unreadCount: 0,
+    });
+  });
+
+  it('a failed explicit mark changes no cached pointer or count', async () => {
+    server.use(
+      http.get('*/api/channels/:channelId/messages', () => HttpResponse.json(messagePage('42'))),
+      http.post('*/api/channels/:channelId/read', () =>
+        HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+      ),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 7)]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
+
+    result.current.mutate(CHANNEL_ID);
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(queryClient.getQueryData<ListChannelsResponse>(listKey)?.[0]).toMatchObject({
+      lastReadSeq: '10',
+      unreadCount: 7,
+    });
   });
 });
 

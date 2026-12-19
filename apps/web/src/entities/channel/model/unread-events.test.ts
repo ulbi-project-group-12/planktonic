@@ -97,16 +97,27 @@ function setup() {
 describe('subscribeToUnread (UL-230)', () => {
   it('clears a counter read in another tab, forward only', () => {
     const { socket, list } = setup();
-    socket.emit(READ_UPDATED_EVENT, { channelId: GENERAL, lastReadSeq: '13', mentionCount: 0 });
+    socket.emit(READ_UPDATED_EVENT, {
+      channelId: GENERAL,
+      lastReadSeq: '13',
+      unreadCount: 2,
+      mentionCount: 0,
+    });
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '13', unreadCount: 2 });
 
     // An event older than what the cache knows changes nothing.
-    socket.emit(READ_UPDATED_EVENT, { channelId: GENERAL, lastReadSeq: '11', mentionCount: 0 });
+    socket.emit(READ_UPDATED_EVENT, {
+      channelId: GENERAL,
+      lastReadSeq: '11',
+      unreadCount: 4,
+      mentionCount: 0,
+    });
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '13', unreadCount: 2 });
 
     socket.emit(READ_UPDATED_EVENT, {
       channelId: GENERAL.toUpperCase(),
       lastReadSeq: '15',
+      unreadCount: 0,
       mentionCount: 0,
     });
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '15', unreadCount: 0 });
@@ -118,22 +129,26 @@ describe('subscribeToUnread (UL-230)', () => {
     socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '4'));
     expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 1 });
     socket.emit(MESSAGE_NEW_EVENT, message(DM, '5'));
-    expect(dms()?.[0]).toMatchObject({ lastReadSeq: '1', unreadCount: 4 });
+    expect(dms()?.[0]).toMatchObject({ lastReadSeq: '1', unreadCount: 3 });
   });
 
-  it("treats the user's own message as read", () => {
+  it("moves the pointer for the user's own message only when no foreign unread lies before it", () => {
     const { socket, list } = setup();
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '4', ME));
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '4', unreadCount: 0 });
+
     socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16', ME));
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 0 });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '10', unreadCount: 5 });
   });
 
   it("keeps a newer message from someone else when the user's own older one arrives after it", () => {
     const { socket, list } = setup();
-    // The cache knows seq 15; a peer's 17 overtakes the user's own 16 on the way.
-    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '17'));
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '10', unreadCount: 7 });
-    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16', ME));
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 1 });
+    // RANDOM was fully read at 3. A peer's 5 can overtake the user's own 4 on the way; 5 is
+    // after the own message, so it does not block the server-approved move of the own pointer.
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '5'));
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 1 });
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '4', ME));
+    expect(list()?.[1]).toMatchObject({ lastReadSeq: '4', unreadCount: 1 });
   });
 
   it('keeps a message that arrived after the server counted a mark', () => {
@@ -180,7 +195,7 @@ describe('unread mentions (UL-236)', () => {
 
     // The mention can overtake its own message: the unread count follows it up.
     socket.emit(MENTION_NEW_EVENT, mention(RANDOM, '6'));
-    expect(list()?.[1]).toMatchObject({ unreadCount: 3, mentionCount: 2 });
+    expect(list()?.[1]).toMatchObject({ unreadCount: 2, mentionCount: 2 });
   });
 
   it('ignores a mention at or below the pointer', () => {
@@ -195,10 +210,20 @@ describe('unread mentions (UL-236)', () => {
     socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '14'));
     expect(list()?.[0]).toMatchObject({ mentionCount: 2 });
 
-    socket.emit(READ_UPDATED_EVENT, { channelId: GENERAL, lastReadSeq: '13', mentionCount: 1 });
+    socket.emit(READ_UPDATED_EVENT, {
+      channelId: GENERAL,
+      lastReadSeq: '13',
+      unreadCount: 2,
+      mentionCount: 1,
+    });
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '13', unreadCount: 2, mentionCount: 1 });
 
-    socket.emit(READ_UPDATED_EVENT, { channelId: GENERAL, lastReadSeq: '15', mentionCount: 0 });
+    socket.emit(READ_UPDATED_EVENT, {
+      channelId: GENERAL,
+      lastReadSeq: '15',
+      unreadCount: 0,
+      mentionCount: 0,
+    });
     expect(list()?.[0]).toMatchObject({ unreadCount: 0, mentionCount: 0 });
   });
 
@@ -223,11 +248,11 @@ describe('unread mentions (UL-236)', () => {
     expect(state?.isInvalidated).toBe(true);
   });
 
-  it("the user's own message reads the channel: no unread left, so no mentions either", () => {
+  it("the user's own message does not clear a foreign unread mention before it", () => {
     const { socket, list } = setup();
     socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '12'));
     socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16', ME));
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 0, mentionCount: 0 });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '10', unreadCount: 6, mentionCount: 1 });
   });
 
   it('ignores a malformed mention and stops listening to it on unsubscribe', () => {
