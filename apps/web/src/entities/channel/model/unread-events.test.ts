@@ -220,7 +220,8 @@ describe('subscribeToUnread (UL-230)', () => {
       staleTime: Infinity,
       queryFn: () => {
         loads += 1;
-        return [channel(GENERAL, '10', 5)];
+        // The user's own messages above the pointer keep the count below the distance to it.
+        return [channel(GENERAL, '10', 2)];
       },
     });
     const stopObserving = observer.subscribe(() => undefined);
@@ -240,48 +241,11 @@ describe('subscribeToUnread (UL-230)', () => {
       await vi.advanceTimersByTimeAsync(5_000);
       expect(loads).toBe(1);
 
-      // A chat that pauses for two seconds at most: the list is loaded once a minute, not never.
-      await talk(60, 2_000);
-      expect(loads).toBeGreaterThanOrEqual(2);
-      expect(loads).toBeLessThanOrEqual(3);
-    } finally {
-      stopObserving();
-      unsubscribe();
-      vi.useRealTimers();
-    }
-  });
-
-  it('settles a message the list had counted before its event on the server count', async () => {
-    vi.useFakeTimers();
-    const { socket, list, queryClient, unsubscribe } = setup();
-    const queryKey = getChannelListQueryKey('team', 'WEB');
-    let loads = 0;
-    const observer = new QueryObserver<ListChannelsResponse>(queryClient, {
-      queryKey,
-      staleTime: Infinity,
-      queryFn: () => {
-        loads += 1;
-        return [channel(GENERAL, '10', 6), channel(RANDOM, '3', 0)];
-      },
-    });
-    const stopObserving = observer.subscribe(() => undefined);
-    try {
-      // The answer already counts 16; its event comes a moment later.
-      await queryClient.refetchQueries({ queryKey });
-      expect(loads).toBe(1);
-      await vi.advanceTimersByTimeAsync(500);
-      socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16'));
-      expect(list()?.[0]?.unreadCount).toBe(7);
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(loads).toBe(2);
-      expect(list()?.[0]?.unreadCount).toBe(6);
-
-      // Long after the load an event is simply new: no request.
-      await vi.advanceTimersByTimeAsync(3_000);
-      socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '17'));
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(loads).toBe(2);
-      expect(list()?.[0]?.unreadCount).toBe(7);
+      // A chat that never pauses: the list is loaded about once a minute, not never.
+      loads = 0;
+      await talk(6_000, 100);
+      expect(loads).toBeGreaterThanOrEqual(5);
+      expect(loads).toBeLessThanOrEqual(10);
     } finally {
       stopObserving();
       unsubscribe();
@@ -338,9 +302,12 @@ describe('unread mentions (UL-236)', () => {
     socket.emit(MENTION_NEW_EVENT, mention(RANDOM, '4'));
     expect(list()?.[1]).toMatchObject({ unreadCount: 1, mentionCount: 1 });
 
-    // The mention can overtake its own message: the unread count follows it up.
+    // The mention can overtake its own message, and 5 before it: the unread count follows it up.
     socket.emit(MENTION_NEW_EVENT, mention(RANDOM, '6'));
-    expect(list()?.[1]).toMatchObject({ unreadCount: 2, mentionCount: 2 });
+    expect(list()?.[1]).toMatchObject({ unreadCount: 3, mentionCount: 2 });
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '5'));
+    socket.emit(MESSAGE_NEW_EVENT, message(RANDOM, '6'));
+    expect(list()?.[1]).toMatchObject({ unreadCount: 3, mentionCount: 2 });
   });
 
   it('ignores a mention at or below the pointer', () => {
@@ -397,8 +364,9 @@ describe('unread mentions (UL-236)', () => {
   it("the user's own message does not clear a foreign unread mention before it", () => {
     const { socket, list } = setup();
     socket.emit(MENTION_NEW_EVENT, mention(GENERAL, '12'));
+    // 12 is one of the five the list counted; 13 to 15 have no event, and are in the five too.
     socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16', ME));
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '10', unreadCount: 6, mentionCount: 1 });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '10', unreadCount: 5, mentionCount: 1 });
   });
 
   it('ignores a malformed mention and stops listening to it on unsubscribe', () => {

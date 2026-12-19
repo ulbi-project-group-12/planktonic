@@ -4,11 +4,10 @@ import { channelMarkRead, getSessionGeneration, messagesList } from '@/shared/ap
 import {
   applyChannelRead,
   findChannelUnread,
-  isUnreadListKey,
   newestLiveForeign,
-  refetchLoadingUnreadLists,
   signedInUserId,
 } from '../model/unread-cache';
+import { reloadUnreadLists } from '../model/unread-reload';
 
 /**
  * Sends a mark and writes the stored state into the cached lists. A message that arrived while the
@@ -20,15 +19,13 @@ async function markRead(queryClient: QueryClient, channelId: string, seq: string
   const before = newestLiveForeign(queryClient, channelId);
   const state = await channelMarkRead(channelId, { seq });
   if (signedInUserId(queryClient) !== reader) {
-    void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
+    reloadUnreadLists(queryClient);
     return state;
   }
   const newest = newestLiveForeign(queryClient, channelId);
   applyChannelRead(queryClient, state);
   if (newest > before && newest > BigInt(state.lastReadSeq)) {
-    void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
-  } else {
-    refetchLoadingUnreadLists(queryClient);
+    reloadUnreadLists(queryClient);
   }
   return state;
 }

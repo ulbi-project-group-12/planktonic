@@ -171,8 +171,9 @@ describe('unread cache arithmetic (UL-788)', () => {
     applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '11' });
     applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '15' });
     // Five baseline foreign positions may be own-free or not; without the server count the cache
-    // does not guess from the seq distance. Only the factually known foreign 11 is subtracted.
-    expect(unread()).toMatchObject({ lastReadSeq: '15', unreadCount: 5 });
+    // does not guess from the seq distance. Only the factually known foreign 11 is subtracted (the
+    // list had counted it: only 11 itself can lie between the pointer and 11).
+    expect(unread()).toMatchObject({ lastReadSeq: '15', unreadCount: 4 });
   });
 
   it("does not lower the next user's count by what the previous one knew, before auth/me loads", () => {

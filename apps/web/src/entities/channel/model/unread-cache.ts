@@ -1,4 +1,4 @@
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
 import type { ChannelUnread } from '@app/contracts';
 import { getAuthMeQueryKey } from '@/shared/api';
 
@@ -25,7 +25,16 @@ interface LiveUnreadPositions {
   mentions: Set<string>;
   /** Deleted messages: their mentions are gone, also one whose event is still on its way. */
   deleted: Set<string>;
+  /** Positions counted without their event: a later event of the channel proved that they exist. */
+  guessed: Set<string>;
+  /** The newest position of a live event, anyone's; `undefined` before the first one. */
+  newest?: bigint;
+  /** The same since the last list load: everything older is in the count of that load. */
+  newestSinceLoad?: bigint;
 }
+
+/** A longer gap (a night offline) is not remembered one by one: the next list load settles it. */
+const MAX_GUESSED = 500;
 
 /** `userId` is `undefined` until the signed-in user is known. */
 interface UserPositions {
@@ -72,7 +81,13 @@ function positionsFor(
   const { byChannel } = current;
   let positions = byChannel.get(id);
   if (!positions && create) {
-    positions = { foreign: new Set(), own: new Set(), mentions: new Set(), deleted: new Set() };
+    positions = {
+      foreign: new Set(),
+      own: new Set(),
+      mentions: new Set(),
+      deleted: new Set(),
+      guessed: new Set(),
+    };
     byChannel.set(id, positions);
   }
   return positions;
@@ -80,20 +95,6 @@ function positionsFor(
 
 function canonicalSeq(seq: string): string {
   return BigInt(seq).toString();
-}
-
-/** Records a foreign live position; `true` when this is the first time this tab saw it. */
-function noteForeign(queryClient: QueryClient, channelId: string, seq: string): boolean {
-  const positions = positionsFor(queryClient, channelId, true);
-  if (!positions) return false;
-  const canonical = canonicalSeq(seq);
-  if (positions.foreign.has(canonical)) return false;
-  positions.foreign.add(canonical);
-  return true;
-}
-
-function noteOwn(queryClient: QueryClient, channelId: string, seq: string): void {
-  positionsFor(queryClient, channelId, true)?.own.add(canonicalSeq(seq));
 }
 
 function noteMention(queryClient: QueryClient, channelId: string, seq: string): boolean {
@@ -107,7 +108,7 @@ function noteMention(queryClient: QueryClient, channelId: string, seq: string): 
 
 function liveAbove(
   positions: LiveUnreadPositions | undefined,
-  values: 'foreign' | 'mentions',
+  values: 'foreign' | 'mentions' | 'guessed',
   readSeq: bigint,
 ): string[] {
   if (!positions) return [];
@@ -120,6 +121,147 @@ function pruneThrough(positions: LiveUnreadPositions | undefined, readSeq: bigin
   for (const seq of positions.own) if (BigInt(seq) <= readSeq) positions.own.delete(seq);
   for (const seq of positions.mentions) if (BigInt(seq) <= readSeq) positions.mentions.delete(seq);
   for (const seq of positions.deleted) if (BigInt(seq) <= readSeq) positions.deleted.delete(seq);
+  for (const seq of positions.guessed) if (BigInt(seq) <= readSeq) positions.guessed.delete(seq);
+}
+
+/** Positions from the first to the second, both included. */
+type PositionRange = [bigint, bigint];
+
+/** How many positions of `range` lie above `readSeq`. */
+function countAbove([first, last]: PositionRange, readSeq: bigint): number {
+  const from = first > readSeq ? first : readSeq + 1n;
+  return last >= from ? Number(last - from) + 1 : 0;
+}
+
+/**
+ * What arrived while a list was loading. The answer may or may not count it: `settleLoadedList` adds
+ * it, so a load does not have to start again for each message.
+ */
+interface LoadNotes {
+  byChannel: Map<string, { foreign: PositionRange[]; mentions: bigint[]; newest: bigint }>;
+  /** The list as the last edit during the load left it, with the read pointers moved meanwhile. */
+  edited?: ListEntry[];
+}
+
+const loadingLists = new WeakMap<QueryClient, Map<string, LoadNotes>>();
+
+/** A list load has started: notes what its answer may miss. */
+export function beginListLoad(queryClient: QueryClient, queryHash: string): void {
+  let loads = loadingLists.get(queryClient);
+  if (!loads) loadingLists.set(queryClient, (loads = new Map<string, LoadNotes>()));
+  loads.set(queryHash, { byChannel: new Map() });
+}
+
+/** The cached list was edited while it was loading. */
+export function noteListEdit(queryClient: QueryClient, query: Query): void {
+  const notes = loadingLists.get(queryClient)?.get(query.queryHash);
+  if (notes) notes.edited = query.state.data as ListEntry[] | undefined;
+}
+
+/** The load failed or was given up: no answer will come. Without a hash, every load. */
+export function endListLoad(queryClient: QueryClient, queryHash?: string): void {
+  if (queryHash === undefined) loadingLists.delete(queryClient);
+  else loadingLists.get(queryClient)?.delete(queryHash);
+}
+
+/** What one live event says about the positions of its channel. */
+interface Sighting {
+  seq: bigint;
+  positions: LiveUnreadPositions;
+  own: boolean;
+  /** It changes the count: a foreign position adds one, an own one takes back a wrong guess. */
+  added: boolean;
+  /** No event of this channel came since the last list load. */
+  firstSinceLoad: boolean;
+  /** Positions between the previous event and this one that no event has named. */
+  unseen?: PositionRange;
+  /** The event skipped a position, or is the first one of the channel in this tab. */
+  skipped: boolean;
+}
+
+/** Records the position of a live message, a foreign one or the user's own. */
+function sight(
+  queryClient: QueryClient,
+  message: { channelId: string; seq: string },
+  own: boolean,
+): Sighting | undefined {
+  const positions = positionsFor(queryClient, message.channelId, true);
+  if (!positions) return undefined;
+  const seq = BigInt(message.seq);
+  const canonical = seq.toString();
+  const { newest, newestSinceLoad } = positions;
+  const guessed = positions.guessed.delete(canonical);
+  const kind = own ? positions.own : positions.foreign;
+  // An own message takes back the guess that counted it; a foreign one was counted by its guess.
+  const added = !kind.has(canonical) && guessed === own;
+  const first = !kind.has(canonical);
+  kind.add(canonical);
+  // A load in between may have counted the gap already: then the upper bound keeps it from counting
+  // twice, and only the user's own messages from elsewhere can leave the count too high for a while.
+  const last = newestSinceLoad ?? newest;
+  const unseen: PositionRange | undefined =
+    last !== undefined && seq > last + 1n ? [last + 1n, seq - 1n] : undefined;
+  if (unseen && unseen[1] - unseen[0] < MAX_GUESSED) {
+    for (let guess = unseen[0]; guess <= unseen[1]; guess += 1n) {
+      positions.guessed.add(guess.toString());
+    }
+  }
+  if (newest === undefined || seq > newest) positions.newest = seq;
+  if (newestSinceLoad === undefined || seq > newestSinceLoad) positions.newestSinceLoad = seq;
+  for (const { byChannel } of loadingLists.get(queryClient)?.values() ?? []) {
+    const id = message.channelId.toLowerCase();
+    const notes = byChannel.get(id) ?? { foreign: [], mentions: [], newest: 0n };
+    if (first && !own) notes.foreign.push([seq, seq]);
+    if (unseen) notes.foreign.push(unseen);
+    if (seq > notes.newest) notes.newest = seq;
+    byChannel.set(id, notes);
+  }
+  const skipped = newest === undefined || seq > newest + 1n;
+  return {
+    seq,
+    positions,
+    own,
+    added,
+    firstSinceLoad: newestSinceLoad === undefined,
+    unseen,
+    skipped,
+  };
+}
+
+/**
+ * The most that can be unread above `readSeq`, as far as this tab knows: every position up to the
+ * newest one, without the user's own. A list may count more: messages whose events are on the way.
+ */
+function mostUnread(positions: LiveUnreadPositions, readSeq: bigint): number {
+  const { newest } = positions;
+  if (newest === undefined || newest <= readSeq) return 0;
+  let own = 0;
+  for (const seq of positions.own) if (BigInt(seq) > readSeq) own += 1;
+  return Number(newest - readSeq) - own;
+}
+
+/** A list that is not known to be good: a load of it failed, or is still owed. */
+function isOwedLoad(query: Query): boolean {
+  const { status, isInvalidated, fetchFailureCount } = query.state;
+  return status === 'error' || isInvalidated || fetchFailureCount > 0;
+}
+
+/**
+ * The unread count after a live event: never below what the server counts, and at most every position
+ * that is not the user's own. Positions no event has named count as unread until a list load says
+ * otherwise; after a failed load with no event since, so does everything above the pointer.
+ */
+function countAfter(entry: ListEntry, sighting: Sighting, query: Query): number {
+  const { seq, positions, own, added, unseen } = sighting;
+  const read = BigInt(entry.lastReadSeq);
+  if (seq <= read) return entry.unreadCount;
+  const most = mostUnread(positions, read);
+  if (own && added) return entry.unreadCount > most + 1 ? entry.unreadCount : entry.unreadCount - 1;
+  if (sighting.firstSinceLoad && isOwedLoad(query)) {
+    return Math.max(entry.unreadCount, most);
+  }
+  const more = (added ? 1 : 0) + (unseen ? countAbove(unseen, read) : 0);
+  return Math.max(entry.unreadCount, Math.min(entry.unreadCount + more, most));
 }
 
 /** The newest foreign position this tab knows from a live event; `0n` when there is none. */
@@ -162,6 +304,15 @@ export function isUnreadListKey(queryKey: readonly unknown[]): boolean {
   return typeof first === 'string' && UNREAD_LIST_KEY.test(first);
 }
 
+/** The same for a query, as a predicate. */
+export function isUnreadList(query: { queryKey: readonly unknown[] }): boolean {
+  return isUnreadListKey(query.queryKey);
+}
+
+function idOf(entry: ListEntry): string | undefined {
+  return (entry.id ?? entry.channelId)?.toLowerCase();
+}
+
 /**
  * The caller's cached unread state of one channel, from whichever sidebar list has it (UL-232,
  * UL-233), only the lists of `workspaceSlug` when given. `undefined` while no list with the channel
@@ -180,7 +331,7 @@ export function findChannelUnread(
       isUnreadListKey(query.queryKey) && String(query.queryKey[0]).startsWith(prefix),
   });
   for (const [, entries] of lists) {
-    const entry = entries?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
+    const entry = entries?.find((item) => idOf(item) === id);
     if (entry) {
       const { lastReadSeq, unreadCount, mentionCount } = entry;
       return { lastReadSeq, unreadCount, mentionCount };
@@ -197,18 +348,16 @@ export function findChannelUnread(
 function updateEntries(
   queryClient: QueryClient,
   channelId: string,
-  update: (entry: ListEntry) => ListEntry,
+  update: (entry: ListEntry, query: Query) => ListEntry,
 ): void {
   const id = channelId.toLowerCase();
-  queryClient.setQueriesData<ListEntry[]>(
-    {
-      predicate: (query) => isUnreadListKey(query.queryKey),
-    },
-    (cached) =>
-      cached?.map((entry) =>
-        (entry.id ?? entry.channelId)?.toLowerCase() === id ? update(entry) : entry,
-      ),
-  );
+  for (const query of queryClient.getQueryCache().findAll({ predicate: isUnreadList })) {
+    const cached = query.state.data as ListEntry[] | undefined;
+    const next = cached?.map((entry) => (idOf(entry) === id ? update(entry, query) : entry));
+    // Nothing new: an edit would only make the list look freshly loaded.
+    if (!next?.some((entry, index) => entry !== cached?.[index])) continue;
+    queryClient.setQueryData(query.queryKey, next);
+  }
 }
 
 /**
@@ -216,7 +365,7 @@ function updateEntries(
  * (UL-230, UL-788). Only forward: an older pointer — a reply that lost a race, an event that
  * arrived after a fresher list load — changes nothing. The server's counts are exact for the
  * snapshot they were computed in and replace every distance-based local estimate. They are only
- * raised by foreign positions this tab already knows as facts and the server snapshot cannot have
+ * raised by foreign positions this tab already knows from live events and the server snapshot cannot have
  * counted (a message or mention that arrived while the mark was in flight); never by
  * `seq − lastReadSeq`, because own positions are not unread (UL-787).
  *
@@ -237,7 +386,8 @@ export function applyChannelRead(
     const previous = BigInt(entry.lastReadSeq);
     if (next <= previous) return entry;
 
-    const foreignAbove = liveAbove(positions, 'foreign', next).length;
+    const foreignAbove =
+      liveAbove(positions, 'foreign', next).length + liveAbove(positions, 'guessed', next).length;
     const mentionsAbove = liveAbove(positions, 'mentions', next).length;
     // During a rolling deploy an older api may omit the counts. Do not reintroduce seq-distance
     // arithmetic there either: subtract only foreign positions this tab knows were read, and
@@ -278,6 +428,55 @@ export function applyChannelRead(
     };
   });
   pruneThrough(positions, next);
+  if (positions?.newestSinceLoad !== undefined && state.unreadCount !== undefined) {
+    // The server has counted at least this far: a later event does not count it again.
+    const counted = next + BigInt(state.unreadCount);
+    if (counted > positions.newestSinceLoad) positions.newestSinceLoad = counted;
+  }
+}
+
+/**
+ * A list load has been answered. The answer wins, with three exceptions, so that it never takes back
+ * what is already known: messages and mentions that arrived during the load are added as far as they
+ * can be unread, and a channel that was read further meanwhile keeps its entry.
+ * Returns whether the result needs another load, `false` when it is exact.
+ */
+export function settleLoadedList(queryClient: QueryClient, query: Query): boolean {
+  const notes = loadingLists.get(queryClient)?.get(query.queryHash);
+  endListLoad(queryClient, query.queryHash);
+  let open = false;
+  const answer = query.state.data as ListEntry[] | undefined;
+  const settled = answer?.map((entry) => {
+    const id = idOf(entry) ?? '';
+    const positions = positionsFor(queryClient, id);
+    const arrived = notes?.byChannel.get(id);
+    if (positions) {
+      positions.guessed.clear();
+      positions.newestSinceLoad = arrived?.newest;
+    }
+    const read = BigInt(entry.lastReadSeq);
+    const edited = notes?.edited?.find((item) => idOf(item) === id);
+    if (edited && BigInt(edited.lastReadSeq) > read) {
+      open = true;
+      const { lastReadSeq, unreadCount, mentionCount } = edited;
+      return { ...entry, lastReadSeq, unreadCount, mentionCount };
+    }
+    if (!positions || !arrived) return entry;
+    const more = arrived.foreign.reduce((sum, range) => sum + countAbove(range, read), 0);
+    const most = mostUnread(positions, read);
+    const unreadCount = Math.max(entry.unreadCount, Math.min(entry.unreadCount + more, most));
+    const mentions = arrived.mentions.filter(
+      (seq) => seq > read && positions.mentions.has(seq.toString()),
+    ).length;
+    const mentionCount = Math.min(entry.mentionCount + mentions, unreadCount);
+    if (unreadCount > entry.unreadCount) open = true;
+    if (unreadCount === entry.unreadCount && mentionCount === entry.mentionCount) return entry;
+    return { ...entry, unreadCount, mentionCount };
+  });
+  if (settled?.some((entry, index) => entry !== answer?.[index])) {
+    queryClient.setQueryData(query.queryKey, settled);
+  }
+  return open;
 }
 
 /**
@@ -292,32 +491,55 @@ export function applyChannelMention(
   mention: { channelId: string; seq: string },
 ): void {
   const seq = BigInt(mention.seq);
-  const firstForeign = noteForeign(queryClient, mention.channelId, mention.seq);
+  const sighting = sight(queryClient, mention, false);
   const firstMention = noteMention(queryClient, mention.channelId, mention.seq);
-  updateEntries(queryClient, mention.channelId, (entry) => {
+  if (!sighting) return;
+  if (firstMention) {
+    for (const { byChannel } of loadingLists.get(queryClient)?.values() ?? []) {
+      byChannel.get(mention.channelId.toLowerCase())?.mentions.push(seq);
+    }
+  }
+  updateEntries(queryClient, mention.channelId, (entry, query) => {
     if (seq <= BigInt(entry.lastReadSeq)) return entry;
-    const unreadCount = entry.unreadCount + (firstForeign ? 1 : 0);
+    const unreadCount = countAfter(entry, sighting, query);
     const mentionCount = Math.min(entry.mentionCount + (firstMention ? 1 : 0), unreadCount);
     return { ...entry, unreadCount, mentionCount };
   });
 }
 
+/** The lists, by query hash, whose count a live event left open. */
+export interface UnreadDoubt {
+  /** The event skipped positions: the count holds guesses until the list is loaded. */
+  skipped: string[];
+  /** The count went up. A list loaded shortly before may have counted the message already. */
+  raised: string[];
+}
+
 /**
- * A foreign `message:new` adds exactly one unread position above the pointer (UL-788). It never
- * uses `seq − lastReadSeq`: that distance contains the reader's own messages. The live-position
- * set makes a repeated event idempotent. A list loaded just before the event may have counted the
- * message already: the caller loads such a list again (and restarts one still in flight).
+ * A foreign `message:new` adds one unread position above the pointer (UL-788), and the positions
+ * its `seq` skipped: their events were lost or are late (UL-800). The distance from the pointer is
+ * only the upper bound, because it contains own messages this tab may not know; it also keeps a
+ * message the list had counted before its event from counting twice. A repeated event adds nothing.
+ * Returns the lists whose count only a load can confirm.
  */
 export function applyChannelMessage(
   queryClient: QueryClient,
   message: { channelId: string; seq: string },
-): void {
-  const seq = BigInt(message.seq);
-  const first = noteForeign(queryClient, message.channelId, message.seq);
-  updateEntries(queryClient, message.channelId, (entry) => {
-    if (!first || seq <= BigInt(entry.lastReadSeq)) return entry;
-    return { ...entry, unreadCount: entry.unreadCount + 1 };
+): UnreadDoubt {
+  const doubt: UnreadDoubt = { skipped: [], raised: [] };
+  const sighting = sight(queryClient, message, false);
+  if (!sighting) return doubt;
+  updateEntries(queryClient, message.channelId, (entry, query) => {
+    const read = BigInt(entry.lastReadSeq);
+    if (sighting.seq <= read) return entry;
+    const unreadCount = countAfter(entry, sighting, query);
+    const unexplained = unreadCount < mostUnread(sighting.positions, read);
+    const guessed = unreadCount > entry.unreadCount + 1;
+    if (guessed || (sighting.skipped && unexplained)) doubt.skipped.push(query.queryHash);
+    else if (unreadCount > entry.unreadCount) doubt.raised.push(query.queryHash);
+    return unreadCount === entry.unreadCount ? entry : { ...entry, unreadCount };
   });
+  return doubt;
 }
 
 /** What the cache could prove about the sender's own live message. */
@@ -333,7 +555,8 @@ export type ChannelOwnMessageEffect = 'moved' | 'blocked' | 'uncertain' | 'absen
  * caller reloads the server state; moving it on a guess would rebase the read tracker over a
  * foreign message whose event is still in flight.
  *
- * The count itself is never cleared by an own send. Foreign positions that arrive out of order
+ * The count itself is never cleared by an own send; the positions its `seq` skipped are added to it
+ * (UL-800). Foreign positions that arrive out of order
  * after the own message do not block it, because they are not in that interval.
  */
 export function applyChannelOwnMessage(
@@ -341,11 +564,13 @@ export function applyChannelOwnMessage(
   message: { channelId: string; seq: string },
 ): ChannelOwnMessageEffect {
   const seq = BigInt(message.seq);
-  noteOwn(queryClient, message.channelId, message.seq);
+  const sighting = sight(queryClient, message, true);
   const positions = positionsFor(queryClient, message.channelId);
   const hadEntry = findChannelUnread(queryClient, message.channelId) !== undefined;
   const effects: ({ effect: 'moved'; target: bigint } | { effect: 'uncertain' | 'blocked' })[] = [];
-  updateEntries(queryClient, message.channelId, (entry) => {
+  updateEntries(queryClient, message.channelId, (cached, query) => {
+    const unreadCount = sighting ? countAfter(cached, sighting, query) : cached.unreadCount;
+    const entry = unreadCount === cached.unreadCount ? cached : { ...cached, unreadCount };
     const previous = BigInt(entry.lastReadSeq);
     if (seq <= previous) {
       effects.push({ effect: 'blocked' });
@@ -405,36 +630,24 @@ export function noteDeletedMessage(
 }
 
 /**
- * `message:updated` / `message:deleted` (UL-587): the server drops a mention row when its message is
- * deleted or edited so that it no longer names the user, and the change can only lower a mention
- * badge that is still showing. The lists that show mentions above the pointer for the message's
- * channel are reloaded, and the server count wins. Every other edit or delete (the common case)
- * costs nothing: no badge to fix, no request. The position is forgotten either way, or the next mark
- * would count the mention again.
+ * Forgets the mention of a message that was deleted or edited, or the next mark would count it again
+ * (UL-587). Returns the lists that still show mentions above the pointer for its channel: only a
+ * load can say whether the badge goes down. Every other edit or delete costs no request.
  */
-export function reloadMentionedUnreadLists(
+export function forgetMention(
   queryClient: QueryClient,
   message: { channelId: string; seq: string },
-): void {
+): string[] {
   const id = message.channelId.toLowerCase();
   const seq = BigInt(message.seq);
   positionsFor(queryClient, message.channelId)?.mentions.delete(canonicalSeq(message.seq));
-  void queryClient.invalidateQueries({
-    predicate: (query) => {
-      if (!isUnreadListKey(query.queryKey)) return false;
+  return queryClient
+    .getQueryCache()
+    .findAll({ predicate: isUnreadList })
+    .filter((query) => {
       const entries = query.state.data as ListEntry[] | undefined;
-      const entry = entries?.find((item) => (item.id ?? item.channelId)?.toLowerCase() === id);
+      const entry = entries?.find((item) => idOf(item) === id);
       return entry !== undefined && entry.mentionCount > 0 && seq > BigInt(entry.lastReadSeq);
-    },
-  });
-}
-
-/**
- * A list request still in flight read the database before the change just written into the cache
- * and would undo it when it lands: drop that answer and load the list again.
- */
-export function refetchLoadingUnreadLists(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({
-    predicate: (query) => isUnreadListKey(query.queryKey) && query.state.fetchStatus === 'fetching',
-  });
+    })
+    .map((query) => query.queryHash);
 }
