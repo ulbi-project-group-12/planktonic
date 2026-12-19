@@ -144,7 +144,7 @@ const AT_BOTTOM_SLACK_PX = 48;
 const LOAD_OLDER_THRESHOLD_PX = 120;
 // Virtuoso requires positive indices. Leave room to prepend the channel's history.
 const INITIAL_ITEM_INDEX = 1_000_000_000;
-/** How long after the feed was sent to its end the list may still correct its offset. */
+/** How long after the feed was sent to its end, or its rows grew, the list may correct its offset. */
 const SETTLE_MS = 300;
 /** How long after the reader's input a scroll is still theirs: a smooth one takes many frames. */
 const READER_SCROLL_MS = 1_000;
@@ -153,12 +153,12 @@ const RESTORE_FRAMES = 6;
 /** Input that starts a scroll of the user's own: it ends the restoring of the reading position. */
 const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
-function measureFeed(list: HTMLElement) {
-  return { list, content: list.scrollHeight, viewport: list.clientHeight };
-}
-
 function scrollToEnd(list: HTMLElement): void {
   list.scrollBy({ top: list.scrollHeight - list.clientHeight - list.scrollTop });
+}
+
+function measureFeed(list: HTMLElement) {
+  return { list, content: list.scrollHeight, viewport: list.clientHeight };
 }
 
 function isAtBottom(list: HTMLElement): boolean {
@@ -263,12 +263,20 @@ export function ChannelMessages({
     seq: string;
     align: 'start' | 'end';
   } | null>(null);
+  // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
+  // describes the position the user chose, not the one a new message pushed the content to. Every
+  // jump away from the end says so here: its scroll would look like the list settling.
+  const atBottomRef = useRef(true);
+  const newestLiveSeq = messages.data?.messages.at(-1)?.seq;
   const leaveWindowAt = useCallback(
     (newestSeq?: string) => {
+      if (newestSeq !== undefined && newestLiveSeq !== undefined) {
+        atBottomRef.current = BigInt(newestLiveSeq) <= BigInt(newestSeq);
+      }
       setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq, align: 'end' });
       leaveUnreadWindow();
     },
-    [channelId, leaveUnreadWindow],
+    [channelId, leaveUnreadWindow, newestLiveSeq],
   );
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
@@ -775,15 +783,13 @@ export function ChannelMessages({
     if (inUnreadWindow) leaveUnreadWindow();
   }, [sendCount, inUnreadWindow, leaveUnreadWindow]);
 
-  // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
-  // describes the position the user chose, not the one a new message pushed the content to.
-  const atBottomRef = useRef(true);
-  // The size of the feed at its last scroll, and when the reader last touched it: they tell a scroll
-  // of the reader's from one the layout caused (`staysAtBottom`).
-  const feedSizeRef = useRef<{ list: HTMLElement; content: number; viewport: number } | null>(null);
+  /** When the reader last touched the feed. */
   const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
   /** When the feed was last sent to its end. */
   const followedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** The size of the feed at its last scroll, and when the height of its rows last changed. */
+  const feedSizeRef = useRef<{ list: HTMLElement; content: number; viewport: number } | null>(null);
+  const resizedAtRef = useRef(Number.NEGATIVE_INFINITY);
   const seenSendCountRef = useRef(sendCount);
   const seenLiveSeqsRef = useRef<
     { through: bigint; ahead: Set<bigint>; oldest: bigint | undefined } | undefined
@@ -806,20 +812,21 @@ export function ChannelMessages({
 
   // Messages in a burst, or the unread bar taking its height, leave the feed short of its end for a
   // moment, and Virtuoso corrects its offset by sizes that are already old, up as well as down. The
-  // reader did not leave the end then: they touched nothing, and the size has just changed or the
-  // feed is still settling at its end. Any other scroll (a find in the page, a screen reader) is
-  // the reader's, with no input to tell it by.
+  // reader did not leave the end then: they touched nothing, and the feed is still settling. Any
+  // other scroll (a find in the page, a screen reader) is the reader's, with no input to tell it by.
   const staysAtBottom = (list: HTMLElement): boolean => {
     const before = feedSizeRef.current;
     feedSizeRef.current = measureFeed(list);
     if (isAtBottom(list)) return true;
+    const now = performance.now();
+    // A message can grow with no scroll to tell it by, so an old change of size says nothing.
     const resized =
+      now - resizedAtRef.current < SETTLE_MS &&
       before?.list === list &&
       (before.content !== list.scrollHeight || before.viewport !== list.clientHeight);
-    const now = performance.now();
-    const settling = now - followedAtRef.current < SETTLE_MS;
+    const settling = resized || now - followedAtRef.current < SETTLE_MS;
     const byReader = now - readerInputAtRef.current < READER_SCROLL_MS;
-    if (!atBottomRef.current || byReader || !(resized || settling)) return false;
+    if (!atBottomRef.current || byReader || !settling) return false;
     scrollToEnd(list);
     return true;
   };
@@ -932,6 +939,8 @@ export function ChannelMessages({
     const frame = requestAnimationFrame(() => {
       userInput.abort();
       if (
+        // A jump in between left the end.
+        atBottomRef.current &&
         scrollerRef.current === scroller &&
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1
       ) {
@@ -953,11 +962,11 @@ export function ChannelMessages({
     const onInput = () => {
       readerInputAtRef.current = performance.now();
     };
-    for (const type of USER_SCROLL_EVENTS) {
-      scrollerElement.addEventListener(type, onInput, { passive: true });
-    }
+    // A finger that moves slowly is still the reader's long after it touched the feed.
+    const types = [...USER_SCROLL_EVENTS, 'touchmove'];
+    for (const type of types) scrollerElement.addEventListener(type, onInput, { passive: true });
     return () => {
-      for (const type of USER_SCROLL_EVENTS) scrollerElement.removeEventListener(type, onInput);
+      for (const type of types) scrollerElement.removeEventListener(type, onInput);
     };
   }, [scrollerElement]);
 
@@ -1103,6 +1112,7 @@ export function ChannelMessages({
       return;
     }
     listRef.current?.scrollToIndex({ index, align: 'center' });
+    atBottomRef.current = false;
     // The row is mounted once Virtuoso has scrolled to it: focus it then, which also shows the ring.
     let attempts = 0;
     let frame = 0;
@@ -1474,11 +1484,13 @@ export function ChannelMessages({
         computeItemKey={(_, row) => row.key}
         increaseViewportBy={{ top: 200, bottom: 200 }}
         totalListHeightChanged={(height) => {
+          resizedAtRef.current = performance.now();
           const viewport = scrollerRef.current?.clientHeight ?? 0;
           setFitsIn(viewport > 0 && height <= viewport ? channelId : null);
         }}
         onFocus={(event) => {
           if (event.target !== event.currentTarget && event.target instanceof HTMLElement) {
+            readerInputAtRef.current = performance.now();
             event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }
         }}

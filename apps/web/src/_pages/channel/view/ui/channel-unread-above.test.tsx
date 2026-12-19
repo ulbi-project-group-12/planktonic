@@ -9,7 +9,7 @@ import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/enti
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { applyMessageNewEvent } from '../model/messages';
-import { ChannelMessages } from './channel-messages';
+import { ChannelMessages, type JumpRequest } from './channel-messages';
 
 // Every render of the feed calls this hook once: lets a test count them.
 const { feedRenders } = vi.hoisted(() => ({ feedRenders: { count: 0 } }));
@@ -213,13 +213,18 @@ describe('ChannelMessages unread-above bar', () => {
     return { channel, aroundRequests };
   }
 
-  const subject = (channelId: string, jumpToSeq: string | null = null) => (
+  const subject = (
+    channelId: string,
+    jumpToSeq: string | null = null,
+    jumpRequest: JumpRequest | null = null,
+  ) => (
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
       <ChannelMessages
         workspaceSlug={SLUG}
         channelId={channelId}
         channelProjectKey={KEY}
         jumpToSeq={jumpToSeq}
+        jumpRequest={jumpRequest}
       />
     </VirtuosoMockContext>
   );
@@ -403,45 +408,168 @@ describe('ChannelMessages unread-above bar', () => {
     }
   });
 
-  it('follows messages in a burst until the reader scrolls up', async () => {
-    const { channel } = await serveUnreadChannel({ lastReadSeq: 20 });
-    const rect = layOutFeed();
-    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
-    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
-    try {
-      const { queryClient } = renderWithApi(subject(channel.id));
+  describe('at the end of the feed', () => {
+    /** A feed of 1000 px in a 300 px viewport, read to its end, with a clock the test moves. */
+    async function openAtEnd() {
+      const { channel } = await serveUnreadChannel({ lastReadSeq: 20 });
+      let now = 1_000_000;
+      const spies = [
+        layOutFeed(),
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300),
+        vi.spyOn(performance, 'now').mockImplementation(() => now),
+      ];
+      const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+      const { queryClient, rerender } = renderWithApi(subject(channel.id));
       const feed = await screen.findByRole('log', { name: 'Channel messages' });
-      const arrive = (seq: number) => {
-        act(() => {
-          applyMessageNewEvent(queryClient, channel.id, { message: message(seq, channel.id) }, 'x');
-        });
+      await screen.findByText('foreign 20');
+      const scrollTo = (top: number) => {
+        feed.scrollTop = top;
+        fireEvent.scroll(feed);
       };
-      const pill = () => screen.queryByRole('button', { name: /new message/ });
-      feed.scrollTop = 700;
-      fireEvent.scroll(feed);
-      // The scroll event of one message comes when the next one is already laid out below.
-      height.mockReturnValue(1062);
-      fireEvent.scroll(feed);
-      arrive(21);
-      await screen.findByText('foreign 21');
-      expect(pill()).not.toBeInTheDocument();
-      expect(feed.scrollTop).toBe(762);
-
-      // The reader scrolls up while the next one is being laid out.
-      fireEvent.wheel(feed);
-      height.mockReturnValue(1124);
-      feed.scrollTop = 500;
-      fireEvent.scroll(feed);
-      arrive(22);
-      await waitFor(() => {
-        expect(pill()).toBeInTheDocument();
-      });
-      expect(feed.scrollTop).toBe(500);
-    } finally {
-      height.mockRestore();
-      client.mockRestore();
-      rect.mockRestore();
+      scrollTo(700);
+      now += 1_000;
+      return {
+        feed,
+        scrollTo,
+        wait: (ms: number) => {
+          now += ms;
+        },
+        growTo: (value: number) => {
+          height.mockReturnValue(value);
+        },
+        arrive: (seq: number) => {
+          act(() => {
+            const arrived = message(seq, channel.id);
+            applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+          });
+        },
+        jumpToPin: (seq: number) => {
+          const request = {
+            channelId: channel.id,
+            messageId: message(seq, channel.id).id,
+            nonce: 1,
+          };
+          rerender(subject(channel.id, null, request));
+        },
+        pill: () => screen.queryByRole('button', { name: /new message/ }),
+        restore: () => {
+          for (const spy of [...spies, height]) spy.mockRestore();
+        },
+      };
     }
+
+    it('follows messages in a burst until the reader scrolls up', async () => {
+      const view = await openAtEnd();
+      try {
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        // The scroll event of one message comes when the next one is already laid out below.
+        view.growTo(1062);
+        view.scrollTo(700);
+        expect(view.feed.scrollTop).toBe(762);
+        expect(view.pill()).not.toBeInTheDocument();
+
+        // The reader scrolls up while the next one is being laid out.
+        fireEvent.wheel(view.feed);
+        view.growTo(1124);
+        view.scrollTo(500);
+        view.arrive(22);
+        await waitFor(() => {
+          expect(view.pill()).toBeInTheDocument();
+        });
+        expect(view.feed.scrollTop).toBe(500);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('lets a slow drag of a finger leave the end while messages arrive', async () => {
+      const view = await openAtEnd();
+      try {
+        fireEvent.touchStart(view.feed);
+        view.wait(2_000);
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        fireEvent.touchMove(view.feed);
+        view.scrollTo(500);
+        expect(view.feed.scrollTop).toBe(500);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('lets a scroll without any input leave the end a second after a message grew', async () => {
+      const view = await openAtEnd();
+      try {
+        // An edit or a reaction: no scroll event tells the feed about it.
+        view.growTo(1200);
+        view.wait(1_000);
+        view.scrollTo(400);
+        expect(view.feed.scrollTop).toBe(400);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('stays at a pinned message chosen a second after a message grew', async () => {
+      const view = await openAtEnd();
+      try {
+        view.growTo(1200);
+        view.wait(1_000);
+        view.jumpToPin(8);
+        view.scrollTo(400);
+        expect(view.feed.scrollTop).toBe(400);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('stays at a pinned message chosen right after a message arrived', async () => {
+      const view = await openAtEnd();
+      try {
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        view.jumpToPin(8);
+        view.scrollTo(400);
+        expect(view.feed.scrollTop).toBe(400);
+        view.arrive(22);
+        await waitFor(() => {
+          expect(view.pill()).toBeInTheDocument();
+        });
+      } finally {
+        view.restore();
+      }
+    });
+  });
+
+  it('does not take a reader who left a window above newer messages for one at the end', async () => {
+    const { channel } = await serveUnreadChannel({ lastReadSeq: 20 });
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+        const around = new URL(request.url).searchParams.get('aroundSeq') !== null;
+        const rows = Array.from({ length: around ? 10 : 20 }, (_, index) =>
+          message(index + 1, channel.id),
+        );
+        return HttpResponse.json({
+          messages: rows,
+          hasMore: false,
+          ...(around ? { hasMoreAfter: false } : {}),
+        });
+      }),
+    );
+    const { queryClient } = renderWithApi(subject(channel.id, '9'));
+    // The window ends at 10 and hands over to the live feed there; 11..20 wait below.
+    await waitFor(() => {
+      expect(screen.getByRole('log', { name: 'Channel messages' })).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Back to latest messages' }),
+      ).not.toBeInTheDocument();
+    });
+    act(() => {
+      const arrived = message(21, channel.id);
+      applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+    });
+    expect(await screen.findByRole('button', { name: '1 new message' })).toBeInTheDocument();
   });
 
   it('goes to the first message this visit has not read, ahead of the server', async () => {
