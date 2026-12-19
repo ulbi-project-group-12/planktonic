@@ -11,7 +11,9 @@ import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { addPendingChannelSend } from '../model/composer-drafts';
 import { applyMessageNewEvent } from '../model/messages';
+import { createStore } from 'zustand';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
+import { ChannelUnreadAbove } from './channel-unread-above';
 
 // Every render of the feed calls this hook once: lets a test count them.
 const { feedRenders } = vi.hoisted(() => ({ feedRenders: { count: 0 } }));
@@ -884,6 +886,117 @@ describe('ChannelMessages unread-above bar', () => {
         ).not.toBeInTheDocument();
       });
     } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('marks up to the press, and up to the new press after a failure', async () => {
+    const { channel } = await serveUnreadChannel();
+    const visible = { seq: 20 };
+    const rect = layOutFeed(visible);
+    const marked: string[] = [];
+    let arrive: () => void = () => undefined;
+    let newest = 20;
+    server.use(
+      http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+        if (new URL(request.url).searchParams.get('limit') !== '1') return undefined;
+        // One message arrives while this answer is on its way.
+        arrive();
+        return HttpResponse.json({ messages: [message(newest, channel.id)], hasMore: true });
+      }),
+      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+        const { seq } = (await request.json()) as { seq: string };
+        marked.push(seq);
+        return marked.length === 1
+          ? HttpResponse.json({}, { status: 500 })
+          : HttpResponse.json({
+              channelId: channel.id,
+              lastReadSeq: seq,
+              unreadCount: newest - Number(seq),
+              mentionCount: 0,
+            });
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(subject(channel.id));
+      arrive = () => {
+        newest += 1;
+        const arrived = message(newest, channel.id);
+        act(() => {
+          applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+          applyChannelMessage(queryClient, { channelId: channel.id, seq: arrived.seq });
+        });
+      };
+      await user.click(await screen.findByRole('button', { name: 'Mark all read' }));
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(marked).toEqual(['20']);
+      await screen.findByText('foreign 21');
+
+      // 21 was there at the second press, 22 came after it.
+      await user.click(retry);
+      await waitFor(() => {
+        expect(marked).toEqual(['20', '21']);
+      });
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('region', { name: 'Unread messages above' }),
+        ).not.toBeInTheDocument();
+      });
+      expect(findChannelUnread(queryClient, channel.id, SLUG)).toMatchObject({
+        lastReadSeq: '21',
+        unreadCount: 1,
+      });
+
+      // Further down, the one that came meanwhile is the only one above.
+      arrive();
+      await screen.findByText('foreign 23');
+      visible.seq = 23;
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(await screen.findByText('1 unread message above')).toBeInTheDocument();
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('does not take the end of a loaded history for the end of the channel', async () => {
+    const { channel } = await serveUnreadChannel();
+    const rect = layOutFeed({ seq: 12 });
+    const marked: string[] = [];
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+        marked.push(((await request.json()) as { seq: string }).seq);
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const scroller = document.createElement('div');
+    scroller.dataset.virtuosoScroller = '';
+    const row = document.createElement('div');
+    row.dataset.messageSeq = '12';
+    scroller.append(row);
+    document.body.append(scroller);
+    try {
+      const user = userEvent.setup();
+      renderWithApi(
+        <ChannelUnreadAbove
+          channelId={channel.id}
+          scroller={scroller}
+          unread={{ lastReadSeq: '0', unreadCount: 20, mentionCount: 0 }}
+          messages={Array.from({ length: 12 }, (_, index) => message(index + 1, channel.id))}
+          currentUserId={uuidv7()}
+          liveReachesEnd={false}
+          readThrough={createStore(() => null)}
+          onGo={() => undefined}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Mark all read' }));
+      await waitFor(() => {
+        expect(marked).toEqual(['20']);
+      });
+    } finally {
+      scroller.remove();
       rect.mockRestore();
     }
   });

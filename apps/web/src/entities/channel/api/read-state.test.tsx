@@ -189,7 +189,7 @@ describe('useMarkChannelEndRead (UL-788)', () => {
     const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
     const reset = result.current.reset;
 
-    result.current.mutate(CHANNEL_ID);
+    result.current.mutate({ channelId: CHANNEL_ID });
     await waitFor(() => {
       expect(result.current.isSuccess).toBe(true);
     });
@@ -200,6 +200,56 @@ describe('useMarkChannelEndRead (UL-788)', () => {
       unreadCount: 0,
     });
   });
+
+  it.each([
+    ['the end of the loaded feed', { loadedEnd: '42' }, '42'],
+    ['the newest live message when the feed does not have the end', { live: '42' }, '42'],
+    ['the newer of the two', { loadedEnd: '41', live: '42' }, '42'],
+    ['the newest message of the server when this tab knows no end', {}, '45'],
+    ['the newest message of the server when the live one was read since', { live: '9' }, '45'],
+  ] as [string, { loadedEnd?: string; live?: string }, string][])(
+    'marks up to %s, not what arrives during the requests',
+    async (_name, { loadedEnd, live }, expected) => {
+      const marks: string[] = [];
+      const queryClient = createQueryClient({ retry: false });
+      const listKey = getChannelListQueryKey('team', 'WEB');
+      queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 32)]);
+      if (live) applyChannelMessage(queryClient, { channelId: CHANNEL_ID, seq: live });
+      server.use(
+        http.get('*/api/channels/:channelId/messages', () => {
+          // 43..45 arrive while the answer is on its way.
+          for (const seq of ['43', '44', '45']) {
+            applyChannelMessage(queryClient, { channelId: CHANNEL_ID, seq });
+          }
+          return HttpResponse.json(messagePage('45'));
+        }),
+        http.post('*/api/channels/:channelId/read', async ({ request }) => {
+          const { seq } = (await request.json()) as { seq: string };
+          marks.push(seq);
+          return HttpResponse.json({
+            channelId: CHANNEL_ID,
+            lastReadSeq: seq,
+            unreadCount: 45 - Number(seq),
+            mentionCount: 0,
+          });
+        }),
+      );
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      );
+      const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
+
+      result.current.mutate({ channelId: CHANNEL_ID, loadedEnd });
+      await waitFor(() => {
+        expect(result.current.isSuccess).toBe(true);
+      });
+      expect(marks).toEqual([expected]);
+      expect(findChannelUnread(queryClient, CHANNEL_ID)).toMatchObject({
+        lastReadSeq: expected,
+        unreadCount: 45 - Number(expected),
+      });
+    },
+  );
 
   it('marks nothing for whoever signed in while the newest message was being read', async () => {
     const marks: string[] = [];
@@ -219,7 +269,7 @@ describe('useMarkChannelEndRead (UL-788)', () => {
     );
     const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
 
-    result.current.mutate(CHANNEL_ID);
+    result.current.mutate({ channelId: CHANNEL_ID });
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });
@@ -259,7 +309,7 @@ describe('useMarkChannelEndRead (UL-788)', () => {
       const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
       onlineManager.setOnline(false);
       try {
-        result.current.mutate(CHANNEL_ID);
+        result.current.mutate({ channelId: CHANNEL_ID });
         await waitFor(() => {
           expect(result.current.isError).toBe(true);
         });
@@ -291,7 +341,7 @@ describe('useMarkChannelEndRead (UL-788)', () => {
     );
     const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
 
-    result.current.mutate(CHANNEL_ID);
+    result.current.mutate({ channelId: CHANNEL_ID });
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });

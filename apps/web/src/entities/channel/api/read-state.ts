@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { channelMarkRead, getSessionGeneration, messagesList } from '@/shared/api';
 import {
   applyChannelRead,
+  findChannelUnread,
   isUnreadListKey,
   newestLiveForeign,
   refetchLoadingUnreadLists,
@@ -49,9 +50,27 @@ export function useSendChannelRead(): (channelId: string, seq: string) => Promis
 }
 
 /**
- * Marks the whole channel read at its newest message (UL-788). The seq is read fresh instead of
- * trusting a feed cache that may be an evicted history window; a message that arrives after that
- * read keeps its own newer seq and correctly stays unread. Used for the explicit "mark all read"
+ * The newest message this tab knows when the button is pressed: `loadedEnd`, the end of the feed when
+ * the feed has it, or the newest live message. `undefined` when it knows neither.
+ */
+function knownEnd(
+  queryClient: QueryClient,
+  channelId: string,
+  loadedEnd: string | undefined,
+): bigint | undefined {
+  const loaded = BigInt(loadedEnd ?? 0);
+  const live = newestLiveForeign(queryClient, channelId);
+  const newest = live > loaded ? live : loaded;
+  // At or below the stored pointer there is nothing left to mark: old knowledge, not the end.
+  const read = BigInt(findChannelUnread(queryClient, channelId)?.lastReadSeq ?? 0);
+  return newest > read ? newest : undefined;
+}
+
+/**
+ * Marks the channel read up to the newest message at the press (UL-788): what arrives while the
+ * requests are under way stays unread. The newest seq is read fresh, and goes no further than the
+ * end this tab knew (`knownEnd`). A tab that knew none, because the feed shows old history and no
+ * message came live, takes the server's answer as it is. Used for the explicit "mark all read"
  * action, so the two requests are one user action rather than background read tracking. They belong
  * to one session: nothing is marked for whoever signed in between them.
  */
@@ -61,15 +80,17 @@ export function useMarkChannelEndRead() {
     // Offline it fails at once. Paused, it would choose the newest message only when the network is
     // back, and mark what arrived after the press.
     networkMode: 'always',
-    mutationFn: async (channelId: string) => {
+    mutationFn: async ({ channelId, loadedEnd }: { channelId: string; loadedEnd?: string }) => {
       const generation = getSessionGeneration();
+      const known = knownEnd(queryClient, channelId, loadedEnd);
       const page = await messagesList(channelId, { limit: '1' });
       if (getSessionGeneration() !== generation) {
         throw new Error('The session that asked for the mark has ended');
       }
       const newest = page.messages.at(-1);
       if (!newest) throw new Error('Cannot mark an empty channel read');
-      return markRead(queryClient, channelId, newest.seq);
+      const beyond = known !== undefined && BigInt(newest.seq) > known;
+      return markRead(queryClient, channelId, beyond ? known.toString() : newest.seq);
     },
   });
 }

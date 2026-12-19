@@ -72,16 +72,22 @@ export function ChannelUnreadAbove({
         markSucceeded={markAllRead.isSuccess}
         onGo={onGo}
         onMarkAllRead={() => {
-          markAllRead.mutate(channelId, {
-            onSuccess: () => {
-              // The pressed button goes away with the bar. Somebody who moved on to the composer
-              // meanwhile keeps their focus.
-              const focused = document.activeElement;
-              if (focused === document.body || barRef.current?.contains(focused)) {
-                scrollerRef.current?.focus();
-              }
+          const loadedEnd = liveReachesEnd
+            ? messages.reduce((end, { seq }) => (BigInt(seq) > BigInt(end) ? seq : end), '0')
+            : undefined;
+          markAllRead.mutate(
+            { channelId, loadedEnd },
+            {
+              onSuccess: () => {
+                // The pressed button usually goes away with the bar. Somebody who moved on to the composer
+                // meanwhile keeps their focus.
+                const focused = document.activeElement;
+                if (focused === document.body || barRef.current?.contains(focused)) {
+                  scrollerRef.current?.focus();
+                }
+              },
             },
-          });
+          );
         }}
       />
     </div>
