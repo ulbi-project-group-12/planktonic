@@ -78,7 +78,17 @@
     "forwardAction": "Forward",
     "forwarded": "Forwarded",
     "forwardedOpen": "Open original",
-    "reactAction": "Add reaction"
+    "reactAction": "Add reaction",
+    "unreadAbove": {
+      "region": "Unread messages above",
+      "statusRegion": "Unread messages above status",
+      "status": "There are unread messages above the current position. You can go to the first unread message or mark the channel as read.",
+      "title": "{count, plural, one {# unread message above} other {# unread messages above}}",
+      "go": "Go to first unread",
+      "markAll": "Mark all read",
+      "markFailed": "Couldn't mark the channel read. Try again.",
+      "marked": "Channel marked as read."
+    }
   },
   "pins": {
     "open": "Pinned",
