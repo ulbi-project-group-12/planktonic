@@ -19,6 +19,7 @@ import {
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000a1';
 const AUTHOR = '00000000-0000-7000-8000-0000000000a2';
+const ME = '00000000-0000-7000-8000-0000000000a3';
 const SLUG = 'unread-window-test';
 
 function msg(seq: number, overrides: Partial<MessageResponse> = {}): MessageResponse {
@@ -47,15 +48,34 @@ afterEach(() => {
 });
 
 describe('firstUnreadTarget', () => {
-  it('opens after the read pointer when the unread messages do not fit on one live page', () => {
-    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 51 }, 50)).toBe('41');
-    expect(firstUnreadTarget({ lastReadSeq: '0', unreadCount: 300 }, 50)).toBe('1');
+  it('opens after the read pointer when the first foreign unread is not in the loaded page', () => {
+    // One foreign unread at 41 followed by any number of own messages still opens the window:
+    // the count is not a seq distance and cannot decide the page (UL-787).
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 1 }, range(45, 94), ME)).toBe('41');
+    expect(firstUnreadTarget({ lastReadSeq: '0', unreadCount: 300 }, range(20, 69), ME)).toBe('1');
   });
 
-  it('keeps the live feed when everything unread fits, nothing is unread, or nothing is known', () => {
-    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 50 }, 50)).toBeNull();
-    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 0 }, 50)).toBeNull();
-    expect(firstUnreadTarget(undefined, 50)).toBeNull();
+  it('keeps the live feed when its contiguous rows contain the first foreign unread', () => {
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 51 }, range(41, 90), ME)).toBeNull();
+    const withOwnRows = [msg(40), msg(41, { authorId: ME }), msg(42, { authorId: ME }), msg(43)];
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 1 }, withOwnRows, ME)).toBeNull();
+  });
+
+  it('reads duplicate live/window copies of one position once, conservatively as foreign', () => {
+    const duplicateCopies = [msg(41, { authorId: ME }), msg(41), msg(42, { authorId: ME })];
+    expect(
+      firstUnreadTarget({ lastReadSeq: '40', unreadCount: 1 }, duplicateCopies, ME),
+    ).toBeNull();
+  });
+
+  it('does not trust a loaded foreign row when an unloaded gap may hide an earlier one', () => {
+    const withGap = [msg(40), msg(42), msg(43)];
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 2 }, withGap, ME)).toBe('41');
+  });
+
+  it('keeps the live feed when nothing is unread or nothing is known', () => {
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 0 }, [], ME)).toBeNull();
+    expect(firstUnreadTarget(undefined, [], ME)).toBeNull();
   });
 });
 
@@ -264,11 +284,13 @@ describe('useUnreadWindowTarget', () => {
     channelId,
     projectKey = null,
     jumpTo = null,
+    authorshipLoading = false,
     observe,
   }: {
     channelId: string;
     projectKey?: string | null;
     jumpTo?: string | null;
+    authorshipLoading?: boolean;
     observe: (target: ReturnType<typeof useUnreadWindowTarget>) => void;
   }) {
     observe(
@@ -276,7 +298,8 @@ describe('useUnreadWindowTarget', () => {
         SLUG,
         channelId,
         { projectKey, isConversation: projectKey === null },
-        50,
+        { messages: [], settled: true },
+        authorshipLoading ? undefined : ME,
         jumpTo,
       ),
     );
@@ -336,6 +359,43 @@ describe('useUnreadWindowTarget', () => {
     });
   });
 
+  it('waits for authorship before deciding whether the first unread is in the live page', async () => {
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/WEB/channels`, () =>
+        HttpResponse.json([
+          {
+            id: CHANNEL,
+            name: 'general',
+            description: '',
+            type: 'PUBLIC',
+            archivedAt: null,
+            lastReadSeq: '100',
+            unreadCount: 1,
+            mentionCount: 0,
+          },
+        ]),
+      ),
+    );
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    const { rerender } = renderWithApi(
+      <TargetProbe
+        channelId={CHANNEL}
+        projectKey="WEB"
+        authorshipLoading
+        observe={(next) => (target = next)}
+      />,
+    );
+    await waitFor(() => {
+      expect(target?.unread?.unreadCount).toBe(1);
+    });
+    expect(target).toMatchObject({ pending: true, aroundSeq: null });
+
+    rerender(
+      <TargetProbe channelId={CHANNEL} projectKey="WEB" observe={(next) => (target = next)} />,
+    );
+    expect(target).toMatchObject({ pending: false, aroundSeq: '101' });
+  });
+
   it('decides once when the channel opens, and leave returns to the live feed', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
@@ -371,6 +431,30 @@ describe('useUnreadWindowTarget', () => {
       target?.leave();
     });
     expect(target?.aroundSeq).toBeNull();
+  });
+
+  it('opens at the first unread again on demand, even when the target seq is unchanged', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
+      {
+        channelId: CHANNEL,
+        peer: { userId: AUTHOR, name: 'Boris', active: true },
+        lastReadSeq: '100',
+        unreadCount: 1,
+        mentionCount: 0,
+      },
+    ]);
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    renderWithApi(<TargetProbe channelId={CHANNEL} observe={(next) => (target = next)} />, {
+      queryClient,
+    });
+    expect(target?.aroundSeq).toBe('101');
+    const revision = target?.revision;
+
+    act(() => {
+      target?.open('101');
+    });
+    expect(target).toMatchObject({ aroundSeq: '101', revision: (revision ?? 0) + 1 });
   });
 
   describe('a jump to a message (UL-366)', () => {

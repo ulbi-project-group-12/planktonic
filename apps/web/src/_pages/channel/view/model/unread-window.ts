@@ -47,16 +47,70 @@ export function unreadWindowKey(channelId: string, aroundSeq: string) {
   return [...unreadWindowsKey(channelId), aroundSeq] as const;
 }
 
+type SeqAndAuthor = Pick<MessageResponse, 'seq' | 'authorId'>;
+
 /**
- * Where the window opens, if anywhere: at `lastReadSeq + 1` when the unread messages do not fit on
- * the live feed's first page, so the reader would otherwise land below them. `null` keeps the live
- * feed, at the newest messages (no unread state known, nothing unread, or all of it on one page).
+ * The first foreign unread position when `messages` prove it: they must cover every seq position
+ * from the first loaded one through that position, because seq is gapless and an unloaded position
+ * may be a foreign message. `null` means the loaded rows do not prove where the first unread is —
+ * either they do not reach `lastReadSeq + 1`, a gap intervenes, or authorship is not known yet.
+ */
+export function firstUnreadInLoaded(
+  messages: readonly SeqAndAuthor[],
+  lastReadSeq: string,
+  currentUserId: string | undefined,
+): string | null {
+  if (currentUserId === undefined || messages.length === 0) return null;
+  const boundary = BigInt(lastReadSeq) + 1n;
+  const me = currentUserId.toLowerCase();
+  // Live and window rows can both contain one position. Normally the copies agree; if a malformed
+  // or racing copy disagrees, treating the position as foreign is the safe direction.
+  const byPosition = new Map<string, SeqAndAuthor>();
+  for (const message of messages) {
+    const key = BigInt(message.seq).toString();
+    const previous = byPosition.get(key);
+    if (
+      !previous ||
+      (previous.authorId.toLowerCase() === me && message.authorId.toLowerCase() !== me)
+    ) {
+      byPosition.set(key, message);
+    }
+  }
+  const rows = [...byPosition.values()].sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : 1));
+  const firstRow = rows[0];
+  if (firstRow === undefined) return null;
+  const first = BigInt(firstRow.seq);
+  if (first > boundary) return null;
+  let expected = first;
+  for (const message of rows) {
+    const seq = BigInt(message.seq);
+    if (seq < expected) continue;
+    if (seq !== expected) return null;
+    if (seq >= boundary && message.authorId.toLowerCase() !== me) return message.seq;
+    expected = seq + 1n;
+  }
+  return null;
+}
+
+/**
+ * Where the window opens, if anywhere. The unread count is deliberately not a distance (UL-787):
+ * the live feed may stay open only when its loaded rows prove that they contain the first foreign
+ * message above `lastReadSeq`. Otherwise the window opens at the first position above the pointer;
+ * under the server invariant that position is foreign, and if an older explicit mark made it the
+ * reader's own row the window simply starts immediately before the first foreign row.
  */
 export function firstUnreadTarget(
   unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'> | undefined,
-  livePageSize: number,
+  liveMessages: readonly SeqAndAuthor[] | undefined,
+  currentUserId: string | undefined,
 ): string | null {
-  if (!unread || unread.unreadCount <= livePageSize) return null;
+  if (!unread || unread.unreadCount === 0) return null;
+  if (
+    liveMessages !== undefined &&
+    firstUnreadInLoaded(liveMessages, unread.lastReadSeq, currentUserId) !== null
+  ) {
+    return null;
+  }
   return (BigInt(unread.lastReadSeq) + 1n).toString();
 }
 
@@ -126,24 +180,37 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
 }
 
 /**
- * Which window the open channel shows. Decided once per channel, from the unread state of the
- * sidebar list that carries the channel: its project's channel list, or the DM and group lists for
- * a conversation. Until that list has answered (a reload, a new tab or a direct link open the
- * channel before the sidebar has loaded), the decision is `pending`, and the feed must not mark the
- * channel read meanwhile: opening it marks it read right away (UL-229), and the unread position
- * would be gone before it was known. A list that failed decides "no window". `leave` returns to
- * the live feed for the rest of the visit.
+ * Which window the open channel shows. Decided once per channel, from two facts rather than from
+ * the count-as-distance arithmetic UL-787 removed: the unread state of the sidebar list that
+ * carries the channel, and whether the newest feed page loaded here reaches and contains the first
+ * foreign unread message. Until both are known (a reload, a new tab or a direct link open the
+ * channel before the sidebar or feed has loaded), and until the current user is known enough to
+ * tell foreign rows from own ones, the decision is `pending`, and the feed must not mark the
+ * channel read meanwhile. A list that failed decides "no window"; without the stored pointer
+ * the read tracker stays inactive rather than guessing. A feed failure cannot prove the first
+ * unread, so the safe fallback is the window at the first position above the pointer. `leave`
+ * returns to the live feed for the rest of the visit.
  *
  * `jumpTo` (a search hit, UL-366) wins over the unread position: the window opens there at once,
- * with no wait for the sidebar lists. A new `jumpTo` in the same channel opens a new window.
+ * but `pending` still says whether the read pointer is known. A new `jumpTo` in the same channel
+ * opens a new window. `open` is the same kind of explicit jump to the first unread message; its
+ * `revision` remounts the window even when the seq did not change.
  */
 export function useUnreadWindowTarget(
   workspaceSlug: string,
   channelId: string,
   scope: { projectKey: string | null; isConversation: boolean },
-  livePageSize: number,
+  liveFeed: { messages: readonly SeqAndAuthor[] | undefined; settled: boolean },
+  currentUserId: string | undefined,
   jumpTo: string | null = null,
-): { aroundSeq: string | null; pending: boolean; leave: () => void } {
+): {
+  aroundSeq: string | null;
+  pending: boolean;
+  revision: number;
+  unread: ChannelUnread | undefined;
+  leave: () => void;
+  open: (seq: string) => void;
+} {
   const queryClient = useQueryClient();
   // The same queries the sidebar runs: shared from the cache, and their answers re-render this.
   const channels = useChannelList(workspaceSlug, scope.projectKey ?? '', {
@@ -158,38 +225,50 @@ export function useUnreadWindowTarget(
   const listsSettled = scope.isConversation
     ? settled(directMessages) && settled(groups)
     : scope.projectKey === null || settled(channels);
+  const unread = findChannelUnread(queryClient, channelId, workspaceSlug);
+  const unreadReady = unread !== undefined || listsSettled;
 
-  const opened = (): {
+  interface TargetState {
     channelId: string;
     jumpTo: string | null;
     aroundSeq: string | null;
-    pending: boolean;
-  } =>
+    decided: boolean;
+    revision: number;
+  }
+  const opened = (): TargetState =>
     jumpTo === null
-      ? { channelId, jumpTo, aroundSeq: null, pending: true }
-      : { channelId, jumpTo, aroundSeq: jumpTo, pending: false };
-  const [target, setTarget] = useState(opened);
+      ? { channelId, jumpTo, aroundSeq: null, decided: false, revision: 0 }
+      : { channelId, jumpTo, aroundSeq: jumpTo, decided: true, revision: 0 };
+  const [target, setTarget] = useState<TargetState>(opened);
   let current = target;
   if (current.channelId !== channelId || current.jumpTo !== jumpTo) {
     current = opened();
   }
-  if (current.pending) {
-    const unread = findChannelUnread(queryClient, channelId, workspaceSlug);
-    if (unread !== undefined || listsSettled) {
-      current = {
-        channelId,
-        jumpTo,
-        aroundSeq: firstUnreadTarget(unread, livePageSize),
-        pending: false,
-      };
-    }
+  if (!current.decided && unreadReady && liveFeed.settled && currentUserId !== undefined) {
+    current = {
+      ...current,
+      aroundSeq: firstUnreadTarget(unread, liveFeed.messages, currentUserId),
+      decided: true,
+    };
   }
   if (current !== target) setTarget(current);
   return {
     aroundSeq: current.aroundSeq,
-    pending: current.pending,
+    pending: !unreadReady || !current.decided,
+    revision: current.revision,
+    unread,
     leave: () => {
-      setTarget({ channelId, jumpTo, aroundSeq: null, pending: false });
+      setTarget((state) => ({ ...state, aroundSeq: null, decided: true }));
+    },
+    open: (seq) => {
+      setTarget((state) => ({
+        ...state,
+        channelId,
+        jumpTo,
+        aroundSeq: seq,
+        decided: true,
+        revision: state.revision + 1,
+      }));
     },
   };
 }
