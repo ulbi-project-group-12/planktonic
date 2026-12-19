@@ -44,8 +44,14 @@ class FakeIntersectionObserver {
 let visibility: DocumentVisibilityState = 'visible';
 let focused = true;
 
-function Feed({ scroller }: { scroller: HTMLElement | null }) {
-  useMarkRead(CHANNEL_ID, scroller);
+function Feed({
+  scroller,
+  readThroughSeq = '0',
+}: {
+  scroller: HTMLElement | null;
+  readThroughSeq?: string | null;
+}) {
+  useMarkRead(CHANNEL_ID, scroller, readThroughSeq ?? undefined);
   return null;
 }
 
@@ -112,7 +118,7 @@ describe('useMarkRead (UL-231)', () => {
   it('reads nothing in a hidden tab until it is visible again', () => {
     visibility = 'hidden';
     const scroller = scrollerWithRows('4');
-    render(<Feed scroller={scroller} />);
+    render(<Feed scroller={scroller} readThroughSeq="3" />);
     act(() => {
       FakeIntersectionObserver.current!.report(row(scroller, '4'), 1);
       vi.advanceTimersByTime(MARK_READ_DELAY_MS * 3);
@@ -129,7 +135,7 @@ describe('useMarkRead (UL-231)', () => {
   it('reads nothing in a visible tab whose window has no focus', () => {
     focused = false;
     const scroller = scrollerWithRows('5');
-    render(<Feed scroller={scroller} />);
+    render(<Feed scroller={scroller} readThroughSeq="4" />);
     act(() => {
       FakeIntersectionObserver.current!.report(row(scroller, '5'), 1);
       vi.advanceTimersByTime(MARK_READ_DELAY_MS * 3);
@@ -145,7 +151,7 @@ describe('useMarkRead (UL-231)', () => {
 
   it('watches rows the virtual list mounts later, and forgets unmounted ones', async () => {
     const scroller = scrollerWithRows('6');
-    render(<Feed scroller={scroller} />);
+    render(<Feed scroller={scroller} readThroughSeq="5" />);
     const observer = FakeIntersectionObserver.current!;
     const added = document.createElement('div');
     added.dataset.messageSeq = '7';
@@ -165,7 +171,7 @@ describe('useMarkRead (UL-231)', () => {
 
   it('marks nothing when the channel closes before a message was on screen for a second', () => {
     const scroller = scrollerWithRows('8');
-    const { unmount } = render(<Feed scroller={scroller} />);
+    const { unmount } = render(<Feed scroller={scroller} readThroughSeq="7" />);
     act(() => {
       FakeIntersectionObserver.current!.report(row(scroller, '8'), 1);
       vi.advanceTimersByTime(MARK_READ_DELAY_MS / 2);
@@ -179,7 +185,7 @@ describe('useMarkRead (UL-231)', () => {
 
   it('reads a row taller than the viewport once it fills half of it', () => {
     const scroller = scrollerWithRows('9');
-    render(<Feed scroller={scroller} />);
+    render(<Feed scroller={scroller} readThroughSeq="8" />);
     const observer = FakeIntersectionObserver.current!;
     expect(observer.options.threshold).toContain(0.05);
     const tall = row(scroller, '9');
@@ -208,6 +214,157 @@ describe('useMarkRead (UL-231)', () => {
       vi.advanceTimersByTime(MARK_READ_DELAY_MS);
     });
     expect(send.mock.calls).toEqual([[CHANNEL_ID, '9']]);
+  });
+
+  it('keeps rows read beyond a gap when the feed swaps its scroller', () => {
+    const first = scrollerWithRows('20');
+    const { rerender } = render(<Feed scroller={first} readThroughSeq="10" />);
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(first, '20'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    const second = scrollerWithRows('11', '12', '13', '14', '15', '16', '17', '18', '19');
+    rerender(<Feed scroller={second} readThroughSeq="10" />);
+    act(() => {
+      for (const seq of ['11', '12', '13', '14', '15', '16', '17', '18', '19']) {
+        FakeIntersectionObserver.current!.report(row(second, seq), 1);
+      }
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '20']]);
+  });
+
+  it('a live foreign row arriving during a jump gap is remembered but does not move the mark', async () => {
+    const scroller = scrollerWithRows('20');
+    render(<Feed scroller={scroller} readThroughSeq="10" />);
+    const observer = FakeIntersectionObserver.current!;
+    act(() => {
+      observer.report(row(scroller, '20'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    // A foreign live arrival below the jump target is exactly as unread-skipped as the jumped-to
+    // row: it is remembered for later, never a reason to clear 11..19.
+    const live = document.createElement('div');
+    live.dataset.messageSeq = '21';
+    scroller.append(live);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      observer.report(live, 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS * 2);
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('an own row never blocks the stretch, including when authorship resolves after mount', async () => {
+    const scroller = scrollerWithRows('11', '12', '13');
+    render(<Feed scroller={scroller} readThroughSeq="10" />);
+    const observer = FakeIntersectionObserver.current!;
+    const ownLate = row(scroller, '12');
+    act(() => {
+      observer.report(row(scroller, '11'), 1);
+      observer.report(ownLate, 1);
+    });
+
+    // `me` resolved after the row mounted: the attribute flip is what proves position 12 own.
+    (ownLate as HTMLElement).dataset.messageOwn = 'true';
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      observer.report(row(scroller, '13'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '13']]);
+  });
+
+  it('a newer pointer from another tab rebases the open tracker and an older one is ignored', () => {
+    const scroller = scrollerWithRows('19', '20');
+    const { rerender } = render(<Feed scroller={scroller} readThroughSeq="10" />);
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(scroller, '20'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    // The other tab read through 18 explicitly. Only 19 still has to be passed here; the
+    // remembered row 20 then completes the contiguous stretch.
+    rerender(<Feed scroller={scroller} readThroughSeq="18" />);
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(scroller, '19'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '20']]);
+
+    rerender(<Feed scroller={scroller} readThroughSeq="12" />);
+    act(() => {
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS * 2);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not finish a partial second while its scroller is away', () => {
+    const first = scrollerWithRows('20');
+    const { rerender } = render(<Feed scroller={first} readThroughSeq="10" />);
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(first, '20'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS / 2);
+    });
+
+    // The feed swaps away before the second is done. Even though no per-row mutation or
+    // intersection callback can fire for a detached scroller, the dwell stops here.
+    rerender(<Feed scroller={null} readThroughSeq="10" />);
+    act(() => {
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS * 2);
+    });
+
+    const healed = scrollerWithRows('11', '12', '13', '14', '15', '16', '17', '18', '19');
+    rerender(<Feed scroller={healed} readThroughSeq="10" />);
+    act(() => {
+      for (const seq of ['11', '12', '13', '14', '15', '16', '17', '18', '19']) {
+        FakeIntersectionObserver.current!.report(row(healed, seq), 1);
+      }
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS * 2);
+    });
+    // 20 was never read for a full second, so the contiguous stretch stops at 19.
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '19']]);
+  });
+
+  it('keeps rows read ahead when the scroller is remounted after a reconnect', () => {
+    const jumped = scrollerWithRows('20');
+    const { rerender } = render(<Feed scroller={jumped} readThroughSeq="10" />);
+    act(() => {
+      FakeIntersectionObserver.current!.report(row(jumped, '20'), 1);
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    // A reconnect replaces the feed's rows/scroller, but not this channel visit's tracker.
+    rerender(<Feed scroller={null} readThroughSeq="10" />);
+    const healed = scrollerWithRows('11', '12', '13', '14', '15', '16', '17', '18', '19');
+    rerender(<Feed scroller={healed} readThroughSeq="10" />);
+    act(() => {
+      for (const seq of ['11', '12', '13', '14', '15', '16', '17', '18', '19']) {
+        FakeIntersectionObserver.current!.report(row(healed, seq), 1);
+      }
+      vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    });
+    expect(send.mock.calls).toEqual([[CHANNEL_ID, '20']]);
+  });
+
+  it('does not watch or mark rows before the stored read pointer is known', () => {
+    FakeIntersectionObserver.current = undefined;
+    const scroller = scrollerWithRows('1');
+    const { rerender } = render(<Feed scroller={scroller} readThroughSeq={null} />);
+    expect(FakeIntersectionObserver.current).toBeUndefined();
+
+    rerender(<Feed scroller={scroller} readThroughSeq="0" />);
+    expect(FakeIntersectionObserver.current).toBeDefined();
   });
 
   it('does nothing before the scroller exists', () => {
