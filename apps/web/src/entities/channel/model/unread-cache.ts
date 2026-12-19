@@ -216,10 +216,14 @@ function updateEntries(
  * raised by foreign positions this tab already knows as facts and the server snapshot cannot have
  * counted (a message or mention that arrived while the mark was in flight); never by
  * `seq − lastReadSeq`, because own positions are not unread (UL-787).
+ *
+ * `uncertain`: nobody knows whether the counts include the live positions above. The entry then gets
+ * the most that can be unread, and the caller loads the lists again.
  */
 export function applyChannelRead(
   queryClient: QueryClient,
   state: { channelId: string; lastReadSeq: string; unreadCount?: number; mentionCount?: number },
+  uncertain = false,
 ): void {
   const next = BigInt(state.lastReadSeq);
   const positions = positionsFor(queryClient, state.channelId);
@@ -247,14 +251,21 @@ export function applyChannelRead(
           return value > previous && value <= next;
         }).length
       : 0;
-    const unreadCount =
-      state.unreadCount !== undefined
-        ? Math.max(state.unreadCount, foreignAbove)
-        : Math.max(0, entry.unreadCount - knownReadForeign);
-    const mentions =
-      state.mentionCount !== undefined
-        ? Math.max(state.mentionCount, mentionsAbove)
-        : Math.max(0, entry.mentionCount - knownReadMentions);
+    const settle = (counted: number | undefined, liveAboveRead: number, kept: number) => {
+      if (counted === undefined) return Math.max(0, kept);
+      const least = Math.max(counted, liveAboveRead);
+      return uncertain ? Math.max(least, Math.min(kept, counted + liveAboveRead)) : least;
+    };
+    const unreadCount = settle(
+      state.unreadCount,
+      foreignAbove,
+      entry.unreadCount - knownReadForeign,
+    );
+    const mentions = settle(
+      state.mentionCount,
+      mentionsAbove,
+      entry.mentionCount - knownReadMentions,
+    );
     const mentionCount = Math.min(mentions, unreadCount);
     return {
       ...entry,

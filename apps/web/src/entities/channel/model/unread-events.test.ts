@@ -171,7 +171,8 @@ describe('subscribeToUnread (UL-230)', () => {
   });
 
   it('reloads the lists when a delayed read from another tab may miss a newer message', () => {
-    const { socket, list, queryClient } = setup();
+    vi.useFakeTimers();
+    const { socket, list, queryClient, unsubscribe } = setup();
     const key = getChannelListQueryKey('team', 'WEB');
     const read = (lastReadSeq: string, unreadCount: number) => {
       const event = { channelId: GENERAL, lastReadSeq, unreadCount, mentionCount: 0 };
@@ -185,8 +186,53 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     // Counted before 16 existed: 13..15 and 16 are four, and the tab cannot know that.
     read('12', 3);
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '12' });
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '12', unreadCount: 4 });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    vi.advanceTimersByTime(5_000);
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    unsubscribe();
+    vi.useRealTimers();
+  });
+
+  it('waits for a pause in the chat before it loads a suspect list again', async () => {
+    vi.useFakeTimers();
+    const { socket, queryClient, unsubscribe } = setup();
+    const queryKey = getChannelListQueryKey('team', 'WEB');
+    let loads = 0;
+    const observer = new QueryObserver<ListChannelsResponse>(queryClient, {
+      queryKey,
+      staleTime: Infinity,
+      queryFn: () => {
+        loads += 1;
+        return [channel(GENERAL, '10', 5)];
+      },
+    });
+    const stopObserving = observer.subscribe(() => undefined);
+    let seq = 15;
+    const talk = async (messages: number, everyMs: number) => {
+      for (let sent = 0; sent < messages; sent += 1) {
+        seq += 1;
+        socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, String(seq)));
+        await vi.advanceTimersByTimeAsync(everyMs);
+      }
+    };
+    try {
+      await queryClient.refetchQueries({ queryKey });
+      loads = 0;
+      await talk(300, 100);
+      expect(loads).toBe(0);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(loads).toBe(1);
+
+      // A chat that pauses for two seconds at most: the list is loaded once a minute, not never.
+      await talk(60, 2_000);
+      expect(loads).toBeGreaterThanOrEqual(2);
+      expect(loads).toBeLessThanOrEqual(3);
+    } finally {
+      stopObserving();
+      unsubscribe();
+      vi.useRealTimers();
+    }
   });
 
   it('settles a message the list had counted before its event on the server count', async () => {
@@ -299,7 +345,8 @@ describe('unread mentions (UL-236)', () => {
       unreadCount: 2,
       mentionCount: 1,
     });
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '13', unreadCount: 2, mentionCount: 1 });
+    // The server may have counted before 14: until the list is loaded again, 14 is added.
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '13', unreadCount: 3, mentionCount: 1 });
 
     socket.emit(READ_UPDATED_EVENT, {
       channelId: GENERAL,

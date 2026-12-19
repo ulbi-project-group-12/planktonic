@@ -28,16 +28,21 @@ import {
 
 /** A list loaded at most this long before a `message:new` may have counted that message already. */
 const COUNTED_ALREADY_MS = 2_000;
-/** How long such a list waits for its reload, so a busy chat reloads it at most this often. */
-const RECOUNT_DELAY_MS = 5_000;
+/** How long no message may arrive before the reload: each one would start a running load again. */
+const RECOUNT_QUIET_MS = 5_000;
+/** In a chat that never pauses that long, a shorter pause is enough after `RECOUNT_PATIENCE_MS`. */
+const RECOUNT_SHORT_QUIET_MS = 1_000;
+const RECOUNT_PATIENCE_MS = 60_000;
 
 /**
- * Loads a list again when a message may be in its count twice: the server counted it, and its event
- * came after the list. The count is too high until then, never too low.
+ * Loads lists again whose count may be too high: the server counted a message and its event came
+ * after the list, or a read in another tab was counted around a newer message. Until then the count
+ * is never too low.
  */
 function createRecount(queryClient: QueryClient) {
   const loadedAt = new Map<string, number>();
   const suspects = new Set<string>();
+  let suspectedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
     if (!isUnreadListKey(event.query.queryKey as readonly unknown[])) return;
@@ -47,21 +52,39 @@ function createRecount(queryClient: QueryClient) {
       loadedAt.set(event.query.queryHash, Date.now());
     }
   });
-  return {
-    messageCounted: () => {
-      const now = Date.now();
-      for (const [hash, at] of loadedAt) if (now - at < COUNTED_ALREADY_MS) suspects.add(hash);
-      if (suspects.size === 0) return;
-      timer ??= setTimeout(() => {
-        timer = undefined;
+  const suspect = (hash: string) => {
+    if (suspects.size === 0) suspectedAt = Date.now();
+    suspects.add(hash);
+  };
+  const wait = () => {
+    if (suspects.size === 0) return;
+    clearTimeout(timer);
+    const patient = Date.now() - suspectedAt < RECOUNT_PATIENCE_MS;
+    timer = setTimeout(
+      () => {
         const hashes = new Set(suspects);
         suspects.clear();
         void queryClient.invalidateQueries({ predicate: (query) => hashes.has(query.queryHash) });
-      }, RECOUNT_DELAY_MS);
+      },
+      patient ? RECOUNT_QUIET_MS : RECOUNT_SHORT_QUIET_MS,
+    );
+  };
+  return {
+    messageCounted: () => {
+      const now = Date.now();
+      for (const [hash, at] of loadedAt) if (now - at < COUNTED_ALREADY_MS) suspect(hash);
+      wait();
+    },
+    readUncertain: () => {
+      const lists = queryClient
+        .getQueryCache()
+        .findAll({ predicate: (query) => isUnreadListKey(query.queryKey) });
+      for (const { queryHash } of lists) suspect(queryHash);
+      wait();
     },
     stop: () => {
       unsubscribe();
-      if (timer !== undefined) clearTimeout(timer);
+      clearTimeout(timer);
     },
   };
 }
@@ -95,14 +118,12 @@ export function subscribeToUnread(
     const { channelId, lastReadSeq } = parsed.data;
     const read = BigInt(lastReadSeq);
     const before = findChannelUnread(queryClient, channelId);
-    applyChannelRead(queryClient, parsed.data);
     const moved = before !== undefined && read > BigInt(before.lastReadSeq);
-    if (moved && newestLiveForeign(queryClient, channelId) > read) {
-      // The server may have counted before that message: only a fresh list knows.
-      void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
-    } else {
-      refetchLoadingUnreadLists(queryClient);
-    }
+    // The server may have counted before a newer message: only a fresh list knows.
+    const uncertain = moved && newestLiveForeign(queryClient, channelId) > read;
+    applyChannelRead(queryClient, parsed.data, uncertain);
+    refetchLoadingUnreadLists(queryClient);
+    if (uncertain) recount.readUncertain();
   };
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);

@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListChannelsResponse, ListDirectMessagesResponse } from '@app/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { server } from '@/shared/api-mocks-node';
@@ -13,6 +13,12 @@ import {
 } from '@/shared/api';
 import { useMarkChannelEndRead, useSendChannelRead } from './read-state';
 import { applyChannelMessage, findChannelUnread } from '../model/unread-cache';
+
+const session = vi.hoisted(() => ({ generation: 1 }));
+vi.mock('@/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getSessionGeneration: () => session.generation,
+}));
 
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 const OTHER_ID = '019a8f00-0000-7000-8000-0000000000c2';
@@ -193,6 +199,31 @@ describe('useMarkChannelEndRead (UL-788)', () => {
       lastReadSeq: '42',
       unreadCount: 0,
     });
+  });
+
+  it('marks nothing for whoever signed in while the newest message was being read', async () => {
+    const marks: string[] = [];
+    server.use(
+      http.get('*/api/channels/:channelId/messages', () => {
+        session.generation += 1;
+        return HttpResponse.json(messagePage('42'));
+      }),
+      http.post('*/api/channels/:channelId/read', () => {
+        marks.push('sent');
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
+
+    result.current.mutate(CHANNEL_ID);
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(marks).toEqual([]);
   });
 
   it('a failed explicit mark changes no cached pointer or count', async () => {

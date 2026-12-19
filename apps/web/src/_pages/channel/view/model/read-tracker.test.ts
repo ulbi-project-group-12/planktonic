@@ -249,6 +249,25 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['11'], ['11']]);
   });
 
+  it('takes back what it reported when the mark fails, but not after dispose', async () => {
+    const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
+    const reported: string[] = [];
+    const tracker = createReadTracker(send, {
+      active: true,
+      readThroughSeq: '10',
+      onReadThrough: (seq) => reported.push(seq),
+    });
+    tracker.update({}, '11', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    expect(reported).toEqual(['11', '10']);
+
+    // The channel was left: a late failure must not touch what the next one reports.
+    tracker.dispose();
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    expect(send.mock.calls).toEqual([['11'], ['11']]);
+    expect(reported).toEqual(['11', '10']);
+  });
+
   it('on dispose sends only what was contiguously read, at once', () => {
     const send = sender();
     const tracker = trackerFor(send, '7');

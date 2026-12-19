@@ -128,8 +128,8 @@ type UnreadAboveCounter = (
  * sides of the viewport (a jump across pages not loaded yet) the client cannot know on which side
  * the messages in the holes are, and the count stays at the channel's total.
  *
- * The total can lag behind rows the feed has recovered itself, so the count is never below the
- * foreign rows loaded above the viewport.
+ * The total can lag behind rows the feed has recovered itself. Once the loaded rows prove that, the
+ * positions above that are not loaded count as unread: rather too many than too few.
  *
  * `readThroughSeq` is how far this visit has read: the server confirms it a moment later, and
  * messages just read must not show up as skipped meanwhile.
@@ -187,11 +187,12 @@ export function createUnreadAboveCounter({
     // Nothing unread lies above the first unread position, whatever is loaded after it.
     if (visible <= next || visible <= BigInt(firstUnread)) return 0;
     const provenAbove = countBetween(loadedForeign, next, visible);
+    const unloadedAbove = Number(visible - next) - countBetween(loadedSeqs, next, visible);
     // Every position above is loaded: the number is known, whatever the total says.
-    if (countBetween(loadedSeqs, next, visible) === Number(visible - next)) return provenAbove;
-    const below = foreignFrom(visible);
-    if (below === undefined) return Math.max(provenAbove, unreadCount);
-    return Math.max(provenAbove, (foreignFrom(next) ?? unreadCount) - below);
+    if (unloadedAbove === 0) return provenAbove;
+    // More is loaded than the total counts, so it is old: any position not loaded may be unread.
+    if (loadedForeign.length > unreadCount) return provenAbove + unloadedAbove;
+    return Math.max(provenAbove, unreadCount - (foreignFrom(visible) ?? 0));
   };
 }
 

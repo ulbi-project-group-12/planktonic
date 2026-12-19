@@ -35,8 +35,9 @@ describe('createUnreadAboveCounter (UL-788)', () => {
     ).toBe(5);
   });
 
-  it('is never below the foreign rows loaded above when the total lags behind the feed', () => {
-    // The feed recovered 11..60 itself; the list still says 10. Of 11..55, number 20 is own.
+  it('counts what is not loaded above as unread when the total lags behind the feed', () => {
+    // The feed recovered 11..60 itself; the list still says 10. Of 11..55, number 20 is own, and
+    // 1..10 are not loaded.
     const messages = Array.from({ length: 50 }, (_, index) =>
       msg(index + 11, index + 11 === 20 ? ME : FOREIGN),
     );
@@ -48,7 +49,7 @@ describe('createUnreadAboveCounter (UL-788)', () => {
         currentUserId: ME,
         liveReachesEnd: true,
       }),
-    ).toBe(44);
+    ).toBe(54);
   });
 
   it('does not count own messages in the spatial subtraction', () => {

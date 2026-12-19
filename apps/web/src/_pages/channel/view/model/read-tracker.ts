@@ -55,7 +55,10 @@ export function createReadTracker(
   }: {
     active: boolean;
     readThroughSeq: string;
-    /** The contiguous stretch grew: at once, before the server has answered the mark. */
+    /**
+     * The contiguous stretch grew: at once, before the server has answered the mark. When the mark
+     * fails, the stretch is back where the server has it.
+     */
     onReadThrough?: (seq: string) => void;
     delayMs?: number;
   },
@@ -72,6 +75,7 @@ export function createReadTracker(
   /** The newest value a request was started for; a failure rolls it back to `confirmed`. */
   let attempted = readThrough;
   let cooldown: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
 
   const sendSeen = () => {
     const value = readThrough;
@@ -81,7 +85,9 @@ export function createReadTracker(
         if (value > confirmed) confirmed = value;
       },
       () => {
-        if (attempted === value) attempted = confirmed;
+        if (attempted !== value) return;
+        attempted = confirmed;
+        if (!disposed) onReadThrough?.(confirmed.toString());
       },
     );
   };
@@ -181,6 +187,7 @@ export function createReadTracker(
       advance();
     },
     dispose() {
+      disposed = true;
       for (const row of rows.values()) stopDwell(row);
       rows.clear();
       if (cooldown !== undefined) clearTimeout(cooldown);
