@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
+import { ListChannelsResponseSchema } from '@app/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
@@ -14,7 +15,7 @@ import {
   type StandupRemindJob,
 } from '../../src/modules/standups/standup-schedule.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { authorization } from './support/http.js';
+import { authorization, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -84,6 +85,19 @@ function settings(channelId: string, overrides: Record<string, unknown> = {}) {
     enabled: true,
     ...overrides,
   };
+}
+
+async function listedChannel(slug: string, userId: string, channelId: string) {
+  const app = stand.apps[0]!;
+  const response = await fetch(
+    `${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/channels`,
+    {
+      headers: { authorization: await authorization(app, userId) },
+    },
+  );
+  expect(response.status).toBe(200);
+  const channels = ListChannelsResponseSchema.parse(await response.json());
+  return channels.find((channel) => channel.id === channelId);
 }
 
 function remindQueue() {
@@ -197,5 +211,56 @@ describe('standup runs (UL-371)', () => {
     await expect(
       stand.prisma.message.count({ where: { channelId: channel.id, kind: 'STANDUP' } }),
     ).resolves.toBe(1);
+  });
+
+  it("moves the standup author's pointer only when no foreign unread message is between", async () => {
+    const { slug, admin, project, channel } = await fixture();
+    const colleague = await stand.prisma.user.create({
+      data: {
+        emailVerifiedAt: new Date(),
+        name: 'colleague',
+        email: 'colleague@example.test',
+        passwordHash: '!',
+      },
+      select: { id: true },
+    });
+    await stand.prisma.workspaceMember.create({
+      data: { userId: colleague.id, workspaceId: project.workspaceId, role: 'MEMBER' },
+    });
+    await stand.prisma.projectMember.create({
+      data: { userId: colleague.id, projectId: project.id, role: 'MEMBER' },
+    });
+    await save(slug, admin.id, settings(channel.id, { days: [4, 5] }));
+    const config = await stand.prisma.standupConfig.findUniqueOrThrow({
+      where: { projectId: project.id },
+    });
+    const runs = new StandupRunRepository(stand.prisma as unknown as PrismaService);
+    const pointer = () =>
+      stand.prisma.channelReadState.findUnique({
+        where: { userId_channelId: { userId: admin.id, channelId: channel.id } },
+        select: { lastReadSeq: true },
+      });
+
+    expect(
+      (await postMessage(stand.apps[0]!, channel.id, 'ordinary', undefined, admin.id)).status,
+    ).toBe(201);
+    const first = await runs.openRun(config.id, new Date('2026-12-09T23:00:00.000Z'));
+    expect(first).toMatchObject({ status: 'created' });
+    // No foreign message was between the ordinary send and the standup root: it is read to its author.
+    expect((await pointer())?.lastReadSeq).toBe(2n);
+    expect(await listedChannel(slug, admin.id, channel.id)).toMatchObject({ unreadCount: 0 });
+
+    expect(
+      (await postMessage(stand.apps[0]!, channel.id, 'foreign', undefined, colleague.id)).status,
+    ).toBe(201);
+    const second = await runs.openRun(config.id, new Date('2026-12-10T23:00:00.000Z'));
+    expect(second).toMatchObject({ status: 'created' });
+
+    // The foreign seq 3 stays unread; the standup root at seq 4 is the author's own and does not count.
+    expect((await pointer())?.lastReadSeq).toBe(2n);
+    expect(await listedChannel(slug, admin.id, channel.id)).toMatchObject({
+      lastReadSeq: '2',
+      unreadCount: 1,
+    });
   });
 });
