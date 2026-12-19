@@ -8,6 +8,7 @@ import {
   type ProjectRole,
   type WsRole,
 } from '../../generated/prisma/client.js';
+import { unreadCountExcludingOwn } from '../read-state/read-state.repository.js';
 import { handOverPrivateChannel } from './hand-over-private-channel.repository.js';
 
 export interface ChannelRow {
@@ -39,9 +40,10 @@ function readStateSelect(userId: string) {
 function toUnread(
   channel: { id: string; lastSeq: bigint; readStates: { lastReadSeq: bigint }[] },
   mentions: ReadonlyMap<string, bigint>,
+  ownMessages: ReadonlyMap<string, bigint>,
 ): UnreadRow {
   const lastReadSeq = channel.readStates[0]?.lastReadSeq ?? 0n;
-  const unread = channel.lastSeq - lastReadSeq;
+  const unread = channel.lastSeq - lastReadSeq - (ownMessages.get(channel.id) ?? 0n);
   return {
     lastReadSeq,
     unreadCount: unread > 0n ? unread : 0n,
@@ -258,10 +260,13 @@ export class ChannelsRepository {
         },
       },
     });
-    const mentions = await this.countUnreadMentions(
-      userId,
-      conversations.map((conversation) => conversation.id),
-    );
+    const [mentions, ownMessages] = await Promise.all([
+      this.countUnreadMentions(
+        userId,
+        conversations.map((conversation) => conversation.id),
+      ),
+      this.countOwnMessagesAfterRead(userId, conversations),
+    ]);
     return conversations.flatMap((conversation) => {
       const [member] = conversation.members;
       return member
@@ -269,7 +274,7 @@ export class ChannelsRepository {
             {
               channelId: conversation.id,
               peer: toDirectMessagePeer(member.user),
-              ...toUnread(conversation, mentions),
+              ...toUnread(conversation, mentions, ownMessages),
             },
           ]
         : [];
@@ -295,14 +300,17 @@ export class ChannelsRepository {
         },
       },
     });
-    const mentions = await this.countUnreadMentions(
-      userId,
-      groups.map((group) => group.id),
-    );
+    const [mentions, ownMessages] = await Promise.all([
+      this.countUnreadMentions(
+        userId,
+        groups.map((group) => group.id),
+      ),
+      this.countOwnMessagesAfterRead(userId, groups),
+    ]);
     return groups.map((group) => ({
       channelId: group.id,
       participants: group.members.map(({ user }) => toDirectMessagePeer(user)),
-      ...toUnread(group, mentions),
+      ...toUnread(group, mentions, ownMessages),
     }));
   }
 
@@ -326,6 +334,34 @@ export class ChannelsRepository {
       GROUP BY m.channel_id
     `;
     return new Map(rows.map((row) => [row.channelId, row.mentionCount]));
+  }
+
+  /**
+   * The caller's own messages above their pointer in each listed channel (UL-787): the positions
+   * that the `last_seq − last_read_seq` span counts but that must not be unread. One grouped query
+   * for the whole list; every channel carries its already fetched pointer and `lastSeq` as one
+   * VALUES row, so the answer matches that first query's snapshot even when a send lands before this
+   * one. The planner can use one `(channel_id, author_id, seq)` index range per channel. No N+1.
+   */
+  private async countOwnMessagesAfterRead(
+    userId: string,
+    channels: readonly { id: string; lastSeq: bigint; readStates: { lastReadSeq: bigint }[] }[],
+  ): Promise<Map<string, bigint>> {
+    if (channels.length === 0) return new Map();
+    const reads = channels.map(
+      (channel) =>
+        Prisma.sql`(${channel.id}::uuid, ${channel.readStates[0]?.lastReadSeq ?? 0n}::bigint, ${channel.lastSeq}::bigint)`,
+    );
+    const rows = await this.prisma.$queryRaw<{ channelId: string; ownCount: bigint }[]>`
+      SELECT m.channel_id AS "channelId", count(*) AS "ownCount"
+      FROM (VALUES ${Prisma.join(reads)}) AS rs (channel_id, last_read_seq, last_seq)
+      JOIN messages m ON m.channel_id = rs.channel_id
+        AND m.author_id = ${userId}::uuid
+        AND m.seq > rs.last_read_seq
+        AND m.seq <= rs.last_seq
+      GROUP BY m.channel_id
+    `;
+    return new Map(rows.map((row) => [row.channelId, row.ownCount]));
   }
 
   async findDirectMessagePeer(workspaceId: string, channelId: string, userId: string) {
@@ -479,10 +515,11 @@ export class ChannelsRepository {
   /**
    * The named channels of `ids` (already filtered to the ones the caller may read), by name the
    * way projects are ordered (Cyrillic before Latin), the id breaking ties. Each comes with
-   * `userId`'s read pointer and unread count, `last_seq − last_read_seq` (UL-229), joined in the
-   * same query: one round trip for the whole list, however many channels it has. The unread
-   * mentions (UL-236) are a correlated count on the `(user_id, channel_id, seq)` index, one index
-   * range per listed channel inside the same statement.
+   * `userId`'s read pointer and unread count — the seq positions above the pointer except the
+   * caller's own messages (UL-229, UL-787) — joined in the same query: one round trip for the whole
+   * list, however many channels it has. Own messages and unread mentions (UL-236) are correlated
+   * counts on their `(channel/user, channel, seq)` indexes, one index range per listed channel inside
+   * the same statement.
    */
   listByIds(ids: readonly string[], userId: string) {
     if (ids.length === 0) return Promise.resolve([]);
@@ -490,7 +527,12 @@ export class ChannelsRepository {
     return this.prisma.$queryRaw<(ChannelRow & UnreadRow)[]>`
       SELECT c.id, c.name, c.description, c.type, c.archived_at AS "archivedAt",
         COALESCE(rs.last_read_seq, 0) AS "lastReadSeq",
-        GREATEST(c.last_seq - COALESCE(rs.last_read_seq, 0), 0) AS "unreadCount",
+        ${unreadCountExcludingOwn(
+          userId,
+          Prisma.raw('c.id'),
+          Prisma.raw('c.last_seq'),
+          Prisma.raw('COALESCE(rs.last_read_seq, 0)'),
+        )} AS "unreadCount",
         (
           SELECT count(*) FROM mentions m
           WHERE m.user_id = ${userId}::uuid AND m.channel_id = c.id

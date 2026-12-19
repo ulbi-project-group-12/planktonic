@@ -11,9 +11,10 @@ export type ReadSeq = z.infer<typeof ReadSeq>;
 
 /**
  * The caller's unread state of one channel, sent with every channel, DM and group list entry
- * (UL-229). `unreadCount` is `lastSeq − lastReadSeq` on the server, never a count of rows, and
- * never negative. Messages the caller sent themselves are never unread: a send moves the sender's
- * own pointer.
+ * (UL-229). `unreadCount` is exact and never negative: the seq positions above `lastReadSeq`,
+ * except the caller's own messages (UL-787). It is still not a count of visible rows: a deleted
+ * foreign message keeps its seq position. A send moves the sender's own pointer only when no
+ * foreign unread message lies between the pointer and the new message.
  */
 export const ChannelUnreadSchema = z.object({
   lastReadSeq: ReadSeq,
