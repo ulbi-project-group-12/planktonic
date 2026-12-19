@@ -8,15 +8,18 @@ import {
 } from '@app/contracts';
 import type { INestApplication } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
+import { presenceEntriesKey } from '../../src/core/realtime/presence/presence.store.js';
 import { recordEvents } from './support/events.js';
-import { authorization } from './support/http.js';
+import { accessToken, authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { WAIT } from './support/wait.js';
 
 // Compressed presence clocks (the stand injects them into every app): the cases below exercise
 // the real grace mechanism — the same Redis scripts, deadlines and ordering — without paying the
 // production 10 s per case. The unit specs of the service pin the production bundle.
-const GRACE_MS = 1_000;
+// 2 s, not shorter: what fits inside the grace must be the mechanism itself, so the budget also
+// covers a loaded runner stalling a timer or a handshake; the cases never race their deadline.
+const GRACE_MS = 2_000;
 const SETTLE_MARGIN_MS = 250;
 const stand = useStand({
   instances: ['stand-1', 'stand-2'],
@@ -75,14 +78,19 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function getPresence(through: INestApplication, slug: string, userId: string) {
+async function getPresence(
+  through: INestApplication,
+  slug: string,
+  userId: string,
+  token?: string,
+) {
   return fetch(`${await through.getUrl()}/api/workspaces/${slug}/presence`, {
-    headers: { authorization: await authorization(through, userId) },
+    headers: { authorization: token ? `Bearer ${token}` : await authorization(through, userId) },
   });
 }
 
-async function onlineIn(through: INestApplication, slug: string, userId: string) {
-  const response = await getPresence(through, slug, userId);
+async function onlineIn(through: INestApplication, slug: string, userId: string, token?: string) {
+  const response = await getPresence(through, slug, userId, token);
   expect(response.status).toBe(200);
   return WorkspacePresenceResponseSchema.parse(await response.json()).onlineUserIds;
 }
@@ -147,6 +155,10 @@ describe('presence on the two-instance stand', () => {
       const first = await stand.connect(app(0), 'ada-1', { as: ada });
       const second = await stand.connect(app(1), 'ada-2', { as: ada });
       await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+      // Mint the snapshot session before the disconnects: inside the grace only the mechanism
+      // itself may take time. A Postgres session insert is preparation, and on a loaded runner
+      // its latency must not push the mid-grace check past the deadline.
+      const bobToken = await accessToken(app(1), bob);
 
       stand.disconnect(first);
       await delay(1_000);
@@ -156,7 +168,7 @@ describe('presence on the two-instance stand', () => {
       // Still online during the grace period, in the snapshot as well.
       await delay(GRACE_MS / 2);
       expect(of(ada)).toHaveLength(1);
-      expect(await onlineIn(app(1), slug, bob)).toContain(ada);
+      expect(await onlineIn(app(1), slug, bob, bobToken)).toContain(ada);
 
       await expect
         .poll(() => of(ada), { timeout: AFTER_GRACE_MS, interval: 100 })
@@ -178,10 +190,17 @@ describe('presence on the two-instance stand', () => {
       const before = await stand.connect(app(0), 'ada', { as: ada });
       await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
-      // A page reload that lands on the other replica, well inside the compressed grace.
+      // Mint the reload's session before the disconnect, for the same reason: within the
+      // grace only the mechanism itself — the handshake and the presence write — may take time.
+      const reloadToken = await accessToken(app(1), ada);
+
+      // A page reload that lands on the other replica. The reconnect is synchronized on the
+      // close being processed in Redis (the entry released, the settle armed), not on wall
+      // clock: the release-before-touch ordering the case verifies is then deterministic, and
+      // the reconnect starts with the full grace ahead of it.
       stand.disconnect(before);
-      await delay(GRACE_MS / 2);
-      await stand.connect(app(1), 'ada-reloaded', { as: ada });
+      await expect.poll(() => stand.redis.zCard(presenceEntriesKey(ada)), WAIT).toBe(0);
+      await stand.connect(app(1), 'ada-reloaded', { token: reloadToken });
       await delay(AFTER_GRACE_MS);
 
       expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
