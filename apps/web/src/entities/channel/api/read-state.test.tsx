@@ -7,6 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { server } from '@/shared/api-mocks-node';
 import {
   createQueryClient,
+  getAuthMeQueryKey,
   getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
 } from '@/shared/api';
@@ -99,6 +100,36 @@ describe('useSendChannelRead (UL-229)', () => {
     await result.current(CHANNEL_ID, '11');
     expect(findChannelUnread(queryClient, CHANNEL_ID)?.lastReadSeq).toBe('11');
     expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(inFlight);
+  });
+
+  it("does not write a late reply into the next user's lists", async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData(getAuthMeQueryKey(), { id: PEER });
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 4)]);
+    server.use(
+      http.post('*/api/channels/:channelId/read', () => {
+        // The reader signs out and someone else signs in while the mark is under way.
+        queryClient.clear();
+        queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '2', 9)]);
+        return HttpResponse.json({
+          channelId: CHANNEL_ID,
+          lastReadSeq: '11',
+          unreadCount: 3,
+          mentionCount: 0,
+        });
+      }),
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useSendChannelRead(), { wrapper });
+    await result.current(CHANNEL_ID, '11');
+    expect(findChannelUnread(queryClient, CHANNEL_ID)).toMatchObject({
+      lastReadSeq: '2',
+      unreadCount: 9,
+    });
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
   });
 });
 

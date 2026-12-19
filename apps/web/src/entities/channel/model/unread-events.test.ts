@@ -170,6 +170,25 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(list()?.[0]).toMatchObject({ lastReadSeq: '16', unreadCount: 1 });
   });
 
+  it('reloads the lists when a delayed read from another tab may miss a newer message', () => {
+    const { socket, list, queryClient } = setup();
+    const key = getChannelListQueryKey('team', 'WEB');
+    const read = (lastReadSeq: string, unreadCount: number) => {
+      const event = { channelId: GENERAL, lastReadSeq, unreadCount, mentionCount: 0 };
+      socket.emit(READ_UPDATED_EVENT, event);
+    };
+    read('11', 4);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16'));
+    // An event this tab is already past costs no request.
+    read('11', 4);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    // Counted before 16 existed: 13..15 and 16 are four, and the tab cannot know that.
+    read('12', 3);
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '12' });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   it("takes nothing the previous user of this tab knew for the next user's own messages", () => {
     const { socket, list, queryClient } = setup();
     const key = getChannelListQueryKey('team', 'WEB');

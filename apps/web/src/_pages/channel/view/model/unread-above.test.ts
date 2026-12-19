@@ -35,6 +35,22 @@ describe('createUnreadAboveCounter (UL-788)', () => {
     ).toBe(5);
   });
 
+  it('is never below the foreign rows loaded above when the total lags behind the feed', () => {
+    // The feed recovered 11..60 itself; the list still says 10. Of 11..55, number 20 is own.
+    const messages = Array.from({ length: 50 }, (_, index) =>
+      msg(index + 11, index + 11 === 20 ? ME : FOREIGN),
+    );
+    expect(
+      countUnreadAbove({
+        unread: { lastReadSeq: '0', unreadCount: 10 },
+        firstVisibleSeq: '56',
+        messages,
+        currentUserId: ME,
+        liveReachesEnd: true,
+      }),
+    ).toBe(44);
+  });
+
   it('does not count own messages in the spatial subtraction', () => {
     // The two foreign unread positions are 11 and 13; own 12 between them is never one of them.
     const messages = [msg(10), msg(11), msg(12, ME), msg(13), msg(14, ME)];

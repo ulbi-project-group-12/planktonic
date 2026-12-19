@@ -19,7 +19,9 @@ import {
   applyChannelMessage,
   applyChannelOwnMessage,
   applyChannelRead,
+  findChannelUnread,
   isUnreadListKey,
+  newestLiveForeign,
   refetchLoadingUnreadLists,
   reloadMentionedUnreadLists,
 } from './unread-cache';
@@ -49,8 +51,17 @@ export function subscribeToUnread(
   const onReadUpdated = (payload: unknown) => {
     const parsed = ReadUpdatedEvent.safeParse(payload);
     if (!parsed.success) return;
+    const { channelId, lastReadSeq } = parsed.data;
+    const read = BigInt(lastReadSeq);
+    const before = findChannelUnread(queryClient, channelId);
     applyChannelRead(queryClient, parsed.data);
-    refetchLoadingUnreadLists(queryClient);
+    const moved = before !== undefined && read > BigInt(before.lastReadSeq);
+    if (moved && newestLiveForeign(queryClient, channelId) > read) {
+      // The server may have counted before that message: only a fresh list knows.
+      void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
+    } else {
+      refetchLoadingUnreadLists(queryClient);
+    }
   };
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);

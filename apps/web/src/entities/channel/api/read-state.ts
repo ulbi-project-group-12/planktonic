@@ -6,15 +6,22 @@ import {
   isUnreadListKey,
   newestLiveForeign,
   refetchLoadingUnreadLists,
+  signedInUserId,
 } from '../model/unread-cache';
 
 /**
  * Sends a mark and writes the stored state into the cached lists. A message that arrived while the
- * mark was under way may or may not be in the reply's count, so the lists are loaded again then.
+ * mark was under way may or may not be in the reply's count, so the lists are loaded again then. The
+ * reply to a user who has signed out meanwhile says nothing about the next one's lists.
  */
 async function markRead(queryClient: QueryClient, channelId: string, seq: string) {
+  const reader = signedInUserId(queryClient);
   const before = newestLiveForeign(queryClient, channelId);
   const state = await channelMarkRead(channelId, { seq });
+  if (signedInUserId(queryClient) !== reader) {
+    void queryClient.invalidateQueries({ predicate: (query) => isUnreadListKey(query.queryKey) });
+    return state;
+  }
   const newest = newestLiveForeign(queryClient, channelId);
   applyChannelRead(queryClient, state);
   if (newest > before && newest > BigInt(state.lastReadSeq)) {

@@ -8,6 +8,7 @@ import { sessionStore } from '@/shared/api';
 import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/entities/channel';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
+import { addPendingChannelSend } from '../model/composer-drafts';
 import { applyMessageNewEvent } from '../model/messages';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
 
@@ -217,6 +218,7 @@ describe('ChannelMessages unread-above bar', () => {
     channelId: string,
     jumpToSeq: string | null = null,
     jumpRequest: JumpRequest | null = null,
+    sendCount = 0,
   ) => (
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
       <ChannelMessages
@@ -225,6 +227,7 @@ describe('ChannelMessages unread-above bar', () => {
         channelProjectKey={KEY}
         jumpToSeq={jumpToSeq}
         jumpRequest={jumpRequest}
+        sendCount={sendCount}
       />
     </VirtuosoMockContext>
   );
@@ -451,6 +454,14 @@ describe('ChannelMessages unread-above bar', () => {
           };
           rerender(subject(channel.id, null, request));
         },
+        send: () => {
+          const clientMsgId = uuidv7();
+          const row = { clientMsgId, body: 'own', createdAt: now, status: 'pending' as const };
+          act(() => {
+            addPendingChannelSend(channel.id, row);
+          });
+          rerender(subject(channel.id, null, null, 1));
+        },
         pill: () => screen.queryByRole('button', { name: /new message/ }),
         restore: () => {
           for (const spy of [...spies, height]) spy.mockRestore();
@@ -479,6 +490,58 @@ describe('ChannelMessages unread-above bar', () => {
         });
         expect(view.feed.scrollTop).toBe(500);
       } finally {
+        view.restore();
+      }
+    });
+
+    it('takes the reader to their own message right after they went up to read', async () => {
+      const view = await openAtEnd();
+      try {
+        fireEvent.keyDown(view.feed, { key: 'Home' });
+        view.scrollTo(0);
+        view.wait(100);
+        view.send();
+        // The list first scrolls by the sizes it knew before the new row.
+        view.growTo(1062);
+        view.scrollTo(700);
+        expect(view.feed.scrollTop).toBe(762);
+        // The animation of the Home key stops the next one just short of the end.
+        view.scrollTo(750);
+        expect(view.feed.scrollTop).toBe(762);
+
+        // From here on a scroll of the reader's is theirs again.
+        fireEvent.wheel(view.feed);
+        view.scrollTo(500);
+        expect(view.feed.scrollTop).toBe(500);
+      } finally {
+        view.restore();
+      }
+    });
+
+    it('finishes following an arrival although the reader has just touched the feed', async () => {
+      const view = await openAtEnd();
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.push(callback);
+        return 0;
+      });
+      try {
+        fireEvent.keyDown(view.feed, { key: 'End' });
+        view.wait(800);
+        view.growTo(1062);
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        // The first step falls short, and the key could still explain it: the second one corrects it.
+        view.scrollTo(700);
+        expect(view.feed.scrollTop).toBe(700);
+        act(() => {
+          for (const frame of frames.splice(0)) frame(0);
+        });
+        view.wait(250);
+        view.scrollTo(700);
+        expect(view.feed.scrollTop).toBe(762);
+      } finally {
+        raf.mockRestore();
         view.restore();
       }
     });

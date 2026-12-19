@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ListChannelsResponse } from '@app/contracts';
 import {
   createQueryClient,
+  getAuthMeQueryKey,
   getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
 } from '@/shared/api';
@@ -172,5 +173,17 @@ describe('unread cache arithmetic (UL-788)', () => {
     // Five baseline foreign positions may be own-free or not; without the server count the cache
     // does not guess from the seq distance. Only the factually known foreign 11 is subtracted.
     expect(unread()).toMatchObject({ lastReadSeq: '15', unreadCount: 5 });
+  });
+
+  it("does not lower the next user's count by what the previous one knew, before auth/me loads", () => {
+    const { queryClient, unread } = setup('10', 5);
+    queryClient.setQueryData(getAuthMeQueryKey(), { id: 'first-user' });
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '11' });
+    queryClient.removeQueries();
+    queryClient.setQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB'), [
+      entry('10', 3),
+    ]);
+    applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '12' });
+    expect(unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 3 });
   });
 });

@@ -33,6 +33,11 @@ interface UserPositions {
 
 const liveUnreadPositions = new WeakMap<QueryClient, UserPositions>();
 
+/** The signed-in user, `undefined` while `auth/me` is not loaded. */
+export function signedInUserId(queryClient: QueryClient): string | undefined {
+  return queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey())?.id.toLowerCase();
+}
+
 /**
  * The positions of whoever is signed in. The query client outlives a sign-out, and what is own for
  * one user is foreign for the next one in the same tab: another user starts with none.
@@ -40,7 +45,7 @@ const liveUnreadPositions = new WeakMap<QueryClient, UserPositions>();
 function currentPositions(queryClient: QueryClient): UserPositions | undefined {
   const known = liveUnreadPositions.get(queryClient);
   if (!known) return undefined;
-  const userId = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey())?.id.toLowerCase();
+  const userId = signedInUserId(queryClient);
   if (userId === undefined || userId === known.userId) return known;
   if (known.userId === undefined) {
     known.userId = userId;
@@ -59,8 +64,7 @@ function positionsFor(
   let current = currentPositions(queryClient);
   if (!current) {
     if (!create) return undefined;
-    const me = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey());
-    current = { userId: me?.id.toLowerCase(), byChannel: new Map() };
+    current = { userId: signedInUserId(queryClient), byChannel: new Map() };
     liveUnreadPositions.set(queryClient, current);
   }
   const { byChannel } = current;
@@ -219,6 +223,9 @@ export function applyChannelRead(
 ): void {
   const next = BigInt(state.lastReadSeq);
   const positions = positionsFor(queryClient, state.channelId);
+  // Until the user is known the positions may be the previous user's: they never lower a count then.
+  const ownPositions =
+    currentPositions(queryClient)?.userId === signedInUserId(queryClient) ? positions : undefined;
   updateEntries(queryClient, state.channelId, (entry) => {
     const previous = BigInt(entry.lastReadSeq);
     if (next <= previous) return entry;
@@ -228,14 +235,14 @@ export function applyChannelRead(
     // During a rolling deploy an older api may omit the counts. Do not reintroduce seq-distance
     // arithmetic there either: subtract only foreign positions this tab knows were read, and
     // otherwise keep the conservative server/list count until the next list load.
-    const knownReadForeign = positions
-      ? [...positions.foreign].filter((seq) => {
+    const knownReadForeign = ownPositions
+      ? [...ownPositions.foreign].filter((seq) => {
           const value = BigInt(seq);
           return value > previous && value <= next;
         }).length
       : 0;
-    const knownReadMentions = positions
-      ? [...positions.mentions].filter((seq) => {
+    const knownReadMentions = ownPositions
+      ? [...ownPositions.mentions].filter((seq) => {
           const value = BigInt(seq);
           return value > previous && value <= next;
         }).length

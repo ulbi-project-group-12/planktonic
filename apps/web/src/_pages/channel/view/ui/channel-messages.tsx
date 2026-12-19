@@ -790,6 +790,8 @@ export function ChannelMessages({
   /** The size of the feed at its last scroll, and when the height of its rows last changed. */
   const feedSizeRef = useRef<{ list: HTMLElement; content: number; viewport: number } | null>(null);
   const resizedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** Cancels the second step of a follow (`followNewest`) that has not run yet. */
+  const pendingFollowRef = useRef<(() => void) | null>(null);
   const seenSendCountRef = useRef(sendCount);
   const seenLiveSeqsRef = useRef<
     { through: bigint; ahead: Set<bigint>; oldest: bigint | undefined } | undefined
@@ -817,7 +819,6 @@ export function ChannelMessages({
   const staysAtBottom = (list: HTMLElement): boolean => {
     const before = feedSizeRef.current;
     feedSizeRef.current = measureFeed(list);
-    if (isAtBottom(list)) return true;
     const now = performance.now();
     // A message can grow with no scroll to tell it by, so an old change of size says nothing.
     const resized =
@@ -826,8 +827,9 @@ export function ChannelMessages({
       (before.content !== list.scrollHeight || before.viewport !== list.clientHeight);
     const settling = resized || now - followedAtRef.current < SETTLE_MS;
     const byReader = now - readerInputAtRef.current < READER_SCROLL_MS;
-    if (!atBottomRef.current || byReader || !settling) return false;
-    scrollToEnd(list);
+    if (!atBottomRef.current || byReader || !settling) return isAtBottom(list);
+    // To the very end, not just near it: a scroll animation still running can stop in between.
+    if (list.scrollHeight - list.scrollTop - list.clientHeight > 1) scrollToEnd(list);
     return true;
   };
 
@@ -855,6 +857,13 @@ export function ChannelMessages({
     channelId: string;
     seq: string;
   } | null>(null);
+  // A jump away from the end. Its scroll would look like the list settling, and a follow still
+  // pending from an arrival would undo it.
+  const leaveEnd = useCallback(() => {
+    atBottomRef.current = false;
+    pendingFollowRef.current?.();
+  }, []);
+
   const goToFirstUnread = () => {
     const { unread } = unreadTarget;
     const local = readThrough.getState();
@@ -874,7 +883,7 @@ export function ChannelMessages({
       return;
     }
     // Already in the live feed: no window, which would miss the messages that arrive meanwhile.
-    atBottomRef.current = false;
+    leaveEnd();
     if (inUnreadWindow) {
       setLiveAnchor({ channelId, seq, align: 'start' });
       leaveUnreadWindow();
@@ -929,6 +938,12 @@ export function ChannelMessages({
     unseenStore.getState().clear();
   }, [unseenStore]);
 
+  // The reader asked for the end (an own message, the "new messages" button): what they did in the
+  // feed before that no longer explains its scrolls.
+  const forgetReaderInput = () => {
+    readerInputAtRef.current = Number.NEGATIVE_INFINITY;
+  };
+
   const followNewest = useCallback(() => {
     scrollToNewest();
     const scroller = scrollerRef.current;
@@ -939,8 +954,6 @@ export function ChannelMessages({
     const frame = requestAnimationFrame(() => {
       userInput.abort();
       if (
-        // A jump in between left the end.
-        atBottomRef.current &&
         scrollerRef.current === scroller &&
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1
       ) {
@@ -951,6 +964,7 @@ export function ChannelMessages({
       cancelAnimationFrame(frame);
       userInput.abort();
     };
+    pendingFollowRef.current = cancel;
     for (const type of USER_SCROLL_EVENTS) {
       scroller.addEventListener(type, cancel, { passive: true, signal: userInput.signal });
     }
@@ -1010,6 +1024,7 @@ export function ChannelMessages({
   useEffect(() => {
     const justSent = seenSendCountRef.current !== sendCount;
     seenSendCountRef.current = sendCount;
+    if (justSent) forgetReaderInput();
     const cancelOwnFollow = justSent ? followNewest() : undefined;
     if (viewingHistory || !messages.data) return cancelOwnFollow;
 
@@ -1048,7 +1063,9 @@ export function ChannelMessages({
     unseenStore.setState({ seenThrough: seen.through, seenAhead: new Set(seen.ahead) });
     if (arrivals.length === 0 || justSent) return cancelOwnFollow;
 
-    if (atBottomRef.current || arrivals.some((message) => message.authorId === currentUserId)) {
+    const ownArrived = arrivals.some((message) => message.authorId === currentUserId);
+    if (ownArrived) forgetReaderInput();
+    if (atBottomRef.current || ownArrived) {
       return followNewest();
     }
     unseenStore.setState(({ count }) => ({ count: count + arrivals.length }));
@@ -1088,13 +1105,13 @@ export function ChannelMessages({
       // rows) leaves the jump to the next run.
       jumpedToRef.current = jumpKey;
       listRef.current?.scrollToIndex({ index, align: 'center' });
-      atBottomRef.current = false;
+      leaveEnd();
       setHighlightedId(targetMessageId);
     });
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [channelId, rows, targetMessageId]);
+  }, [channelId, leaveEnd, rows, targetMessageId]);
 
   // A pin chosen in the panel: scroll to it in the loaded pages and focus the row (UL-248). A
   // message older than the loaded history is not fetched here: that needs a window around its
@@ -1112,7 +1129,7 @@ export function ChannelMessages({
       return;
     }
     listRef.current?.scrollToIndex({ index, align: 'center' });
-    atBottomRef.current = false;
+    leaveEnd();
     // The row is mounted once Virtuoso has scrolled to it: focus it then, which also shows the ring.
     let attempts = 0;
     let frame = 0;
@@ -1131,7 +1148,7 @@ export function ChannelMessages({
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [jumpRequest, channelId, messages.data, rows, tPins]);
+  }, [jumpRequest, channelId, leaveEnd, messages.data, rows, tPins]);
 
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
@@ -1586,6 +1603,7 @@ export function ChannelMessages({
               returnToLatestMessages(queryClient, channelId);
               unseenStore.getState().clear();
             } else {
+              forgetReaderInput();
               scrollToNewest();
             }
           }}

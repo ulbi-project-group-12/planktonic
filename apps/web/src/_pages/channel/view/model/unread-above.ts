@@ -115,6 +115,9 @@ type UnreadAboveCounter = (
  * viewport and the live end (a jump across pages not loaded yet), the client cannot know on which
  * side of the viewport the messages in the hole are, and the count stays at the channel's total.
  *
+ * The total can lag behind rows the feed has recovered itself, so the count is never below the
+ * foreign rows loaded above the viewport.
+ *
  * `readThroughSeq` is how far this visit has read: the server confirms it a moment later, and
  * messages just read must not show up as skipped meanwhile.
  */
@@ -138,10 +141,16 @@ export function createUnreadAboveCounter({
   /** Foreign messages from each covered position to the live end, newest first. */
   const foreignFromEnd: number[] = [];
   let newest: bigint | undefined;
-  if (currentUserId !== undefined && liveReachesEnd) {
-    const me = currentUserId.toLowerCase();
+  const me = currentUserId?.toLowerCase();
+  const loaded = currentUserId === undefined ? [] : uniqueBySeq(messages, currentUserId);
+  /** Loaded foreign unread positions, oldest first. */
+  const loadedForeign = loaded
+    .filter((message) => message.authorId.toLowerCase() !== me)
+    .map((message) => BigInt(message.seq))
+    .filter((seq) => seq > pointer);
+  if (liveReachesEnd) {
     let foreign = 0;
-    for (const message of uniqueBySeq(messages, currentUserId).reverse()) {
+    for (const message of [...loaded].reverse()) {
       const seq = BigInt(message.seq);
       newest ??= seq;
       if (seq <= pointer || newest - seq !== BigInt(foreignFromEnd.length)) break;
@@ -152,6 +161,18 @@ export function createUnreadAboveCounter({
   const foreignFrom = (seq: bigint): number | undefined =>
     newest === undefined ? undefined : foreignFromEnd[Number(newest - seq)];
 
+  /** How many loaded foreign positions lie before `seq` (a binary search). */
+  const loadedForeignBefore = (seq: bigint): number => {
+    let low = 0;
+    let high = loadedForeign.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((loadedForeign[middle] ?? seq) < seq) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+
   return (firstVisibleSeq, readThroughSeq) => {
     if (firstVisibleSeq === undefined) return 0;
     const visible = BigInt(firstVisibleSeq);
@@ -159,9 +180,10 @@ export function createUnreadAboveCounter({
     const next = (local > pointer ? local : pointer) + 1n;
     // Nothing unread lies above the first unread position, whatever is loaded after it.
     if (visible <= next || visible <= BigInt(firstUnread)) return 0;
+    const provenAbove = loadedForeignBefore(visible) - loadedForeignBefore(next);
     const below = foreignFrom(visible);
-    if (below === undefined) return unreadCount;
-    return Math.max(0, (foreignFrom(next) ?? unreadCount) - below);
+    if (below === undefined) return Math.max(provenAbove, unreadCount);
+    return Math.max(provenAbove, (foreignFrom(next) ?? unreadCount) - below);
   };
 }
 
