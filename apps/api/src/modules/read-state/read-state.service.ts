@@ -33,6 +33,7 @@ export class ReadStateService {
     this.realtime.publish(userRoom(userId), READ_UPDATED_EVENT, {
       channelId: channel.id,
       lastReadSeq,
+      unreadCount: Number(state.unreadCount),
       mentionCount,
     });
     return {

@@ -412,15 +412,21 @@ export type PinRemovedEvent = z.infer<typeof PinRemovedEvent>;
  * instance — clears that channel's counter without a reload. `lastReadSeq` is the stored pointer;
  * a client ignores an event whose `lastReadSeq` is not above the one it already has (events are
  * at most once and may arrive after a fresher list load). Not sent for a person's own message:
- * their sockets get `message:new` with themselves as the author and treat it as read.
+ * a send is not a read mark. The sender's own messages are excluded from their unread count even
+ * when their pointer stays before a foreign unread message (UL-787).
  */
 export const ReadUpdatedEvent = z.object({
   channelId: z.uuid(),
   lastReadSeq: ReadSeq,
   /**
-   * The caller's unread mentions left above the stored pointer (UL-236). Optional so that a
-   * client keeps clearing the unread counter while an older api instance (no count yet) is still
-   * serving during a rolling deploy; the current api always sends it.
+   * The exact foreign unread count above the stored pointer (UL-787). Optional so that a client
+   * keeps clearing the counter while an older api instance (no count yet) is still serving during
+   * a rolling deploy; the current api always sends it.
+   */
+  unreadCount: z.number().int().min(0).optional(),
+  /**
+   * The caller's unread mentions left above the stored pointer (UL-236). Optional for the same
+   * rolling-deploy reason as `unreadCount`; the current api always sends it.
    */
   mentionCount: z.number().int().min(0).optional(),
 });

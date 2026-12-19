@@ -22,10 +22,11 @@ An ADR is a short record of one architectural decision: the context, what we cho
 | [0006](0006-channel-event-delivery.md)        | Channel event delivery by readers         | Accepted | UL-185 |
 | [0007](0007-platform-admin.md)                | Platform administrator                    | Proposed | UL-540 |
 | [0008](0008-native-refresh-tokens.md)         | Refresh tokens of the native apps         | Proposed | UL-492 |
+| [0009](0009-unread-without-own-messages.md)   | Unread without own messages               | Proposed | UL-787 |
 
 The index lists every file in this folder and nothing else: no number is reserved without a file
 today. `Proposed` ADRs are written and merged but not yet accepted by the lead; until then the
-code may already follow them (0005, 0007 and 0008 do).
+code may already follow them (0005, 0007, 0008 and 0009 do).
 
 > UL-167 and UL-170 used to call the observability ADR "ADR-0003". That number belongs to the data model (UL-212, created first), so observability is ADR-0004.
 

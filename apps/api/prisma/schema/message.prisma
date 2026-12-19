@@ -93,6 +93,9 @@ model Message {
   // A retry with the same key hits this index and gets the stored message back (UL-126, ADR-0003).
   @@unique([authorId, clientMsgId])
   @@index([authorId])
+  // Raw SQL only (not expressed here): the partial index messages_unread_own_idx
+  // `(channel_id, author_id, seq) WHERE seq IS NOT NULL` counts one author's messages above a
+  // read pointer as one index range (UL-787).
   @@index([forwardedFromId])
   // Declared so `prisma migrate dev` keeps the raw-SQL GIN index instead of proposing to drop it.
   @@index([searchTsv], map: "messages_search_tsv_idx", type: Gin)

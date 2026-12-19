@@ -306,7 +306,8 @@ export class MessagesRepository {
             data: attachmentIds.map((fileId) => ({ fileId, messageId: row.id })),
           });
         }
-        // A person's own message is never unread to them (UL-229).
+        // A person's own message is never unread to them, but sending it must not skip
+        // a foreign unread message before it (UL-229, UL-787).
         await markOwnMessageRead(tx, authorId, channelId, seq);
         const targets = mentions === undefined ? [] : await mentions(tx);
         await this.insertMentions(
