@@ -3,7 +3,6 @@
 import { randomUUID } from 'node:crypto';
 import {
   PRESENCE_CHANGED_EVENT,
-  PRESENCE_OFFLINE_GRACE_MS,
   PresenceChangedEvent,
   WorkspacePresenceResponseSchema,
 } from '@app/contracts';
@@ -14,10 +13,25 @@ import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { WAIT } from './support/wait.js';
 
-const stand = useStand({ instances: ['stand-1', 'stand-2'] });
+// Compressed presence clocks (the stand injects them into every app): the cases below exercise
+// the real grace mechanism — the same Redis scripts, deadlines and ordering — without paying the
+// production 10 s per case. The unit specs of the service pin the production bundle.
+const GRACE_MS = 1_000;
+const SETTLE_MARGIN_MS = 250;
+const stand = useStand({
+  instances: ['stand-1', 'stand-2'],
+  presenceTimings: {
+    entryTtlMs: 30_000,
+    graceMs: GRACE_MS,
+    stateTtlMs: 60 * 60 * 1000,
+    heartbeatMs: 10_000,
+    sweepMs: 10_000,
+    settleMarginMs: SETTLE_MARGIN_MS,
+  },
+});
 
 /** Long enough for an offline that is due to have arrived. */
-const AFTER_GRACE_MS = PRESENCE_OFFLINE_GRACE_MS + 2_000;
+const AFTER_GRACE_MS = GRACE_MS + SETTLE_MARGIN_MS + 2_000;
 const CASE_TIMEOUT_MS = 30_000;
 
 async function createUser(name: string): Promise<string> {
@@ -140,7 +154,7 @@ describe('presence on the two-instance stand', () => {
       stand.disconnect(second);
 
       // Still online during the grace period, in the snapshot as well.
-      await delay(PRESENCE_OFFLINE_GRACE_MS / 2);
+      await delay(GRACE_MS / 2);
       expect(of(ada)).toHaveLength(1);
       expect(await onlineIn(app(1), slug, bob)).toContain(ada);
 
@@ -150,7 +164,7 @@ describe('presence on the two-instance stand', () => {
           { userId: ada, status: 'online' },
           { userId: ada, status: 'offline' },
         ]);
-      expect(Date.now() - closedAt).toBeGreaterThanOrEqual(PRESENCE_OFFLINE_GRACE_MS - 200);
+      expect(Date.now() - closedAt).toBeGreaterThanOrEqual(GRACE_MS - 200);
       expect(await onlineIn(app(1), slug, bob)).not.toContain(ada);
     },
     CASE_TIMEOUT_MS,
@@ -164,9 +178,9 @@ describe('presence on the two-instance stand', () => {
       const before = await stand.connect(app(0), 'ada', { as: ada });
       await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
-      // A page reload that lands on the other replica.
+      // A page reload that lands on the other replica, well inside the compressed grace.
       stand.disconnect(before);
-      await delay(2_000);
+      await delay(GRACE_MS / 2);
       await stand.connect(app(1), 'ada-reloaded', { as: ada });
       await delay(AFTER_GRACE_MS);
 
