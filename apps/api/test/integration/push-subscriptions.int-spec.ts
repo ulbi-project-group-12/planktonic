@@ -7,6 +7,7 @@ import {
   PushSubscriptionsRepository,
 } from '../../src/modules/push/push-subscriptions.repository.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS } from './support/wait.js';
 
 const stand = useStand({ instances: [], realtime: false });
 
@@ -114,6 +115,25 @@ it('deletes gone subscriptions by id and drops all of them with their user', asy
 
   await stand.prisma.user.delete({ where: { id: ada.id } });
   expect(await stand.prisma.pushSubscription.count({ where: { userId: ada.id } })).toBe(0);
+});
+
+it('does not wait for a row that a revoke is deleting, so the two cannot deadlock', async () => {
+  const ada = await createUser('ada');
+  const adaSession = await signIn(ada.id);
+  const push = repository();
+  for (const name of ['one', 'two'])
+    await push.upsert(ada.id, adaSession, subscription(`https://push.example/${name}`), null);
+  const [locked, free] = await push.listForUser(ada.id);
+
+  await stand.prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM push_subscriptions WHERE id = ${locked!.id}::uuid FOR UPDATE`;
+      // Returns while the other transaction still holds its row.
+      expect(await push.deleteByIds([locked!.id, free!.id])).toBe(1);
+    },
+    { timeout: LOCK_HOLD_TIMEOUT_MS },
+  );
+  expect((await push.listForUser(ada.id)).map(({ id }) => id)).toEqual([locked!.id]);
 });
 
 it('keeps at most MAX_PUSH_SUBSCRIPTIONS_PER_USER browsers per user, dropping the oldest', async () => {

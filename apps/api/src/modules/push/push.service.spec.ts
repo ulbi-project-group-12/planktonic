@@ -44,7 +44,7 @@ function setup({
     upsert: vi.fn().mockResolvedValue(true),
     deleteOwn: vi.fn().mockResolvedValue(undefined),
     listForUser: vi.fn().mockResolvedValue(subscriptions),
-    deleteByIds: vi.fn().mockResolvedValue(undefined),
+    deleteByIds: vi.fn((ids: string[]) => Promise.resolve(ids.length)),
   };
   const deliver = vi.fn<PushSender['deliver']>((subscription) =>
     Promise.resolve(deliveries[subscription.id] ?? 'sent'),
@@ -110,6 +110,17 @@ describe('PushService', () => {
       'user-1',
       'https://push.example/abc',
     );
+  });
+
+  it('counts only the gone subscriptions that were really deleted', async () => {
+    const { service, repository } = setup({
+      subscriptions: [stored('old'), stored('older')],
+      deliveries: { old: 'gone', older: 'gone' },
+    });
+    repository.deleteByIds.mockResolvedValueOnce(1);
+
+    await expect(service.sendTest('user-1', 'ru')).resolves.toEqual({ sent: 0, removed: 1 });
+    expect(repository.deleteByIds).toHaveBeenCalledExactlyOnceWith(['old', 'older']);
   });
 
   it('sends the test to every browser of the user and drops the gone ones', async () => {

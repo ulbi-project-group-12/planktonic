@@ -198,6 +198,7 @@ describe('web push routes', () => {
     send
       .mockResolvedValueOnce({ statusCode: 201 })
       .mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 410 }));
+    repository.deleteByIds.mockResolvedValueOnce(1);
 
     const response = await call('test', { method: 'POST', headers: { 'accept-language': 'ru' } });
     expect(response.status).toBe(200);

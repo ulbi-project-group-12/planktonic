@@ -60,7 +60,7 @@ A browser's subscription (`push_subscriptions`) belongs to the session that last
 native device:
 
 - `PUT /api/push/subscriptions` stores it for the caller's session. The web client sends it on every
-  load and after every sign-in, so a browser that still has its permission and subscription is bound
+  load, after every sign-in and when an open tab's token moves to another session, so a browser that still has its permission and subscription is bound
   to the new session without a click. The endpoint is unique: another user's sign-in moves the row.
 - A revoke deletes the row (the `push_subscriptions_drop_on_session_revoke` trigger), whichever path
   ended the session. An expired session fires no trigger; `PushSubscriptionsRepository.listForUser`

@@ -696,16 +696,40 @@ describe('the check of ended sessions (UL-810)', () => {
     }
   });
 
-  it('asks nothing without sockets, while a round still runs, or after shutdown', async () => {
+  it('checks again while an earlier round has no answer, with at most two waiting', async () => {
+    const logWarn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const rounds: ((live: string[]) => void)[] = [];
+    const t = await started(
+      [SESSION_ID, ENDED],
+      () => new Promise((resolve) => rounds.push(resolve)),
+    );
+    try {
+      // The first query never returns; the next round finds the ended session without it.
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS * 2);
+      expect(rounds).toHaveLength(2);
+      rounds[1]!([SESSION_ID]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.local).toHaveBeenCalledExactlyOnceWith(`session:${ENDED}`);
+
+      // A second stuck query fills the limit: no third connection is taken.
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS * 3);
+      expect(rounds).toHaveLength(3);
+      expect(logWarn).toHaveBeenCalledTimes(2);
+
+      // Any of them settling lets the checks go on.
+      rounds[0]!([SESSION_ID, ENDED]);
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
+      expect(rounds).toHaveLength(4);
+    } finally {
+      await t.moduleRef.close();
+    }
+  });
+
+  it('asks nothing without sockets or after shutdown', async () => {
     const idle = await started([], () => Promise.resolve([]));
     await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
     expect(idle.listLiveSessionIds).not.toHaveBeenCalled();
     await idle.moduleRef.close();
-
-    const slow = await started([SESSION_ID], () => new Promise(() => undefined));
-    await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS * 3);
-    expect(slow.listLiveSessionIds).toHaveBeenCalledOnce();
-    await slow.moduleRef.close();
 
     const closed = await started([SESSION_ID], () => Promise.resolve([SESSION_ID]));
     await closed.moduleRef.close();

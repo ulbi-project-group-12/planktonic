@@ -1016,7 +1016,8 @@ The specs:
   `channel:removed`, `channel:changed` and `channel:updated` reach the user; logout disconnects
   the session's sockets on both instances.
 - `ended-sessions.int-spec.ts` (UL-810), on two instances: web push stops for the browser of an
-  ended session (logout, session list, password reset, expiry, another user in the browser) and
+  ended session (logout, session list, password reset, two-factor, refresh token reuse, expiry,
+  another user in the browser) and
   only for it; a socket whose disconnect was lost gets no personal events after its replica's check.
 - `realtime.int-spec.ts` (UL-124): without the Redis Streams adapter a broadcast stays on its app;
   with it, a broadcast from either app reaches both, `POST /api/debug/realtime/ping` crosses
