@@ -176,6 +176,7 @@ export const ERROR_MESSAGES = {
   'project.member_list_forbidden': 'Project member list forbidden',
   'project.member_add_forbidden': 'Adding project members forbidden',
   'project.member_remove_forbidden': 'Removing project members forbidden',
+  'project.member_role_change_forbidden': 'Changing project member role forbidden',
   'project.member_not_found': 'Project member not found',
   'project.leave_forbidden': 'Leaving this project is not allowed',
   'project.already_member': 'This user is already a project member',

@@ -419,6 +419,91 @@ export class WorkspaceRepository {
     });
   }
 
+  /** UL-572: changes a project member's role under row locks; actor-first access check. */
+  changeProjectMemberRole(
+    workspaceId: string,
+    projectId: string,
+    actorId: string,
+    targetUserId: string,
+    newRole: ProjectRole,
+    canUpdate: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
+  ): Promise<
+    | { userId: string; name: string; role: ProjectRole; changed: boolean }
+    | 'not_found'
+    | 'forbidden'
+    | 'member_not_found'
+  > {
+    const actorIdLower = actorId.toLowerCase();
+    const targetUserIdLower = targetUserId.toLowerCase();
+
+    return this.prisma.$transaction(async (tx) => {
+      const sameUser = actorIdLower === targetUserIdLower;
+      const ids = sameUser ? [actorIdLower] : [actorIdLower, targetUserIdLower].sort();
+
+      // 1. Active users (actor first; target state is not revealed yet).
+      const users = await tx.$queryRaw<{ id: string; name: string; deactivated_at: Date | null }[]>`
+        SELECT id, name, deactivated_at FROM users
+        WHERE id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        ORDER BY id
+        FOR SHARE
+      `;
+      const actorUser = users.find(({ id }) => id === actorIdLower);
+      if (actorUser?.deactivated_at !== null) return 'not_found';
+
+      // 2. Workspace memberships.
+      const memberships = await tx.$queryRaw<{ user_id: string; role: WsRole }[]>`
+        SELECT user_id, role FROM workspace_members
+        WHERE workspace_id = ${workspaceId}::uuid
+          AND user_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+          AND role IS NOT NULL
+        ORDER BY user_id
+        FOR SHARE
+      `;
+      const actorMembership = memberships.find(({ user_id }) => user_id === actorIdLower);
+      if (!actorMembership) return 'not_found';
+
+      // 3. Project memberships, locked in a deterministic order to avoid deadlocks.
+      const projectMembers = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
+        SELECT user_id, role FROM project_members
+        WHERE project_id = ${projectId}::uuid
+          AND user_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        ORDER BY user_id
+        FOR UPDATE
+      `;
+      const actorProjectRole =
+        projectMembers.find(({ user_id }) => user_id === actorIdLower)?.role ?? null;
+
+      // 4. Re-check the actor's right before revealing the target's state.
+      if (!canUpdate(actorMembership.role, actorProjectRole)) {
+        return actorProjectRole === null ? 'not_found' : 'forbidden';
+      }
+
+      // 5. Now validate the target (works for both self-change and changing another member).
+      const targetUser = users.find(({ id }) => id === targetUserIdLower);
+      const targetMembership = memberships.find(({ user_id }) => user_id === targetUserIdLower);
+      const targetProjectRole =
+        projectMembers.find(({ user_id }) => user_id === targetUserIdLower)?.role ?? null;
+      if (!targetMembership || targetUser?.deactivated_at !== null || targetProjectRole === null) {
+        return 'member_not_found';
+      }
+      if (targetProjectRole === newRole) {
+        return {
+          userId: targetUserIdLower,
+          name: targetUser.name,
+          role: targetProjectRole,
+          changed: false,
+        };
+      }
+      const [updated] = await tx.projectMember.updateManyAndReturn({
+        where: { projectId, userId: targetUserIdLower, role: targetProjectRole },
+        data: { role: newRole },
+        select: { userId: true, role: true, user: { select: { name: true } } },
+      });
+      if (!updated) return 'member_not_found';
+      return { userId: updated.userId, name: updated.user.name, role: updated.role, changed: true };
+    });
+  }
+
   /**
    * UL-571: removes a user's project membership and, in the same transaction, every project-scoped
    * access they had: channel memberships and invitations (so an old invite cannot restore access),

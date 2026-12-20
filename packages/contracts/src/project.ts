@@ -91,6 +91,12 @@ export type AddProjectMemberRequest = z.infer<typeof AddProjectMemberRequestSche
 
 export const AddProjectMemberResponseSchema = ProjectMemberSchema;
 
+export const ChangeProjectMemberRoleRequestSchema = z.strictObject({
+  role: ProjectRoleSchema,
+});
+
+export type ChangeProjectMemberRoleRequest = z.infer<typeof ChangeProjectMemberRoleRequestSchema>;
+
 export type AddProjectMemberResponse = z.infer<typeof AddProjectMemberResponseSchema>;
 
 export const ProjectDetailsResponseSchema = ProjectResponseSchema.extend({

@@ -510,6 +510,12 @@ import type {
   ProjectAddMember404,
   ProjectAddMember409,
   ProjectAddMemberBody,
+  ProjectChangeMemberRole200,
+  ProjectChangeMemberRole400,
+  ProjectChangeMemberRole401,
+  ProjectChangeMemberRole403,
+  ProjectChangeMemberRole404,
+  ProjectChangeMemberRoleBody,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -18925,6 +18931,104 @@ export const getProjectRemoveMemberResponseMock403 = (
 export const getProjectRemoveMemberResponseMock404 = (
   overrideResponse: Partial<Extract<ProjectRemoveMember404, object>> = {},
 ): ProjectRemoveMember404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectChangeMemberRoleResponseMock = (
+  overrideResponse: Partial<Extract<ProjectChangeMemberRole200, object>> = {},
+): ProjectChangeMemberRole200 => ({
+  userId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectChangeMemberRoleResponseMock200 = (
+  overrideResponse: Partial<Extract<ProjectChangeMemberRole200, object>> = {},
+): ProjectChangeMemberRole200 => ({
+  userId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  avatarUrl: faker.helpers.arrayElement([faker.internet.url(), null]),
+  role: faker.helpers.arrayElement(['ADMIN', 'MEMBER'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectChangeMemberRoleResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectChangeMemberRole400, object>> = {},
+): ProjectChangeMemberRole400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectChangeMemberRoleResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectChangeMemberRole401, object>> = {},
+): ProjectChangeMemberRole401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectChangeMemberRoleResponseMock403 = (
+  overrideResponse: Partial<Extract<ProjectChangeMemberRole403, object>> = {},
+): ProjectChangeMemberRole403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectChangeMemberRoleResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectChangeMemberRole404, object>> = {},
+): ProjectChangeMemberRole404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -41679,6 +41783,222 @@ export const getProjectRemoveMemberMockHandler404 = (
   );
 };
 
+export const getProjectChangeMemberRoleMockHandler = (
+  overrideResponse?:
+    | ProjectChangeMemberRole200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; userId: string },
+            ProjectChangeMemberRoleBody
+          >
+        >[0],
+      ) => Promise<ProjectChangeMemberRole200> | ProjectChangeMemberRole200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; userId: string }, ProjectChangeMemberRoleBody>(
+    '*/api/workspaces/:slug/projects/:key/members/:userId/role',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; userId: string },
+          ProjectChangeMemberRoleBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectChangeMemberRoleResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectChangeMemberRoleMockHandler200 = (
+  overrideResponse?:
+    | ProjectChangeMemberRole200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; userId: string },
+            ProjectChangeMemberRoleBody
+          >
+        >[0],
+      ) => Promise<ProjectChangeMemberRole200> | ProjectChangeMemberRole200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; userId: string }, ProjectChangeMemberRoleBody>(
+    '*/api/workspaces/:slug/projects/:key/members/:userId/role',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; userId: string },
+          ProjectChangeMemberRoleBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectChangeMemberRoleResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectChangeMemberRoleMockHandler400 = (
+  overrideResponse?:
+    | ProjectChangeMemberRole400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; userId: string },
+            ProjectChangeMemberRoleBody
+          >
+        >[0],
+      ) => Promise<ProjectChangeMemberRole400> | ProjectChangeMemberRole400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; userId: string }, ProjectChangeMemberRoleBody>(
+    '*/api/workspaces/:slug/projects/:key/members/:userId/role',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; userId: string },
+          ProjectChangeMemberRoleBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectChangeMemberRoleResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectChangeMemberRoleMockHandler401 = (
+  overrideResponse?:
+    | ProjectChangeMemberRole401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; userId: string },
+            ProjectChangeMemberRoleBody
+          >
+        >[0],
+      ) => Promise<ProjectChangeMemberRole401> | ProjectChangeMemberRole401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; userId: string }, ProjectChangeMemberRoleBody>(
+    '*/api/workspaces/:slug/projects/:key/members/:userId/role',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; userId: string },
+          ProjectChangeMemberRoleBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectChangeMemberRoleResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectChangeMemberRoleMockHandler403 = (
+  overrideResponse?:
+    | ProjectChangeMemberRole403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; userId: string },
+            ProjectChangeMemberRoleBody
+          >
+        >[0],
+      ) => Promise<ProjectChangeMemberRole403> | ProjectChangeMemberRole403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; userId: string }, ProjectChangeMemberRoleBody>(
+    '*/api/workspaces/:slug/projects/:key/members/:userId/role',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; userId: string },
+          ProjectChangeMemberRoleBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectChangeMemberRoleResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectChangeMemberRoleMockHandler404 = (
+  overrideResponse?:
+    | ProjectChangeMemberRole404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; userId: string },
+            ProjectChangeMemberRoleBody
+          >
+        >[0],
+      ) => Promise<ProjectChangeMemberRole404> | ProjectChangeMemberRole404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string; userId: string }, ProjectChangeMemberRoleBody>(
+    '*/api/workspaces/:slug/projects/:key/members/:userId/role',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; userId: string },
+          ProjectChangeMemberRoleBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectChangeMemberRoleResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getProjectLeaveMockHandler = (
   overrideResponse?:
     | void
@@ -42718,6 +43038,7 @@ export const getApiMock = () => [
   getProjectAddMemberMockHandler(),
   getProjectListMemberCandidatesMockHandler(),
   getProjectRemoveMemberMockHandler(),
+  getProjectChangeMemberRoleMockHandler(),
   getProjectLeaveMockHandler(),
   getInviteListMockHandler(),
   getInviteCreateMockHandler(),

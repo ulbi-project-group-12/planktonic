@@ -14,15 +14,19 @@ import {
   CreateProjectRequestSchema,
   CreateTaskRequestSchema,
   ListChannelsResponseSchema,
+  ListProjectMembersResponseSchema,
   ListProjectsResponseSchema,
   ListTasksResponseSchema,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
   MessageResponse,
   PROJECT_ADDED_EVENT,
+  PROJECT_CHANGED_EVENT,
   PROJECT_REMOVED_EVENT,
   ProjectAddedEvent,
+  ProjectChangedEvent,
   ProjectDetailsResponseSchema,
+  ProjectMemberSchema,
   ProjectRemovedEvent,
   ProjectResponseSchema,
   TASK_UPDATED_EVENT,
@@ -219,6 +223,23 @@ async function removeProjectMember(
   });
 }
 
+async function changeProjectMemberRole(
+  actorId: string,
+  projectKey: string,
+  targetUserId: string,
+  role: 'ADMIN' | 'MEMBER',
+): Promise<Response> {
+  return api(actorId, `/workspaces/team/projects/${projectKey}/members/${targetUserId}/role`, {
+    method: 'PATCH',
+    body: { role },
+  });
+}
+
+async function addProjectAdmin(actorId: string, projectKey: string, userId: string): Promise<void> {
+  await addProjectMember(actorId, projectKey, userId);
+  const promoted = await changeProjectMemberRole(actorId, projectKey, userId, 'ADMIN');
+  expect(promoted.status).toBe(200);
+}
 async function leaveProject(userId: string, projectKey: string): Promise<Response> {
   return api(userId, `/workspaces/team/projects/${projectKey}/leave`, { method: 'POST' });
 }
@@ -227,6 +248,12 @@ async function getProjectDetails(userId: string, projectKey: string) {
   const response = await api(userId, `/workspaces/team/projects/${projectKey}`);
   expect(response.status).toBe(200);
   return ProjectDetailsResponseSchema.parse(await response.json());
+}
+
+async function getProjectMembers(userId: string, projectKey: string) {
+  const response = await api(userId, `/workspaces/team/projects/${projectKey}/members`);
+  expect(response.status).toBe(200);
+  return ListProjectMembersResponseSchema.parse(await response.json());
 }
 
 async function errorCode(response: Response): Promise<string> {
@@ -1844,4 +1871,272 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
     });
     expect(response.status).toBe(401);
   });
+});
+
+describe('PATCH /workspaces/:slug/projects/:key/members/:userId/role (UL-572)', () => {
+  it('promotes and demotes a member, updating role, capabilities and member list', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+
+    const before = await getProjectDetails(wsMember.id, project.key);
+    expect(before.memberRole).toBe('MEMBER');
+    expect(before.canManageMembers).toBe(false);
+
+    const promoted = await changeProjectMemberRole(
+      DEFAULT_AUTHOR_ID,
+      project.key,
+      wsMember.id,
+      'ADMIN',
+    );
+    expect(promoted.status).toBe(200);
+    expect(ProjectMemberSchema.parse(await promoted.json()).role).toBe('ADMIN');
+
+    const afterPromote = await getProjectDetails(wsMember.id, project.key);
+    expect(afterPromote.memberRole).toBe('ADMIN');
+    expect(afterPromote.canManageMembers).toBe(true);
+    const membersAfterPromote = await getProjectMembers(wsMember.id, project.key);
+    expect(membersAfterPromote.find((m) => m.userId === wsMember.id.toLowerCase())?.role).toBe(
+      'ADMIN',
+    );
+
+    const demoted = await changeProjectMemberRole(
+      DEFAULT_AUTHOR_ID,
+      project.key,
+      wsMember.id,
+      'MEMBER',
+    );
+    expect(demoted.status).toBe(200);
+
+    const afterDemote = await getProjectDetails(wsMember.id, project.key);
+    expect(afterDemote.memberRole).toBe('MEMBER');
+    expect(afterDemote.canManageMembers).toBe(false);
+    const membersAfterDemote = await getProjectMembers(wsMember.id, project.key);
+    expect(membersAfterDemote.find((m) => m.userId === wsMember.id.toLowerCase())?.role).toBe(
+      'MEMBER',
+    );
+
+    const add = await api(wsMember.id, `/workspaces/team/projects/${project.key}/members`, {
+      body: { userId: DEFAULT_AUTHOR_ID },
+    });
+    expect(add.status).toBe(403);
+    expect(await errorCode(add)).toBe('project.member_add_forbidden');
+  });
+
+  it.each([
+    ['workspace OWNER', 'DEFAULT_AUTHOR_ID'],
+    ['workspace ADMIN', 'wsAdmin'],
+  ] as const)('lets a %s without a project membership change the role', async (_, actorKey) => {
+    const { member, wsAdmin } = await setup();
+    const creatorId = actorKey === 'wsAdmin' ? DEFAULT_AUTHOR_ID : wsAdmin.id;
+    const project = await createProject(creatorId, 'WEB', 'Website');
+    await addProjectMember(creatorId, project.key, member.id);
+    const actorId = actorKey === 'wsAdmin' ? wsAdmin.id : DEFAULT_AUTHOR_ID;
+    const response = await changeProjectMemberRole(actorId, project.key, member.id, 'ADMIN');
+    expect(response.status).toBe(200);
+    expect(ProjectMemberSchema.parse(await response.json()).role).toBe('ADMIN');
+  });
+
+  it.each([
+    ['a workspace outsider', 'outsider'],
+    ['a workspace member outside the project', 'wsMember'],
+  ] as const)(
+    'hides the project from %s and a missing project alike with 404',
+    async (_, actorKey) => {
+      const { outsider, wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      const actorId = actorKey === 'outsider' ? outsider.id : wsMember.id;
+      const missingProject = await changeProjectMemberRole(actorId, 'MISS', wsMember.id, 'ADMIN');
+      expect(missingProject.status).toBe(404);
+      expect(await errorCode(missingProject)).toBe('project.not_found');
+      const realProject = await changeProjectMemberRole(actorId, project.key, wsMember.id, 'ADMIN');
+      expect(realProject.status).toBe(404);
+      expect(await errorCode(realProject)).toBe('project.not_found');
+    },
+  );
+
+  it('returns 401 without a token', async () => {
+    await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    const response = await api(
+      null,
+      `/workspaces/team/projects/${project.key}/members/${DEFAULT_AUTHOR_ID}/role`,
+      { method: 'PATCH', body: { role: 'ADMIN' } },
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it.each([
+    ['not a project member', 'wsMember'],
+    ['not a workspace member', 'outsider'],
+    ['deactivated', 'deactivated'],
+    ['a non-existent user', 'missing'],
+  ] as const)('returns 404 project.member_not_found for a target who is %s', async (_, key) => {
+    const { wsMember, outsider, deactivated } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    const missingUserId = '019a8f00-0000-7000-8000-000000000fff';
+    const targets = { wsMember, outsider, deactivated, missing: { id: missingUserId } } as const;
+    const target = targets[key];
+    const response = await changeProjectMemberRole(
+      DEFAULT_AUTHOR_ID,
+      project.key,
+      target.id,
+      'ADMIN',
+    );
+    expect(response.status).toBe(404);
+    expect(await errorCode(response)).toBe('project.member_not_found');
+  });
+
+  it('returns 400 for invalid userId, project key or role', async () => {
+    await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    const invalidUserId = await api(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/team/projects/${project.key}/members/not-a-uuid/role`,
+      { method: 'PATCH', body: { role: 'ADMIN' } },
+    );
+    expect(invalidUserId.status).toBe(400);
+    const invalidKey = await api(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/team/projects/bad-key/members/${DEFAULT_AUTHOR_ID}/role`,
+      { method: 'PATCH', body: { role: 'ADMIN' } },
+    );
+    expect(invalidKey.status).toBe(400);
+    const invalidRole = await api(
+      DEFAULT_AUTHOR_ID,
+      `/workspaces/team/projects/${project.key}/members/${DEFAULT_AUTHOR_ID}/role`,
+      { method: 'PATCH', body: { role: 'OWNER' } },
+    );
+    expect(invalidRole.status).toBe(400);
+  });
+
+  it('allows demoting the last project admin and leaves workspace-level management intact', async () => {
+    const { wsAdmin } = await setup();
+    const project = await createProject(wsAdmin.id, 'WEB', 'Website');
+    const demoted = await changeProjectMemberRole(wsAdmin.id, project.key, wsAdmin.id, 'MEMBER');
+    expect(demoted.status).toBe(200);
+    const card = await getProjectDetails(wsAdmin.id, project.key);
+    expect(card.memberRole).toBe('MEMBER');
+    expect(card.canManageMembers).toBe(true);
+    const add = await api(wsAdmin.id, `/workspaces/team/projects/${project.key}/members`, {
+      body: { userId: DEFAULT_AUTHOR_ID },
+    });
+    expect(add.status).toBe(201);
+  });
+
+  it('delivers exactly one project:changed to the target on another instance', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const targetSocket = await stand.connect(two(), 'target@2', { as: wsMember.id });
+    const received = recordEvents(targetSocket, PROJECT_CHANGED_EVENT, ProjectChangedEvent.parse);
+    const response = await changeProjectMemberRole(
+      DEFAULT_AUTHOR_ID,
+      project.key,
+      wsMember.id,
+      'ADMIN',
+    );
+    expect(response.status).toBe(200);
+    const [event] = await received.waitForCount(1);
+    expect(event).toEqual({ workspaceSlug: 'team', projectKey: project.key });
+    await expect(received.waitForCount(2, WAIT.timeout)).rejects.toThrow();
+    expect(received.events).toHaveLength(1);
+    const card = await getProjectDetails(wsMember.id, project.key);
+    expect(card.memberRole).toBe('ADMIN');
+  });
+
+  it(
+    'handles concurrent cross role changes without deadlock or duplicate events',
+    async () => {
+      const { member: a, wsMember: b } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectAdmin(DEFAULT_AUTHOR_ID, project.key, a.id);
+      await addProjectAdmin(DEFAULT_AUTHOR_ID, project.key, b.id);
+      const socketA = await stand.connect(one(), 'a@1', { as: a.id });
+      const socketB = await stand.connect(two(), 'b@2', { as: b.id });
+      const eventsA = recordEvents(socketA, PROJECT_CHANGED_EVENT, ProjectChangedEvent.parse);
+      const eventsB = recordEvents(socketB, PROJECT_CHANGED_EVENT, ProjectChangedEvent.parse);
+      const [responseA, responseB] = await Promise.all([
+        changeProjectMemberRole(a.id, project.key, b.id, 'MEMBER'),
+        changeProjectMemberRole(b.id, project.key, a.id, 'MEMBER'),
+      ]);
+      expect(responseA.status).not.toBe(500);
+      expect(responseB.status).not.toBe(500);
+      expect([responseA.status, responseB.status].sort()).toEqual([200, 403]);
+      const totalEvents = () => eventsA.events.length + eventsB.events.length;
+      await waitFor(() => {
+        expect(totalEvents()).toBe(1);
+      });
+      await expect(eventsA.waitForCount(2, WAIT.timeout)).rejects.toThrow();
+      await expect(eventsB.waitForCount(2, WAIT.timeout)).rejects.toThrow();
+    },
+    caseTimeout(2),
+  );
+
+  it('does not emit project:changed on refusal or unchanged role', async () => {
+    const { member, wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, member.id);
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const targetSocket = await stand.connect(two(), 'target@2', { as: wsMember.id });
+    const received = recordEvents(targetSocket, PROJECT_CHANGED_EVENT, ProjectChangedEvent.parse);
+    const refused = await changeProjectMemberRole(member.id, project.key, wsMember.id, 'ADMIN');
+    expect(refused.status).toBe(403);
+    const unchanged = await changeProjectMemberRole(
+      DEFAULT_AUTHOR_ID,
+      project.key,
+      wsMember.id,
+      'MEMBER',
+    );
+    expect(unchanged.status).toBe(200);
+    await expect(received.waitForCount(1, WAIT.timeout)).rejects.toThrow();
+    expect(received.events).toHaveLength(0);
+  });
+
+  it(
+    'refuses when the actor loses the right while the request waits for the row lock',
+    async () => {
+      const { member, wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, member.id);
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      await stand.prisma.projectMember.update({
+        where: { projectId_userId: { projectId: project.id, userId: member.id } },
+        data: { role: ProjectRole.ADMIN },
+      });
+      let patchPromise: Promise<Response> | null = null;
+      await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid FROM project_members
+          WHERE project_id = ${project.id}::uuid AND user_id = ${member.id}::uuid
+          FOR UPDATE
+        `;
+          patchPromise = changeProjectMemberRole(member.id, project.key, wsMember.id, 'MEMBER');
+          await waitFor(async () => {
+            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS waiting
+          `;
+            expect(blocked?.waiting).toBe(true);
+          });
+          await tx.projectMember.update({
+            where: { projectId_userId: { projectId: project.id, userId: member.id } },
+            data: { role: ProjectRole.MEMBER },
+          });
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+      const response = await patchPromise!;
+      expect(response.status).toBe(403);
+      expect(await errorCode(response)).toBe('project.member_role_change_forbidden');
+      const membership = await stand.prisma.projectMember.findUniqueOrThrow({
+        where: { projectId_userId: { projectId: project.id, userId: wsMember.id } },
+      });
+      expect(membership.role).toBe('MEMBER');
+    },
+    caseTimeout(2),
+  );
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AddProjectMemberRequestSchema,
+  ChangeProjectMemberRoleRequestSchema,
   CreateProjectRequestSchema,
   PROJECT_DESCRIPTION_MAX_LENGTH,
   ProjectKey,
@@ -157,5 +158,20 @@ describe('ProjectMemberParamsSchema', () => {
     ['invalid slug', { slug: 'My Team', key: 'WEB', userId: validUserId }],
   ])('rejects %s', (_, params) => {
     expect(ProjectMemberParamsSchema.safeParse(params).success).toBe(false);
+  });
+});
+
+describe('ChangeProjectMemberRoleRequestSchema', () => {
+  it.each(['ADMIN', 'MEMBER'])('accepts %s', (role) => {
+    expect(ChangeProjectMemberRoleRequestSchema.parse({ role })).toEqual({ role });
+  });
+
+  it.each([
+    ['OWNER role', { role: 'OWNER' }],
+    ['missing role', {}],
+    ['unknown role', { role: 'GUEST' }],
+    ['extra field', { role: 'ADMIN', note: 'x' }],
+  ])('rejects %s', (_, body) => {
+    expect(ChangeProjectMemberRoleRequestSchema.safeParse(body).success).toBe(false);
   });
 });

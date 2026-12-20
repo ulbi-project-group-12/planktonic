@@ -524,6 +524,12 @@ import type {
   ProjectAddMember404,
   ProjectAddMember409,
   ProjectAddMemberBody,
+  ProjectChangeMemberRole200,
+  ProjectChangeMemberRole400,
+  ProjectChangeMemberRole401,
+  ProjectChangeMemberRole403,
+  ProjectChangeMemberRole404,
+  ProjectChangeMemberRoleBody,
   ProjectCreate201,
   ProjectCreate400,
   ProjectCreate401,
@@ -20232,6 +20238,136 @@ export const useProjectRemoveMember = <
   TContext
 > => {
   return useMutation(getProjectRemoveMemberMutationOptions(options), queryClient);
+};
+
+export const getProjectChangeMemberRoleUrl = (slug: string, key: string, userId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/members/${encodeURIComponent(String(userId))}/role`;
+};
+
+/**
+ * @summary Change a project member role
+ */
+export const projectChangeMemberRole = async (
+  slug: string,
+  key: string,
+  userId: string,
+  projectChangeMemberRoleBody: ProjectChangeMemberRoleBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ProjectChangeMemberRole200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<ProjectChangeMemberRole200>(getProjectChangeMemberRoleUrl(slug, key, userId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectChangeMemberRoleBody),
+  });
+};
+
+export const getProjectChangeMemberRoleMutationKey = () => ['projectChangeMemberRole'] as const;
+
+export const getProjectChangeMemberRoleMutationOptions = <
+  TError = ErrorType<
+    | ProjectChangeMemberRole400
+    | ProjectChangeMemberRole401
+    | ProjectChangeMemberRole403
+    | ProjectChangeMemberRole404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectChangeMemberRole>>,
+    TError,
+    ProjectChangeMemberRoleMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectChangeMemberRole>>,
+  TError,
+  ProjectChangeMemberRoleMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectChangeMemberRoleMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectChangeMemberRole>>,
+    ProjectChangeMemberRoleMutationVariables
+  > = (props) => {
+    const { slug, key, userId, data } = props ?? {};
+
+    return projectChangeMemberRole(slug, key, userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectChangeMemberRoleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof projectChangeMemberRole>>
+>;
+export type ProjectChangeMemberRoleMutationBody = ProjectChangeMemberRoleBody;
+export type ProjectChangeMemberRoleMutationError = ErrorType<
+  | ProjectChangeMemberRole400
+  | ProjectChangeMemberRole401
+  | ProjectChangeMemberRole403
+  | ProjectChangeMemberRole404
+>;
+export type ProjectChangeMemberRoleMutationVariables = {
+  slug: string;
+  key: string;
+  userId: string;
+  data: ProjectChangeMemberRoleBody;
+};
+
+/** @summary Change a project member role */
+export const useProjectChangeMemberRole = <
+  TError = ErrorType<
+    | ProjectChangeMemberRole400
+    | ProjectChangeMemberRole401
+    | ProjectChangeMemberRole403
+    | ProjectChangeMemberRole404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectChangeMemberRole>>,
+      TError,
+      ProjectChangeMemberRoleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectChangeMemberRole>>,
+  TError,
+  ProjectChangeMemberRoleMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectChangeMemberRoleMutationOptions(options), queryClient);
 };
 
 export const getProjectLeaveUrl = (slug: string, key: string) => {

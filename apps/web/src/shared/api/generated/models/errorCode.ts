@@ -146,6 +146,7 @@ export const ErrorCode = {
   projectmember_list_forbidden: 'project.member_list_forbidden',
   projectmember_add_forbidden: 'project.member_add_forbidden',
   projectmember_remove_forbidden: 'project.member_remove_forbidden',
+  projectmember_role_change_forbidden: 'project.member_role_change_forbidden',
   projectmember_not_found: 'project.member_not_found',
   projectleave_forbidden: 'project.leave_forbidden',
   projectalready_member: 'project.already_member',

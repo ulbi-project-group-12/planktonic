@@ -147,6 +147,8 @@ export const SCHEDULED_MESSAGES_CHANGED_EVENT = 'scheduled-messages:changed';
 export const PROJECT_ADDED_EVENT = 'project:added';
 /** `project:removed`: this user's membership in a project ended (UL-571). */
 export const PROJECT_REMOVED_EVENT = 'project:removed';
+/** `project:changed`: this user's role in a project changed (UL-572). Sent to `user:{id}` after the commit. The client refetches the project card and its member list, so the admin controls follow the new role without a reload. At most once and only a UI hint: every action is checked by the server. */
+export const PROJECT_CHANGED_EVENT = 'project:changed';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -538,6 +540,19 @@ export const ProjectRemovedEvent = z.object({
 export type ProjectRemovedEvent = z.infer<typeof ProjectRemovedEvent>;
 
 /**
+ * `project:changed`: this user's role in a project changed (UL-572). Sent to `user:{id}` after the
+ * commit. The client refetches the project card and its member list, so the admin controls follow
+ * the new role without a reload. At most once and only a UI hint: every action is checked by the
+ * server.
+ */
+export const ProjectChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+});
+
+export type ProjectChangedEvent = z.infer<typeof ProjectChangedEvent>;
+
+/**
  * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
  * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
  * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
@@ -620,6 +635,7 @@ export interface ServerToClientEvents {
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
   [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
   [PROJECT_REMOVED_EVENT]: (event: ProjectRemovedEvent) => void;
+  [PROJECT_CHANGED_EVENT]: (event: ProjectChangedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
   [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
   [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
@@ -657,6 +673,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: ScheduledMessagesChangedEvent,
   [PROJECT_ADDED_EVENT]: ProjectAddedEvent,
   [PROJECT_REMOVED_EVENT]: ProjectRemovedEvent,
+  [PROJECT_CHANGED_EVENT]: ProjectChangedEvent,
   [AI_STATUS_EVENT]: AiStatusEvent,
   [AI_DELTA_EVENT]: AiDeltaEvent,
 } as const satisfies {
