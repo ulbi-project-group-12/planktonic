@@ -1,12 +1,9 @@
 'use client';
 
 import { useId } from 'react';
-import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import type { BoardColumnWithTasks, BoardResponse, BoardTask } from '@app/contracts';
-import { columnLabel, TaskAssignee, TaskPriorityChip } from '@/entities/task';
-import { routes } from '@/shared/config';
-import { cn } from '@/shared/lib';
+import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
+import { columnLabel, TaskBoardCard } from '@/entities/task';
 import { Typography } from '@/shared/ui';
 
 interface KanbanBoardProps {
@@ -73,37 +70,16 @@ function KanbanColumn({ column, workspaceSlug, projectKey }: KanbanColumnProps) 
         <ol className="flex flex-col gap-2">
           {column.tasks.map((task) => (
             <li key={task.id}>
-              <KanbanCard task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
+              <TaskBoardCard
+                task={task}
+                columnCategory={column.category}
+                workspaceSlug={workspaceSlug}
+                projectKey={projectKey}
+              />
             </li>
           ))}
         </ol>
       )}
     </section>
-  );
-}
-
-interface KanbanCardProps {
-  task: BoardTask;
-  workspaceSlug: string;
-  projectKey: string;
-}
-
-function KanbanCard({ task, workspaceSlug, projectKey }: KanbanCardProps) {
-  return (
-    <Link
-      href={routes.task(workspaceSlug, projectKey, task.key)}
-      className={cn(
-        'flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 outline-none',
-        'hover:border-line-strong focus-visible:ring-3 focus-visible:ring-brand-ring',
-      )}
-    >
-      <span className="font-mono text-caption text-brand-text">{task.key}</span>
-      {/* A title can be one long word: wrap it anywhere, at most three lines on the card. */}
-      <span className="line-clamp-3 text-body-s wrap-anywhere text-fg-primary">{task.title}</span>
-      <span className="flex flex-wrap items-center justify-between gap-2">
-        <TaskPriorityChip priority={task.priority} />
-        <TaskAssignee assignee={task.assignee} className="text-caption" />
-      </span>
-    </Link>
   );
 }
