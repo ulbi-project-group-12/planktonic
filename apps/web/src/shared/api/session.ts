@@ -30,10 +30,12 @@ import {
   apiFetch,
   setAccessTokenProvider,
   setRefreshHandler,
+  tokenUserId,
   type RefreshResult,
 } from './http-client';
 import { bumpSessionGeneration, getSessionGeneration } from './session-generation';
-import { clearStoredSends } from './outbox-storage';
+import { routes } from '@/shared/config';
+import { clearStoredSends, deleteStoredSendsOfOthers } from './outbox-storage';
 import { forgetPushSubscription, rebindPushSubscription } from './push-binding';
 
 interface SessionState {
@@ -121,9 +123,39 @@ function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/**
+ * The id of the user in `next` when it names somebody else than `previous`. A token that cannot
+ * be read proves nothing, so it never counts as a switch.
+ */
+function switchedTo(previous: string | undefined, next: string): string | undefined {
+  const previousUser = previous === undefined ? undefined : tokenUserId(previous);
+  const nextUser = tokenUserId(next);
+  return previousUser !== undefined && nextUser !== previousUser ? nextUser : undefined;
+}
+
+/**
+ * Somebody signed in as another user in a neighbour tab without signing out (UL-804), and the
+ * shared refresh cookie now belongs to them. This page never takes the new token: everything the
+ * previous user started here loses its token and generation, and the app loads again from its
+ * start page, where the restore signs the new user in with empty memory. It cannot loop: a page
+ * that has just loaded has no previous user to differ from.
+ */
+function reopenAsUser(userId: string): void {
+  bumpSessionGeneration();
+  // `pending` keeps the gate on its spinner instead of the login screen until the page is gone.
+  sessionStore.setState({ accessToken: undefined, restoreStatus: 'pending' });
+  // Not `clearStoredSends`: the new user may have unsent messages from the neighbour tab.
+  void deleteStoredSendsOfOthers(userId);
+  // Back can bring this page from the browser's cache, still waiting: load it afresh.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload();
+  });
+  window.location.replace(routes.workspaces());
+}
+
 export async function refreshAccessToken(): Promise<RefreshResult> {
-  const { accessToken, restoreStatus } = sessionStore.getState();
-  if (restoreStatus === 'done' && accessToken === undefined) return 'unavailable';
+  const { accessToken: previousToken, restoreStatus } = sessionStore.getState();
+  if (restoreStatus === 'done' && previousToken === undefined) return 'unavailable';
   // The sign-out button was pressed in this browser, maybe in another tab. Until the server ends
   // the session itself, the refresh cookie still works, so a tab that kept its token must not
   // use it to stay signed in.
@@ -142,6 +174,11 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
       if (getSessionGeneration() !== generation) return 'unavailable';
       // Another tab signed out while this refresh was in flight.
       if (hasSignedOutFlag()) return 'rejected';
+      const newUser = switchedTo(previousToken, accessToken);
+      if (newUser !== undefined) {
+        reopenAsUser(newUser);
+        return 'unavailable';
+      }
       sessionStore.setState({ accessToken });
       return 'refreshed';
     } catch (error) {

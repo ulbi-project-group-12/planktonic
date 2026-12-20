@@ -405,6 +405,8 @@ One Socket.IO client per tab, owned by the session, not by a page:
 - The handshake carries the access token: `auth` is a function, so every (re)connect sends the
   token the tab holds at that moment. A refreshed token does not reconnect the socket; a sign-in
   as somebody else does.
+- A refresh that returns another user's token (somebody signed in from a neighbour tab without
+  signing out) never reaches the tab: `refreshAccessToken` drops it and loads the app again.
 - Components never call `connect()` or `disconnect()`. They add their own event listeners on
   `getSocket()` and read the state with `useConnectionStore((s) => s.state)`.
 - The state is `connecting | connected | syncing | reconnecting | offline` (`ConnectionState` in
