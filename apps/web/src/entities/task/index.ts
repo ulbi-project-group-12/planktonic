@@ -39,3 +39,4 @@ export { loadTaskMention, taskMentionKeys, useTaskMention } from './api/task-men
 export { TaskMentionLink } from './ui/task-mention-link';
 export { priorityTranslationKey, TaskPriorityChip } from './ui/task-priority-chip';
 export { TaskDueDate } from './ui/task-due-date';
+export { TaskBoardCard } from './ui/task-board-card';
