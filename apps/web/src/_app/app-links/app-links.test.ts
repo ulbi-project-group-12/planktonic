@@ -60,7 +60,13 @@ describe('buildAppleAppSiteAssociation', () => {
     expect(result.value.applinks.details).toHaveLength(1);
     expect(result.value.applinks.details[0]?.appIDs).toEqual([appId]);
     const paths = result.value.applinks.details[0]?.components.map((c) => c['/']);
-    expect(paths).toEqual(['/login/link', '/verify-email', '/invite/*', '/channel-invite/*']);
+    expect(paths).toEqual([
+      '/login/link',
+      '/verify-email',
+      '/reset-password',
+      '/invite/*',
+      '/channel-invite/*',
+    ]);
     // Tokens travel in the fragment: no component may restrict `#` or the query.
     for (const component of result.value.applinks.details[0]?.components ?? []) {
       expect(Object.keys(component).sort()).toEqual(['/', 'comment']);
@@ -167,7 +173,7 @@ describe('the .well-known routes', () => {
       applinks: { details: [{ appIDs: [`${TEAM_ID}.${IOS_BUNDLE_ID}`] }] },
       webcredentials: { apps: [`${TEAM_ID}.${IOS_BUNDLE_ID}`] },
     });
-    expect(APP_LINK_PATHS).toHaveLength(4);
+    expect(APP_LINK_PATHS).toHaveLength(5);
   });
 
   it('serve assetlinks.json as JSON with 200 and no redirect', async () => {
