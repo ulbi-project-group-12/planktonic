@@ -8,6 +8,10 @@ export const passwordChangedEn = (product: string): PasswordChangedCopy => ({
     'All existing sessions were signed out.',
   when: (when) => `When: ${when}`,
   device: (device) => `Device: ${device}`,
+  recoveryCancelled:
+    'A request to turn off two-factor authentication was waiting on this account. This change ' +
+    'cancelled it, so two-factor authentication stays on. If you made that request and still ' +
+    'need it, sign in with the new password and start again.',
   notYou:
     'If it was not you, someone else may have access to your mailbox or account. ' +
     'Open the security settings, review two-factor authentication and devices, and reset the ' +

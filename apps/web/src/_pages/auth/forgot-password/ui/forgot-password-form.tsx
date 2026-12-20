@@ -44,8 +44,8 @@ export function ForgotPasswordForm({
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
   const requestReset = useAuthRequestPasswordReset();
-  // The button is blocked only from the next render: a second submit before it must not send again:
-  // each letter replaces the link of the previous one.
+  // The button is blocked only from the next render: a second submit before it must not send again,
+  // because each letter replaces the link of the previous one.
   const sendingRef = useRef(false);
   const [failure, setFailure] = useState<Failure>();
   const [failureText, setFailureText] = useState<string>();
@@ -53,7 +53,7 @@ export function ForgotPasswordForm({
     register,
     handleSubmit,
     setError,
-    formState: { errors, isSubmitting },
+    formState: { errors },
   } = useForm<PasswordResetRequest>({
     resolver: zodResolver(PasswordResetRequestSchema),
     defaultValues: { email: '' },
@@ -122,7 +122,7 @@ export function ForgotPasswordForm({
         type="submit"
         size="l"
         fullWidth
-        loading={isSubmitting}
+        loading={requestReset.isPending}
         className="text-[15px] leading-6"
       >
         {t('forgotPassword.submit')}

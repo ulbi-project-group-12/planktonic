@@ -29,10 +29,12 @@ import { settingsProductName } from '../../../core/settings/settings.product-nam
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import {
   type ActivateRecoveryResult,
+  type CancelledRecovery,
   hashRecoveryCancelToken,
   type RecoverableDraftRow,
   TwoFactorRecoveryRepository,
 } from './two-factor-recovery.repository.js';
+import type { Tx } from './two-factor.repository.js';
 import { TwoFactorRecoveryQueue } from './two-factor-recovery.queue.js';
 import {
   decryptRecoveryDraftToken,
@@ -348,25 +350,42 @@ export class TwoFactorRecoveryService {
 
     const outcome = await this.repository.cancelByTokenHash(
       hashRecoveryCancelToken(body.token),
-      async (tx, row) => {
-        await this.audit?.record(tx, {
-          actor: { kind: 'user', userId: row.userId },
-          action: 'two_factor.recovery_cancelled',
-          target: { type: 'two_factor_recovery', id: row.id },
-          subjectUserId: row.userId,
-          before: { status: row.status },
-          after: { status: 'CANCELLED' },
-          request: {
-            requestId: context.requestId ?? null,
-            ip: context.ip,
-            userAgent: context.userAgent ?? null,
-          },
-        });
-      },
+      (tx, row) => this.recordCancelled(tx, row, context),
     );
     if (outcome === 'missing') throw apiError(400, 'auth.two_factor_recovery_cancel_invalid');
     if (outcome === 'completed') throw apiError(409, 'auth.two_factor_recovery_completed');
     return { outcome };
+  }
+
+  /**
+   * The audit row of a recovery cancelled by its owner's request, in the cancelling transaction:
+   * the link of the letter, or a password reset, which names itself in `reason` (UL-811).
+   */
+  async recordCancelled(
+    tx: Tx,
+    row: CancelledRecovery,
+    context: TwoFactorRecoveryContext,
+    reason?: 'password_reset',
+  ): Promise<void> {
+    await this.audit?.record(tx, {
+      actor: { kind: 'user', userId: row.userId },
+      action: 'two_factor.recovery_cancelled',
+      target: { type: 'two_factor_recovery', id: row.id },
+      subjectUserId: row.userId,
+      before: { status: row.status },
+      after: { status: 'CANCELLED' },
+      ...(reason ? { reason } : {}),
+      request: {
+        requestId: context.requestId ?? null,
+        ip: context.ip,
+        userAgent: context.userAgent ?? null,
+      },
+    });
+  }
+
+  /** After the commit that cancelled these recoveries: nothing of them waits in the queue. */
+  async removeJobs(recoveryIds: readonly string[]): Promise<void> {
+    for (const id of recoveryIds) await this.queue.removeOrLeaveAsNoop(id);
   }
 
   /**

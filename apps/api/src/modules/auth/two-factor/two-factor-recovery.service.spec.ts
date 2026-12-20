@@ -11,6 +11,8 @@ import {
   type TwoFactorRecoveryRepository,
   type TwoFactorRecoveryUser,
 } from './two-factor-recovery.repository.js';
+import type { AuditService } from '../../../core/audit/audit.service.js';
+import type { Tx } from './two-factor.repository.js';
 import { TwoFactorRecoveryService } from './two-factor-recovery.service.js';
 import { encryptRecoveryDraftToken } from './two-factor.secrets.js';
 
@@ -73,6 +75,8 @@ function setup(delaySeconds = 86_400) {
   const enqueueOrLeaveToSweep = vi.fn().mockResolvedValue(undefined);
   const enqueueActivation = vi.fn().mockResolvedValue(undefined);
   const consume = vi.fn().mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+  const removeOrLeaveAsNoop = vi.fn().mockResolvedValue(undefined);
+  const auditRecord = vi.fn<AuditService['record']>().mockResolvedValue({ id: 'audit-1' });
   const outboxAdd = vi.fn().mockResolvedValue({ id: 'outbox-1' });
   const disconnectSession = vi.fn();
   const disconnectSessionNow = vi.fn().mockResolvedValue(undefined);
@@ -96,9 +100,13 @@ function setup(delaySeconds = 86_400) {
     { consume } as unknown as RateLimiter,
     config as never,
     { describe: () => ({ value: 'TestApp', source: 'env' }) } as unknown as SettingsService,
-    { enqueueOrLeaveToSweep, enqueueActivation } as unknown as TwoFactorRecoveryQueue,
+    {
+      enqueueOrLeaveToSweep,
+      enqueueActivation,
+      removeOrLeaveAsNoop,
+    } as unknown as TwoFactorRecoveryQueue,
     { add: outboxAdd } as unknown as OutboxService,
-    undefined,
+    { record: auditRecord } as unknown as AuditService,
     { disconnectSession, disconnectSessionNow },
   );
 
@@ -113,6 +121,8 @@ function setup(delaySeconds = 86_400) {
     mailSend,
     enqueueOrLeaveToSweep,
     enqueueActivation,
+    removeOrLeaveAsNoop,
+    auditRecord,
     outboxAdd,
     disconnectSession,
     disconnectSessionNow,
@@ -127,6 +137,31 @@ afterEach(() => {
 });
 
 describe('TwoFactorRecoveryService', () => {
+  it('records a recovery cancelled by a password reset and removes its jobs (UL-811)', async () => {
+    const { service, auditRecord, removeOrLeaveAsNoop } = setup();
+    const tx = {} as Tx;
+
+    await service.recordCancelled(
+      tx,
+      { id: RECOVERY_ID, userId: USER_ID, status: 'PENDING' },
+      { ip: '127.0.0.1', requestId: 'request-1' },
+      'password_reset',
+    );
+    await service.removeJobs([RECOVERY_ID]);
+
+    expect(auditRecord).toHaveBeenCalledExactlyOnceWith(tx, {
+      actor: { kind: 'user', userId: USER_ID },
+      action: 'two_factor.recovery_cancelled',
+      target: { type: 'two_factor_recovery', id: RECOVERY_ID },
+      subjectUserId: USER_ID,
+      before: { status: 'PENDING' },
+      after: { status: 'CANCELLED' },
+      reason: 'password_reset',
+      request: { requestId: 'request-1', ip: '127.0.0.1', userAgent: null },
+    });
+    expect(removeOrLeaveAsNoop).toHaveBeenCalledExactlyOnceWith(RECOVERY_ID);
+  });
+
   it('refuses recovery when the locked user check in createDraft sees a platform admin', async () => {
     const { service, createDraft, mailSend } = setup();
     createDraft.mockResolvedValueOnce({ status: 'unavailable' });

@@ -146,9 +146,13 @@ describe('ForgotPasswordPage', () => {
 
   it('asks for one letter when the form is submitted twice in a row', async () => {
     let posts = 0;
+    const asked = Promise.withResolvers<undefined>();
+    const answer = Promise.withResolvers<undefined>();
     server.use(
-      http.post('*/api/auth/password-reset/request', () => {
+      http.post('*/api/auth/password-reset/request', async () => {
         posts += 1;
+        asked.resolve(undefined);
+        await answer.promise;
         return HttpResponse.json({ expiresInMinutes: 30 }, { status: 202 });
       }),
     );
@@ -160,9 +164,28 @@ describe('ForgotPasswordPage', () => {
       form.requestSubmit();
       form.requestSubmit();
     });
+    await act(() => asked.promise);
+    // The ignored submit has ended, the request has not: the button still shows it.
+    expect(screen.getByRole('button', { name: 'Send reset link' })).toBeDisabled();
+    answer.resolve(undefined);
 
     expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeVisible();
     expect(posts).toBe(1);
+  });
+
+  it('sends again after a failed request', async () => {
+    server.use(
+      http.post('*/api/auth/password-reset/request', () => HttpResponse.error(), { once: true }),
+      http.post('*/api/auth/password-reset/request', () =>
+        HttpResponse.json({ expiresInMinutes: 30 }, { status: 202 }),
+      ),
+    );
+    const user = await fillAndSubmit('en');
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeVisible();
   });
 
   it('shows the network error and keeps the typed email', async () => {

@@ -54,6 +54,16 @@ export interface RecoverableDraftRow {
   user: TwoFactorRecoveryUser;
 }
 
+/** A recovery that has just been cancelled, with the status it had. */
+export interface CancelledRecovery {
+  id: string;
+  userId: string;
+  status: 'DRAFT' | 'PENDING';
+}
+
+/** Writes the audit row of a cancellation in its transaction. */
+export type RecordCancelledRecovery = (tx: Tx, row: CancelledRecovery) => Promise<unknown>;
+
 export type CancelRecoveryOutcome =
   'cancelled' | 'already_cancelled' | 'superseded' | 'completed' | 'missing';
 
@@ -80,6 +90,39 @@ export function hashRecoveryCancelToken(token: string): string {
  * Rows of delayed two-factor recovery (UL-486). The service never touches Prisma; every status
  * change is conditional or row-locked here, so a cancel and the completion job cannot both win.
  */
+/** The one way a live recovery becomes CANCELLED on request. The caller holds the row's lock. */
+async function cancelLocked(
+  tx: Tx,
+  row: CancelledRecovery,
+  record: RecordCancelledRecovery,
+): Promise<void> {
+  await tx.twoFactorRecovery.update({
+    where: { id: row.id },
+    data: { status: 'CANCELLED', finishedAt: new Date(), draftTokenEncrypted: null },
+  });
+  await record(tx, row);
+}
+
+/**
+ * Cancels every live recovery of the user inside the caller's transaction, for a password reset
+ * (UL-811), and returns their ids. A DRAFT counts too: the worker's sweep would activate it later.
+ * The caller must hold the user row's lock, which `activate` and `complete` take before the
+ * recovery: whichever of them and the caller is second sees what the first one committed.
+ */
+export async function cancelLiveRecoveries(
+  tx: Tx,
+  userId: string,
+  record: RecordCancelledRecovery,
+): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string; status: CancelledRecovery['status'] }[]>`
+    SELECT id, status FROM two_factor_recoveries
+    WHERE user_id = ${userId}::uuid AND status IN ('DRAFT', 'PENDING')
+    ORDER BY id
+    FOR UPDATE`;
+  for (const { id, status } of rows) await cancelLocked(tx, { id, userId, status }, record);
+  return rows.map(({ id }) => id);
+}
+
 @Injectable()
 export class TwoFactorRecoveryRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -294,10 +337,7 @@ export class TwoFactorRecoveryRepository {
    */
   async cancelByTokenHash(
     tokenHash: string,
-    record: (
-      tx: Tx,
-      row: { id: string; userId: string; status: 'DRAFT' | 'PENDING' },
-    ) => Promise<unknown>,
+    record: RecordCancelledRecovery,
   ): Promise<CancelRecoveryOutcome> {
     return this.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<{ id: string; user_id: string; status: RecoveryStatus }[]>`
@@ -308,11 +348,7 @@ export class TwoFactorRecoveryRepository {
       if (row.status === 'COMPLETED') return 'completed';
       if (row.status === 'CANCELLED') return 'already_cancelled';
       if (row.status === 'SUPERSEDED') return 'superseded';
-      await tx.twoFactorRecovery.update({
-        where: { id: row.id },
-        data: { status: 'CANCELLED', finishedAt: new Date(), draftTokenEncrypted: null },
-      });
-      await record(tx, { id: row.id, userId: row.user_id, status: row.status });
+      await cancelLocked(tx, { id: row.id, userId: row.user_id, status: row.status }, record);
       return 'cancelled';
     });
   }

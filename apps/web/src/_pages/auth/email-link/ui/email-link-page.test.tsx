@@ -75,6 +75,8 @@ describe('EmailLinkPage', () => {
       await user.type(screen.getByLabelText('Email'), 'ada@example.com');
       await user.click(screen.getByRole('button', { name: 'Email me a link' }));
       await screen.findByRole('heading', { name: 'Check your email' });
+      // The heading can be there before the effect that schedules the first tick has run.
+      await act(() => Promise.resolve());
       // One second at a time: each tick of the pause is scheduled by the render of the previous.
       for (let second = 0; second < 60; second += 1) {
         act(() => {

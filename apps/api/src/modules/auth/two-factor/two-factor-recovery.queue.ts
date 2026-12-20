@@ -125,6 +125,21 @@ export class TwoFactorRecoveryQueue {
     }
   }
 
+  /**
+   * Removes the waiting jobs of a cancelled recovery. Best effort and never throws: a job that
+   * stays (a Redis outage, or a worker running it now) does nothing on a CANCELLED row.
+   */
+  async removeOrLeaveAsNoop(recoveryId: string): Promise<void> {
+    try {
+      await this.queue.remove(completeRecoveryJobId(recoveryId));
+      await this.queue.remove(activateRecoveryJobId(recoveryId));
+    } catch (error) {
+      this.logger.warn(
+        `Jobs of cancelled two-factor recovery ${recoveryId} not removed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   /** Registers the sweep. Idempotent: every worker upserts the same scheduler id. */
   async scheduleSweep(): Promise<void> {
     await this.queue.upsertJobScheduler(

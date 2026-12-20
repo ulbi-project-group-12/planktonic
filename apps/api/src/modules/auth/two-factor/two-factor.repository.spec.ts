@@ -1,18 +1,23 @@
 import { expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
-import { preparePasswordLoginChallenge } from './login-challenge.js';
+import {
+  prepareEmailLinkLoginChallenge,
+  prepareExternalLoginChallenge,
+  preparePasswordLoginChallenge,
+} from './login-challenge.js';
 import { TwoFactorRepository } from './two-factor.repository.js';
 
 const USER_ID = '019a8f00-0000-7000-8000-000000000004';
 
-it('locks the user before any challenge row, as a password reset does (UL-811)', async () => {
+/** A repository whose account has this password hash, and the order of its statements. */
+function setup(currentHash: string) {
   const order: string[] = [];
   const step = (name: string, result: unknown) =>
     vi.fn(() => {
       order.push(name);
       return Promise.resolve(result);
     });
-  const lockUser = step('lock user', [{ id: USER_ID }]);
+  const lockUser = step('lock user', [{ password_hash: currentHash }]);
   const tx = {
     $queryRaw: lockUser,
     twoFactorLoginChallenge: {
@@ -23,12 +28,38 @@ it('locks the user before any challenge row, as a password reset does (UL-811)',
   };
   const prisma = { $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
   const repository = new TwoFactorRepository(prisma as unknown as PrismaService);
+  return { repository, order, lockUser };
+}
 
-  await repository.createLoginChallenge(preparePasswordLoginChallenge(USER_ID, 'hash').challenge);
+it('locks the user before any challenge row, as a password reset does (UL-811)', async () => {
+  const { repository, order, lockUser } = setup('hash');
+  const { challenge } = preparePasswordLoginChallenge(USER_ID, 'hash');
+
+  await expect(repository.createLoginChallenge(challenge)).resolves.toBe(true);
 
   expect(order).toEqual(['lock user', 'delete challenges', 'read challenges', 'create challenge']);
   expect(lockUser).toHaveBeenCalledWith(
     expect.arrayContaining([expect.stringContaining('FOR UPDATE')]),
     USER_ID,
   );
+});
+
+it('writes no challenge from a password replaced since it was verified (UL-811)', async () => {
+  const { repository, order } = setup('new hash');
+  const { challenge } = preparePasswordLoginChallenge(USER_ID, 'old hash');
+
+  await expect(repository.createLoginChallenge(challenge)).resolves.toBe(false);
+
+  expect(order).toEqual(['lock user']);
+});
+
+it.each([
+  ['an emailed link', prepareEmailLinkLoginChallenge],
+  ['a provider', prepareExternalLoginChallenge],
+])('compares no password for a sign-in through %s', async (_name, prepare) => {
+  const { repository, order } = setup('!');
+
+  await expect(repository.createLoginChallenge(prepare(USER_ID).challenge)).resolves.toBe(true);
+
+  expect(order).toContain('create challenge');
 });

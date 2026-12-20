@@ -18,6 +18,7 @@ This is a security-sensitive account-recovery flow. The implementation should re
 - A successful reset writes the new Argon2id hash, verifies a previously unverified email address, revokes all live web and native sessions, deletes unfinished two-factor login challenges, and disconnects the revoked sessions' sockets after the commit.
 - Existing enabled 2FA, including recovery codes, survives the reset of an account with a confirmed address and is required on the next password sign-in. Platform administrators receive no bypass.
 - An address that was never confirmed is the exception: whoever registered it may not own it, so 2FA, recovery codes and passkeys set up before the reset are removed (decision 6, step 7).
+- A started, still pending 2FA recovery (UL-486) is cancelled by the reset; 2FA stays on (decision 11).
 - A passwordless account (`password_hash = '!'`) can gain a password through the same flow.
 - The reset-letter issuing service is callable directly by the future admin support flow of UL-568.
 - `/forgot-password` and `/reset-password` stop being stubs in English and Russian, in both themes and at mobile width.
@@ -106,13 +107,13 @@ The service checks that the token is usable before breach validation and Argon2 
 3. re-reads the token state after the lock;
 4. marks it used with one conditional `UPDATE ... WHERE used_at IS NULL AND superseded_at IS NULL AND expires_at > clock_timestamp()`;
 5. revokes every unexpired unrevoked session of the user and returns their ids;
-6. deletes unfinished two-factor login challenges and supersedes a live emailed sign-in link;
+6. deletes unfinished two-factor login challenges, supersedes a live emailed sign-in link and cancels a started 2FA recovery (decision 11);
 7. for a never-verified address, runs `claimEmailOwnership` (the UL-468 pre-hijacking sweep): the address becomes verified, and two-factor state and passkeys planted before are removed;
 8. writes the new password hash.
 
 The user row is always locked before token writes, the same order as issuing, so issue/confirm races cannot deadlock. Of two parallel confirms exactly one conditional update wins; the loser re-reads the spent row and receives the same uniform invalid-link error. All session revocation and challenge deletion commit or roll back with the password write.
 
-2FA rows of a verified account are not touched. In particular `totp_secret_encrypted`, `totp_enabled_at`, `totp_last_step`, `totp_generation` and `two_factor_backup_codes` survive. Password login already binds session creation to the verified password hash and 2FA generation, so an in-flight old-password login cannot add a session after the reset commit.
+2FA rows of a verified account are not touched. In particular `totp_secret_encrypted`, `totp_enabled_at`, `totp_last_step`, `totp_generation` and `two_factor_backup_codes` survive. Password login already binds session creation to the verified password hash and 2FA generation, so an in-flight old-password login cannot add a session after the reset commit. The same holds for an account with 2FA (UL-811): the login challenge is inserted under the user-row lock and only while the stored hash is still the one that was verified; otherwise the sign-in answers as for a wrong password. Email-link and provider sign-ins carry no password hash and are not compared.
 
 ### 7. Password policy is shared with registration
 
@@ -122,7 +123,7 @@ A small `PasswordPolicyService` wraps the existing registration rules: the zod f
 
 `password-reset` carries intro, button, expiry, ignore advice, plain text and HTML in English and Russian. Its URL is `${APP_PUBLIC_URL}/reset-password#${token}`.
 
-After a successful confirm, a best-effort `password-changed` notice is sent in the recipient language. It may include time and coarse browser/OS parsed from the confirm request's user agent, but never the token, password, full secret-bearing URL or recipient in logs. A failure to send the notice does not fail the reset.
+After a successful confirm, a best-effort `password-changed` notice is sent in the recipient language. It may include time and coarse browser/OS parsed from the confirm request's user agent, but never the token, password, full secret-bearing URL or recipient in logs. A failure to send the notice does not fail the reset. When the reset cancelled a started 2FA recovery, the same notice says so; there is no separate letter.
 
 ### 9. Web flow is explicit and fragment-only
 
@@ -138,7 +139,17 @@ The integration spec captures every log line and letter and asserts that no line
 
 Browser tests cover the full Mailpit flow once without 2FA and once with 2FA. They use accessible locators and catalog text, never hard-coded UI copy.
 
+### 11. A reset cancels a started 2FA recovery
+
+Decided by the lead on 2026-12-20 (UL-811, item 2). A 2FA recovery needs only the first factor to start and turns 2FA off after a delay. Whoever knew the old password may have started it, so a reset that kept it would let that request disable 2FA after the owner had secured the account.
+
+The reset's own transaction, under the user-row lock, moves every live recovery of the user (`PENDING`, and `DRAFT`, which the worker would activate later) to `CANCELLED`, the state the letter's cancel link uses, and writes the same `two_factor.recovery_cancelled` audit row with the reason `password_reset`. Completion and activation lock the user row before the recovery too, so a worker and a reset that meet are serialized: a recovery that completed first stays completed, and one that comes second finds a cancelled row and does nothing. The old cancel link answers "already cancelled". After the commit the delayed jobs are removed, best effort: a job that stays does nothing on a cancelled row.
+
+2FA stays on. An owner who really lost the second factor signs in with the new password and starts a new recovery, with the full delay again.
+
 ## Alternatives considered
+
+- **Keep a started 2FA recovery through the reset:** an owner who lost both the password and the second factor would not wait twice, but a recovery started by someone else would still turn 2FA off.
 
 - **Put the token in the query string**, as the current `routes.resetPassword(token)` helper suggests: rejected because query strings reach access logs, analytics and `Referer`; the ticket explicitly chooses the fragment.
 - **Return distinct “used” and “expired” errors**, as email verification does: rejected because this ticket explicitly requires a uniform failure for unknown, used, expired and superseded tokens.

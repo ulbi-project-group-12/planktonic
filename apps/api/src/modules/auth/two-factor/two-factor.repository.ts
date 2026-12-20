@@ -59,9 +59,20 @@ export type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
  * The user row is locked first, before any challenge row: the order of every other writer here
  * (a password reset, disabling 2FA, its recovery). The insert needs a share lock on that row for
  * its foreign key anyway; taken last, it deadlocked with a reset deleting the same challenges.
+ *
+ * Under that lock a password challenge is written only while the hash it verified is still the
+ * account's: false, and nothing written, when a reset replaced the password since (UL-811). The
+ * other kinds carry no hash and are always written.
  */
-export async function insertLoginChallenge(tx: Tx, challenge: LoginChallengeInsert): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM users WHERE id = ${challenge.userId}::uuid FOR UPDATE`;
+export async function insertLoginChallenge(
+  tx: Tx,
+  challenge: LoginChallengeInsert,
+): Promise<boolean> {
+  const [user] = await tx.$queryRaw<{ password_hash: string }[]>`
+    SELECT password_hash FROM users WHERE id = ${challenge.userId}::uuid FOR UPDATE`;
+  if (challenge.passwordHash !== null && user?.password_hash !== challenge.passwordHash) {
+    return false;
+  }
   const now = new Date();
   await tx.twoFactorLoginChallenge.deleteMany({
     where: {
@@ -81,6 +92,7 @@ export async function insertLoginChallenge(tx: Tx, challenge: LoginChallengeInse
     });
   }
   await tx.twoFactorLoginChallenge.create({ data: challenge });
+  return true;
 }
 
 /**
@@ -356,12 +368,9 @@ export class TwoFactorRepository {
     });
   }
 
-  createLoginChallenge(challenge: LoginChallengeInsert): Promise<void> {
-    return this.prisma
-      .$transaction(async (tx) => {
-        await insertLoginChallenge(tx, challenge);
-      })
-      .then(() => undefined);
+  /** False when the password this sign-in verified is no longer the account's. */
+  createLoginChallenge(challenge: LoginChallengeInsert): Promise<boolean> {
+    return this.prisma.$transaction((tx) => insertLoginChallenge(tx, challenge));
   }
 
   findLoginChallenge(ticket: string): Promise<TwoFactorChallenge | null> {

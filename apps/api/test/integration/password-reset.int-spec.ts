@@ -16,8 +16,13 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseTwoFactorKeyRing, type TwoFactorKeyRing } from '../../src/core/config/env.js';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
+import type { Queue } from 'bullmq';
+import { getQueueToken } from '@nestjs/bullmq';
+import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
 import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
+import { completeRecoveryJobId } from '../../src/modules/auth/two-factor/two-factor-recovery.queue.js';
+import { TwoFactorRecoveryService } from '../../src/modules/auth/two-factor/two-factor-recovery.service.js';
 import { encryptTotpSecret } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { createMailbox } from './support/mail.js';
@@ -761,6 +766,194 @@ it(
     expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
   },
   caseTimeout(2),
+);
+
+it.each([
+  ['the sign-in', 'auth.two_factor_required'],
+  ['the reset', 'auth.invalid_credentials'],
+] as const)(
+  'leaves no challenge of the old password when a two-factor sign-in and a reset meet and %s goes first (UL-811)',
+  async (first, code) => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const token = tokenOf(await requestResetLetter());
+    const signInOld = () => post('/auth/login', { email: EMAIL, password: INITIAL_PASSWORD });
+    const reset = () => confirmToken(token, NEW_PASSWORD, { instance: 1 });
+
+    const { oldLogin, confirmed } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        if (first === 'the sign-in') {
+          const oldLogin = signInOld();
+          await waitForBlocked(1);
+          const confirmed = reset();
+          await waitForBlocked(2);
+          return { oldLogin, confirmed };
+        }
+        const confirmed = reset();
+        await waitForBlocked(1);
+        const oldLogin = signInOld();
+        await waitForBlocked(2);
+        return { oldLogin, confirmed };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect((await confirmed).status).toBe(200);
+    const refused = await oldLogin;
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toMatchObject({ code });
+    expect(
+      await stand.prisma.twoFactorLoginChallenge.count({ where: { userId, consumedAt: null } }),
+    ).toBe(0);
+  },
+  caseTimeout(3),
+);
+
+/** Signs in with the password and starts a two-factor recovery, as someone without the factor. */
+async function startRecovery(
+  userId: string,
+  password: string,
+): Promise<{ recoveryId: string; cancelToken: string }> {
+  const challenged = await post('/auth/login', { email: EMAIL, password });
+  const { twoFactorTicket } = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
+  const next = mailbox.nextMail();
+  const requested = await post('/auth/login/two-factor/recovery', { ticket: twoFactorTicket });
+  expect(requested.status).toBe(200);
+  const cancelToken = /\/login\/two-factor\/recovery\/cancel#(\S+)/.exec((await next).text)?.[1];
+  if (!cancelToken) throw new Error('Expected a cancel link in the recovery letter');
+  const { id } = await stand.prisma.twoFactorRecovery.findFirstOrThrow({
+    where: { userId, status: 'PENDING' },
+  });
+  return { recoveryId: id, cancelToken };
+}
+
+/** What the worker does with a recovery whose delay is over. */
+async function completeDue(recoveryId: string): Promise<'completed' | 'cancelled' | 'skipped'> {
+  return stand.apps[0]!.get(TwoFactorRecoveryService).complete(recoveryId);
+}
+
+const makeDue = (recoveryId: string) =>
+  stand.prisma.twoFactorRecovery.update({
+    where: { id: recoveryId },
+    data: { executeAt: new Date(Date.now() - 1000) },
+  });
+
+it(
+  'cancels a pending two-factor recovery, tells the owner and lets a new one start (UL-811)',
+  async () => {
+    const userId = await createUser({ locale: 'en' });
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const { recoveryId, cancelToken } = await startRecovery(userId, INITIAL_PASSWORD);
+    const queue = stand.apps[0]!.get<Queue>(getQueueToken(QUEUES.twoFactorRecovery));
+    expect(await queue.getJob(completeRecoveryJobId(recoveryId))).toBeDefined();
+
+    const token = tokenOf(await requestResetLetter());
+    expect((await confirmToken(token, NEW_PASSWORD, { instance: 1 })).status).toBe(200);
+
+    expect(
+      await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: recoveryId } }),
+    ).toMatchObject({ status: 'CANCELLED', finishedAt: expect.any(Date) as unknown });
+    expect(
+      await stand.prisma.auditLog.findFirstOrThrow({
+        where: { targetId: recoveryId, action: 'two_factor.recovery_cancelled' },
+      }),
+    ).toMatchObject({ actorUserId: userId, reason: 'password_reset' });
+    await waitFor(async () => {
+      expect(await queue.getJob(completeRecoveryJobId(recoveryId))).toBeUndefined();
+    });
+    const notice = await mailbox.waitForLetter(
+      (letter) => letter.idempotencyKey?.startsWith('password-changed/') === true,
+      'the password-changed notice',
+    );
+    expect(notice.text).toContain('two-factor authentication stays on');
+
+    // Neither a worker that still runs the job nor the links of the old letter turn 2FA off.
+    await makeDue(recoveryId);
+    await expect(completeDue(recoveryId)).resolves.toBe('skipped');
+    const oldLink = await post('/auth/login/two-factor/recovery/cancel', { token: cancelToken });
+    expect(await oldLink.json()).toEqual({ outcome: 'already_cancelled' });
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.totpEnabledAt).not.toBeNull();
+
+    const again = await startRecovery(userId, NEW_PASSWORD);
+    expect(again.recoveryId).not.toBe(recoveryId);
+  },
+  caseTimeout(3),
+);
+
+it(
+  'cancels a recovery draft that the worker would activate later (UL-811)',
+  async () => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const draft = await stand.prisma.twoFactorRecovery.create({
+      data: {
+        userId,
+        cancelTokenHash: 'd'.repeat(64),
+        draftTokenEncrypted: 'v1:sealed',
+        totpGeneration: 0,
+        executeAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    const token = tokenOf(await requestResetLetter());
+    expect((await confirmToken(token, NEW_PASSWORD)).status).toBe(200);
+
+    const service = stand.apps[0]!.get(TwoFactorRecoveryService);
+    await expect(service.activateConfirmedDraft(draft.id)).resolves.toBe('skipped');
+    expect(
+      await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: draft.id } }),
+    ).toMatchObject({ status: 'CANCELLED', draftTokenEncrypted: null });
+  },
+  caseTimeout(1),
+);
+
+it.each([
+  ['the worker', 'completed', 'COMPLETED'],
+  ['the reset', 'skipped', 'CANCELLED'],
+] as const)(
+  'settles a reset and a recovery completing at the same moment when %s goes first (UL-811)',
+  async (first, completion, status) => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const { recoveryId } = await startRecovery(userId, INITIAL_PASSWORD);
+    const token = tokenOf(await requestResetLetter());
+    await makeDue(recoveryId);
+    const reset = () => confirmToken(token, NEW_PASSWORD, { instance: 1 });
+
+    // Both have read the recovery or the token as live, and queue on the user row.
+    const { completed, confirmed } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        if (first === 'the worker') {
+          const completed = completeDue(recoveryId);
+          await waitForBlocked(1);
+          const confirmed = reset();
+          await waitForBlocked(2);
+          return { completed, confirmed };
+        }
+        const confirmed = reset();
+        await waitForBlocked(1);
+        const completed = completeDue(recoveryId);
+        await waitForBlocked(2);
+        return { completed, confirmed };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect((await confirmed).status).toBe(200);
+    expect(await completed).toBe(completion);
+    const recovery = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: recoveryId },
+    });
+    expect(recovery.status).toBe(status);
+    // A recovery that finished before the reset stays finished; a cancelled one changes nothing.
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.totpEnabledAt === null).toBe(status === 'COMPLETED');
+    await expect(verify(user.passwordHash, NEW_PASSWORD)).resolves.toBe(true);
+  },
+  caseTimeout(3),
 );
 
 it('lets exactly one of two parallel confirms succeed', async () => {

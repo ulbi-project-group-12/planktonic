@@ -8,6 +8,7 @@ import { SessionSockets } from '../../../core/realtime/session-sockets.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import { settingsStub } from '../../../core/settings/settings.testing.js';
 import { PasswordPolicyService } from '../password-policy.service.js';
+import { TwoFactorRecoveryService } from '../two-factor/two-factor-recovery.service.js';
 import type { PasswordResetConsumeOutcome } from './password-reset.repository.js';
 import { PasswordResetRepository } from './password-reset.repository.js';
 import {
@@ -41,6 +42,7 @@ const resetOutcome: PasswordResetConsumeOutcome = {
   locale: 'en',
   tokenId: '019a8f00-0000-7000-8000-000000000005',
   revokedSessionIds: ['session-1', 'session-2'],
+  cancelledRecoveryIds: [],
 };
 
 async function setup({ sockets = true }: { sockets?: boolean } = {}) {
@@ -59,6 +61,12 @@ async function setup({ sockets = true }: { sockets?: boolean } = {}) {
   const passwordPolicy = {
     validate: vi.fn<PasswordPolicyService['validate']>().mockResolvedValue(undefined),
   };
+  const recovery = {
+    recordCancelled: vi
+      .fn<TwoFactorRecoveryService['recordCancelled']>()
+      .mockResolvedValue(undefined),
+    removeJobs: vi.fn<TwoFactorRecoveryService['removeJobs']>().mockResolvedValue(undefined),
+  };
   const disconnectSession = vi.fn<SessionSockets['disconnectSession']>();
   const moduleRef = await Test.createTestingModule({
     providers: [
@@ -72,6 +80,7 @@ async function setup({ sockets = true }: { sockets?: boolean } = {}) {
       },
       { provide: SettingsService, useValue: settingsStub() },
       { provide: PasswordPolicyService, useValue: passwordPolicy },
+      { provide: TwoFactorRecoveryService, useValue: recovery },
       ...(sockets ? [{ provide: SessionSockets, useValue: { disconnectSession } }] : []),
     ],
   }).compile();
@@ -81,6 +90,7 @@ async function setup({ sockets = true }: { sockets?: boolean } = {}) {
     mail,
     limiter,
     passwordPolicy,
+    recovery,
     disconnectSession,
   };
 }
@@ -238,6 +248,34 @@ describe('PasswordResetService.confirm', () => {
     const notice = mail.send.mock.calls.find(([kind]) => kind === 'password-changed')![1];
     expect(notice.text).not.toContain(validConfirm.password);
     expect(notice.text).not.toContain(validConfirm.token);
+    expect(notice.text).not.toContain('two-factor authentication stays on');
+  });
+
+  it('audits a cancelled recovery, drops its jobs and tells the owner in the notice (UL-811)', async () => {
+    const { service, repository, recovery, mail } = await setup();
+    const tx = {} as Parameters<TwoFactorRecoveryService['recordCancelled']>[0];
+    const row = { id: 'recovery-1', userId: user.id, status: 'PENDING' } as const;
+    repository.consume.mockImplementation(async (_token, _hash, record) => {
+      await record(tx, row);
+      return { ...resetOutcome, cancelledRecoveryIds: [row.id] };
+    });
+    // A queue that never answers does not hold the reset.
+    recovery.removeJobs.mockReturnValue(new Promise(() => undefined));
+
+    await expect(service.confirm(validConfirm, context)).resolves.toEqual({
+      status: 'password_reset',
+    });
+
+    expect(recovery.recordCancelled).toHaveBeenCalledWith(tx, row, context, 'password_reset');
+    expect(recovery.removeJobs).toHaveBeenCalledWith([row.id]);
+    await vi.waitFor(() => {
+      expect(mail.send).toHaveBeenCalledWith(
+        'password-changed',
+        expect.objectContaining({
+          text: expect.stringContaining('two-factor authentication stays on') as unknown,
+        }),
+      );
+    });
   });
 
   it('resets without a sockets provider and still sends the notice', async () => {

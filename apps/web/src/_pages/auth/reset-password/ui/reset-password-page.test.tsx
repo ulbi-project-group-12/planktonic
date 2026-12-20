@@ -213,6 +213,25 @@ describe('ResetPasswordPage', () => {
     expect(screen.getByLabelText('Новый пароль')).toHaveValue(PASSWORD);
   });
 
+  it('sends again after a failed request', async () => {
+    server.use(
+      http.post('*/api/auth/password-reset/confirm', () => HttpResponse.error(), { once: true }),
+      http.post('*/api/auth/password-reset/confirm', () =>
+        HttpResponse.json({ status: 'password_reset' }, { status: 200 }),
+      ),
+    );
+    arriveWithFragment(`#${TOKEN}`);
+    const user = userEvent.setup();
+    renderWithApi(<ResetPasswordPage />, { locale: 'ru' });
+    await fillValid(user);
+    await user.click(submit());
+    await screen.findByRole('alert');
+
+    await user.click(submit());
+
+    expect(await screen.findByRole('heading', { name: 'Пароль изменён' })).toBeVisible();
+  });
+
   it('does not sign the user in on success', async () => {
     server.use(
       http.post('*/api/auth/password-reset/confirm', () =>

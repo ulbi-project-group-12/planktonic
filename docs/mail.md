@@ -227,7 +227,9 @@ user and link ids, never the token, the code or the address.
   decides exactly one winner even for parallel confirms. The same transaction writes the new
   Argon2id hash (the password goes through the same policy as registration: length from the
   settings, breach check), revokes **every** session of the account, deletes unfinished two-factor
-  login challenges and cancels an emailed sign-in link not used yet. A sign-in without a password
+  login challenges and cancels an emailed sign-in link not used yet. It also cancels a started
+  two-factor recovery (UL-811), so a request made with the old password cannot turn two-factor
+  authentication off later; the owner can start a new one. A sign-in without a password
   that is at its second factor spends its challenge in the session's own transaction, so it cannot
   finish after the reset. Two-factor
   authentication, passkeys and linked external accounts of a confirmed account survive; a
@@ -235,7 +237,7 @@ user and link ids, never the token, the code or the address.
   confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see
   email confirmation) runs first: two-factor state and passkeys set up before are removed. After the
   commit the api disconnects the account's sockets and mails the `password-changed` notice, which
-  carries no secret and no token.
+  carries no secret and no token; it says so when the reset cancelled a two-factor recovery.
 - Any refusal (unknown, expired, used, superseded token) is the same uniform
   `410 auth.password_reset_invalid`, checked before the password policy; the web shows the
   dead-link state for it.

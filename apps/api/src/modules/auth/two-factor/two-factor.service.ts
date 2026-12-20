@@ -420,11 +420,13 @@ export class TwoFactorService {
     });
   }
 
-  /** Creates the half-authenticated ticket after a password login has verified the password. */
-  async createLoginChallenge(userId: string, passwordHash: string): Promise<string> {
+  /**
+   * Creates the half-authenticated ticket after a password login has verified the password; null
+   * when that password was replaced since (a reset): the sign-in is then a failed one.
+   */
+  async createLoginChallenge(userId: string, passwordHash: string): Promise<string | null> {
     const { ticket, challenge } = preparePasswordLoginChallenge(userId, passwordHash);
-    await this.repository.createLoginChallenge(challenge);
-    return ticket;
+    return (await this.repository.createLoginChallenge(challenge)) ? ticket : null;
   }
 
   /**

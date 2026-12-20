@@ -6,6 +6,8 @@ export interface PasswordChangedCopy {
   when: (when: string) => string;
   /** Line with the device; written only when known. */
   device: (device: string) => string;
+  /** Written only when the change cancelled a started two-factor recovery (UL-811). */
+  recoveryCancelled: string;
   /** What to do when the change was not the recipient's. */
   notYou: string;
   button: string;
