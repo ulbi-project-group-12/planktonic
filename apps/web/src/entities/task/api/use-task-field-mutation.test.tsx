@@ -12,7 +12,9 @@ import {
   taskDueAtField,
   taskPriorityField,
   taskStatusField,
+  taskTitleField,
 } from '../model/task-fields';
+import { clearPendingTaskEdits } from './pending-task-edits';
 import { taskKeys, useTask } from './tasks';
 import { useTaskFieldMutation } from './use-task-field-mutation';
 
@@ -255,6 +257,56 @@ describe('useTaskFieldMutation rollback', () => {
   });
 });
 
+describe('useTaskFieldMutation rollback after a read during the save (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('rolls back to the newest server value, not to the one before the save', async () => {
+    const failHeld = deferred();
+    let served: TaskResponse | undefined = task;
+    server.use(
+      // The read during the save gets somebody else's title; the read after the failure fails.
+      http.get(URL, () =>
+        served
+          ? HttpResponse.json(served)
+          : HttpResponse.json({ message: 'down' }, { status: 503 }),
+      ),
+      http.patch(URL, async () => {
+        await failHeld.promise;
+        return HttpResponse.json({ message: 'down' }, { status: 503 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+    served = { ...task, title: 'Theirs', version: 5 };
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    // The read keeps our pending title over theirs while the save is in flight.
+    expect(cached(queryClient)).toMatchObject({ title: 'Mine', version: 5 });
+    served = undefined;
+
+    failHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(detailKey)?.fetchStatus).toBe('idle');
+    });
+    expect(cached(queryClient)).toMatchObject({ title: 'Theirs', version: 5 });
+  });
+});
+
 describe('useTaskFieldMutation and "My work" (UL-310)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
@@ -320,6 +372,53 @@ describe('useTaskFieldMutation and a cleared cache (UL-817)', () => {
 
     await waitFor(() => {
       expect(card.result.current.data).toMatchObject({ priority: 'MEDIUM', version: 4 });
+    });
+  });
+
+  it('drops the unsent edits of a session at its end, while the next one saves something', async () => {
+    sessionStore.setState({ accessToken: undefined });
+    const otherUrl = `/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-8`;
+    server.use(
+      http.get(URL, () => HttpResponse.json(task)),
+      // Never answer: the first account's save stays paused, the next account's stays in flight.
+      http.patch(URL, () => new Promise<never>(() => undefined)),
+      http.patch(otherUrl, () => new Promise<never>(() => undefined)),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const save = renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), {
+      wrapper,
+    });
+    onlineManager.setOnline(false);
+    try {
+      act(() => {
+        save.result.current.save('Unsent draft', { version: 4, value: 'Ship it' });
+      });
+      await waitFor(() => {
+        expect(cached(queryClient)?.title).toBe('Unsent draft');
+      });
+      // The session ends: what SessionGate and the sign-out item do.
+      clearPendingTaskEdits(queryClient);
+      queryClient.clear();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    save.unmount();
+
+    // The next account saves another task; its save is still running when it opens the card.
+    const other = renderHook(
+      () => useTaskFieldMutation({ ...options, taskKey: 'WEB-8', field: taskPriorityField }),
+      { wrapper },
+    );
+    act(() => {
+      other.result.current.save('HIGH', { version: 1, value: 'MEDIUM' });
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(1);
+    });
+    const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+
+    await waitFor(() => {
+      expect(card.result.current.data).toMatchObject({ title: 'Ship it', version: 4 });
     });
   });
 });

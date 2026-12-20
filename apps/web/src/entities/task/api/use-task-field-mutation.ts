@@ -7,7 +7,7 @@ import {
 } from '@app/contracts';
 import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
-import { overlaysOf, withPendingEdits } from './pending-task-edits';
+import { lastServerTask, overlaysOf, withPendingEdits } from './pending-task-edits';
 import { refreshMyTasks, taskKeys } from './tasks';
 
 /**
@@ -43,8 +43,13 @@ interface SaveVariables<V> {
 
 /** The context `onMutate` hands to the other callbacks of the same save. */
 interface SaveContext<K extends TaskPatchKey> {
-  /** What the card showed right before the optimistic write: the rollback target. */
+  /**
+   * What the card showed right before the optimistic write: the rollback target, unless the
+   * server sent a newer task meanwhile.
+   */
   previous: TaskPatchValue<K>;
+  /** The version of the task the card showed right before the optimistic write. */
+  version: number;
   /**
    * The field config of the time of the save. A re-render can pass a new config (the status
    * select rebuilds it from the columns it knows); the rollback needs the one that wrote.
@@ -163,7 +168,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       queryClient.setQueryData<TaskResponse>(detailKey, writer.apply(task, value));
       // The rollback target can be newer than `base.value` when a refetch landed while the user
       // was typing.
-      return { previous: writer.read(task), field: writer, token };
+      return { previous: writer.read(task), version: task.version, field: writer, token };
     },
     onSuccess: async (task, _variables, context) => {
       if (context) overlays().delete(context.token);
@@ -201,10 +206,15 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
         }
         return;
       }
-      // Roll back only our own optimistic value: another field's edit may share the cache.
+      // Roll back only our own optimistic value: another field's edit may share the cache. A read
+      // that landed during the save carried our value over the server's newer one: roll back to
+      // that newer server value, not to the older one the card showed before the save.
       if (context) {
+        const server = lastServerTask(queryClient, detailKey);
+        const target =
+          server && server.version > context.version ? writer.read(server) : context.previous;
         queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
-          task && showsOurs(task) ? writer.apply(task, context.previous) : task,
+          task && showsOurs(task) ? writer.apply(task, target) : task,
         );
       }
       void queryClient.invalidateQueries({ queryKey: detailKey });

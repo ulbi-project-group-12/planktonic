@@ -282,6 +282,24 @@ describe('live task plaque (UL-285)', () => {
     await expectOnly(apps[0]!, reader.client, member.id, reader.updated, []);
   });
 
+  it('sends nothing for a description edit that repeats the other fields (UL-817)', async () => {
+    const { workspace, member, channelId } = await team();
+    const message = await messageIn(channelId, 'describe it');
+    const task = await createTaskFrom(workspace.slug, message.id, 'Describe it');
+    const reader = await listenOnSecond('member', member.id);
+
+    // The description changes; the priority, assignee and deadline are sent at their values.
+    await patchTask(workspace.slug, task.key, {
+      version: task.version,
+      description: 'Steps',
+      assigneeId: null,
+      priority: task.priority,
+      dueAt: null,
+    });
+
+    await expectOnly(apps[0]!, reader.client, member.id, reader.updated, []);
+  });
+
   it('sends nothing to a former project member', async () => {
     const { workspace, project, member, channelId } = await team();
     const message = await messageIn(channelId, 'old issue');

@@ -8,6 +8,7 @@ export {
   useTask,
   useTasks,
 } from './api/tasks';
+export { clearPendingTaskEdits } from './api/pending-task-edits';
 export { columnLabel } from './model/column-label';
 export {
   conflictTask,

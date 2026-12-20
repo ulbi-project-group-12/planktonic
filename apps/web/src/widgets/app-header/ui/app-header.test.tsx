@@ -22,6 +22,13 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/workspaces/acme',
 }));
 
+// The unsent task edits of the session are dropped with its cache (UL-817).
+const clearPendingTaskEdits = vi.hoisted(() => vi.fn());
+vi.mock('@/entities/task', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/entities/task')>()),
+  clearPendingTaskEdits,
+}));
+
 describe('AppHeader', () => {
   beforeEach(() => {
     push.mockClear();
@@ -95,6 +102,7 @@ describe('AppHeader', () => {
       await user.click(screen.getByRole('menuitem', { name: /Выйти/ }));
 
       expect(queryClient.getQueryData(['test'])).toBeUndefined();
+      expect(clearPendingTaskEdits).toHaveBeenCalledWith(queryClient);
     } finally {
       logout.resolve(HttpResponse.json({}));
     }

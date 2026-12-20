@@ -137,7 +137,13 @@ const taskInclude = {
 } as const;
 
 export type UpdateTaskRepositoryResult =
-  | { status: 'updated'; task: TaskRow }
+  /**
+   * `announced`: a field other people see outside the open card really changed (UL-817): the
+   * title or the status on a plaque, the assignee, priority or deadline in the lists, on the board
+   * and in "My work". The description is on none of them, and a field sent with its current value
+   * changed nothing.
+   */
+  | { status: 'updated'; task: TaskRow; announced: boolean }
   | { status: 'unchanged'; task: TaskRow }
   | { status: 'conflict'; task: TaskRow }
   | { status: 'project_not_found' }
@@ -695,7 +701,11 @@ export class TasksRepository {
           assignedAt: new Date().toISOString(),
         });
       }
-      return { status: 'updated', task: updated };
+      const announced =
+        statusChange !== null ||
+        assignee !== null ||
+        changes.some(({ field }) => field.key !== 'description');
+      return { status: 'updated', task: updated, announced };
     });
   }
 

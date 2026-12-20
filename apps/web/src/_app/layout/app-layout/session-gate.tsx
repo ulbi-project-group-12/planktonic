@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { ProfileLocaleSync } from '@/features/locale-switch';
+import { clearPendingTaskEdits } from '@/entities/task';
 import { restoreSession, sessionStore, useAuthMe } from '@/shared/api';
 import { routes, saveVerificationContinuation } from '@/shared/config';
 import { Alert, Spinner } from '@/shared/ui';
@@ -61,7 +62,9 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
     // Leaving with the sign-out button needs no address to come back to.
     const { signedOut } = sessionStore.getState();
     sessionStore.setState({ accessToken: undefined, signedOut: false });
-    // Cached answers belong to the account that just lost access.
+    // Cached answers belong to the account that just lost access, and so do its unsent task
+    // edits: the client outlives the session (UL-817).
+    clearPendingTaskEdits(queryClient);
     queryClient.clear();
     router.replace(signedOut ? routes.login() : routes.login(returnAddress(pathname)));
   }, [guest, pathname, queryClient, restoreStatus, router]);

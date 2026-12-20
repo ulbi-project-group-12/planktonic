@@ -29,6 +29,13 @@ vi.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
 }));
 
+// The unsent task edits of the session are dropped with its cache (UL-817).
+const clearPendingTaskEdits = vi.hoisted(() => vi.fn());
+vi.mock('@/entities/task', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/entities/task')>()),
+  clearPendingTaskEdits,
+}));
+
 const profile = {
   id: '019a8f00-0000-7000-8000-000000000004',
   name: 'Ада Лавлейс',
@@ -369,6 +376,7 @@ describe('SessionGate', () => {
       expect(replace).toHaveBeenCalledExactlyOnceWith('/login');
     });
     expect(queryClient.getQueryData(['/api/auth/me'])).toBeUndefined();
+    expect(clearPendingTaskEdits).toHaveBeenCalledWith(queryClient);
     expect(screen.queryByText('Закрытая страница')).not.toBeInTheDocument();
     // The next guest visit is an ordinary one again.
     expect(sessionStore.getState().signedOut).toBe(false);
