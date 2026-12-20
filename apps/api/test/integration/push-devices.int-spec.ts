@@ -9,8 +9,11 @@ import {
 } from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { afterAll, expect, it, vi } from 'vitest';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { PushDevicesRepository } from '../../src/modules/push-devices/push-devices.repository.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const passwordBreach = vi
   .spyOn(PasswordBreachService.prototype, 'isBlocked')
@@ -211,6 +214,39 @@ it('refuses to register for a session that has already ended', async () => {
   // The auth guard turns an ended session away before the handler; the handler's own 403 only
   // covers a revoke that lands between the guard and the insert.
   expect((await registerDevice(app)).status).toBe(401);
+  expect(await devices()).toEqual([]);
+});
+
+it('does not deadlock with a password reset that ends the session meanwhile', async () => {
+  await register('ada@example.com');
+  const app = await signIn('ada@example.com');
+  const repository = new PushDevicesRepository(stand.prisma as unknown as PrismaService);
+  const { registered } = await stand.prisma.$transaction(
+    async (tx) => {
+      // As a password reset does: the user row first, then the sessions.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${app.userId}::uuid FOR UPDATE`;
+      const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      const registration = repository.register({
+        userId: app.userId,
+        sessionId: app.sid,
+        platform: 'IOS',
+        token: APNS_TOKEN,
+        appVersion: '1.0.0',
+        now: new Date(),
+      });
+      registration.catch(() => undefined);
+      await waitFor(async () => {
+        const blocked = await stand.prisma.$queryRaw<unknown[]>`
+          SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`;
+        expect(blocked).toHaveLength(1);
+      });
+      await tx.session.update({ where: { id: app.sid }, data: { revokedAt: new Date() } });
+      // Wrapped: returning the promise itself would wait for it inside the transaction.
+      return { registered: registration };
+    },
+    { timeout: LOCK_HOLD_TIMEOUT_MS },
+  );
+  expect(await registered).toBeNull();
   expect(await devices()).toEqual([]);
 });
 

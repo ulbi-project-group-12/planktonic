@@ -2,14 +2,21 @@
 // Redis with two api replicas. Web push: POST /push/test sends to every browser a notification
 // would go to, and the call to the push service is replaced, so `pushedTo` is who was really sent
 // to. Sockets: the disconnect signal is lost, and the replica's own check finds the socket.
-import { LoginResponseSchema, READ_UPDATED_EVENT, ReadUpdatedEvent } from '@app/contracts';
+import {
+  LoginResponseSchema,
+  READ_UPDATED_EVENT,
+  ReadUpdatedEvent,
+  TwoFactorSetupStartResponseSchema,
+} from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { hash } from 'argon2';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import webPush from 'web-push';
+import { AccessService } from '../../src/core/access/access.service.js';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { PushConfigService } from '../../src/modules/push/push-config.service.js';
 import { PushSender } from '../../src/modules/push/push-sender.js';
@@ -41,6 +48,8 @@ const spies = [
     pushedTo.push(endpoint);
     return Promise.resolve('sent');
   }),
+  // The scenarios run the check themselves; the real timer could disconnect a socket in the middle.
+  vi.spyOn(RealtimeService.prototype, 'startSessionCheck').mockReturnValue(undefined),
 ];
 afterAll(() => {
   for (const spy of spies) spy.mockRestore();
@@ -119,17 +128,47 @@ async function resetPassword(email: string): Promise<void> {
   expect(confirmed.status).toBeLessThan(300);
 }
 
+/** A refresh token presented again after its rotation. */
+async function reuseRefreshToken({ cookie }: SignedIn): Promise<Response> {
+  expect((await call('/auth/refresh', 'POST', { cookie })).status).toBe(200);
+  return call('/auth/refresh', 'POST', { cookie });
+}
+
+async function enableTwoFactor(session: SignedIn): Promise<Response> {
+  const headers = bearer(session);
+  expect((await call('/auth/reauth', 'POST', headers, { password: PASSWORD })).status).toBe(200);
+  const setup = await call('/auth/two-factor/setup', 'POST', headers, {});
+  const { secret } = TwoFactorSetupStartResponseSchema.parse(await setup.json());
+  const code = totpAt(secret, Math.floor(Date.now() / 30_000));
+  return call('/auth/two-factor/confirm', 'POST', headers, { code });
+}
+
+/** Waits until a query queues on a lock that the backend `pid` holds. */
+const waitForBlockedBy = (pid: number) =>
+  waitFor(async () => {
+    const blocked = await stand.prisma.$queryRaw<unknown[]>`
+      SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+    expect(blocked).toHaveLength(1);
+  });
+
 const repository = () => new PushSubscriptionsRepository(stand.prisma as unknown as PrismaService);
 
 describe('web push of an ended session', () => {
   it.each([
-    ['logout', (ended: SignedIn) => call('/auth/logout', 'POST', { cookie: ended.cookie })],
+    ['logout', 200, (ended: SignedIn) => call('/auth/logout', 'POST', { cookie: ended.cookie })],
     [
       'a revoke from the session list',
+      200,
       (ended: SignedIn, other: SignedIn) =>
         call(`/auth/sessions/${ended.sid}`, 'DELETE', bearer(other)),
     ],
-  ])('stops after %s; the other browser keeps its push', async (_name, end) => {
+    ['the reuse of a refresh token', 401, reuseRefreshToken],
+    [
+      'two-factor is turned on in the other browser',
+      200,
+      (_ended: SignedIn, other: SignedIn) => enableTwoFactor(other),
+    ],
+  ])('stops after %s; the other browser keeps its push', async (_name, status, end) => {
     const email = await createUser('ada');
     const [laptop, desktop] = [browser(), browser()];
     const [onLaptop, onDesktop] = [await signIn(email), await signIn(email)];
@@ -137,7 +176,7 @@ describe('web push of an ended session', () => {
     await bind(onDesktop, desktop);
     expect(await push(onDesktop)).toEqual([laptop.endpoint, desktop.endpoint].sort());
 
-    expect((await end(onLaptop, onDesktop)).status).toBeLessThan(300);
+    expect((await end(onLaptop, onDesktop)).status).toBe(status);
 
     expect(await push(onDesktop)).toEqual([desktop.endpoint]);
     // The trigger removed the row, so nothing is left to clean up.
@@ -173,6 +212,18 @@ describe('web push of an ended session', () => {
     expect(await push(onDesktop)).toEqual([desktop.endpoint]);
     await bind(onDesktop, desktop);
     expect(await stand.prisma.pushSubscription.count()).toBe(1);
+  });
+
+  it('stops while the user is deactivated', async () => {
+    const session = await signIn(await createUser('ada'));
+    await bind(session, browser());
+    expect(await repository().listForUser(session.userId)).toHaveLength(1);
+
+    await stand.prisma.user.update({
+      where: { id: session.userId },
+      data: { deactivatedAt: new Date() },
+    });
+    expect(await repository().listForUser(session.userId)).toEqual([]);
   });
 
   it('never sends the former user’s push to a browser another user signed in on', async () => {
@@ -214,13 +265,42 @@ describe('web push of an ended session', () => {
           null,
         );
         save.catch(() => undefined);
-        await waitFor(async () => {
-          const blocked = await stand.prisma.$queryRaw<unknown[]>`
-            SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`;
-          expect(blocked).toHaveLength(1);
-        });
+        await waitForBlockedBy(holder!.pid);
         await tx.session.update({ where: { id: session.sid }, data: { revokedAt: new Date() } });
         // Wrapped: returning the promise itself would wait for it inside the transaction.
+        return { saved: save };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+    expect(await saved).toBe(false);
+    expect(await stand.prisma.pushSubscription.count()).toBe(0);
+  });
+
+  it('does not save a subscription for a session that expires while it waits', async () => {
+    const session = await signIn(await createUser('ada'));
+    await stand.prisma.session.update({
+      where: { id: session.sid },
+      data: { expiresAt: new Date(Date.now() + 1_500) },
+    });
+    const { saved } = await stand.prisma.$transaction(
+      async (tx) => {
+        // Only locked, not changed: Postgres does not check the row again after such a wait.
+        await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ${session.sid}::uuid FOR UPDATE`;
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        const save = repository().upsert(
+          session.userId,
+          session.sid,
+          { ...browser(), keys: { p256dh: 'p', auth: 'a' } },
+          null,
+        );
+        save.catch(() => undefined);
+        await waitForBlockedBy(holder!.pid);
+        await waitFor(async () => {
+          const [row] = await tx.$queryRaw<{ expired: boolean }[]>`
+            SELECT expires_at <= clock_timestamp() AS expired FROM sessions
+            WHERE id = ${session.sid}::uuid`;
+          expect(row?.expired).toBe(true);
+        });
         return { saved: save };
       },
       { timeout: LOCK_HOLD_TIMEOUT_MS },
@@ -284,6 +364,20 @@ describe('a subscription saved before sessions were stored', () => {
 });
 
 describe('personal events of an ended session whose disconnect was lost', () => {
+  it('Postgres cancels a check that takes too long, and the next one works', async () => {
+    const { sid } = await signIn(await createUser('ada'));
+    const access = stand.apps[1]!.get(AccessService);
+    await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE`;
+        // While the lock is still held, so it is the timeout that ends the query.
+        await expect(access.listLiveSessionIds([sid])).rejects.toThrow(/statement timeout/);
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+    expect(await access.listLiveSessionIds([sid])).toEqual([sid]);
+  });
+
   it.each(['revoked', 'expired'])(
     'stop at the next check of its replica when it is %s; other sockets stay',
     async (how) => {

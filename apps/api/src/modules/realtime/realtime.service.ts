@@ -40,9 +40,18 @@ export const DEBUG_EVENT = 'debug:ping';
 
 /**
  * How often a replica looks for ended sessions among its own sockets (UL-810). With the time of one
- * query, this is the longest a socket outlives its session when the disconnect signal is lost.
+ * check, this is the longest a socket outlives its session when the disconnect signal is lost and
+ * the database answers. A check takes at most about 10 s: 5 s to get a connection
+ * (prisma.service.ts) and LIVE_SESSIONS_STATEMENT_TIMEOUT_MS for the query.
  */
 export const SESSION_CHECK_MS = 15_000;
+
+/**
+ * Postgres cannot cancel a check for us when the connection itself is dead, and such a query may
+ * not return for minutes. One of them does not stop the next check; two do, until either settles,
+ * so stuck checks never hold more than two pooled connections (as in prisma.health.ts).
+ */
+export const MAX_RUNNING_SESSION_CHECKS = 2;
 
 export interface DebugPing {
   instanceId: string;
@@ -63,7 +72,7 @@ export class RealtimeService
   private readonly logger = new Logger(RealtimeService.name);
   private server?: Server;
   private sessionCheck?: NodeJS.Timeout;
-  private checking = false;
+  private runningChecks = 0;
 
   constructor(
     @Inject(INSTANCE_ID) private readonly instanceId: string,
@@ -97,15 +106,20 @@ export class RealtimeService
    * Disconnects this replica's sockets whose session has ended: revoked, with the disconnect signal
    * lost, or expired, which sends no signal. `user:{id}` events go to a room, not to live sessions,
    * so this bounds how long such a socket gets them. One query for all sockets, however many
-   * events there are. An ended session never comes back, so acting after the read is safe. Never
-   * rejects: without an answer the sockets stay, and the next round asks again.
+   * events there are. An ended session never comes back, so acting after the read is safe, however
+   * late the answer. Never rejects: without an answer the sockets stay, and the next round asks
+   * again, also while this one still waits (MAX_RUNNING_SESSION_CHECKS).
    */
   async disconnectEndedSessions(): Promise<void> {
-    if (!this.server || this.checking) return;
+    if (!this.server) return;
     const sockets = this.server.of('/').sockets.values() as Iterable<AppSocket>;
     const open = new Set(Array.from(sockets, (socket) => socket.data.sessionId));
     if (open.size === 0) return;
-    this.checking = true;
+    if (this.runningChecks >= MAX_RUNNING_SESSION_CHECKS) {
+      this.logger.warn('Skipped a check of the open sockets: the earlier ones have no answer yet');
+      return;
+    }
+    this.runningChecks += 1;
     try {
       const live = new Set(await this.access.listLiveSessionIds([...open]));
       const ended = [...open].filter((sessionId) => !live.has(sessionId));
@@ -119,7 +133,7 @@ export class RealtimeService
         error instanceof Error ? error.stack : String(error),
       );
     } finally {
-      this.checking = false;
+      this.runningChecks -= 1;
     }
   }
 

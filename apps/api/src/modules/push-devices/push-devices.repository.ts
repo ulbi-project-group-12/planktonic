@@ -46,9 +46,14 @@ export class PushDevicesRepository {
    * session run one after the other. Other tokens of the same session (the push service gave the
    * app a new one) are dropped in the same transaction: one install, one token. Expiry is checked
    * on the database clock, as the access-token verifier does.
+   *
+   * The user row is locked before the session, in the order of the transactions that end sessions
+   * (password reset, two-factor), as in PushSubscriptionsRepository.upsert: the insert's foreign
+   * key needs that lock, and taking it after the session would deadlock with them.
    */
   register(data: RegisterPushDeviceData): Promise<StoredPushDevice | null> {
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${data.userId}::uuid FOR KEY SHARE`;
       const rows = await tx.$queryRaw<PushDeviceRow[]>`
         INSERT INTO "push_devices"
           ("user_id", "session_id", "platform", "token", "app_version", "created_at", "last_seen_at")

@@ -30,6 +30,7 @@ import {
   apiFetch,
   setAccessTokenProvider,
   setRefreshHandler,
+  tokenSessionId,
   tokenUserId,
   type RefreshResult,
 } from './http-client';
@@ -267,13 +268,20 @@ let stopPushBinding: (() => void) | undefined;
 /**
  * Web push follows the signed-in account (UL-361): each time a session starts (after a sign-in,
  * or on load with a restored one) this browser's existing subscription is sent again, and the api
- * rebinds it to the new account. Called next to `ensureSessionHandlers()` at app start.
+ * rebinds it to the new session. A tab that already holds a token can get one of another session of
+ * the same user (a new sign-in here, or a refresh after one in a neighbour tab); a plain refresh
+ * keeps the session and sends nothing. Called next to `ensureSessionHandlers()` at app start.
  */
 export function ensurePushBinding(): void {
   if (stopPushBinding) return;
   if (sessionStore.getState().accessToken) void rebindPushSubscription();
   stopPushBinding = sessionStore.subscribe((state, previous) => {
-    if (state.accessToken && !previous.accessToken) void rebindPushSubscription();
+    const { accessToken } = state;
+    if (!accessToken || accessToken === previous.accessToken) return;
+    const isSameSession =
+      previous.accessToken !== undefined &&
+      tokenSessionId(previous.accessToken) === tokenSessionId(accessToken);
+    if (!isSameSession) void rebindPushSubscription();
   });
 }
 

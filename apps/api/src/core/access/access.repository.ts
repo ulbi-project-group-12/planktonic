@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+/**
+ * Postgres cancels the socket check's query itself after this long, which frees its connection.
+ * Transaction-local, so product queries keep no limit (prisma.service.ts).
+ */
+export const LIVE_SESSIONS_STATEMENT_TIMEOUT_MS = 5000;
+
 @Injectable()
 export class AccessRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -178,13 +184,22 @@ export class AccessRepository {
     `;
   }
 
-  /** The sessions among `ids` that are neither revoked nor expired, of active users. */
+  /**
+   * The sessions among `ids` that are neither revoked nor expired, of active users. Rejects when
+   * the database takes longer than LIVE_SESSIONS_STATEMENT_TIMEOUT_MS.
+   */
   async listLiveSessionIds(ids: string[]) {
-    return this.prisma.$queryRaw<{ id: string }[]>`
-      SELECT s.id FROM sessions s
-      JOIN users u ON u.id = s.user_id AND u.deactivated_at IS NULL
-      WHERE s.id = ANY(${ids}::uuid[]) AND s.revoked_at IS NULL AND s.expires_at > now()
-    `;
+    const [, live] = await this.prisma.$transaction([
+      // set_config(..., true) is SET LOCAL with a bind parameter, as in prisma.health.ts.
+      this.prisma
+        .$queryRaw`SELECT set_config('statement_timeout', ${String(LIVE_SESSIONS_STATEMENT_TIMEOUT_MS)}, true)`,
+      this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT s.id FROM sessions s
+        JOIN users u ON u.id = s.user_id AND u.deactivated_at IS NULL
+        WHERE s.id = ANY(${ids}::uuid[]) AND s.revoked_at IS NULL AND s.expires_at > now()
+      `,
+    ]);
+    return live;
   }
 
   /**
