@@ -66,5 +66,15 @@ describe('TaskBoardCard', () => {
     const { container } = renderWithIntl(<Card />, { locale: 'ru' });
 
     expect(container.querySelector('time')).not.toBeInTheDocument();
+    expect(screen.queryByText('Без срока')).not.toBeInTheDocument();
+    expect(screen.queryByText('Просрочено')).not.toBeInTheDocument();
+  });
+
+  it('reads the assignee by name, without the avatar initials', () => {
+    renderWithIntl(<Card />, { locale: 'ru' });
+
+    const link = screen.getByRole('link');
+    expect(link).toHaveAccessibleName(expect.stringContaining('Ann Lee'));
+    expect(link).not.toHaveAccessibleName(expect.stringContaining('AL'));
   });
 });

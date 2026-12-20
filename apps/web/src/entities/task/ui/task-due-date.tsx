@@ -5,6 +5,7 @@ import { useFormatter, useNow, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
 import { cn } from '@/shared/lib';
 import { dueAtTimeZone, isTaskOverdue } from '../model/due';
+import { useMinuteClock } from '../model/minute-clock';
 
 interface TaskDueDateProps {
   task: Pick<TaskResponse, 'dueAt' | 'status'>;
@@ -13,18 +14,19 @@ interface TaskDueDateProps {
 
 /**
  * A task deadline in the reader's time zone (UL-279). An overdue deadline is marked by an icon
- * and the word «overdue», not by color alone (WCAG 1.4.1). `useNow` re-renders once a minute,
- * so a deadline passing while the page is open turns overdue without a reload.
+ * and the word «overdue», not by color alone (WCAG 1.4.1). The overdue state is re-checked once a
+ * minute on one clock shared by every deadline on the page (UL-816), so a deadline passing while
+ * the page is open turns overdue without a reload, and only that one re-renders.
  */
 export function TaskDueDate({ task, className }: TaskDueDateProps) {
   const t = useTranslations('task');
   const format = useFormatter();
-  const now = useNow({ updateInterval: 60_000 });
+  const renderedAt = useNow();
+  const overdue = useMinuteClock((now) => isTaskOverdue(task, now), renderedAt);
 
   if (task.dueAt === null) {
     return <span className={cn('text-fg-muted', className)}>{t('due.none')}</span>;
   }
-  const overdue = isTaskOverdue(task, now);
   return (
     <span
       className={cn(
