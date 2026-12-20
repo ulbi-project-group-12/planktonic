@@ -708,6 +708,10 @@ import type {
   TaskListEvents401,
   TaskListEvents403,
   TaskListEvents404,
+  TaskListMine200Item,
+  TaskListMine400,
+  TaskListMine401,
+  TaskListMine404,
   TaskMentions200Item,
   TaskMentions400,
   TaskMentions401,
@@ -11691,6 +11695,103 @@ export const getBoardGetResponseMock403 = (
 export const getBoardGetResponseMock404 = (
   overrideResponse: Partial<Extract<BoardGet404, object>> = {},
 ): BoardGet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListMineResponseMock = (): TaskListMine200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    number: faker.number.int({ min: 1, max: 9007199254740991 }),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    column: {
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    },
+    priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+    dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+    project: {
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  }));
+
+export const getTaskListMineResponseMock200 = (): TaskListMine200Item[] =>
+  Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    key: faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    number: faker.number.int({ min: 1, max: 9007199254740991 }),
+    title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    column: {
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      category: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    },
+    priority: faker.helpers.arrayElement(['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const),
+    dueAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+    project: {
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  }));
+
+export const getTaskListMineResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskListMine400, object>> = {},
+): TaskListMine400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getTaskListMineResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskListMine401, object>> = {},
+): TaskListMine401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskListMineResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskListMine404, object>> = {},
+): TaskListMine404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -33108,6 +33209,126 @@ export const getBoardGetMockHandler404 = (
   );
 };
 
+export const getTaskListMineMockHandler = (
+  overrideResponse?:
+    | TaskListMine200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<TaskListMine200Item[]> | TaskListMine200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-tasks',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListMineResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListMineMockHandler200 = (
+  overrideResponse?:
+    | TaskListMine200Item[]
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<TaskListMine200Item[]> | TaskListMine200Item[]),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-tasks',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListMineResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListMineMockHandler400 = (
+  overrideResponse?:
+    | TaskListMine400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<TaskListMine400> | TaskListMine400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-tasks',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListMineResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListMineMockHandler401 = (
+  overrideResponse?:
+    | TaskListMine401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<TaskListMine401> | TaskListMine401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-tasks',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListMineResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskListMineMockHandler404 = (
+  overrideResponse?:
+    | TaskListMine404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<TaskListMine404> | TaskListMine404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-tasks',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskListMineResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getTaskListAssigneesMockHandler = (
   overrideResponse?:
     | TaskListAssignees200Item[]
@@ -43097,6 +43318,7 @@ export const getApiMock = () => [
   getTaskMoveMockHandler(),
   getBoardColumnListMockHandler(),
   getBoardGetMockHandler(),
+  getTaskListMineMockHandler(),
   getTaskListAssigneesMockHandler(),
   getTaskChecklistAddMockHandler(),
   getTaskChecklistUpdateMockHandler(),

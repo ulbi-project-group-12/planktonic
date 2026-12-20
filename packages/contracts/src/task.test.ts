@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BoardResponseSchema,
+  ListMyTasksResponseSchema,
   CreateTaskRequestSchema,
   ListBoardColumnsResponseSchema,
   ListTasksResponseSchema,
@@ -355,5 +356,24 @@ describe('task contracts', () => {
     expect(MoveTaskResponseSchema.parse(moved)).toEqual(moved);
     expect(MoveTaskResponseSchema.safeParse({ ...task, position: '' }).success).toBe(false);
     expect(MoveTaskResponseSchema.safeParse(task).success).toBe(false);
+  });
+
+  it('accepts a my-work task row and rejects a malformed one (UL-310)', () => {
+    const myTask = {
+      id: task.id,
+      key: task.key,
+      number: task.number,
+      title: task.title,
+      status: task.status,
+      column: task.column,
+      priority: task.priority,
+      dueAt: '2026-12-31T12:00:00.000Z',
+      project: { key: 'WEB', name: 'Website' },
+    };
+    expect(ListMyTasksResponseSchema.parse([myTask])).toEqual([myTask]);
+    expect(
+      ListMyTasksResponseSchema.safeParse([{ ...myTask, project: { key: 'WEB' } }]).success,
+    ).toBe(false);
+    expect(ListMyTasksResponseSchema.safeParse([{ ...myTask, key: 'web-12' }]).success).toBe(false);
   });
 });

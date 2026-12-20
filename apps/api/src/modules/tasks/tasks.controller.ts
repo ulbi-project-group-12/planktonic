@@ -11,6 +11,8 @@ import {
   ListBoardColumnsResponseSchema,
   type ListTaskAssigneesResponse,
   ListTaskAssigneesResponseSchema,
+  type ListMyTasksResponse,
+  ListMyTasksResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   type MoveTaskRequest,
@@ -31,6 +33,8 @@ import {
   type UpdateTaskRequest,
   UpdateTaskRequestSchema,
   ValidationErrorResponse,
+  type WorkspaceSlugParams,
+  WorkspaceSlugParamsSchema,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
@@ -220,6 +224,31 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<BoardResponse> {
     return this.tasksService.getBoard(slug, key, user.id);
+  }
+
+  @Get('my-tasks')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: "The caller's open tasks across the projects of the workspace («My work»)",
+    operationId: 'Task_listMine',
+  })
+  @ApiZodResponse(
+    200,
+    'The open assigned tasks, ordered by project key and number',
+    ListMyTasksResponseSchema,
+  )
+  @ApiZodResponse(400, 'Invalid workspace slug', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  listMyTasks(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ListMyTasksResponse> {
+    return this.tasksService.listMyTasks(slug, user.id);
   }
 
   @Get('projects/:key/tasks')

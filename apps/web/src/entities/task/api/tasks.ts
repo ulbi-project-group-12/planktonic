@@ -3,18 +3,22 @@ import {
   getBoardGetQueryKey,
   getTaskGetByKeyQueryKey,
   getTaskListEventsQueryKey,
+  getTaskListMineQueryKey,
   getTaskListQueryKey,
   useBoardColumnList,
   useBoardGet,
   useTaskCreate,
   useTaskGetByKey,
   useTaskList,
+  useTaskListMine,
 } from '@/shared/api';
 import { taskMentionKeys } from './task-mentions';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
 export const taskKeys = {
   list: getTaskListQueryKey,
+  /** The "My work" list of a workspace (UL-310). */
+  mine: getTaskListMineQueryKey,
   detail: getTaskGetByKeyQueryKey,
   /** The project board (UL-293): columns with their tasks in board order. */
   board: getBoardGetQueryKey,
@@ -25,6 +29,15 @@ export const taskKeys = {
 
 export function useTasks(slug: string, key: string) {
   return useTaskList(slug, key);
+}
+
+/**
+ * The open tasks assigned to the caller across the projects of the workspace (UL-310): the
+ * "My work" section. Grouping by project is the page's job — the server sends a flat list
+ * ordered by project key and number.
+ */
+export function useMyTasks(slug: string) {
+  return useTaskListMine(slug);
 }
 
 export function useTask(slug: string, key: string, taskKey: string) {
