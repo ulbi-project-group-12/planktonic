@@ -12,6 +12,7 @@ import type { AccessService } from '../../core/access/access.service.js';
 import type { WorkspaceRepository } from './workspace.repository.js';
 import type { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import type { UnassignedTask } from '../tasks/tasks.repository.js';
 import { WorkspaceService } from './workspace.service.js';
 import type { VoiceRoomsService } from '../voice/voice-rooms.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -117,6 +118,16 @@ function setup() {
     removeFromRooms,
   };
 }
+
+const unassignedTask: UnassignedTask = {
+  id: 'task-1',
+  number: 1,
+  version: 2,
+  title: 'Task',
+  status: 'TODO',
+  projectId: '019a8f00-0000-7000-8000-000000000005',
+  projectKey: 'WEB',
+};
 
 function deadlockError(): Prisma.PrismaClientKnownRequestError {
   return new Prisma.PrismaClientKnownRequestError('deadlock detected', {
@@ -317,7 +328,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('ADMIN');
-    removeMember.mockResolvedValue({ handedOver: [] });
+    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
     expect(getWorkspaceRole).toHaveBeenCalledExactlyOnceWith({ id: targetId }, workspace.id);
@@ -346,7 +357,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [] });
+    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
     // `channel-never` is a private channel of the workspace the member never could read: it must
     // not appear in the event.
     setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-dm', 'channel-never']);
@@ -356,7 +367,7 @@ describe('WorkspaceService.removeMember', () => {
     removeMember.mockImplementation(() => {
       // The before-set is read before the removal runs.
       expect(setupResult.listAllReadableChannelIds).toHaveBeenCalledOnce();
-      return Promise.resolve({ handedOver: [] });
+      return Promise.resolve({ handedOver: [], affectedTasks: [] });
     });
 
     await service.removeMember(input.slug, userId, targetId);
@@ -382,6 +393,7 @@ describe('WorkspaceService.removeMember', () => {
           { channelId: 'channel-a', userId: 'successor-a' },
           { channelId: 'channel-b', userId: 'successor-b' },
         ],
+        affectedTasks: [],
       });
     });
 
@@ -408,7 +420,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [] });
+    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
     setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
@@ -437,7 +449,7 @@ describe('WorkspaceService.removeMember', () => {
       .mockResolvedValueOnce(['other-workspace']);
     removeMember.mockImplementation(() => {
       expect(setupResult.removeFromRooms).not.toHaveBeenCalled();
-      return Promise.resolve({ handedOver: [] });
+      return Promise.resolve({ handedOver: [], affectedTasks: [] });
     });
 
     await service.removeMember(input.slug, userId, targetId);
@@ -461,7 +473,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [] });
+    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
     setupResult.listChannelIds
       .mockResolvedValueOnce(['channel-a', 'channel-b'])
       .mockRejectedValue(new Error('db hiccup'));
@@ -484,7 +496,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [] });
+    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
     setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b']);
     setupResult.listAllReadableChannelIds.mockRejectedValueOnce(new Error('db hiccup'));
 
@@ -511,7 +523,9 @@ describe('WorkspaceService.removeMember', () => {
       .mockResolvedValueOnce(['channel-a'])
       .mockResolvedValueOnce(['channel-a'])
       .mockResolvedValueOnce([]);
-    removeMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({ handedOver: [] });
+    removeMember
+      .mockRejectedValueOnce(deadlockError())
+      .mockResolvedValueOnce({ handedOver: [], affectedTasks: [] });
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
 
@@ -522,13 +536,41 @@ describe('WorkspaceService.removeMember', () => {
     });
   });
 
+  it("tells the task readers of every project about the removed member's tasks, after the removal", async () => {
+    const setupResult = setup();
+    const { service, findBySlug, can, getWorkspaceRole, removeMember, publishToTaskReaders } =
+      setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    const other = { ...unassignedTask, id: 'task-2', projectId: 'project-ops', projectKey: 'OPS' };
+    removeMember.mockRejectedValueOnce(deadlockError()).mockImplementationOnce(() => {
+      expect(publishToTaskReaders).not.toHaveBeenCalled();
+      return Promise.resolve({ handedOver: [], affectedTasks: [unassignedTask, other] });
+    });
+
+    await service.removeMember(input.slug, userId, targetId);
+
+    const payload = (projectKey: string) => ({
+      workspaceSlug: input.slug,
+      task: { key: `${projectKey}-1`, projectKey, title: 'Task', status: 'TODO' },
+      version: 2,
+    });
+    await vi.waitFor(() => {
+      expect(publishToTaskReaders.mock.calls).toEqual([
+        [{ projectId: '019a8f00-0000-7000-8000-000000000005' }, TASK_UPDATED_EVENT, payload('WEB')],
+        [{ projectId: 'project-ops' }, TASK_UPDATED_EVENT, payload('OPS')],
+      ]);
+    });
+  });
+
   it("tells the other participant of each of the removed member's DMs, after the removal", async () => {
     const setupResult = setup();
     const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [] });
+    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
     setupResult.listConversationIds.mockImplementation(() => {
       expect(removeMember).toHaveBeenCalledOnce();
       return Promise.resolve(['dm-1', 'dm-2']);
@@ -550,7 +592,7 @@ describe('WorkspaceService.removeMember', () => {
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [] });
+    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
     setupResult.listConversationIds.mockRejectedValue(new Error('db down'));
 
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
@@ -986,7 +1028,7 @@ describe('WorkspaceService.removeProjectMember', () => {
       channelIds: ['channel-a', 'channel-b'],
       readableChannelIds: ['channel-a', 'channel-b'],
       handedOver: [{ channelId: 'channel-x', userId: 'successor' }],
-      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+      affectedTasks: [unassignedTask],
     });
     setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b', 'channel-c']);
     setupResult.listAllReadableChannelIds
@@ -1083,7 +1125,7 @@ describe('WorkspaceService.removeProjectMember', () => {
       channelIds: ['channel-a', 'channel-b'],
       readableChannelIds: ['channel-a', 'channel-b'],
       handedOver: [],
-      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+      affectedTasks: [unassignedTask],
     });
     setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
     setupResult.listAllReadableChannelIds
@@ -1187,7 +1229,7 @@ describe('WorkspaceService.leaveProject', () => {
       channelIds: ['channel-a'],
       readableChannelIds: ['channel-a'],
       handedOver: [],
-      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+      affectedTasks: [unassignedTask],
     });
     setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b']);
     setupResult.listAllReadableChannelIds
@@ -1248,7 +1290,7 @@ describe('WorkspaceService.leaveProject', () => {
       channelIds: ['channel-a'],
       readableChannelIds: ['channel-a'],
       handedOver: [],
-      affectedTasks: [{ id: 'task-1', number: 1, version: 2, title: 'Task', status: 'TODO' }],
+      affectedTasks: [unassignedTask],
     });
     setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
     setupResult.listAllReadableChannelIds

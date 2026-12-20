@@ -36,7 +36,6 @@ import {
   ProjectResponseSchema,
   type ProjectDetailsResponse,
   ProjectDetailsResponseSchema,
-  type TaskStatus,
   type UpdateProjectRequest,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
@@ -58,6 +57,7 @@ import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
+import type { UnassignedTask } from '../tasks/tasks.repository.js';
 import { toPlaque } from '../tasks/tasks.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
@@ -202,6 +202,7 @@ export class WorkspaceService {
     if (readableBefore) await this.announceLostChannels(workspace.id, userId, readableBefore);
     void this.leaveVoiceRooms(workspace.id, userId, readableBefore);
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
+    void this.announceTaskUpdates(workspace.slug, outcome.affectedTasks);
     await this.announceConversationsChanged(workspace.id, workspace.slug, userId);
   }
 
@@ -606,7 +607,7 @@ export class WorkspaceService {
     ]);
     void this.leaveVoiceRoomsOfProject(workspaceId, projectId, userId, outcome.channelIds);
     this.announceHandedOverChannels(slug, outcome.handedOver);
-    void this.announceTaskUpdates(slug, key, projectId, outcome.affectedTasks);
+    void this.announceTaskUpdates(slug, outcome.affectedTasks);
     this.announceProjectRemoved(slug, key, userId);
   }
 
@@ -644,9 +645,7 @@ export class WorkspaceService {
    */
   private async announceTaskUpdates(
     workspaceSlug: string,
-    projectKey: string,
-    projectId: string,
-    affectedTasks: { id: string; number: number; version: number; title: string; status: string }[],
+    affectedTasks: readonly UnassignedTask[],
   ): Promise<void> {
     if (affectedTasks.length === 0) return;
     let slug: WorkspaceSlug;
@@ -654,19 +653,19 @@ export class WorkspaceService {
       slug = WorkspaceSlug.parse(workspaceSlug);
     } catch (error) {
       this.logger.error(
-        `Failed to parse task:updated payload for ${workspaceSlug}/${projectKey}`,
+        `Failed to parse task:updated payload for ${workspaceSlug}`,
         error instanceof Error ? error.stack : String(error),
       );
       return;
     }
     for (const task of affectedTasks) {
-      await this.realtime.publishToTaskReaders({ projectId }, TASK_UPDATED_EVENT, {
+      await this.realtime.publishToTaskReaders({ projectId: task.projectId }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
         task: toPlaque({
-          projectKey,
+          projectKey: task.projectKey,
           number: task.number,
           title: task.title,
-          column: { category: task.status as TaskStatus },
+          column: { category: task.status },
         }),
         version: task.version,
       });

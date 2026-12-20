@@ -37,42 +37,56 @@ function assigneeEventValue(person: TaskAssigneeEventValue): TaskEventValue {
   return person === null ? Prisma.JsonNull : { id: person.id, name: person.name };
 }
 
+/** A task that lost its assignee with the membership, as the post-commit `task:updated` needs it. */
+export interface UnassignedTask {
+  id: string;
+  number: number;
+  version: number;
+  title: string;
+  status: TaskStatus;
+  projectId: string;
+  projectKey: string;
+}
+
 /**
- * UL-571: clears the assignee of every project task assigned to `userId`, bumps the version and
- * writes one `ASSIGNEE` event per task with the previous `{ id, name }` and `after: null`. Called
- * inside the membership-removal transaction, after the parent memberships are locked, so a
- * concurrent PATCH either finishes first and is then cleaned up here, or sees the missing member
- * and refuses. Returns the affected tasks with their new versions for post-commit real-time hints.
+ * Clears the assignee of every task assigned to `userId` in one project (UL-571) or in every
+ * project of a workspace (UL-771), bumps the version and writes one `ASSIGNEE` event per task with
+ * the previous `{ id, name }` and `after: null`. Called inside the membership-removal transaction,
+ * after the parent memberships are locked, so a concurrent PATCH either finishes first and is then
+ * cleaned up here, or sees the missing member and refuses. The tasks are locked by id, whatever
+ * the scope. Returns them with their new versions for post-commit real-time hints.
  */
 export async function unassignMemberTasks(
   tx: Prisma.TransactionClient,
-  projectId: string,
+  scope: { projectId: string } | { workspaceId: string },
   userId: string,
   actorId: string,
-): Promise<{ id: string; number: number; version: number; title: string; status: string }[]> {
+): Promise<UnassignedTask[]> {
   const normalizedUserId = userId.toLowerCase();
-  const rows = await tx.$queryRaw<
-    { id: string; number: number; version: number; previous_id: string; previous_name: string }[]
-  >`
-    SELECT t.id, t.number, t.version, u.id AS previous_id, u.name AS previous_name
+  const inScope =
+    'projectId' in scope
+      ? Prisma.sql`p.id = ${scope.projectId}::uuid`
+      : Prisma.sql`p.workspace_id = ${scope.workspaceId}::uuid`;
+  const rows = await tx.$queryRaw<{ id: string; previous_id: string; previous_name: string }[]>`
+    SELECT t.id, u.id AS previous_id, u.name AS previous_name
     FROM tasks t
+    JOIN projects p ON p.id = t.project_id
     JOIN users u ON u.id = t.assignee_id
-    WHERE t.project_id = ${projectId}::uuid AND t.assignee_id = ${normalizedUserId}::uuid
+    WHERE ${inScope} AND t.assignee_id = ${normalizedUserId}::uuid
     ORDER BY t.id
     FOR UPDATE OF t
   `;
   if (rows.length === 0) return [];
 
-  const updated = await tx.$queryRaw<
-    { id: string; number: number; version: number; title: string; status: TaskStatus }[]
-  >`
+  const updated = await tx.$queryRaw<UnassignedTask[]>`
     UPDATE tasks t
     SET assignee_id = NULL, version = version + 1
-    FROM users u, board_columns c
-    WHERE t.project_id = ${projectId}::uuid AND t.assignee_id = ${normalizedUserId}::uuid
-      AND u.id = t.assignee_id
+    FROM projects p, board_columns c
+    WHERE ${inScope} AND t.assignee_id = ${normalizedUserId}::uuid
+      AND p.id = t.project_id
       AND c.id = t.column_id
-    RETURNING t.id, t.number, t.version, t.title, c.category::text AS status
+    RETURNING t.id, t.number, t.version, t.title, c.category::text AS status,
+      p.id AS "projectId", p.key AS "projectKey"
   `;
 
   await tx.taskEvent.createMany({
@@ -318,9 +332,11 @@ export class TasksRepository {
   /**
    * The person a task may be assigned to (UL-278): an active user who is a member of the project
    * and of its workspace right now. The rows are share-locked, so removing that membership or
-   * deactivating the account waits for the patch transaction instead of racing it. `null` means
-   * the id names nobody the task may go to — a stranger, a former member and an unknown id get
-   * the same answer, so the check never tells which ids exist.
+   * deactivating the account waits for the patch transaction instead of racing it. The workspace
+   * membership goes first, in a query of its own, as in both removals: locking the project one
+   * first would deadlock with a workspace removal, which holds the former and deletes the latter
+   * (UL-771). `null` means the id names nobody the task may go to — a stranger, a former member
+   * and an unknown id get the same answer, so the check never tells which ids exist.
    */
   private async findAssignableMember(
     tx: Prisma.TransactionClient,
@@ -328,13 +344,19 @@ export class TasksRepository {
     projectId: string,
     userId: string,
   ): Promise<{ id: string; name: string } | null> {
+    const workspaceMembers = await tx.$queryRaw<{ user_id: string }[]>`
+      SELECT user_id FROM workspace_members
+      WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+      FOR SHARE
+    `;
+    if (workspaceMembers.length === 0) return null;
+
     const rows = await tx.$queryRaw<{ id: string; name: string }[]>`
       SELECT u.id, u.name FROM project_members pm
-      JOIN workspace_members wm ON wm.user_id = pm.user_id AND wm.workspace_id = ${workspaceId}::uuid
       JOIN users u ON u.id = pm.user_id
       WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
         AND u.deactivated_at IS NULL
-      FOR SHARE OF pm, wm, u
+      FOR SHARE OF pm, u
     `;
     return rows[0] ?? null;
   }
