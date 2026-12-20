@@ -4,6 +4,8 @@ import {
   type AddProjectMemberRequest,
   AddProjectMemberRequestSchema,
   type AddProjectMemberResponse,
+  type ChangeProjectMemberRoleRequest,
+  ChangeProjectMemberRoleRequestSchema,
   type ChangeWorkspaceMemberRoleRequest,
   ChangeWorkspaceMemberRoleRequestSchema,
   type CreateInviteRequest,
@@ -32,6 +34,7 @@ import {
   ProjectDetailsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type ProjectMember,
   type ProjectMemberParams,
   ProjectMemberParamsSchema,
   ProjectMemberSchema,
@@ -306,6 +309,34 @@ export class WorkspaceController {
     @CurrentUser() actor: AuthenticatedUser,
   ): Promise<void> {
     return this.workspaceService.removeProjectMember(slug, key, actor.id, userId);
+  }
+
+  @Patch(':slug/projects/:key/members/:userId/role')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Change a project member role',
+    operationId: 'Project_changeMemberRole',
+  })
+  @ApiZodResponse(200, 'Updated member', ProjectMemberSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, project key, user ID or role',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Role change forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace, project or member not found', HttpErrorResponse)
+  changeProjectMemberRole(
+    @Param({ schema: ProjectMemberParamsSchema }) { slug, key, userId }: ProjectMemberParams,
+    @Body({ schema: ChangeProjectMemberRoleRequestSchema })
+    { role }: ChangeProjectMemberRoleRequest,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<ProjectMember> {
+    return this.workspaceService.changeProjectMemberRole(slug, key, actor.id, userId, role);
   }
 
   @Post(':slug/projects/:key/leave')

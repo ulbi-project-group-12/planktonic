@@ -5,13 +5,16 @@ import {
   CHANNEL_REMOVED_EVENT,
   CHANNEL_UPDATED_EVENT,
   ChannelChangedEvent,
+  type ChannelDetailsResponse,
   ChannelRemovedEvent,
   ChannelUpdatedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
   PROJECT_ADDED_EVENT,
+  PROJECT_CHANGED_EVENT,
   PROJECT_REMOVED_EVENT,
   ProjectAddedEvent,
+  ProjectChangedEvent,
   ProjectRemovedEvent,
 } from '@app/contracts';
 import { useStore } from 'zustand';
@@ -21,8 +24,10 @@ import {
   getChannelListGroupConversationsQueryKey,
   getChannelListQueryKey,
   getProjectGetByKeyQueryKey,
+  getProjectListMembersQueryKey,
   getProjectListQueryKey,
   getSocket,
+  getStandupGetSettingsQueryKey,
   hasApiStatus,
   registerCatchUp,
   runCatchUp,
@@ -229,6 +234,49 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
 }
 
 /**
+ * `project:changed` (UL-572): this user's role in a project changed. The project detail refetches,
+ * so an open project overview updates its capabilities (e.g. the edit link or the manage-members
+ * button follow the new role), and the project member list refetches, so the roster shows the
+ * updated role without a reload. The standup settings (`canManage`) and the details of the
+ * project's channels (`canManageChannel`) depend on the project role too. A request already in
+ * flight may have read before the change committed, so it is cancelled and sent again. Other
+ * workspaces, project lists and channel lists are left untouched.
+ */
+export function applyProjectChanged(queryClient: QueryClient, payload: unknown): Promise<void> {
+  const parsed = ProjectChangedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('project:changed: ignored an invalid payload', parsed.error);
+    return Promise.resolve();
+  }
+  const { workspaceSlug, projectKey } = parsed.data;
+  const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
+  const membersKey = getProjectListMembersQueryKey(workspaceSlug, projectKey);
+  const standupKey = getStandupGetSettingsQueryKey(workspaceSlug, projectKey);
+  // A channel's url does not name its project, its data does. A channel still in its first load
+  // has no data yet and may belong to this project, so it is sent again too.
+  const isProjectChannel = (query: Query) => {
+    if (CHANNEL_DETAIL_KEY.exec(firstKey(query))?.[1] !== workspaceSlug) return false;
+    const channel = query.state.data as Pick<ChannelDetailsResponse, 'projectKey'> | undefined;
+    return channel === undefined || channel.projectKey === projectKey;
+  };
+  return Promise.all([
+    queryClient.cancelQueries({ queryKey: detailKey }),
+    queryClient.cancelQueries({ queryKey: membersKey }),
+    queryClient.cancelQueries({ queryKey: standupKey }),
+    queryClient.cancelQueries({ predicate: isProjectChannel }),
+  ])
+    .then(() =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: detailKey }),
+        queryClient.invalidateQueries({ queryKey: membersKey }),
+        queryClient.invalidateQueries({ queryKey: standupKey }),
+        queryClient.invalidateQueries({ predicate: isProjectChannel }),
+      ]),
+    )
+    .then(() => undefined);
+}
+
+/**
  * `project:removed` (UL-571): this user's membership in a project ended. The workspace's project
  * list refetches, so the sidebar drops the project or updates its visibility; the project detail
  * refetches too, so an open project overview updates its capabilities and shows the "no access"
@@ -409,6 +457,7 @@ export function subscribeToChannelAccess(
   const onChannelChanged = handle(applyChannelChanged);
   const onChannelUpdated = handle(applyChannelUpdated);
   const onProjectAdded = handle(applyProjectAdded);
+  const onProjectChanged = handle(applyProjectChanged);
   const onProjectRemoved = handle(applyProjectRemoved);
   const onDisconnect = () => {
     missedEvents = true;
@@ -426,6 +475,7 @@ export function subscribeToChannelAccess(
   socket.on(CHANNEL_CHANGED_EVENT, onChannelChanged);
   socket.on(CHANNEL_UPDATED_EVENT, onChannelUpdated);
   socket.on(PROJECT_ADDED_EVENT, onProjectAdded);
+  socket.on(PROJECT_CHANGED_EVENT, onProjectChanged);
   socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
   socket.on('disconnect', onDisconnect);
   if (socket.connected) void runCatchUp(catchUpTask);
@@ -437,6 +487,7 @@ export function subscribeToChannelAccess(
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);
     socket.off(CHANNEL_UPDATED_EVENT, onChannelUpdated);
     socket.off(PROJECT_ADDED_EVENT, onProjectAdded);
+    socket.off(PROJECT_CHANGED_EVENT, onProjectChanged);
     socket.off(PROJECT_REMOVED_EVENT, onProjectRemoved);
     socket.off('disconnect', onDisconnect);
   };

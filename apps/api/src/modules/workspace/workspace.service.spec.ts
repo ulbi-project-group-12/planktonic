@@ -2,6 +2,7 @@ import { ConflictException, Logger } from '@nestjs/common';
 import {
   CreateWorkspaceRequestSchema,
   PROJECT_ADDED_EVENT,
+  PROJECT_CHANGED_EVENT,
   PROJECT_REMOVED_EVENT,
   ProjectMemberSchema,
   TASK_UPDATED_EVENT,
@@ -46,6 +47,7 @@ function setup() {
   const acceptInvite = vi.fn<WorkspaceRepository['acceptInvite']>();
   const findProjectByKey = vi.fn<WorkspaceRepository['findProjectByKey']>();
   const addProjectMember = vi.fn<WorkspaceRepository['addProjectMember']>();
+  const changeProjectMemberRole = vi.fn<WorkspaceRepository['changeProjectMemberRole']>();
   const removeProjectMember = vi.fn<WorkspaceRepository['removeProjectMember']>();
   const publish = vi.fn<RealtimePublisher['publish']>();
   const publishToChannel = vi
@@ -75,6 +77,7 @@ function setup() {
       acceptInvite,
       findProjectByKey,
       addProjectMember,
+      changeProjectMemberRole,
       removeProjectMember,
     } as unknown as WorkspaceRepository,
     {
@@ -111,6 +114,7 @@ function setup() {
     acceptInvite,
     findProjectByKey,
     addProjectMember,
+    changeProjectMemberRole,
     removeProjectMember,
     publish,
     publishToChannel,
@@ -996,6 +1000,124 @@ describe('WorkspaceService.addProjectMember', () => {
     ).resolves.toEqual(
       ProjectMemberSchema.parse({ userId: targetId, name: 'Ada', avatarUrl: null, role: 'MEMBER' }),
     );
+    expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkspaceService.changeProjectMemberRole', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const project = {
+    id: '019a8f00-0000-7000-8000-000000000005',
+    key: 'WEB',
+    name: 'Website',
+    description: '',
+  };
+  const targetId = '019a8f00-0000-7000-8000-000000000006';
+  const member = { userId: targetId, name: 'Ada', avatarUrl: null, role: 'ADMIN' };
+
+  it('changes the role, re-checks under the lock and announces project:changed', async () => {
+    const { service, findBySlug, findProjectByKey, can, changeProjectMemberRole, publish } =
+      setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    changeProjectMemberRole.mockResolvedValue({
+      userId: targetId,
+      name: 'Ada',
+      role: 'ADMIN',
+      changed: true,
+    });
+
+    await expect(
+      service.changeProjectMemberRole(input.slug, project.key, userId, targetId, 'ADMIN'),
+    ).resolves.toEqual(member);
+
+    expect(can).toHaveBeenLastCalledWith({ id: userId }, 'project.member.role.change', {
+      workspaceId: workspace.id,
+      projectId: project.id,
+    });
+    expect(changeProjectMemberRole).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      project.id,
+      userId,
+      targetId.toLowerCase(),
+      'ADMIN',
+      expect.any(Function),
+    );
+    expect(publish).toHaveBeenCalledExactlyOnceWith(
+      `user:${targetId.toLowerCase()}`,
+      PROJECT_CHANGED_EVENT,
+      { workspaceSlug: input.slug, projectKey: project.key },
+    );
+  });
+
+  it('does not call the repository when the actor cannot change roles', async () => {
+    const { service, findBySlug, findProjectByKey, can, changeProjectMemberRole, publish } =
+      setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'project.read'));
+
+    await expect(
+      service.changeProjectMemberRole(input.slug, project.key, userId, targetId, 'ADMIN'),
+    ).rejects.toThrow(apiError(403, 'project.member_role_change_forbidden'));
+    expect(changeProjectMemberRole).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not_found', apiError(404, 'project.not_found')],
+    ['forbidden', apiError(403, 'project.member_role_change_forbidden')],
+    ['member_not_found', apiError(404, 'project.member_not_found')],
+  ] as const)('maps the %s outcome to its HTTP error', async (outcome, error) => {
+    const { service, findBySlug, findProjectByKey, can, changeProjectMemberRole, publish } =
+      setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    changeProjectMemberRole.mockResolvedValue(outcome);
+
+    await expect(
+      service.changeProjectMemberRole(input.slug, project.key, userId, targetId, 'ADMIN'),
+    ).rejects.toThrow(error);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('returns the member without an event when the role is already set', async () => {
+    const { service, findBySlug, findProjectByKey, can, changeProjectMemberRole, publish } =
+      setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    changeProjectMemberRole.mockResolvedValue({
+      userId: targetId,
+      name: 'Ada',
+      role: 'ADMIN',
+      changed: false,
+    });
+
+    await expect(
+      service.changeProjectMemberRole(input.slug, project.key, userId, targetId, 'ADMIN'),
+    ).resolves.toEqual(member);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not publish when the project:changed payload cannot be parsed', async () => {
+    const { service, findBySlug, findProjectByKey, can, changeProjectMemberRole, publish } =
+      setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    changeProjectMemberRole.mockResolvedValue({
+      userId: targetId,
+      name: 'Ada',
+      role: 'ADMIN',
+      changed: true,
+    });
+
+    await expect(
+      service.changeProjectMemberRole(input.slug, 'bad key', userId, targetId, 'ADMIN'),
+    ).resolves.toEqual(member);
     expect(publish).not.toHaveBeenCalled();
   });
 });

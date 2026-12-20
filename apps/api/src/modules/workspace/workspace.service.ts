@@ -5,6 +5,7 @@ import {
   CHANNEL_REMOVED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   PROJECT_ADDED_EVENT,
+  PROJECT_CHANGED_EVENT,
   PROJECT_REMOVED_EVENT,
   TASK_UPDATED_EVENT,
   type AcceptInviteOutcome,
@@ -489,6 +490,74 @@ export class WorkspaceService {
       projectKey,
     });
     return ProjectMemberSchema.parse({ ...outcome, avatarUrl: null, role: 'MEMBER' });
+  }
+
+  async changeProjectMemberRole(
+    slug: string,
+    key: string,
+    actorId: string,
+    targetUserId: string,
+    role: 'ADMIN' | 'MEMBER',
+  ) {
+    const normalizedTargetId = targetUserId.toLowerCase();
+    // Role changes can deadlock with concurrent role changes or member removals; retry the whole
+    // operation, access checks included, and announce once after the commit.
+    const outcome = await withDeadlockRetry(async () => {
+      const { workspaceId, project } = await this.findReadableProject(slug, key, actorId);
+      if (
+        !(await this.access.can({ id: actorId }, 'project.member.role.change', {
+          workspaceId,
+          projectId: project.id,
+        }))
+      ) {
+        throw apiError(403, 'project.member_role_change_forbidden');
+      }
+
+      return this.repository.changeProjectMemberRole(
+        workspaceId,
+        project.id,
+        actorId,
+        normalizedTargetId,
+        role,
+        (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+      );
+    });
+
+    if (outcome === 'not_found') throw apiError(404, 'project.not_found');
+    if (outcome === 'forbidden') throw apiError(403, 'project.member_role_change_forbidden');
+    if (outcome === 'member_not_found') throw apiError(404, 'project.member_not_found');
+
+    if (outcome.changed) {
+      let workspaceSlug: WorkspaceSlug;
+      let projectKey: ProjectKey;
+      try {
+        workspaceSlug = WorkspaceSlug.parse(slug);
+        projectKey = ProjectKey.parse(key);
+      } catch (error) {
+        this.logger.error(
+          `Failed to parse project:changed room payload for ${slug}/${key}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        return ProjectMemberSchema.parse({
+          userId: outcome.userId,
+          name: outcome.name,
+          avatarUrl: null,
+          role: outcome.role,
+        });
+      }
+
+      this.realtime.publish(userRoom(normalizedTargetId), PROJECT_CHANGED_EVENT, {
+        workspaceSlug,
+        projectKey,
+      });
+    }
+
+    return ProjectMemberSchema.parse({
+      userId: outcome.userId,
+      name: outcome.name,
+      avatarUrl: null,
+      role: outcome.role,
+    });
   }
 
   async removeProjectMember(

@@ -171,6 +171,7 @@
       "member_list_forbidden": "You don’t have permission to view project members.",
       "member_add_forbidden": "You don’t have permission to add project members.",
       "member_remove_forbidden": "You don’t have permission to remove project members.",
+      "member_role_change_forbidden": "You don’t have permission to change this project member’s role.",
       "member_not_found": "This user is no longer a project member.",
       "leave_forbidden": "You cannot leave this project.",
       "already_member": "This user is already a project member.",
