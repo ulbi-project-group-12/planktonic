@@ -41,8 +41,8 @@ export const DEBUG_EVENT = 'debug:ping';
 /**
  * How often a replica looks for ended sessions among its own sockets (UL-810). With the time of one
  * check, this is the longest a socket outlives its session when the disconnect signal is lost and
- * the database answers. A check takes at most about 10 s: 5 s to get a connection
- * (prisma.service.ts) and LIVE_SESSIONS_STATEMENT_TIMEOUT_MS for the query.
+ * the database answers. A check takes at most about 6 s: 2 s to get a connection
+ * (Prisma's default `maxWait`) and LIVE_SESSIONS_STATEMENT_TIMEOUT_MS for the query.
  */
 export const SESSION_CHECK_MS = 15_000;
 

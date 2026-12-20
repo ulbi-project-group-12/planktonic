@@ -112,6 +112,17 @@ describe('PushService', () => {
     );
   });
 
+  it('counts only the gone subscriptions that were really deleted', async () => {
+    const { service, repository } = setup({
+      subscriptions: [stored('old'), stored('older')],
+      deliveries: { old: 'gone', older: 'gone' },
+    });
+    repository.deleteByIds.mockResolvedValueOnce(1);
+
+    await expect(service.sendTest('user-1', 'ru')).resolves.toEqual({ sent: 0, removed: 1 });
+    expect(repository.deleteByIds).toHaveBeenCalledExactlyOnceWith(['old', 'older']);
+  });
+
   it('sends the test to every browser of the user and drops the gone ones', async () => {
     const { service, repository, deliver } = setup({
       subscriptions: [stored('phone'), stored('laptop'), stored('old'), stored('busy')],
