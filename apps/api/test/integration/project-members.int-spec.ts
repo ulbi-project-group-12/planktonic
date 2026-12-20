@@ -2077,6 +2077,39 @@ describe('PATCH /workspaces/:slug/projects/:key/members/:userId/role (UL-572)', 
     caseTimeout(3),
   );
 
+  it(
+    "does not wait for a share lock on the actor's membership",
+    async () => {
+      const { member, wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectAdmin(DEFAULT_AUTHOR_ID, project.key, member.id);
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+
+      // A channel leave or a channel role change holds such a lock while it waits for more rows.
+      // Were the actor's row locked FOR UPDATE, the request would queue here until the holder
+      // times out, and with a real leave the two could deadlock.
+      let status = 0;
+      await stand.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`
+            SELECT role FROM project_members
+            WHERE project_id = ${project.id}::uuid AND user_id = ${member.id}::uuid
+            FOR SHARE
+          `;
+          void changeProjectMemberRole(member.id, project.key, wsMember.id, 'ADMIN').then(
+            (response) => (status = response.status),
+            () => undefined,
+          );
+          await waitFor(() => {
+            expect(status).toBe(200);
+          });
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+    },
+    caseTimeout(1),
+  );
+
   it('does not emit project:changed on refusal or unchanged role', async () => {
     const { member, wsMember } = await setup();
     const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');

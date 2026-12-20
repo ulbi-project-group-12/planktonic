@@ -6,6 +6,7 @@ import {
   CHANNEL_UPDATED_EVENT,
   DIRECT_MESSAGES_CHANGED_EVENT,
   PROJECT_ADDED_EVENT,
+  PROJECT_CHANGED_EVENT,
   PROJECT_REMOVED_EVENT,
 } from '@app/contracts';
 import {
@@ -185,6 +186,41 @@ describe('applyProjectChanged', () => {
     expect(queryClient.getQueryState(teamMembersKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherDetailKey)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(otherMembersKey)?.isInvalidated).toBe(false);
+  });
+
+  it('invalidates the standup settings of the named project only', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const settings = getStandupGetSettingsQueryKey('team', 'WEB');
+    const otherProject = getStandupGetSettingsQueryKey('team', 'API');
+    const otherWorkspace = getStandupGetSettingsQueryKey('other-team', 'WEB');
+    for (const key of [settings, otherProject, otherWorkspace]) {
+      queryClient.setQueryData(key, { canManage: true });
+    }
+
+    await applyProjectChanged(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryState(settings)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherProject)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
+  });
+
+  it('invalidates the details of the channels of the named project only', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const channel = getChannelGetByIdQueryKey('team', KEPT);
+    const otherProject = getChannelGetByIdQueryKey('team', LOST);
+    const directMessage = getChannelGetByIdQueryKey('team', DM);
+    const otherWorkspace = getChannelGetByIdQueryKey('other-team', GROUP);
+    queryClient.setQueryData(channel, { projectKey: 'WEB', canManageChannel: true });
+    queryClient.setQueryData(otherProject, { projectKey: 'API', canManageChannel: true });
+    queryClient.setQueryData(directMessage, { projectKey: null, canManageChannel: false });
+    queryClient.setQueryData(otherWorkspace, { projectKey: 'WEB', canManageChannel: true });
+
+    await applyProjectChanged(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryState(channel)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherProject)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(directMessage)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
   });
 
   it('ignores an invalid payload and warns', async () => {
@@ -774,6 +810,55 @@ describe('subscribeToChannelAccess', () => {
 
     unsubscribe();
     expect(count()).toBe(0);
+  });
+
+  it('listens to project:changed until unsubscribed', async () => {
+    const { socket, emit, count } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const detail = getProjectGetByKeyQueryKey('team', 'WEB');
+    const members = getProjectListMembersQueryKey('team', 'WEB');
+    queryClient.setQueryData(detail, { cached: true });
+    queryClient.setQueryData(members, { cached: true });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    expect(socket.on).toHaveBeenCalledWith(PROJECT_CHANGED_EVENT, expect.any(Function));
+    emit(PROJECT_CHANGED_EVENT, { workspaceSlug: 'team', projectKey: 'WEB' });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(detail)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(members)?.isInvalidated).toBe(true);
+    });
+
+    unsubscribe();
+    expect(count()).toBe(0);
+  });
+
+  it.each([
+    ['project detail', getProjectGetByKeyQueryKey('team', 'WEB')],
+    ['project member list', getProjectListMembersQueryKey('team', 'WEB')],
+    ['standup settings', getStandupGetSettingsQueryKey('team', 'WEB')],
+    ['channel detail', getChannelGetByIdQueryKey('team', KEPT)],
+  ])('cancels a %s whose first load is in flight on project:changed', async (_, queryKey) => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const pending = observeDetail(queryClient, queryKey);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit(PROJECT_CHANGED_EVENT, { workspaceSlug: 'team', projectKey: 'WEB' });
+    await vi.waitFor(() => {
+      expect(pending.answers).toHaveLength(2);
+    });
+    // The fresh answer lands first, then the stale one: the cancelled load must not overwrite it.
+    const fresh = { projectKey: 'WEB', fresh: true };
+    pending.answers[1]!(fresh);
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(queryKey)).toEqual(fresh);
+    });
+    pending.answers[0]!({ projectKey: 'WEB', fresh: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(queryClient.getQueryData(queryKey)).toEqual(fresh);
+
+    unsubscribe();
+    pending.stop();
   });
 
   it('listens to project:removed until unsubscribed', async () => {

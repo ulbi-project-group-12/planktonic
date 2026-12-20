@@ -462,16 +462,19 @@ export class WorkspaceRepository {
       const actorMembership = memberships.find(({ user_id }) => user_id === actorIdLower);
       if (!actorMembership) return 'not_found';
 
-      // 3. Project memberships, locked in a deterministic order to avoid deadlocks.
-      const projectMembers = await tx.$queryRaw<{ user_id: string; role: ProjectRole }[]>`
-        SELECT user_id, role FROM project_members
-        WHERE project_id = ${projectId}::uuid
-          AND user_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
-        ORDER BY user_id
-        FOR UPDATE
-      `;
-      const actorProjectRole =
-        projectMembers.find(({ user_id }) => user_id === actorIdLower)?.role ?? null;
+      // 3. Project memberships, in user id order. Only the target's row changes; the actor's role
+      // is just re-read, so a share lock is enough. A stronger one could deadlock with a channel
+      // leave or a channel role change, which share-lock several members and are not retried.
+      const projectRoles = new Map<string, ProjectRole>();
+      for (const id of ids) {
+        const [membership] = await tx.$queryRaw<{ role: ProjectRole }[]>`
+          SELECT role FROM project_members
+          WHERE project_id = ${projectId}::uuid AND user_id = ${id}::uuid
+          ${id === targetUserIdLower ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`}
+        `;
+        if (membership) projectRoles.set(id, membership.role);
+      }
+      const actorProjectRole = projectRoles.get(actorIdLower) ?? null;
 
       // 4. Re-check the actor's right before revealing the target's state.
       if (!canUpdate(actorMembership.role, actorProjectRole)) {
@@ -481,8 +484,7 @@ export class WorkspaceRepository {
       // 5. Now validate the target (works for both self-change and changing another member).
       const targetUser = users.find(({ id }) => id === targetUserIdLower);
       const targetMembership = memberships.find(({ user_id }) => user_id === targetUserIdLower);
-      const targetProjectRole =
-        projectMembers.find(({ user_id }) => user_id === targetUserIdLower)?.role ?? null;
+      const targetProjectRole = projectRoles.get(targetUserIdLower) ?? null;
       if (!targetMembership || targetUser?.deactivated_at !== null || targetProjectRole === null) {
         return 'member_not_found';
       }
