@@ -123,7 +123,7 @@ A small `PasswordPolicyService` wraps the existing registration rules: the zod f
 
 `password-reset` carries intro, button, expiry, ignore advice, plain text and HTML in English and Russian. Its URL is `${APP_PUBLIC_URL}/reset-password#${token}`.
 
-After a successful confirm, a best-effort `password-changed` notice is sent in the recipient language. It may include time and coarse browser/OS parsed from the confirm request's user agent, but never the token, password, full secret-bearing URL or recipient in logs. A failure to send the notice does not fail the reset. When the reset cancelled a started 2FA recovery, the same notice says so; there is no separate letter.
+After a successful confirm, a best-effort `password-changed` notice is sent in the recipient language. It may include time and coarse browser/OS parsed from the confirm request's user agent, but never the token, password, full secret-bearing URL or recipient in logs. A failure to send the notice does not fail the reset. When the reset cancelled a started 2FA recovery and 2FA is still on, the same notice says so; there is no separate letter.
 
 ### 9. Web flow is explicit and fragment-only
 

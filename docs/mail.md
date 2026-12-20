@@ -237,7 +237,8 @@ user and link ids, never the token, the code or the address.
   confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see
   email confirmation) runs first: two-factor state and passkeys set up before are removed. After the
   commit the api disconnects the account's sockets and mails the `password-changed` notice, which
-  carries no secret and no token; it says so when the reset cancelled a two-factor recovery.
+  carries no secret and no token; it says so when the reset cancelled a two-factor recovery
+  and two-factor authentication is still on.
 - Any refusal (unknown, expired, used, superseded token) is the same uniform
   `410 auth.password_reset_invalid`, checked before the password policy; the web shows the
   dead-link state for it.

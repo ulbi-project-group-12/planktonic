@@ -86,10 +86,6 @@ export function hashRecoveryCancelToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-/**
- * Rows of delayed two-factor recovery (UL-486). The service never touches Prisma; every status
- * change is conditional or row-locked here, so a cancel and the completion job cannot both win.
- */
 /** The one way a live recovery becomes CANCELLED on request. The caller holds the row's lock. */
 async function cancelLocked(
   tx: Tx,
@@ -123,6 +119,10 @@ export async function cancelLiveRecoveries(
   return rows.map(({ id }) => id);
 }
 
+/**
+ * Rows of delayed two-factor recovery (UL-486). The service never touches Prisma; every status
+ * change is conditional or row-locked here, so a cancel and the completion job cannot both win.
+ */
 @Injectable()
 export class TwoFactorRecoveryRepository {
   constructor(private readonly prisma: PrismaService) {}

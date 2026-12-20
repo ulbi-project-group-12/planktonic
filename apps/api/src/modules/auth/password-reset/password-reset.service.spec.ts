@@ -43,6 +43,7 @@ const resetOutcome: PasswordResetConsumeOutcome = {
   tokenId: '019a8f00-0000-7000-8000-000000000005',
   revokedSessionIds: ['session-1', 'session-2'],
   cancelledRecoveryIds: [],
+  twoFactorEnabled: true,
 };
 
 async function setup({ sockets = true }: { sockets?: boolean } = {}) {
@@ -276,6 +277,23 @@ describe('PasswordResetService.confirm', () => {
         }),
       );
     });
+  });
+
+  it('does not claim that 2FA stays on when it was turned off before the reset (UL-811)', async () => {
+    const { service, repository, mail } = await setup();
+    repository.consume.mockResolvedValue({
+      ...resetOutcome,
+      cancelledRecoveryIds: ['recovery-1'],
+      twoFactorEnabled: false,
+    });
+
+    await service.confirm(validConfirm, context);
+
+    await vi.waitFor(() => {
+      expect(mail.send).toHaveBeenCalledWith('password-changed', expect.anything());
+    });
+    const notice = mail.send.mock.calls.find(([kind]) => kind === 'password-changed')![1];
+    expect(notice.text).not.toContain('two-factor authentication stays on');
   });
 
   it('resets without a sockets provider and still sends the notice', async () => {

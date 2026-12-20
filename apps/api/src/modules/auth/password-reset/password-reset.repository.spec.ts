@@ -37,7 +37,10 @@ function setupTransaction() {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       create: vi.fn().mockResolvedValue({}),
     },
-    user: { update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    user: {
+      update: vi.fn().mockResolvedValue({ totpEnabledAt: null }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     signInLink: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     session: {
       updateManyAndReturn: vi.fn().mockResolvedValue([]),
@@ -240,6 +243,7 @@ describe('PasswordResetRepository.consume', () => {
         tokenId: TOKEN_ID,
         revokedSessionIds: ['session-1', 'session-2'],
         cancelledRecoveryIds: [],
+        twoFactorEnabled: false,
       },
     );
 
@@ -262,6 +266,7 @@ describe('PasswordResetRepository.consume', () => {
     expect(tx.user.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: USER_ID },
       data: { passwordHash: '$argon2id$hash' },
+      select: { totpEnabledAt: true },
     });
   });
 
@@ -274,6 +279,7 @@ describe('PasswordResetRepository.consume', () => {
         { id: 'recovery-1', status: 'PENDING' },
         { id: 'recovery-2', status: 'DRAFT' },
       ]);
+    tx.user.update.mockResolvedValue({ totpEnabledAt: NOW });
     const record = vi.fn().mockResolvedValue(undefined);
 
     await expect(
@@ -281,6 +287,7 @@ describe('PasswordResetRepository.consume', () => {
     ).resolves.toMatchObject({
       outcome: 'reset',
       cancelledRecoveryIds: ['recovery-1', 'recovery-2'],
+      twoFactorEnabled: true,
     });
 
     expect(tx.$queryRaw).toHaveBeenNthCalledWith(

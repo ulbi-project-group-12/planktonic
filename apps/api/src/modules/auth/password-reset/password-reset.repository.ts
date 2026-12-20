@@ -33,6 +33,8 @@ export type PasswordResetConsumeOutcome =
       revokedSessionIds: string[];
       /** Started two-factor recoveries this reset cancelled; usually none. */
       cancelledRecoveryIds: string[];
+      /** Whether two-factor authentication is on after the reset. */
+      twoFactorEnabled: boolean;
     }
   | { outcome: 'invalid' };
 
@@ -168,7 +170,11 @@ export class PasswordResetRepository {
       const cancelledRecoveryIds = await cancelLiveRecoveries(tx, row.userId, recordCancelled);
       // Does nothing for a verified address; it drops the old password, so the new one goes last.
       await claimEmailOwnership(tx, row.userId, now);
-      await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
+      const { totpEnabledAt } = await tx.user.update({
+        where: { id: row.userId },
+        data: { passwordHash },
+        select: { totpEnabledAt: true },
+      });
 
       return {
         outcome: 'reset',
@@ -179,6 +185,7 @@ export class PasswordResetRepository {
         tokenId: row.id,
         revokedSessionIds: revoked.map(({ id }) => id),
         cancelledRecoveryIds,
+        twoFactorEnabled: totpEnabledAt !== null,
       };
     });
   }

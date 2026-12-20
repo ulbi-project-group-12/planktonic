@@ -251,7 +251,8 @@ export class PasswordResetService {
     const rendered = passwordChangedLetter(letterLocale(outcome.locale, context.acceptLanguage), {
       when,
       device: deviceParts.length > 0 ? deviceParts.join(', ') : null,
-      recoveryCancelled: outcome.cancelledRecoveryIds.length > 0,
+      // Turning 2FA off leaves its recovery pending: then "it stays on" would be wrong.
+      recoveryCancelled: outcome.cancelledRecoveryIds.length > 0 && outcome.twoFactorEnabled,
       securityUrl: `${origin}/settings/security`,
       logoUrl: `${origin}/brand/logo-light-640.png`,
       productName: await settingsProductName(this.settings),
