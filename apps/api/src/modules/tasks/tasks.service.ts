@@ -74,6 +74,19 @@ export function toPlaque(task: {
   };
 }
 
+/**
+ * The fields whose change other people see outside the open card: on a plaque in a feed, in the
+ * task list, on the board or in "My work". The description is on none of them, so its edit alone
+ * publishes nothing.
+ */
+const ANNOUNCED_TASK_FIELDS = [
+  'title',
+  'columnId',
+  'assigneeId',
+  'priority',
+  'dueAt',
+] as const satisfies readonly (keyof UpdateTaskRequest)[];
+
 @Injectable()
 export class TasksService {
   constructor(
@@ -435,12 +448,12 @@ export class TasksService {
     }
     if (
       result.status === 'updated' &&
-      (input.title !== undefined || input.columnId !== undefined)
+      ANNOUNCED_TASK_FIELDS.some((field) => input[field] !== undefined)
     ) {
       // After the commit (the repository transaction has returned): the plaques of this task in
-      // open feeds show the new title or status without a reload (UL-285). An unchanged PATCH
-      // committed nothing, so it sends nothing, and neither does a description edit: a plaque
-      // does not show the description.
+      // open feeds show the new title or status without a reload (UL-285), and the open lists,
+      // boards and "My work" read the task again (UL-817). An unchanged PATCH committed nothing,
+      // so it sends nothing.
       await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
         task: toPlaque({

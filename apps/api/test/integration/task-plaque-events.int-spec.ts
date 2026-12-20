@@ -1,5 +1,5 @@
 // UL-285: the live task plaque. Creating a task from a message sends `task:created`, changing its
-// status sends `task:updated`, across two app instances (shared Postgres and Redis). Recipients
+// status, title, assignee, priority or deadline (UL-817) sends `task:updated`, across two app instances (shared Postgres and Redis). Recipients
 // are read after the commit (ADR-0006: no project rooms): `task:updated` reaches the live sessions
 // of the project's task readers, `task:created` those who also read the message's channel.
 // Run with `pnpm test:integration`.
@@ -227,6 +227,57 @@ describe('live task plaque (UL-285)', () => {
 
     // A plaque shows no description, so its edit changes nothing a plaque shows.
     await patchTask(workspace.slug, task.key, { version: task.version, description: 'Steps' });
+
+    await expectOnly(apps[0]!, reader.client, member.id, reader.updated, []);
+  });
+
+  it('tells the project readers about a new assignee, priority and deadline (UL-817)', async () => {
+    const { workspace, member, outsider, channelId } = await team();
+    const message = await messageIn(channelId, 'plan this');
+    const task = await createTaskFrom(workspace.slug, message.id, 'Plan it');
+    const outside = await listenOnSecond('outsider', outsider.id);
+    // The member is the one assigned and then unassigned: both changes must reach them, or the
+    // task would not appear in, or leave, their open "My work".
+    const reader = await listenOnSecond('member', member.id);
+    const changes = [
+      { assigneeId: member.id },
+      { assigneeId: null },
+      { priority: 'HIGH' },
+      { dueAt: '2099-12-20T15:00:00.000Z' },
+      { dueAt: null },
+    ];
+
+    for (const [index, change] of changes.entries()) {
+      await patchTask(workspace.slug, task.key, { version: task.version + index, ...change });
+    }
+
+    // The payload stays what a plaque shows: it names neither the assignee nor the deadline.
+    const expected = changes.map((_, index) => ({
+      workspaceSlug: WorkspaceSlug.parse(workspace.slug),
+      task: {
+        key: task.key,
+        projectKey: 'WEB',
+        title: 'Plan it',
+        status: 'TODO' as const,
+      },
+      version: task.version + index + 1,
+    }));
+    await expectOnly(apps[0]!, reader.client, member.id, reader.updated, expected);
+    await expectOnly(apps[0]!, outside.client, outsider.id, outside.updated, []);
+  });
+
+  it('sends nothing for an edit that changes nothing (UL-817)', async () => {
+    const { workspace, member, channelId } = await team();
+    const message = await messageIn(channelId, 'as it is');
+    const task = await createTaskFrom(workspace.slug, message.id, 'As it is');
+    const reader = await listenOnSecond('member', member.id);
+
+    await patchTask(workspace.slug, task.key, {
+      version: task.version,
+      assigneeId: null,
+      priority: task.priority,
+      dueAt: null,
+    });
 
     await expectOnly(apps[0]!, reader.client, member.id, reader.updated, []);
   });

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   type TaskResponse,
   TaskVersionConflictResponseSchema,
@@ -7,6 +7,7 @@ import {
 } from '@app/contracts';
 import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
+import { overlaysOf, withPendingEdits } from './pending-task-edits';
 import { refreshMyTasks, taskKeys } from './tasks';
 
 /**
@@ -40,32 +41,6 @@ interface SaveVariables<V> {
   base: TaskFieldBase<V>;
 }
 
-/** An optimistic value still waiting for its answer, re-applied over every server task. */
-type PendingOverlay = (task: TaskResponse) => TaskResponse;
-
-/**
- * The pending optimistic values per task card, shared by the field mutations of one card. The
- * priority and the deadline are separate mutations: when one answers, the server task it brings
- * still has the old value of the other, so the other's pending value is put back over it instead
- * of vanishing from the card until its own answer.
- */
-const pendingOverlays = new WeakMap<QueryClient, Map<string, Map<object, PendingOverlay>>>();
-
-function overlaysOf(queryClient: QueryClient, detailKey: readonly unknown[]) {
-  let byTask = pendingOverlays.get(queryClient);
-  if (!byTask) {
-    byTask = new Map();
-    pendingOverlays.set(queryClient, byTask);
-  }
-  const id = JSON.stringify(detailKey);
-  let overlays = byTask.get(id);
-  if (!overlays) {
-    overlays = new Map();
-    byTask.set(id, overlays);
-  }
-  return overlays;
-}
-
 /** The context `onMutate` hands to the other callbacks of the same save. */
 interface SaveContext<K extends TaskPatchKey> {
   /** What the card showed right before the optimistic write: the rollback target. */
@@ -75,7 +50,7 @@ interface SaveContext<K extends TaskPatchKey> {
    * select rebuilds it from the columns it knows); the rollback needs the one that wrote.
    */
   field: TaskFieldConfig<K>;
-  /** The identity of this save's entry in `pendingOverlays`. */
+  /** The identity of this save's entry among the pending edits. */
   token: object;
 }
 
@@ -141,9 +116,10 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const putServerTask = (task: TaskResponse): boolean => {
     const current = queryClient.getQueryData<TaskResponse>(detailKey);
     if (current && current.version > task.version) return false;
-    let next = task;
-    for (const overlay of overlays.values()) next = overlay(next);
-    queryClient.setQueryData<TaskResponse>(detailKey, next);
+    queryClient.setQueryData<TaskResponse>(
+      detailKey,
+      withPendingEdits(queryClient, detailKey, task),
+    );
     return true;
   };
 

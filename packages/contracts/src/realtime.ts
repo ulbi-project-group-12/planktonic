@@ -481,8 +481,10 @@ export const TaskCreatedEvent = z.object({
 export type TaskCreatedEvent = z.infer<typeof TaskCreatedEvent>;
 
 /**
- * `task:updated`: what a plaque shows of a task — its title or status — changed and committed
- * (UL-285); an edit of the description alone sends nothing. Sent after the commit to the live
+ * `task:updated`: the title, status, assignee, priority or deadline of a task changed and
+ * committed (UL-285, UL-817); an edit of the description alone sends nothing. The payload carries
+ * only what a plaque shows, so `task` may equal the one already shown: a client that shows more
+ * (a list, a board, the card) reads the task again. Sent after the commit to the live
  * sessions of the users who may read the tasks of the project at that moment (ADR-0006), never to
  * a former member. It names no channel or message: the client updates the plaques of `task.key`
  * in the feed it has loaded for the channel it shows, in `workspaceSlug` (task keys are unique per

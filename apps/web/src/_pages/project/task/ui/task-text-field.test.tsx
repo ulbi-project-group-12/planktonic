@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -118,6 +118,54 @@ describe('TaskTextField', () => {
       expect(patches).toEqual([{ version: 3, title: 'Новое название' }]);
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the title being saved on the card when the task is read again meanwhile', async () => {
+    const answer = Promise.withResolvers<undefined>();
+    server.use(
+      http.patch(URL, async () => {
+        await answer.promise;
+        stored = { ...stored, title: 'Новое название', version: stored.version + 1 };
+        return HttpResponse.json(stored);
+      }),
+    );
+    const { queryClient } = renderCard();
+    await editTitle('Новое название');
+
+    // Somebody else changed the priority: `task:updated` makes the open card read the task, and
+    // the answer still has the old title.
+    stored = { ...stored, priority: 'HIGH', version: 4 };
+    const detailKey = taskKeys.detail(SLUG, KEY, 'WEB-12');
+    await act(() => queryClient.invalidateQueries({ queryKey: detailKey }));
+
+    expect(queryClient.getQueryData(detailKey)).toMatchObject({
+      title: 'Новое название',
+      priority: 'HIGH',
+      version: 4,
+    });
+    expect(screen.getByRole('heading', { name: 'Новое название' })).toBeInTheDocument();
+
+    answer.resolve(undefined);
+    await waitFor(() => {
+      expect(queryClient.getQueryData(detailKey)).toMatchObject({ version: 5 });
+    });
+    expect(screen.getByRole('heading', { name: 'Новое название' })).toBeInTheDocument();
+  });
+
+  it('keeps the text being typed when the task is read again meanwhile', async () => {
+    const { queryClient } = renderCard();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Изменить описание' }));
+    const input = screen.getByRole('textbox', { name: 'Описание задачи' });
+    await user.type(input, ' и черновик');
+
+    stored = { ...stored, priority: 'HIGH', version: 4 };
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(SLUG, KEY, 'WEB-12') }),
+    );
+
+    expect(input).toHaveValue('Старое описание и черновик');
+    expect(input).toHaveFocus();
   });
 
   it('trims the title and sends nothing when it did not change', async () => {
