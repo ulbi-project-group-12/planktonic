@@ -92,7 +92,7 @@ export const PushTestResponseSchema = z
   .object({
     /** Subscriptions the push service accepted the notification for. */
     sent: z.int().nonnegative(),
-    /** Subscriptions the push service reported as gone (404/410); the api deleted them. */
+    /** Subscriptions the push service reported as gone (404/410) and this request deleted. */
     removed: z.int().nonnegative(),
   })
   .meta({ id: 'PushTestResponse' });

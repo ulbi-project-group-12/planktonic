@@ -69,6 +69,10 @@ function stubApi() {
   });
 }
 
+/** An access token as the api issues it, unsigned: `n` tells the tokens of one session apart. */
+const token = (sid: string, n: number) =>
+  `header.${btoa(JSON.stringify({ sub: 'user-a', sid, n }))}.signature`;
+
 const pushCalls = () => calls.filter((call) => call.url.startsWith('/api/push/'));
 
 beforeEach(() => {
@@ -135,6 +139,27 @@ it('does not resend on a token refresh of the same session', async () => {
   sessionStore.setState({ accessToken: 'token-a-refreshed' });
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(pushCalls()).toHaveLength(1);
+});
+
+it('sends the subscription again when a tab that holds a token gets another session', async () => {
+  stubBrowser('granted');
+  stubApi();
+  sessionStore.setState({ accessToken: token('session-1', 1) });
+  ensurePushBinding();
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(1);
+  });
+  // A refresh of the same session keeps the binding.
+  sessionStore.setState({ accessToken: token('session-1', 2) });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(pushCalls()).toHaveLength(1);
+
+  // The same user signed in again, here or in a neighbour tab whose cookie this tab refreshed with.
+  sessionStore.setState({ accessToken: token('session-2', 1) });
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(2);
+  });
+  expect(pushCalls()[1]?.authorization).toBe(`Bearer ${token('session-2', 1)}`);
 });
 
 it('sends nothing without the notification permission', async () => {

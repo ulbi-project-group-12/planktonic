@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { PushSubscriptionRequest } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { Prisma } from '../../generated/prisma/client.js';
 
 export interface StoredPushSubscription {
   id: string;
@@ -29,7 +30,8 @@ export class PushSubscriptionsRepository {
    * then drops the row through the push_subscriptions_drop_on_session_revoke trigger, and a revoke
    * that committed first leaves nothing to insert. The user row is locked before it, in the order
    * of the transactions that end sessions (password reset, two-factor): the insert's foreign key
-   * needs that lock, and taking it after the session would deadlock with them.
+   * needs that lock, and taking it after the session would deadlock with them. Both locks are
+   * taken before the insert, so its expiry check runs after the wait for them.
    */
   async upsert(
     userId: string,
@@ -40,6 +42,7 @@ export class PushSubscriptionsRepository {
     const now = new Date();
     const saved = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${userId}::uuid FOR KEY SHARE`;
+      await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ${sessionId}::uuid FOR NO KEY UPDATE`;
       return tx.$executeRaw`
         INSERT INTO push_subscriptions
           (user_id, session_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
@@ -47,7 +50,6 @@ export class PushSubscriptionsRepository {
         FROM sessions s
         WHERE s.id = ${sessionId}::uuid AND s.user_id = ${userId}::uuid
           AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
-        FOR NO KEY UPDATE
         ON CONFLICT (endpoint) DO UPDATE SET
           user_id = EXCLUDED.user_id,
           session_id = EXCLUDED.session_id,
@@ -58,9 +60,8 @@ export class PushSubscriptionsRepository {
     });
     if (saved === 0) return false;
     // An expired session fires no trigger, and nothing is sent to its row any more.
-    await this.prisma.pushSubscription.deleteMany({
-      where: { userId, session: { expiresAt: { lte: now } } },
-    });
+    await this.deleteUnlocked(Prisma.sql`p.user_id = ${userId}::uuid AND EXISTS (
+      SELECT 1 FROM sessions s WHERE s.id = p.session_id AND s.expires_at <= ${now})`);
     const excess = await this.prisma.pushSubscription.findMany({
       where: { userId },
       select: { id: true },
@@ -106,8 +107,22 @@ export class PushSubscriptionsRepository {
       ORDER BY p.created_at`;
   }
 
-  async deleteByIds(ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    await this.prisma.pushSubscription.deleteMany({ where: { id: { in: ids } } });
+  /** Returns how many were deleted: a row somebody else is changing is left (`deleteUnlocked`). */
+  async deleteByIds(ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    return this.deleteUnlocked(Prisma.sql`p.id = ANY(${ids}::uuid[])`);
+  }
+
+  /**
+   * Deletes the matching rows nobody else is changing right now. A revoke of several sessions
+   * deletes their rows too, in the order of the sessions, so waiting for a row while holding
+   * another could deadlock with it and fail the revoke. A skipped row is either going away with
+   * its session or being saved again; the next cleanup takes whatever is left.
+   */
+  private async deleteUnlocked(condition: Prisma.Sql): Promise<number> {
+    return this.prisma.$executeRaw`
+      DELETE FROM push_subscriptions WHERE id IN (
+        SELECT p.id FROM push_subscriptions p WHERE ${condition} FOR UPDATE SKIP LOCKED
+      )`;
   }
 }

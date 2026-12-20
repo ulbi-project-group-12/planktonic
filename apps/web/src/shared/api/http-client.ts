@@ -87,8 +87,8 @@ function parseErrorBody(text: string | undefined): unknown {
   }
 }
 
-/** The user an access token names (its `sub`), unverified; undefined when it cannot be read. */
-export function tokenUserId(token: string): string | undefined {
+/** A string claim of an access token, unverified; undefined when it cannot be read. */
+function tokenClaim(token: string, name: 'sub' | 'sid'): string | undefined {
   const parts = token.split('.');
   const encodedPayload = parts[1];
   if (parts.length !== 3 || encodedPayload === undefined) return undefined;
@@ -97,11 +97,22 @@ export function tokenUserId(token: string): string | undefined {
     const base64 = encodedPayload.replace(/-/g, '+').replace(/_/g, '/');
     const payload = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
     const claims = JSON.parse(payload) as unknown;
-    if (typeof claims !== 'object' || claims === null || !('sub' in claims)) return undefined;
-    return typeof claims.sub === 'string' ? claims.sub : undefined;
+    if (typeof claims !== 'object' || claims === null) return undefined;
+    const value = (claims as Record<string, unknown>)[name];
+    return typeof value === 'string' ? value : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The user an access token names (its `sub`), unverified; undefined when it cannot be read. */
+export function tokenUserId(token: string): string | undefined {
+  return tokenClaim(token, 'sub');
+}
+
+/** The session an access token names (its `sid`), unverified; undefined when it cannot be read. */
+export function tokenSessionId(token: string): string | undefined {
+  return tokenClaim(token, 'sid');
 }
 
 function belongsToSameUser(sentToken: string, newToken: string): boolean {
