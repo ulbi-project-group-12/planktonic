@@ -41,6 +41,7 @@ import {
   applyChannelUpdated,
   applyDirectMessagesChanged,
   applyProjectAdded,
+  applyProjectChanged,
   applyProjectRemoved,
   invalidateChannelDetail,
   subscribeToChannelAccess,
@@ -161,6 +162,43 @@ describe('applyProjectAdded', () => {
 
     expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
+describe('applyProjectChanged', () => {
+  it('invalidates the project detail and member list of the named project', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const teamDetailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    const teamMembersKey = getProjectListMembersQueryKey('team', 'WEB');
+    const otherDetailKey = getProjectGetByKeyQueryKey('other-team', 'WEB');
+    const otherMembersKey = getProjectListMembersQueryKey('other-team', 'WEB');
+    queryClient.setQueryData(teamDetailKey, { cached: true });
+    queryClient.setQueryData(teamMembersKey, { cached: true });
+    queryClient.setQueryData(otherDetailKey, { cached: true });
+    queryClient.setQueryData(otherMembersKey, { cached: true });
+
+    await applyProjectChanged(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryState(teamDetailKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(teamMembersKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherDetailKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(otherMembersKey)?.isInvalidated).toBe(false);
+  });
+
+  it('ignores an invalid payload and warns', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = createQueryClient({ retry: false });
+    const detailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    const membersKey = getProjectListMembersQueryKey('team', 'WEB');
+    queryClient.setQueryData(detailKey, { cached: true });
+    queryClient.setQueryData(membersKey, { cached: true });
+
+    await applyProjectChanged(queryClient, { workspaceSlug: 'team' });
+
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(membersKey)?.isInvalidated).toBe(false);
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   });

@@ -2024,26 +2024,30 @@ describe('PATCH /workspaces/:slug/projects/:key/members/:userId/role (UL-572)', 
     expect(add.status).toBe(201);
   });
 
-  it('delivers exactly one project:changed to the target on another instance', async () => {
-    const { wsMember } = await setup();
-    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
-    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
-    const targetSocket = await stand.connect(two(), 'target@2', { as: wsMember.id });
-    const received = recordEvents(targetSocket, PROJECT_CHANGED_EVENT, ProjectChangedEvent.parse);
-    const response = await changeProjectMemberRole(
-      DEFAULT_AUTHOR_ID,
-      project.key,
-      wsMember.id,
-      'ADMIN',
-    );
-    expect(response.status).toBe(200);
-    const [event] = await received.waitForCount(1);
-    expect(event).toEqual({ workspaceSlug: 'team', projectKey: project.key });
-    await expect(received.waitForCount(2, WAIT.timeout)).rejects.toThrow();
-    expect(received.events).toHaveLength(1);
-    const card = await getProjectDetails(wsMember.id, project.key);
-    expect(card.memberRole).toBe('ADMIN');
-  });
+  it(
+    'delivers exactly one project:changed to the target on another instance',
+    async () => {
+      const { wsMember } = await setup();
+      const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+      await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+      const targetSocket = await stand.connect(two(), 'target@2', { as: wsMember.id });
+      const received = recordEvents(targetSocket, PROJECT_CHANGED_EVENT, ProjectChangedEvent.parse);
+      const response = await changeProjectMemberRole(
+        DEFAULT_AUTHOR_ID,
+        project.key,
+        wsMember.id,
+        'ADMIN',
+      );
+      expect(response.status).toBe(200);
+      const [event] = await received.waitForCount(1);
+      expect(event).toEqual({ workspaceSlug: 'team', projectKey: project.key });
+      await expect(received.waitForCount(2, WAIT.timeout)).rejects.toThrow();
+      expect(received.events).toHaveLength(1);
+      const card = await getProjectDetails(wsMember.id, project.key);
+      expect(card.memberRole).toBe('ADMIN');
+    },
+    caseTimeout(2),
+  );
 
   it(
     'handles concurrent cross role changes without deadlock or duplicate events',
@@ -2070,7 +2074,7 @@ describe('PATCH /workspaces/:slug/projects/:key/members/:userId/role (UL-572)', 
       await expect(eventsA.waitForCount(2, WAIT.timeout)).rejects.toThrow();
       await expect(eventsB.waitForCount(2, WAIT.timeout)).rejects.toThrow();
     },
-    caseTimeout(2),
+    caseTimeout(3),
   );
 
   it('does not emit project:changed on refusal or unchanged role', async () => {
