@@ -18,21 +18,30 @@ type ResetLinkState =
 
 /**
  * Password reset with the emailed token. The token lives in the URL fragment (`#…`), which never
- * reaches a server; the page reads it once after hydration and drops it from the address bar, so
- * it does not linger in the history. A missing, malformed or dead token shows the same dead-link
- * state. A success does not sign the user in: they sign in with the new password themselves.
+ * reaches a server; the page reads it after hydration and drops it from the address bar, so
+ * it does not linger in the history. A newer link opened in the same tab only changes the
+ * fragment, without a load, so it is read on `hashchange` too. A missing, malformed or dead token
+ * shows the same dead-link state. A success does not sign the user in: they sign in with the new
+ * password themselves.
  */
 export function ResetPasswordPage() {
   const t = useTranslations('auth.resetPassword');
   const [state, setState] = useState<ResetLinkState>({ status: 'reading' });
-  // StrictMode runs the effect twice: the token is captured before the first strip, so the
-  // second pass (with the fragment already gone) must not overwrite a successful read.
-  const capturedRef = useRef<string | null | undefined>(undefined);
+  const readRef = useRef(false);
   useEffect(() => {
-    if (capturedRef.current !== undefined) return;
-    const token = takeResetToken(window.location, window.history);
-    capturedRef.current = token ?? null;
-    setState(token ? { status: 'ready', token } : { status: 'missing' });
+    const read = () => {
+      // The fragment is gone once read: neither StrictMode's second run of this effect nor a
+      // later `hashchange` to an empty one may overwrite what was read.
+      if (readRef.current && !window.location.hash) return;
+      readRef.current = true;
+      const token = takeResetToken(window.location, window.history);
+      setState(token ? { status: 'ready', token } : { status: 'missing' });
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => {
+      window.removeEventListener('hashchange', read);
+    };
   }, []);
 
   if (state.status === 'reading') {
@@ -76,12 +85,18 @@ export function ResetPasswordPage() {
     <ResetPasswordCard title={t('title')} subtitle={t('subtitle')}>
       <KeyRound className="mx-auto size-10 text-brand-primary dark:text-brand-text" aria-hidden />
       <ResetPasswordForm
+        key={state.token}
         token={state.token}
         onSuccess={() => {
           setState({ status: 'done' });
         }}
         onInvalidLink={() => {
-          setState({ status: 'invalid' });
+          // A late answer about the previous link says nothing about a newer one opened since.
+          setState((current) =>
+            current.status === 'ready' && current.token === state.token
+              ? { status: 'invalid' }
+              : current,
+          );
         }}
       />
     </ResetPasswordCard>

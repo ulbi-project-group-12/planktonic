@@ -31,10 +31,13 @@ describe('passwordResetLetter', () => {
   });
 
   it('says the link works once', () => {
-    for (const locale of ['en', 'ru'] as const) {
-      const { text } = passwordResetLetter(locale, letter);
-      expect(text.length).toBeGreaterThan(0);
-      expect(text).toContain(letter.url);
+    for (const [locale, once] of [
+      ['en', 'works once'],
+      ['ru', 'срабатывает один раз'],
+    ] as const) {
+      const { text, html } = passwordResetLetter(locale, letter);
+      expect(text).toContain(once);
+      expect(html).toContain(once);
     }
   });
 });

@@ -21,7 +21,7 @@ const tokenRow: NewPasswordResetToken = {
 function setup() {
   const prisma = {
     $queryRaw: vi.fn().mockResolvedValue([]),
-    passwordResetToken: { findUnique: vi.fn() },
+    passwordResetToken: { findFirst: vi.fn() },
     $transaction: vi.fn(),
   };
   const repository = new PasswordResetRepository(prisma as unknown as PrismaService);
@@ -37,8 +37,14 @@ function setupTransaction() {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       create: vi.fn().mockResolvedValue({}),
     },
-    user: { update: vi.fn() },
-    session: { updateManyAndReturn: vi.fn().mockResolvedValue([]) },
+    user: { update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    signInLink: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    session: {
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    twoFactorBackupCode: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    passkey: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     twoFactorLoginChallenge: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
   const prisma = {
@@ -107,13 +113,23 @@ describe('PasswordResetRepository.replaceLiveToken', () => {
   });
 });
 
-describe('PasswordResetRepository.hasToken', () => {
-  it('reports whether a token hash exists', async () => {
+describe('PasswordResetRepository.isUsable', () => {
+  it('asks only for a live token of an active user', async () => {
     const { repository, prisma } = setup();
-    prisma.passwordResetToken.findUnique.mockResolvedValue({ id: TOKEN_ID });
-    await expect(repository.hasToken('f'.repeat(64))).resolves.toBe(true);
-    prisma.passwordResetToken.findUnique.mockResolvedValue(null);
-    await expect(repository.hasToken('f'.repeat(64))).resolves.toBe(false);
+    prisma.passwordResetToken.findFirst.mockResolvedValue({ id: TOKEN_ID });
+    await expect(repository.isUsable('f'.repeat(64))).resolves.toBe(true);
+    expect(prisma.passwordResetToken.findFirst).toHaveBeenCalledWith({
+      where: {
+        tokenHash: 'f'.repeat(64),
+        usedAt: null,
+        supersededAt: null,
+        expiresAt: { gt: expect.any(Date) as unknown },
+        user: { deactivatedAt: null },
+      },
+      select: { id: true },
+    });
+    prisma.passwordResetToken.findFirst.mockResolvedValue(null);
+    await expect(repository.isUsable('f'.repeat(64))).resolves.toBe(false);
   });
 });
 
@@ -189,7 +205,7 @@ describe('PasswordResetRepository.consume', () => {
     expect(tx.session.updateManyAndReturn).not.toHaveBeenCalled();
   });
 
-  it('resets the password, verifies the address once, revokes sessions and drops challenges', async () => {
+  it('resets the password, revokes sessions and drops challenges and sign-in links', async () => {
     const { repository, tx } = consumeTransaction(liveRow);
     const revoked = [{ id: 'session-1' }, { id: 'session-2' }];
     tx.$queryRaw
@@ -219,12 +235,37 @@ describe('PasswordResetRepository.consume', () => {
     expect(tx.twoFactorLoginChallenge.deleteMany).toHaveBeenCalledWith({
       where: { userId: USER_ID, consumedAt: null },
     });
-    // The password write is one parameterized raw update that never clears a verified address.
-    const rawCalls = tx.$queryRaw.mock.calls as unknown as [string[], ...unknown[]][];
-    const passwordWrite = rawCalls.find((call) => call[0].join(' ').includes('password_hash'));
-    expect(passwordWrite).toBeDefined();
-    expect(passwordWrite![0].join(' ')).toContain('COALESCE');
-    expect(passwordWrite).toContain('$argon2id$hash');
-    expect(passwordWrite).toContain(USER_ID);
+    expect(tx.signInLink.updateMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, usedAt: null, supersededAt: null },
+      data: { supersededAt: expect.any(Date) as unknown },
+    });
+    // A verified account keeps its own factors.
+    expect(tx.twoFactorBackupCode.deleteMany).not.toHaveBeenCalled();
+    expect(tx.passkey.deleteMany).not.toHaveBeenCalled();
+    expect(tx.user.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: USER_ID },
+      data: { passwordHash: '$argon2id$hash' },
+    });
+  });
+
+  it('sweeps planted access of a never-verified account before writing the new password', async () => {
+    const { repository, tx } = consumeTransaction(liveRow);
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ id: USER_ID }]) // user lock
+      .mockResolvedValueOnce([{ id: TOKEN_ID }]); // conditional UPDATE won
+    tx.session.updateManyAndReturn.mockResolvedValue([{ id: 'session-1' }]);
+    tx.user.updateMany.mockResolvedValue({ count: 1 }); // the address was unverified
+
+    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toMatchObject({
+      outcome: 'reset',
+      // Still named, so their sockets are disconnected.
+      revokedSessionIds: ['session-1'],
+    });
+    expect(tx.twoFactorBackupCode.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID } });
+    expect(tx.passkey.deleteMany).toHaveBeenCalledWith({ where: { userId: USER_ID } });
+    const order = (mock: { mock: { invocationCallOrder: number[] } }) =>
+      mock.mock.invocationCallOrder[0]!;
+    expect(order(tx.session.updateManyAndReturn)).toBeLessThan(order(tx.user.updateMany));
+    expect(order(tx.user.updateMany)).toBeLessThan(order(tx.user.update));
   });
 });

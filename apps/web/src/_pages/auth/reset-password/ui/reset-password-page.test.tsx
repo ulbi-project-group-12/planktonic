@@ -1,12 +1,14 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
-import { HttpResponse, http } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { delay, HttpResponse, http } from 'msw';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ResetPasswordPage } from './reset-password-page';
 
 const TOKEN = 'a'.repeat(43);
+const NEWER_TOKEN = 'b'.repeat(43);
 const PASSWORD = 'correct-horse-battery';
 
 function arriveWithFragment(fragment: string) {
@@ -214,8 +216,7 @@ describe('ResetPasswordPage', () => {
     await user.click(submit());
     await screen.findByRole('heading', { name: 'Пароль изменён' });
 
-    expect(localStorage.getItem('accessToken')).toBeNull();
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStore.getState().accessToken).toBeUndefined();
   });
 
   it('has labeled new-password fields with independent visibility buttons', async () => {
@@ -247,15 +248,71 @@ describe('ResetPasswordPage', () => {
     );
     arriveWithFragment(`#${TOKEN}`);
     const user = userEvent.setup();
-    renderWithApi(<ResetPasswordPage />, { locale: 'ru' });
-
     // StrictMode runs the reading effect twice: the form must still be there.
-    await waitFor(() => {
-      expect(window.location.hash).toBe('');
-    });
+    // As the root: a nested <StrictMode> does not repeat effects on the first mount.
+    renderWithApi(<ResetPasswordPage />, { locale: 'ru', reactStrictMode: true });
+
+    expect(window.location.hash).toBe('');
     expect(await screen.findByLabelText('Новый пароль')).toBeVisible();
     await fillValid(user);
     await user.click(submit());
     expect(await screen.findByRole('heading', { name: 'Пароль изменён' })).toBeVisible();
+  });
+
+  /** A link pasted into the same tab: the fragment changes, the page does not load again. */
+  function openLinkInSameTab(fragment: string) {
+    act(() => {
+      arriveWithFragment(fragment);
+      fireEvent(window, new HashChangeEvent('hashchange'));
+    });
+  }
+
+  it('reads a newer link opened in the same tab and keeps it when the fragment is cleaned', async () => {
+    const tokens: unknown[] = [];
+    server.use(
+      http.post('*/api/auth/password-reset/confirm', async ({ request }) => {
+        tokens.push(((await request.json()) as { token: string }).token);
+        return HttpResponse.json({ status: 'password_reset' }, { status: 200 });
+      }),
+    );
+    arriveWithFragment('#not-a-token');
+    const user = userEvent.setup();
+    renderWithApi(<ResetPasswordPage />, { locale: 'ru' });
+    expect(await screen.findByRole('heading', { name: 'Эта ссылка не работает' })).toBeVisible();
+
+    openLinkInSameTab(`#${NEWER_TOKEN}`);
+    expect(window.location.hash).toBe('');
+    openLinkInSameTab('');
+
+    await fillValid(user);
+    await user.click(submit());
+    expect(await screen.findByRole('heading', { name: 'Пароль изменён' })).toBeVisible();
+    expect(tokens).toEqual([NEWER_TOKEN]);
+  });
+
+  it('keeps the form of a newer link when the previous one is refused late', async () => {
+    let answered = false;
+    server.use(
+      http.post('*/api/auth/password-reset/confirm', async () => {
+        await delay(100);
+        answered = true;
+        return HttpResponse.json(
+          { statusCode: 410, code: 'auth.password_reset_invalid', message: 'Invalid link' },
+          { status: 410 },
+        );
+      }),
+    );
+    arriveWithFragment(`#${TOKEN}`);
+    const user = userEvent.setup();
+    renderWithApi(<ResetPasswordPage />, { locale: 'ru' });
+    await fillValid(user);
+    await user.click(submit());
+
+    openLinkInSameTab(`#${NEWER_TOKEN}`);
+    await vi.waitFor(() => {
+      expect(answered).toBe(true);
+    });
+    await act(() => delay(50));
+    expect(screen.getByLabelText('Новый пароль')).toHaveValue('');
   });
 });

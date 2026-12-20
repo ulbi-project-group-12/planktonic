@@ -41,6 +41,9 @@ describe('ForgotPasswordPage', () => {
     expect(screen.getByText(EMAIL)).toBeVisible();
     // The page does not confirm the account exists: no "registered" or "not found" wording.
     expect(screen.queryByText(/не зарегистрирован/)).toBeNull();
+    // Nor that a letter was sent: the api only accepted the request.
+    expect(subtitle).not.toHaveTextContent('отправили');
+    expect(screen.getByText(/запросите ссылку ещё раз/)).toBeVisible();
     expect(screen.getByRole('link', { name: 'Вернуться ко входу' })).toHaveAttribute(
       'href',
       '/login',
@@ -59,9 +62,9 @@ describe('ForgotPasswordPage', () => {
     expect(
       screen.getByText(
         (_, element) =>
-          element?.tagName === 'P' && element.textContent.startsWith(`If ${EMAIL} belongs`),
+          element?.tagName === 'P' && element.textContent.includes(`If ${EMAIL} belongs`),
       ),
-    ).toHaveTextContent('It works once, for 30 minutes.');
+    ).toHaveTextContent('The link works once, for 30 minutes.');
   });
 
   it('shows the localized error for an invalid email and sends nothing', async () => {

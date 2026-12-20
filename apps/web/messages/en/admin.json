@@ -117,7 +117,8 @@
         "user_cap": "Most active accounts on the instance; null means no cap.",
         "invite_ttl_hours": "How long a workspace or channel invitation works, in hours.",
         "email_verification_ttl_hours": "How long the address confirmation letter works, in hours.",
-        "email_link_ttl_minutes": "How long a sign-in link and its code work, in minutes."
+        "email_link_ttl_minutes": "How long a sign-in link and its code work, in minutes.",
+        "password_reset_ttl_minutes": "How long a password reset link works, in minutes."
       },
       "mail": {
         "transport": "Mail transport: resend, smtp, log or disabled.",
@@ -163,6 +164,7 @@
       },
       "rate_limits": {
         "email_link": "Sign-in link requests and code checks.",
+        "password_reset": "Password reset letters and link confirmations.",
         "email_verification": "Address confirmation letter resends.",
         "github_oauth": "GitHub sign-in starts and completions per IP.",
         "api": "General API requests per minute by IP and by user; null means no limit."

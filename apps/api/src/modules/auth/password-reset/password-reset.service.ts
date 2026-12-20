@@ -209,8 +209,9 @@ export class PasswordResetService {
       throw tooMany('auth.too_many_password_reset_attempts', decision.retryAfterMs);
 
     const tokenHash = hashLinkToken(body.token);
-    // A cost-saving precheck for random unknown tokens: consume remains the atomic authority.
-    if (!(await this.repository.hasToken(tokenHash))) throw invalidToken();
+    // A dead token is 410 whatever the password is, and costs no hashing. Consume remains the
+    // atomic authority.
+    if (!(await this.repository.isUsable(tokenHash))) throw invalidToken();
 
     await this.passwordPolicy.validate(body.password);
     const passwordHash = await hash(body.password, { type: argon2id });

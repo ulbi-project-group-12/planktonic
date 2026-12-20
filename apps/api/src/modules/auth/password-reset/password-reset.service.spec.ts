@@ -49,7 +49,7 @@ async function setup({ sockets = true }: { sockets?: boolean } = {}) {
       .fn<PasswordResetRepository['findActiveUserByEmail']>()
       .mockResolvedValue(user),
     replaceLiveToken: vi.fn<PasswordResetRepository['replaceLiveToken']>().mockResolvedValue(true),
-    hasToken: vi.fn<PasswordResetRepository['hasToken']>().mockResolvedValue(true),
+    isUsable: vi.fn<PasswordResetRepository['isUsable']>().mockResolvedValue(true),
     consume: vi.fn<PasswordResetRepository['consume']>().mockResolvedValue(resetOutcome),
   };
   const mail = { enabled: true, send: vi.fn<MailService['send']>().mockResolvedValue(true) };
@@ -184,9 +184,10 @@ describe('PasswordResetService.confirm', () => {
     });
   });
 
-  it('an unknown token is 410 before password validation or consuming', async () => {
+  it('a dead token is 410 before password validation or consuming', async () => {
     const { service, repository, passwordPolicy } = await setup();
-    repository.hasToken.mockResolvedValue(false);
+    repository.isUsable.mockResolvedValue(false);
+    passwordPolicy.validate.mockRejectedValue(new Error('policy failure'));
     await expect(service.confirm(validConfirm, context)).rejects.toMatchObject({
       status: 410,
     });

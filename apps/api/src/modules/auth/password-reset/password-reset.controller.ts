@@ -77,7 +77,7 @@ export class PasswordResetController {
   })
   @ApiZodResponse(
     202,
-    'Letter sent if the address belongs to an active account',
+    'Request accepted; a letter is sent only if the address belongs to an active account',
     PasswordResetRequestResponseSchema,
   )
   @ApiZodResponse(400, 'Invalid address', ValidationErrorResponse)
@@ -102,7 +102,7 @@ export class PasswordResetController {
   @ApiOperation({
     summary: 'Reset the password with the emailed token',
     description:
-      'Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive.',
+      'Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive, unless the address was never confirmed: then two-factor authentication and passkeys set up before are removed.',
     operationId: 'Auth_confirmPasswordReset',
   })
   @ApiZodResponse(

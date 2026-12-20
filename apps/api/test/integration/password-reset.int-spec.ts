@@ -39,9 +39,21 @@ const { letters } = mailbox;
 const send = vi.spyOn(LogMailTransport.prototype, 'send').mockImplementation(mailbox.capture);
 // Every log line, to prove that no token, password or address is written.
 const logged: string[] = [];
+const logValue = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  if (value instanceof Error) return `${value.name}: ${value.message}\n${value.stack ?? ''}`;
+  if (value !== null && typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return Object.prototype.toString.call(value);
+    }
+  }
+  return String(value);
+};
 const logSpies = (['log', 'warn', 'error'] as const).map((level) =>
-  vi.spyOn(Logger.prototype, level).mockImplementation((message: unknown) => {
-    logged.push(String(message));
+  vi.spyOn(Logger.prototype, level).mockImplementation((message: unknown, ...params: unknown[]) => {
+    logged.push([message, ...params].map(logValue).join(' '));
   }),
 );
 afterAll(() => {
@@ -69,6 +81,7 @@ const INITIAL_PASSWORD = 'initial-horse-staple-42';
 const NEW_PASSWORD = 'replaced-zebra-anchor-97';
 const SECOND_PASSWORD = 'parallel-copper-lantern-55';
 const TEST_AGENT = 'password-reset-integration-test';
+const NATIVE = { 'x-client': 'android', 'x-app-version': '1.0.0' };
 const CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -298,8 +311,13 @@ it(
       data: { userId, provider: 'github', providerAccountId: '992211', providerLogin: 'ada' },
     });
     const first = await signIn(EMAIL, INITIAL_PASSWORD);
-    const second = await signIn(EMAIL, INITIAL_PASSWORD, { instance: 1 });
-    await stand.prisma.session.update({ where: { id: second.sid }, data: { client: 'ANDROID' } });
+    const nativeLogin = await post(
+      '/auth/login',
+      { email: EMAIL, password: INITIAL_PASSWORD },
+      { instance: 1, headers: NATIVE },
+    );
+    expect(nativeLogin.status).toBe(200);
+    const native = LoginResponseSchema.parse(await nativeLogin.json());
     // A bystander's socket must survive the reset.
     await createUser({ email: 'bystander@example.com' });
     const bystander = await signIn('bystander@example.com', INITIAL_PASSWORD);
@@ -341,6 +359,16 @@ it(
       headers: { cookie: first.refreshCookie },
     });
     expect(refresh.status).toBe(401);
+    const nativeMe = await fetch(await url('/auth/me', 0), {
+      headers: { authorization: `Bearer ${native.accessToken}` },
+    });
+    expect(nativeMe.status).toBe(401);
+    const nativeRefresh = await post(
+      '/auth/refresh',
+      { refreshToken: native.refreshToken },
+      { headers: NATIVE },
+    );
+    expect(nativeRefresh.status).toBe(401);
     await expectStillConnected(bystanderSocket);
 
     // Passkeys and external accounts survive: they are the owner's own access.
@@ -376,6 +404,107 @@ it('lets a passwordless unverified account set a password and verifies its addre
   expect(after.passwordHash).toMatch(/^\$argon2id\$/);
   expect(after.emailVerifiedAt).toBeInstanceOf(Date);
   await signIn(EMAIL, NEW_PASSWORD);
+});
+
+it(
+  'drops what whoever registered a never-confirmed address may have planted',
+  async () => {
+    const userId = await createUser();
+    const planted = await signIn(EMAIL, INITIAL_PASSWORD);
+    // The gate refuses these steps to an unconfirmed account today, so the rows go in directly.
+    await stand.prisma.user.update({
+      where: { id: userId },
+      data: {
+        emailVerifiedAt: null,
+        totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, twoFactorKeyRing()),
+        totpEnabledAt: new Date(),
+        totpGeneration: 3,
+      },
+    });
+    await stand.prisma.twoFactorBackupCode.create({ data: { userId, codeHash: 'b'.repeat(64) } });
+    await stand.prisma.passkey.create({
+      data: {
+        userId,
+        credentialId: 'credential-of-the-registrant',
+        publicKey: Buffer.from('public-key'),
+        backedUp: false,
+        name: 'Planted',
+      },
+    });
+
+    const letter = await requestResetLetter();
+    expect((await confirmToken(tokenOf(letter), NEW_PASSWORD)).status).toBe(200);
+
+    const after = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(after.emailVerifiedAt).not.toBeNull();
+    expect(after.totpEnabledAt).toBeNull();
+    expect(after.totpSecretEncrypted).toBeNull();
+    expect(await stand.prisma.twoFactorBackupCode.count({ where: { userId } })).toBe(0);
+    expect(await stand.prisma.passkey.count({ where: { userId } })).toBe(0);
+    const session = await stand.prisma.session.findUniqueOrThrow({ where: { id: planted.sid } });
+    expect(session.revokedAt).not.toBeNull();
+    // The owner gets in with the new password, not stopped by a factor they never set up.
+    await signIn(EMAIL, NEW_PASSWORD);
+  },
+  caseTimeout(3),
+);
+
+it('ends an emailed sign-in link that was sent before the reset', async () => {
+  await createUser();
+  const next = mailbox.nextMail();
+  expect((await post('/auth/email-link', { email: EMAIL })).status).toBe(202);
+  const linkToken = /\/login\/link#([A-Za-z0-9_-]{43})/.exec((await next).text)?.[1];
+  expect(linkToken).toBeDefined();
+
+  const letter = await requestResetLetter();
+  expect((await confirmToken(tokenOf(letter), NEW_PASSWORD)).status).toBe(200);
+
+  const signInByLink = await post('/auth/email-link/verify', { token: linkToken });
+  expect(signInByLink.status).toBe(400);
+  expect(await signInByLink.json()).toMatchObject({ code: 'auth.email_link_invalid' });
+});
+
+it(
+  'answers 410, not a password error, for a dead token with a refused password',
+  async () => {
+    const userId = await createUser();
+    passwordBreach.mockResolvedValue(true);
+    try {
+      const superseded = tokenOf(await requestResetLetter());
+      const live = tokenOf(await requestResetLetter());
+      await expectInvalidToken(await confirmToken(superseded, NEW_PASSWORD));
+
+      // A live token still gets the password error, and is not spent by it.
+      const refused = await confirmToken(live, NEW_PASSWORD);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({
+        issues: [{ path: 'password', code: 'auth.password_compromised' }],
+      });
+      const where = { userId, supersededAt: null };
+      expect((await stand.prisma.passwordResetToken.findFirstOrThrow({ where })).usedAt).toBeNull();
+
+      await stand.prisma.passwordResetToken.updateMany({
+        where,
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      await expectInvalidToken(await confirmToken(live, NEW_PASSWORD));
+      await stand.prisma.passwordResetToken.updateMany({
+        where,
+        data: { expiresAt: new Date(Date.now() + 60_000), usedAt: new Date() },
+      });
+      await expectInvalidToken(await confirmToken(live, NEW_PASSWORD));
+    } finally {
+      passwordBreach.mockResolvedValue(false);
+    }
+  },
+  caseTimeout(2),
+);
+
+it('refuses the token of an account deactivated after the letter', async () => {
+  const userId = await createUser();
+  const token = tokenOf(await requestResetLetter());
+  await stand.prisma.user.update({ where: { id: userId }, data: { deactivatedAt: new Date() } });
+  await expectInvalidToken(await confirmToken(token, NEW_PASSWORD));
 });
 
 it(

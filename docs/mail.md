@@ -220,17 +220,20 @@ user and link ids, never the token, the code or the address.
   and rows expired for more than a day are swept then. Single use, `access.password_reset_ttl_minutes`
   minutes (default 30, 5–120).
 - `POST /api/auth/password-reset/confirm {token, password, confirmPassword}` spends the token in
-  one transaction that locks the user row: the conditional `UPDATE … WHERE consumed_at IS NULL`
+  one transaction that locks the user row: the conditional `UPDATE … WHERE used_at IS NULL`
   decides exactly one winner even for parallel confirms. The same transaction writes the new
   Argon2id hash (the password goes through the same policy as registration: length from the
-  settings, breach check), verifies the address when it was not verified yet, revokes **every**
-  session of the account and deletes unfinished two-factor login challenges. Two-factor
-  authentication, passkeys and linked external accounts survive; a passwordless account
-  (`password_hash = '!'`) simply gains a password and its address becomes verified. After the
+  settings, breach check), revokes **every** session of the account, deletes unfinished two-factor
+  login challenges and cancels an emailed sign-in link not used yet. Two-factor
+  authentication, passkeys and linked external accounts of a confirmed account survive; a
+  passwordless account (`password_hash = '!'`) simply gains a password. An address that was never
+  confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see
+  email confirmation) runs first: two-factor state and passkeys set up before are removed. After the
   commit the api disconnects the account's sockets and mails the `password-changed` notice, which
   carries no secret and no token.
 - Any refusal (unknown, expired, used, superseded token) is the same uniform
-  `410 auth.password_reset_invalid`; the web shows the dead-link state for it.
+  `410 auth.password_reset_invalid`, checked before the password policy; the web shows the
+  dead-link state for it.
 - Limits (Redis, shared by all replicas, `rate_limits.password_reset`): per normalized address
   3 letters / 15 min and 10 / day; per IP 10 letters / 15 min and 50 / day; confirms 30 tries /
   15 min per IP. Above a limit: `429` with `retryAfterSeconds` and `Retry-After`. The per-address

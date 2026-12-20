@@ -98,19 +98,20 @@ The request route checks the transport switch and rate limits, starts account lo
 
 ### 6. Consume is one conditional write inside the user-row lock order
 
-The service may use a cheap token-existence precheck before breach validation and Argon2 hashing so random unknown tokens cannot be used as a hashing oracle; this precheck is never authoritative. The repository's consume transaction remains the single atomic decision:
+The service checks that the token is usable before breach validation and Argon2 hashing, so a dead token answers `410` whatever the password is and costs no hashing; this precheck is never authoritative. The repository's consume transaction remains the single atomic decision:
 
 1. finds the token row by hash with its user;
 2. locks the user row `FOR UPDATE` and refuses a deactivated user;
 3. re-reads the token state after the lock;
 4. marks it used with one conditional `UPDATE ... WHERE used_at IS NULL AND superseded_at IS NULL AND expires_at > clock_timestamp()`;
-5. writes the new password hash and sets `email_verified_at` only if it was null;
-6. revokes every unexpired unrevoked session of the user and returns their ids;
-7. deletes unfinished two-factor login challenges.
+5. revokes every unexpired unrevoked session of the user and returns their ids;
+6. deletes unfinished two-factor login challenges and supersedes a live emailed sign-in link;
+7. for a never-verified address, runs `claimEmailOwnership` (the UL-468 pre-hijacking sweep): the address becomes verified, and two-factor state and passkeys planted before are removed;
+8. writes the new password hash.
 
 The user row is always locked before token writes, the same order as issuing, so issue/confirm races cannot deadlock. Of two parallel confirms exactly one conditional update wins; the loser re-reads the spent row and receives the same uniform invalid-link error. All session revocation and challenge deletion commit or roll back with the password write.
 
-2FA rows are not touched. In particular `totp_secret_encrypted`, `totp_enabled_at`, `totp_last_step`, `totp_generation` and `two_factor_backup_codes` survive. Password login already binds session creation to the verified password hash and 2FA generation, so an in-flight old-password login cannot add a session after the reset commit.
+2FA rows of a verified account are not touched. In particular `totp_secret_encrypted`, `totp_enabled_at`, `totp_last_step`, `totp_generation` and `two_factor_backup_codes` survive. Password login already binds session creation to the verified password hash and 2FA generation, so an in-flight old-password login cannot add a session after the reset commit.
 
 ### 7. Password policy is shared with registration
 

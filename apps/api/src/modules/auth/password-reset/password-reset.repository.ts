@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { claimEmailOwnership } from '../email-ownership.js';
 
 export interface ActivePasswordResetUser {
   id: string;
@@ -46,10 +47,19 @@ export class PasswordResetRepository {
     return user ?? null;
   }
 
-  /** Cheap existence precheck only; consume remains the atomic authority. */
-  async hasToken(tokenHash: string): Promise<boolean> {
-    const row = await this.prisma.passwordResetToken.findUnique({
-      where: { tokenHash },
+  /**
+   * Whether the token could be spent right now, without spending it: a dead one must answer 410
+   * before the password policy can answer 400. A precheck only; consume stays the authority.
+   */
+  async isUsable(tokenHash: string): Promise<boolean> {
+    const row = await this.prisma.passwordResetToken.findFirst({
+      where: {
+        tokenHash,
+        usedAt: null,
+        supersededAt: null,
+        expiresAt: { gt: new Date() },
+        user: { deactivatedAt: null },
+      },
       select: { id: true },
     });
     return row !== null;
@@ -88,11 +98,12 @@ export class PasswordResetRepository {
    * nothing. Every failure is the same `invalid`: unknown, expired, used, superseded and
    * deactivated are indistinguishable (UL-754).
    *
-   * The reset proves the mailbox, so a never-verified address becomes verified; an already
-   * verified one keeps its first timestamp. Two-factor state, backup codes, passkeys and
-   * external accounts survive: they are the owner's own access, and the notice letter tells the
-   * owner what changed. Every session dies — the attacker may hold one — and unfinished
-   * two-factor login challenges go with them.
+   * Two-factor state, backup codes, passkeys and external accounts of a verified account survive:
+   * they are the owner's own access, and the notice letter tells the owner what changed. A
+   * never-verified address becomes verified, and as at the first email-link sign-in (UL-468) the
+   * access that whoever registered it may have planted goes first: see claimEmailOwnership.
+   * Every session dies — the attacker may hold one — and so does every sign-in already started:
+   * unfinished two-factor login challenges and emailed sign-in links.
    */
   async consume(tokenHash: string, passwordHash: string): Promise<PasswordResetConsumeOutcome> {
     return this.prisma.$transaction(async (tx) => {
@@ -127,13 +138,9 @@ export class PasswordResetRepository {
           AND expires_at > clock_timestamp() RETURNING id`;
       if (!spent) return { outcome: 'invalid' };
 
-      await tx.$queryRaw`
-        UPDATE users
-        SET password_hash = ${passwordHash},
-            email_verified_at = COALESCE(email_verified_at, clock_timestamp())
-        WHERE id = ${row.userId}::uuid`;
-
       const now = new Date();
+      // Before the claim, which revokes sessions too but does not say which: their sockets must
+      // be disconnected after the commit.
       const revoked = await tx.session.updateManyAndReturn({
         where: { userId: row.userId, revokedAt: null, expiresAt: { gt: now } },
         data: { revokedAt: now },
@@ -142,6 +149,13 @@ export class PasswordResetRepository {
       await tx.twoFactorLoginChallenge.deleteMany({
         where: { userId: row.userId, consumedAt: null },
       });
+      await tx.signInLink.updateMany({
+        where: { userId: row.userId, usedAt: null, supersededAt: null },
+        data: { supersededAt: now },
+      });
+      // Does nothing for a verified address; it drops the old password, so the new one goes last.
+      await claimEmailOwnership(tx, row.userId, now);
+      await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
 
       return {
         outcome: 'reset',
