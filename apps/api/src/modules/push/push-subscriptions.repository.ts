@@ -9,8 +9,6 @@ export interface StoredPushSubscription {
   auth: string;
 }
 
-const SELECT = { id: true, endpoint: true, p256dh: true, auth: true } as const;
-
 /**
  * The most browsers one user keeps subscribed. Each push fans out to all of them, so the oldest
  * are dropped past this; real people have a handful of devices.
@@ -22,19 +20,46 @@ export class PushSubscriptionsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Saves this browser's subscription for `userId`. The endpoint identifies the browser: a second
-   * call from it (new keys after a resubscribe, or another user signing in on a shared computer)
+   * Saves this browser's subscription for the session; `false` when the session has ended (or is
+   * not the user's) by the time of the write. The endpoint identifies the browser: a second call
+   * from it (new keys after a resubscribe, a new sign-in, or another user on a shared computer)
    * updates the row instead of adding one, so a browser never gets one notification twice.
+   *
+   * The session row is locked as in PushDevicesRepository.register: a concurrent revoke waits and
+   * then drops the row through the push_subscriptions_drop_on_session_revoke trigger, and a revoke
+   * that committed first leaves nothing to insert. The user row is locked before it, in the order
+   * of the transactions that end sessions (password reset, two-factor): the insert's foreign key
+   * needs that lock, and taking it after the session would deadlock with them.
    */
   async upsert(
     userId: string,
+    sessionId: string,
     { endpoint, keys }: PushSubscriptionRequest,
     userAgent: string | null,
-  ): Promise<void> {
-    await this.prisma.pushSubscription.upsert({
-      where: { endpoint },
-      create: { userId, endpoint, p256dh: keys.p256dh, auth: keys.auth, userAgent },
-      update: { userId, p256dh: keys.p256dh, auth: keys.auth, userAgent },
+  ): Promise<boolean> {
+    const now = new Date();
+    const saved = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${userId}::uuid FOR KEY SHARE`;
+      return tx.$executeRaw`
+        INSERT INTO push_subscriptions
+          (user_id, session_id, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+        SELECT s.user_id, s.id, ${endpoint}, ${keys.p256dh}, ${keys.auth}, ${userAgent}, ${now}, ${now}
+        FROM sessions s
+        WHERE s.id = ${sessionId}::uuid AND s.user_id = ${userId}::uuid
+          AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
+        FOR NO KEY UPDATE
+        ON CONFLICT (endpoint) DO UPDATE SET
+          user_id = EXCLUDED.user_id,
+          session_id = EXCLUDED.session_id,
+          p256dh = EXCLUDED.p256dh,
+          auth = EXCLUDED.auth,
+          user_agent = EXCLUDED.user_agent,
+          updated_at = EXCLUDED.updated_at`;
+    });
+    if (saved === 0) return false;
+    // An expired session fires no trigger, and nothing is sent to its row any more.
+    await this.prisma.pushSubscription.deleteMany({
+      where: { userId, session: { expiresAt: { lte: now } } },
     });
     const excess = await this.prisma.pushSubscription.findMany({
       where: { userId },
@@ -43,6 +68,7 @@ export class PushSubscriptionsRepository {
       skip: MAX_PUSH_SUBSCRIPTIONS_PER_USER,
     });
     await this.deleteByIds(excess.map(({ id }) => id));
+    return true;
   }
 
   /** Deletes the user's own subscription for `endpoint`; someone else's row is left alone. */
@@ -50,12 +76,34 @@ export class PushSubscriptionsRepository {
     await this.prisma.pushSubscription.deleteMany({ where: { userId, endpoint } });
   }
 
+  /**
+   * The browsers a push to this user may go to: those whose session is live right now. Read it
+   * when sending, never when queueing.
+   *
+   * A row without a session (saved before UL-810) does not say which session saved it, only that
+   * the session was live at `updated_at`. While none of the user's web sessions of that time has
+   * ended, that one is still live too and the row is used; once any has ended, the row may be the
+   * signed-out browser's and is skipped until that browser opens the app and binds it. The minute
+   * on both sides covers clock differences between the writers of the compared times.
+   */
   listForUser(userId: string): Promise<StoredPushSubscription[]> {
-    return this.prisma.pushSubscription.findMany({
-      where: { userId },
-      select: SELECT,
-      orderBy: { createdAt: 'asc' },
-    });
+    return this.prisma.$queryRaw<StoredPushSubscription[]>`
+      SELECT p.id, p.endpoint, p.p256dh, p.auth
+      FROM push_subscriptions p
+      JOIN users u ON u.id = p.user_id AND u.deactivated_at IS NULL
+      WHERE p.user_id = ${userId}::uuid
+        AND CASE WHEN p.session_id IS NOT NULL THEN EXISTS (
+          SELECT 1 FROM sessions s
+          WHERE s.id = p.session_id AND s.user_id = p.user_id
+            AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
+        ) ELSE NOT EXISTS (
+          SELECT 1 FROM sessions s
+          WHERE s.user_id = p.user_id AND s.client = 'WEB' AND s.impersonator_id IS NULL
+            AND s.created_at <= p.updated_at + interval '1 minute'
+            AND LEAST(s.revoked_at, s.expires_at) > p.updated_at - interval '1 minute'
+            AND (s.revoked_at IS NOT NULL OR s.expires_at <= clock_timestamp())
+        ) END
+      ORDER BY p.created_at`;
   }
 
   async deleteByIds(ids: string[]): Promise<void> {

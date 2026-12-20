@@ -12,7 +12,7 @@ import { AccessTokenVerifier } from '../auth/access-token.verifier.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
 import { PresenceService } from '../../core/realtime/presence/presence.service.js';
 import { RealtimeGateway, type SocketData } from './realtime.gateway.js';
-import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService } from './realtime.service.js';
+import { DEBUG_EVENT, DEBUG_ROOM, RealtimeService, SESSION_CHECK_MS } from './realtime.service.js';
 import { TypingHandlers } from './typing.gateway-handlers.js';
 
 // Socket.IO middleware runs outside Nest's filters, so the gateway reports its own failures
@@ -633,6 +633,84 @@ describe('RealtimeService as RealtimePublisher', () => {
     } finally {
       await moduleRef.close();
     }
+  });
+});
+
+describe('the check of ended sessions (UL-810)', () => {
+  const ENDED = '00000000-0000-7000-8000-0000000000e1';
+
+  /** The gateway started over open sockets of these sessions, with the timers faked. */
+  async function started(sessionIds: string[], live: (ids: string[]) => Promise<string[]>) {
+    vi.useFakeTimers();
+    const listLiveSessionIds = vi.fn(live);
+    const { moduleRef } = await realtimeWith(
+      {},
+      {
+        accessProvider: { provide: AccessService, useValue: { listLiveSessionIds } } as never,
+      },
+    );
+    const disconnectSockets = vi.fn();
+    const local = vi.fn<(room: string) => unknown>(() => ({ disconnectSockets }));
+    const sockets = new Map(
+      sessionIds.map((sessionId, index) => [String(index), { data: { sessionId } }]),
+    );
+    moduleRef.get(RealtimeService).bindServer({
+      of: () => ({ sockets }),
+      local: { in: local },
+    } as unknown as Server);
+    return { moduleRef, listLiveSessionIds, local, disconnectSockets };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('asks once per round for all sockets and disconnects only the ended sessions, here', async () => {
+    const t = await started([SESSION_ID, SESSION_ID, ENDED], () => Promise.resolve([SESSION_ID]));
+    try {
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
+      // Two tabs of one session are one id.
+      expect(t.listLiveSessionIds).toHaveBeenCalledExactlyOnceWith([SESSION_ID, ENDED]);
+      expect(t.local).toHaveBeenCalledExactlyOnceWith(`session:${ENDED}`);
+      expect(t.disconnectSockets).toHaveBeenCalledOnce();
+    } finally {
+      await t.moduleRef.close();
+    }
+  });
+
+  it('keeps the sockets when the database does not answer, and asks again', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    let up = false;
+    const t = await started([SESSION_ID, ENDED], () =>
+      up ? Promise.resolve([SESSION_ID]) : Promise.reject(new Error('db down')),
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
+      expect(logError).toHaveBeenCalledOnce();
+      expect(t.local).not.toHaveBeenCalled();
+      up = true;
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
+      expect(t.local).toHaveBeenCalledExactlyOnceWith(`session:${ENDED}`);
+    } finally {
+      await t.moduleRef.close();
+    }
+  });
+
+  it('asks nothing without sockets, while a round still runs, or after shutdown', async () => {
+    const idle = await started([], () => Promise.resolve([]));
+    await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
+    expect(idle.listLiveSessionIds).not.toHaveBeenCalled();
+    await idle.moduleRef.close();
+
+    const slow = await started([SESSION_ID], () => new Promise(() => undefined));
+    await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS * 3);
+    expect(slow.listLiveSessionIds).toHaveBeenCalledOnce();
+    await slow.moduleRef.close();
+
+    const closed = await started([SESSION_ID], () => Promise.resolve([SESSION_ID]));
+    await closed.moduleRef.close();
+    await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
+    expect(closed.listLiveSessionIds).not.toHaveBeenCalled();
   });
 });
 

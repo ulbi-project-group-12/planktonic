@@ -46,7 +46,8 @@ Prisma этого не выражает. Делается raw SQL в файле 
 - частичный индекс `WHERE processed_at IS NULL` на `outbox`;
 - `COLLATE "C"` у `position` (канбан);
 - `CHECK` «актор-пользователь назван» и формат `action` на `audit_log`, триггер `audit_log_append_only`, запрещающий `UPDATE` и `DELETE` (UL-542).
-- триггер `push_devices_drop_on_session_revoke` на `sessions`: когда сессии ставят `revoked_at`, её строки `push_devices` удаляются в той же транзакции, каким бы путём сессия ни завершилась (UL-496).
+- триггер `push_devices_drop_on_session_revoke` на `sessions`: когда сессии ставят `revoked_at`, её строки `push_devices` удаляются в той же транзакции, каким бы путём сессия ни завершилась (UL-496);
+- такой же триггер `push_subscriptions_drop_on_session_revoke` для строк `push_subscriptions` (UL-810).
 
 ## Решения
 

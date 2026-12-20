@@ -265,7 +265,9 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   replica at once, the others through the adapter), also when a logout or refresh presents a token
   of a session already revoked for that user (an earlier cleanup may have died or failed); the
   reconnect is refused. This is cleanup: a socket the disconnect misses gets
-  no channel event anyway. Socket.IO registers a socket only after the middleware, where a
+  no channel event anyway, and every replica checks the sessions of its own open sockets with one
+  query each `SESSION_CHECK_MS` (15 s, UL-810) and disconnects the ended ones, expired ones too, so
+  its `user:{id}` events stop as well. Socket.IO registers a socket only after the middleware, where a
   disconnect cannot reach it yet, so the gateway checks the session once more in its `connection`
   handler and disconnects the socket if it ended meanwhile.
 
@@ -1013,6 +1015,9 @@ The specs:
   joined afterwards, or Redis publishes were failing during it; removal from the workspace too;
   `channel:removed`, `channel:changed` and `channel:updated` reach the user; logout disconnects
   the session's sockets on both instances.
+- `ended-sessions.int-spec.ts` (UL-810), on two instances: web push stops for the browser of an
+  ended session (logout, session list, password reset, expiry, another user in the browser) and
+  only for it; a socket whose disconnect was lost gets no personal events after its replica's check.
 - `realtime.int-spec.ts` (UL-124): without the Redis Streams adapter a broadcast stays on its app;
   with it, a broadcast from either app reaches both, `POST /api/debug/realtime/ping` crosses
   instances, a socket outside the room gets nothing, and `app.close()` leaves no Redis connection.

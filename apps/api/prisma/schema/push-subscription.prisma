@@ -1,9 +1,16 @@
 // A browser's web push subscription (UL-361): one row per browser, keyed by the push endpoint the
 // browser vendor's push service issued. A user with a phone and a laptop has two rows. When
 // another user subscribes from the same browser (a shared computer), the row moves to them.
+//
+// The row belongs to the session that last sent it (UL-810). When that session is revoked, the
+// push_subscriptions_drop_on_session_revoke trigger on sessions (raw SQL, migration
+// push_subscriptions_session) deletes the row, whichever code path ended it.
 model PushSubscription {
   id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   userId    String   @map("user_id") @db.Uuid
+  /// NULL only for a row saved before UL-810 and not sent again since (the web client sends it on
+  /// every load); see PushSubscriptionsRepository.listForUser.
+  sessionId String?  @map("session_id") @db.Uuid
   endpoint  String   @unique
   /// The browser's P-256 public key and auth secret, base64url: they encrypt the payload.
   p256dh    String
@@ -12,8 +19,10 @@ model PushSubscription {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([sessionId])
   @@map("push_subscriptions")
 }
