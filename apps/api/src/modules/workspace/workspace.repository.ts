@@ -11,7 +11,7 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
 import { handOverPrivateChannel } from '../channels/hand-over-private-channel.repository.js';
-import { unassignMemberTasks } from '../tasks/tasks.repository.js';
+import { type UnassignedTask, unassignMemberTasks } from '../tasks/tasks.repository.js';
 import { requireActiveInvite } from './invite-status.js';
 
 const inviteSelect = {
@@ -99,13 +99,24 @@ export class WorkspaceRepository {
     });
   }
 
+  /**
+   * Removes a user from the workspace and, in the same transaction, from everything in it: the
+   * project and PRIVATE channel memberships, the channel invitations, their unused invite links and
+   * the assignee of their tasks in every project (UL-771). Lock order, the same as
+   * `removeProjectMember`: PRIVATE channels, workspace_members, project_members, channel_members,
+   * tasks (by id).
+   */
   removeMember(
     workspaceId: string,
     userId: string,
     currentRole: WsRole,
     actorId: string,
     canRemove: (actorRole: WsRole | null) => boolean,
-  ): Promise<{ handedOver: { channelId: string; userId: string }[] } | 'forbidden' | 'conflict'> {
+  ): Promise<
+    | { handedOver: { channelId: string; userId: string }[]; affectedTasks: UnassignedTask[] }
+    | 'forbidden'
+    | 'conflict'
+  > {
     return this.prisma.$transaction(async (tx) => {
       // The PRIVATE channels the removed user administrates, locked before the memberships: every
       // channel transaction (invite, accept, update, send) locks the channel row first, so taking
@@ -120,23 +131,24 @@ export class WorkspaceRepository {
         FOR UPDATE OF c
       `;
       await lockAdminChannels();
-      const memberships = await tx.$queryRaw<{ user_id: string; role: WsRole }[]>`
-        SELECT wm.user_id, wm.role FROM workspace_members wm
-        JOIN users u ON u.id = wm.user_id
-        WHERE wm.workspace_id = ${workspaceId}::uuid
-          AND wm.user_id IN (${actorId}::uuid, ${userId}::uuid)
-          AND u.deactivated_at IS NULL
-        ORDER BY wm.user_id
-        FOR UPDATE OF wm
-      `;
-      const actorRole =
-        memberships.find(({ user_id }) => user_id === actorId.toLowerCase())?.role ?? null;
-      if (!canRemove(actorRole)) return 'forbidden';
-      if (
-        memberships.find(({ user_id }) => user_id === userId.toLowerCase())?.role !== currentRole
-      ) {
-        return 'conflict';
+      // Both memberships, in user id order. Only the target's row is about to go; the actor's role
+      // is just re-read, so a share lock is enough. A stronger one would deadlock with a PATCH
+      // that holds one of the target's tasks and assigns it to the actor (UL-771).
+      const actorIdLower = actorId.toLowerCase();
+      const targetIdLower = userId.toLowerCase();
+      const roles = new Map<string, WsRole>();
+      for (const id of [...new Set([actorIdLower, targetIdLower])].sort()) {
+        const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+          SELECT wm.role FROM workspace_members wm
+          JOIN users u ON u.id = wm.user_id
+          WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${id}::uuid
+            AND u.deactivated_at IS NULL
+          ${id === targetIdLower ? Prisma.sql`FOR UPDATE OF wm` : Prisma.sql`FOR SHARE OF wm`}
+        `;
+        if (membership) roles.set(id, membership.role);
       }
+      if (!canRemove(roles.get(actorIdLower) ?? null)) return 'forbidden';
+      if (roles.get(targetIdLower) !== currentRole) return 'conflict';
 
       const membership = await tx.workspaceMember.deleteMany({
         where: { workspaceId, userId, role: currentRole },
@@ -168,7 +180,8 @@ export class WorkspaceRepository {
         where: { workspaceId, createdById: userId, revokedAt: null, consumedAt: null },
         data: { revokedAt: new Date() },
       });
-      return { handedOver };
+      const affectedTasks = await unassignMemberTasks(tx, { workspaceId }, userId, actorIdLower);
+      return { handedOver, affectedTasks };
     });
   }
 
@@ -426,13 +439,7 @@ export class WorkspaceRepository {
         /** The project channels the target could read when the removal committed. */
         readableChannelIds: string[];
         handedOver: { channelId: string; userId: string }[];
-        affectedTasks: {
-          id: string;
-          number: number;
-          version: number;
-          title: string;
-          status: string;
-        }[];
+        affectedTasks: UnassignedTask[];
       }
     | 'not_found'
     | 'forbidden'
@@ -574,7 +581,7 @@ export class WorkspaceRepository {
       // Clear the assignee of every project task assigned to the target and record the event.
       const affectedTasks = await unassignMemberTasks(
         tx,
-        projectId,
+        { projectId },
         targetUserIdLower,
         actorIdLower,
       );
