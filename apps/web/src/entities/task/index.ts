@@ -4,6 +4,7 @@ export {
   useBoardColumns,
   useCreateTask,
   useCreateTaskInProject,
+  useMyTasks,
   useTask,
   useTasks,
 } from './api/tasks';

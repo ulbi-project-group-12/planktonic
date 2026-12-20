@@ -11,6 +11,8 @@ import {
   ListBoardColumnsResponseSchema,
   type ListTaskAssigneesResponse,
   ListTaskAssigneesResponseSchema,
+  type ListMyTasksResponse,
+  ListMyTasksResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
   type TaskResponse,
@@ -170,6 +172,36 @@ export class TasksService {
     }
     return ListTasksResponseSchema.parse(
       (await this.repository.listByProject(project.id)).map(toResponse),
+    );
+  }
+
+  /**
+   * The "My work" section's tasks (UL-310): the open tasks assigned to the caller across every
+   * project of the workspace they belong to. 404 for a workspace without the caller's membership,
+   * like every workspace-scoped read. Per-project access is not checked one task at a time: the
+   * repository query carries the membership filter itself (`project.task.read` is exactly the
+   * project membership plus the workspace one), so a removed member's tasks drop out of the
+   * answer on the next read — including for a workspace admin without the project membership.
+   */
+  async listMyTasks(slug: string, userId: string): Promise<ListMyTasksResponse> {
+    const user = { id: userId };
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    if (!workspace || (await this.access.getWorkspaceRole(user, workspace.id)) === null) {
+      throw apiError(404, 'workspace.not_found');
+    }
+    const rows = await this.repository.listAssignedInMemberProjects(userId, workspace.id);
+    return ListMyTasksResponseSchema.parse(
+      rows.map((task) => ({
+        id: task.id,
+        key: `${task.project.key}-${String(task.number)}`,
+        number: task.number,
+        title: task.title,
+        status: task.column.category,
+        column: { id: task.column.id, name: task.column.name, category: task.column.category },
+        priority: task.priority,
+        dueAt: task.dueAt?.toISOString() ?? null,
+        project: task.project,
+      })),
     );
   }
 

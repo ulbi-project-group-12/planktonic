@@ -104,6 +104,8 @@ export const routes = {
   workspaceSettings: (slug: string) => `${ws(slug)}/settings`,
   /** The user's own saved messages in the workspace (UL-250). */
   savedMessages: (slug: string) => `${ws(slug)}/saved-messages`,
+  /** The "My work" section of the workspace (UL-310): the user's tasks across its projects. */
+  myWork: (slug: string) => `${ws(slug)}/my-work`,
   /** Message search of the workspace (UL-381); the query lives in the URL so it can be shared. */
   workspaceSearch: (
     slug: string,

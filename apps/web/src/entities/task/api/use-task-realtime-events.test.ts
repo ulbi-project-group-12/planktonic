@@ -6,6 +6,7 @@ import {
   getBoardGetQueryKey,
   getTaskGetByKeyQueryKey,
   getTaskListEventsQueryKey,
+  getTaskListMineQueryKey,
   getTaskListQueryKey,
   type AppSocket,
 } from '@/shared/api';
@@ -108,6 +109,7 @@ describe('applyTaskUpdated', () => {
     const queryClient = createQueryClient({ retry: false });
     const cancelQueries = vi.spyOn(queryClient, 'cancelQueries');
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
+    queryClient.setQueryData(getTaskListMineQueryKey('team'), []);
 
     applyTaskUpdated(queryClient, {
       workspaceSlug: 'team',
@@ -118,11 +120,78 @@ describe('applyTaskUpdated', () => {
     await vi.waitFor(() => {
       expect(invalidateQueries).toHaveBeenCalled();
     });
-    expect(cancelQueries).toHaveBeenCalledTimes(4);
-    expect(invalidateQueries).toHaveBeenCalledTimes(4);
+    expect(cancelQueries).toHaveBeenCalledTimes(5);
+    expect(invalidateQueries).toHaveBeenCalledTimes(5);
     expect(cancelQueries.mock.invocationCallOrder[0]!).toBeLessThan(
       invalidateQueries.mock.invocationCallOrder[0]!,
     );
+  });
+});
+
+describe('applyTaskUpdated and "My work" (UL-310)', () => {
+  const updated = {
+    workspaceSlug: 'team',
+    task: { key: 'WEB-1', projectKey: 'WEB', title: 'Updated', status: 'DONE' },
+    version: 3,
+  };
+
+  it('refreshes the list of that workspace only', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const mine = getTaskListMineQueryKey('team');
+    const otherWorkspace = getTaskListMineQueryKey('other-team');
+    queryClient.setQueryData(mine, []);
+    queryClient.setQueryData(otherWorkspace, []);
+
+    applyTaskUpdated(queryClient, updated);
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(mine)?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
+  });
+
+  it('reads an open list at most twice for a series of events, the last time after them all', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    let state = 'before';
+    const answers: (() => void)[] = [];
+    const queryFn = vi.fn(() => {
+      const read = state;
+      return new Promise<string>((resolve) => {
+        answers.push(() => {
+          resolve(read);
+        });
+      });
+    });
+    const observer = new QueryObserver<string>(queryClient, {
+      queryKey: getTaskListMineQueryKey('team'),
+      queryFn,
+      initialData: 'before',
+      staleTime: Infinity,
+    });
+    const stop = observer.subscribe(() => undefined);
+    try {
+      applyTaskUpdated(queryClient, updated);
+      await vi.waitFor(() => {
+        expect(queryFn).toHaveBeenCalledTimes(1);
+      });
+      for (let i = 0; i < 20; i += 1) applyTaskUpdated(queryClient, updated);
+      state = 'after';
+      // Every event has been handled by now, and the first read is still running.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      answers[0]!();
+      await vi.waitFor(() => {
+        expect(queryFn).toHaveBeenCalledTimes(2);
+      });
+      answers[1]!();
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult()).toMatchObject({ data: 'after', fetchStatus: 'idle' });
+      });
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+    }
   });
 });
 

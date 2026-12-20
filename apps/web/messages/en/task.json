@@ -219,5 +219,18 @@
     "empty": "No files yet",
     "download": "Download {name}",
     "detach": "Detach {name}"
+  },
+  "myWork": {
+    "title": "My work",
+    "subtitle": "Your tasks across the projects of this workspace.",
+    "tasksSection": "Tasks",
+    "loading": "Loading your tasks",
+    "empty": "No open tasks assigned to you in this workspace yet.",
+    "loadFailed": "Couldn’t load your tasks.",
+    "notFound": "Workspace not found",
+    "notFoundHint": "The workspace was deleted, or you no longer have access to it.",
+    "backToWorkspaces": "All workspaces",
+    "refreshFailed": "Couldn’t refresh your tasks",
+    "tableCaption": "My tasks in {project}"
   }
 }

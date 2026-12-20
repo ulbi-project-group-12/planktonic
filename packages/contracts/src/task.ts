@@ -414,3 +414,32 @@ export type TaskMention = z.infer<typeof TaskMentionSchema>;
 export const TaskMentionsResponseSchema = z.array(TaskMentionSchema);
 
 export type TaskMentionsResponse = z.infer<typeof TaskMentionsResponseSchema>;
+
+/**
+ * A task of the "My work" section (UL-310): what the grouped list shows of a task the user is
+ * assigned to. The project comes with its `key` and `name` because the section groups by project
+ * on the client, so a flat row must carry both. Unlike `TaskResponse`, there is no `version` or
+ * description — the row is a link into the task card, not an editable copy.
+ */
+export const MyTaskSchema = z.object({
+  id: z.uuidv7(),
+  key: z.string().regex(TASK_KEY_PATTERN),
+  number: z.number().int().positive(),
+  title: z.string(),
+  status: TaskStatusSchema,
+  column: BoardColumnSchema,
+  priority: TaskPrioritySchema,
+  dueAt: z.iso.datetime().nullable(),
+  project: z.object({ key: z.string(), name: z.string() }),
+});
+
+export type MyTask = z.infer<typeof MyTaskSchema>;
+
+/**
+ * `GET /workspaces/:slug/my-tasks` (UL-310): the open tasks (columns of a category other than
+ * `DONE`) assigned to the caller in every project of the workspace they belong to. A project the
+ * caller is not a member of contributes nothing, whatever their workspace role.
+ */
+export const ListMyTasksResponseSchema = z.array(MyTaskSchema);
+
+export type ListMyTasksResponse = z.infer<typeof ListMyTasksResponseSchema>;

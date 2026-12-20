@@ -727,6 +727,10 @@ import type {
   TaskListEvents403,
   TaskListEvents404,
   TaskListEventsParams,
+  TaskListMine200Item,
+  TaskListMine400,
+  TaskListMine401,
+  TaskListMine404,
   TaskMentions200Item,
   TaskMentions400,
   TaskMentions401,
@@ -12291,6 +12295,130 @@ export function useBoardGet<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getBoardGetQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getTaskListMineUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/my-tasks`;
+};
+
+/**
+ * @summary The caller's open tasks across the projects of the workspace («My work»)
+ */
+export const taskListMine = async (
+  slug: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TaskListMine200Item[]> => {
+  return apiFetch<TaskListMine200Item[]>(getTaskListMineUrl(slug), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getTaskListMineQueryKey = (slug: string) => {
+  return [`/api/workspaces/${slug}/my-tasks`] as const;
+};
+
+export const getTaskListMineQueryOptions = <
+  TData = Awaited<ReturnType<typeof taskListMine>>,
+  TError = ErrorType<TaskListMine400 | TaskListMine401 | TaskListMine404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListMine>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getTaskListMineQueryKey(slug);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof taskListMine>>> = ({ signal }) =>
+    taskListMine(slug, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof taskListMine>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type TaskListMineQueryResult = NonNullable<Awaited<ReturnType<typeof taskListMine>>>;
+export type TaskListMineQueryError = ErrorType<TaskListMine400 | TaskListMine401 | TaskListMine404>;
+
+/** @summary The caller's open tasks across the projects of the workspace («My work») */
+export function useTaskListMine<
+  TData = Awaited<ReturnType<typeof taskListMine>>,
+  TError = ErrorType<TaskListMine400 | TaskListMine401 | TaskListMine404>,
+>(
+  slug: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListMine>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListMine>>,
+          TError,
+          Awaited<ReturnType<typeof taskListMine>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The caller's open tasks across the projects of the workspace («My work») */
+export function useTaskListMine<
+  TData = Awaited<ReturnType<typeof taskListMine>>,
+  TError = ErrorType<TaskListMine400 | TaskListMine401 | TaskListMine404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListMine>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof taskListMine>>,
+          TError,
+          Awaited<ReturnType<typeof taskListMine>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The caller's open tasks across the projects of the workspace («My work») */
+export function useTaskListMine<
+  TData = Awaited<ReturnType<typeof taskListMine>>,
+  TError = ErrorType<TaskListMine400 | TaskListMine401 | TaskListMine404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListMine>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The caller's open tasks across the projects of the workspace («My work») */
+export function useTaskListMine<
+  TData = Awaited<ReturnType<typeof taskListMine>>,
+  TError = ErrorType<TaskListMine400 | TaskListMine401 | TaskListMine404>,
+>(
+  slug: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof taskListMine>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getTaskListMineQueryOptions(slug, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

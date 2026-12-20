@@ -240,6 +240,34 @@ export class TasksRepository {
   }
 
   /**
+   * The open tasks assigned to `userId` across the projects of one workspace (UL-310). The
+   * membership filter is part of the query itself, not a check per row: `project.task.read`
+   * needs the project membership (ADR-0002), so a project the user was removed from — or never
+   * joined, whatever their workspace role — contributes nothing, and the removal hides its tasks
+   * on the next read. Tasks in a column of the `DONE` category are the section's hidden-by-default
+   * part and stay out of the answer.
+   */
+  listAssignedInMemberProjects(userId: string, workspaceId: string) {
+    return this.prisma.task.findMany({
+      where: {
+        assigneeId: userId,
+        column: { category: { not: 'DONE' } },
+        project: { workspaceId, members: { some: { userId } } },
+      },
+      select: {
+        id: true,
+        number: true,
+        title: true,
+        priority: true,
+        dueAt: true,
+        project: { select: { key: true, name: true } },
+        column: { select: { id: true, name: true, category: true } },
+      },
+      orderBy: [{ project: { key: 'asc' } }, { number: 'asc' }],
+    });
+  }
+
+  /**
    * The mention facts of the project's tasks among `numbers` (UL-291): one query for a whole
    * screen of mentions. Numbers nobody took are simply absent.
    */

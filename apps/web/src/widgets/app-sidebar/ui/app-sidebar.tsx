@@ -107,7 +107,10 @@ export function AppSidebar({
               <Inbox className="size-4" />
               {t('unread')}
             </NavItem>
-            <NavItem disabled>
+            <NavItem
+              href={routes.myWork(workspaceSlug)}
+              active={pathname === routes.myWork(workspaceSlug)}
+            >
               <FolderKanban className="size-4" />
               {t('myWork')}
             </NavItem>
