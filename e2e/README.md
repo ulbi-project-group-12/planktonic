@@ -92,6 +92,11 @@ messages that arrive while the tab is away and never reach the screen stay unrea
 message must stay on screen is moved with `page.clock`, not waited for. In a channel longer than one
 page, a reader at the end sees each message that arrives.
 
+`tests/account-switch.spec.ts` covers two tabs of one browser (UL-804): the owner signs in in the
+second one while the member's channel is open in the first. A message sent from the first tab gets
+a 401 from a route, the refresh brings the owner's token, and the tab opens the workspace list as
+the owner, once, without repeating the message.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to

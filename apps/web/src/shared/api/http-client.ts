@@ -87,7 +87,8 @@ function parseErrorBody(text: string | undefined): unknown {
   }
 }
 
-function tokenUserId(token: string): string | undefined {
+/** The user an access token names (its `sub`), unverified; undefined when it cannot be read. */
+export function tokenUserId(token: string): string | undefined {
   const parts = token.split('.');
   const encodedPayload = parts[1];
   if (parts.length !== 3 || encodedPayload === undefined) return undefined;

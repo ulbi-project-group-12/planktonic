@@ -8,6 +8,7 @@ const CHANNEL = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f';
 const OTHER_CHANNEL = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e60';
 const USER = '019a8f00-0000-7000-8000-000000000004';
 const OTHER_USER = '019a8f00-0000-7000-8000-000000000005';
+const THIRD_USER = '019a8f00-0000-7000-8000-000000000006';
 const ID_A = '0190F5A2-7C1E-7B3A-9F4D-00000000000A';
 const ID_B = '0190f5a2-7c1e-7b3a-9f4d-00000000000b';
 const ID_C = '0190f5a2-7c1e-7b3a-9f4d-00000000000c';
@@ -170,6 +171,36 @@ describe('unsent messages across a reload (UL-194)', () => {
     const second = await openPage(USER);
     expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
     expect(await second.api.readStoredSends()).toEqual([]);
+  });
+
+  it('leaves every stored send alone when another account takes the session over (UL-804)', async () => {
+    const tokenOf = (sub: string) => `header.${btoa(JSON.stringify({ sub }))}.signature`;
+    const { drafts, api } = await openPage();
+    // An earlier sign-out test leaves its marker in this browser.
+    api.clearSignedOutFlag();
+    api.sessionStore.setState({ accessToken: tokenOf(USER), restoreStatus: 'done' });
+    drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'in flight', 100));
+    drafts.addPendingChannelSend(CHANNEL, pending(ID_B, 'failed', 200));
+    drafts.failPendingChannelSend(CHANNEL, ID_B, { retryable: true, reason: 'offline' });
+    const stored = { channelId: CHANNEL, row: pending(ID_C, 'neighbour', 300) };
+    await api.saveStoredSend({ ...stored, clientMsgId: 'other', userId: OTHER_USER });
+    await api.saveStoredSend({ ...stored, clientMsgId: 'third', userId: THIRD_USER });
+    const before = await api.readStoredSends();
+    expect(before).toHaveLength(4);
+
+    const leave = vi.fn();
+    vi.stubGlobal('location', { replace: leave });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({ accessToken: tokenOf(OTHER_USER) }),
+    );
+    await api.refreshAccessToken();
+    // The answer of a send that was in flight finds nothing to change either.
+    drafts.failPendingChannelSend(CHANNEL, ID_A, { retryable: false, reason: 'rejected' });
+    drafts.confirmPendingChannelSend(CHANNEL, ID_A);
+
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
+    expect(await api.readStoredSends()).toEqual(before);
   });
 
   it('leaves the sends of a page that is still open to that page', async () => {

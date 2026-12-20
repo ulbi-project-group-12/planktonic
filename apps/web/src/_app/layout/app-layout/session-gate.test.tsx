@@ -325,6 +325,36 @@ describe('SessionGate', () => {
     expect(screen.queryByText('Закрытая страница')).not.toBeInTheDocument();
   });
 
+  it('hides the page without a login detour when another account took the session over (UL-804)', async () => {
+    const tokenOf = (sub: string) => `header.${btoa(JSON.stringify({ sub }))}.signature`;
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(profile)),
+      http.get('/api/workspaces', () =>
+        HttpResponse.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 }),
+      ),
+      http.post('/api/auth/refresh', () => HttpResponse.json({ accessToken: tokenOf('bob') })),
+    );
+    signInAs(tokenOf('ada'));
+    renderGate();
+    await screen.findByText('Закрытая страница');
+    const leave = vi.fn();
+    const { href, origin, protocol, search, hash } = window.location;
+    vi.stubGlobal('location', { href, origin, protocol, search, hash, replace: leave });
+
+    try {
+      await act(async () => {
+        await expect(apiFetch('/api/workspaces')).rejects.toMatchObject({ status: 401 });
+      });
+
+      expect(leave).toHaveBeenCalledExactlyOnceWith('/workspaces');
+      expect(screen.queryByText('Закрытая страница')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Загрузка')).toBeInTheDocument();
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('leaves for the login screen without a return address after sign-out', async () => {
     server.use(http.get('/api/auth/me', () => HttpResponse.json(profile)));
     signInAs('test-access-token');
