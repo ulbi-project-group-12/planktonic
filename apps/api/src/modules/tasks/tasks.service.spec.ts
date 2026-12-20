@@ -1,0 +1,109 @@
+import type { MoveTaskRequest, UpdateTaskRequest, WorkspaceSlug } from '@app/contracts';
+import { TASK_UPDATED_EVENT } from '@app/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type { AccessService } from '../../core/access/access.service.js';
+import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { Prisma } from '../../generated/prisma/client.js';
+import type { ChecklistRepository } from './checklist.repository.js';
+import type { TaskFilesRepository } from './task-files.repository.js';
+import type { TaskRow, TasksRepository } from './tasks.repository.js';
+import { TasksService } from './tasks.service.js';
+
+const slug = 'team' as WorkspaceSlug;
+const userId = '019a8f00-0000-7000-8000-000000000001';
+const columnId = '019a8f00-0000-7000-8000-000000000002';
+const task: TaskRow = {
+  id: '019a8f00-0000-7000-8000-000000000003',
+  number: 1,
+  title: 'Edited',
+  description: '',
+  version: 2,
+  position: 'a0',
+  createdAt: new Date(),
+  sourceMessageId: null,
+  threadRootId: null,
+  threadRoot: null,
+  sourceMessage: null,
+  priority: 'MEDIUM',
+  dueAt: null,
+  project: { key: 'WEB' },
+  author: { id: userId, name: 'Author' },
+  column: { id: columnId, name: 'Done', category: 'DONE' },
+  assignee: null,
+};
+const edit: UpdateTaskRequest = { version: 1, title: 'Edited' };
+const move: MoveTaskRequest = { version: 1, toColumnId: columnId, beforeId: null, afterId: null };
+
+function deadlockError() {
+  return new Prisma.PrismaClientKnownRequestError('deadlock detected', {
+    code: 'P2034',
+    clientVersion: 'test',
+  });
+}
+
+function setup() {
+  const updateTask = vi.fn<TasksRepository['updateTask']>();
+  const moveTask = vi.fn<TasksRepository['moveTask']>();
+  const can = vi.fn<AccessService['can']>().mockResolvedValue(true);
+  const publish = vi.fn<RealtimePublisher['publishToTaskReaders']>().mockResolvedValue();
+  const service = new TasksService(
+    {
+      findWorkspaceBySlug: () => Promise.resolve({ id: 'workspace' }),
+      findProjectByKey: () => Promise.resolve({ id: 'project', key: 'WEB' }),
+      updateTask,
+      moveTask,
+    } as unknown as TasksRepository,
+    { can } as unknown as AccessService,
+    { listForTask: () => Promise.resolve([]) } as unknown as ChecklistRepository,
+    { listForTask: () => Promise.resolve([]) } as unknown as TaskFilesRepository,
+    { publishToTaskReaders: publish } as unknown as RealtimePublisher,
+  );
+  return {
+    updateTask,
+    moveTask,
+    can,
+    publish,
+    update: () => service.updateTask(slug, 'WEB', 'WEB-1', edit, userId),
+    move: () => service.moveTask(slug, 'WEB', 'WEB-1', move, userId),
+  };
+}
+
+describe('TasksService and a deadlock (UL-807)', () => {
+  it.each(['update', 'move'] as const)(
+    'runs the %s again, access checks included, and publishes once',
+    async (action) => {
+      const context = setup();
+      context.updateTask
+        .mockRejectedValueOnce(deadlockError())
+        .mockResolvedValueOnce({ status: 'updated', task });
+      context.moveTask
+        .mockRejectedValueOnce(deadlockError())
+        .mockResolvedValueOnce({ status: 'moved', task, columnChanged: true });
+
+      await expect(context[action]()).resolves.toMatchObject({ key: 'WEB-1', version: 2 });
+
+      expect(context[`${action}Task`]).toHaveBeenCalledTimes(2);
+      expect(context.can).toHaveBeenCalledTimes(4); // project.read + project.task.write, twice
+      expect(context.publish).toHaveBeenCalledExactlyOnceWith(
+        { projectId: 'project' },
+        TASK_UPDATED_EVENT,
+        expect.objectContaining({ version: 2 }),
+      );
+    },
+  );
+
+  it.each(['update', 'move'] as const)(
+    'refuses the repeated %s when the right to write is gone by then',
+    async (action) => {
+      const context = setup();
+      context[`${action}Task`].mockRejectedValueOnce(deadlockError());
+      context.can.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+      context.can.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+      await expect(context[action]()).rejects.toMatchObject({ status: 403 });
+
+      expect(context[`${action}Task`]).toHaveBeenCalledOnce();
+      expect(context.publish).not.toHaveBeenCalled();
+    },
+  );
+});

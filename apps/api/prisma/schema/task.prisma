@@ -56,8 +56,8 @@ model Task {
   /// (threads are one level deep). The card and the channel show the same thread.
   threadRootId    String?      @map("thread_root_id") @db.Uuid
   /// UL-278/UL-571: who does the task, null for nobody. Assigned only to an active project member;
-  /// when a member leaves or is removed from the project (not from the whole workspace, which keeps
-  /// the assignment) it is cleared automatically, the version grows,
+  /// when a member leaves the project or is removed from it or from the workspace (UL-771), it is
+  /// cleared automatically, the version grows,
   /// and an `ASSIGNEE` event records the previous `{ id, name }` with `after: null`. The next editor
   /// may assign the task to another active member.
   assigneeId      String?      @map("assignee_id") @db.Uuid
