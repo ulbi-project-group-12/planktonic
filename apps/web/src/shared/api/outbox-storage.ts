@@ -184,14 +184,20 @@ function changeIfHeldBy(
 /**
  * Makes this page the holder of a send a closed page left, so that other pages see it is in the
  * hands of an open one (UL-808). Of several pages that found the same send one gets it: `false`
- * says that another has it, or that it is gone. `undefined`: storage took no change, nobody knows.
+ * says that another has it. `undefined`: nobody is known to, the copy is gone or storage took no
+ * change.
  */
 export async function claimStoredSend(send: StoredSend): Promise<boolean | undefined> {
   holdTabLock();
-  let claimed = false;
-  const applied = await changeIfHeldBy(send, (store, current) => {
-    store.put({ ...current, tabId: OUTBOX_TAB_ID });
-    claimed = true;
+  let claimed: boolean | undefined;
+  const applied = await write((store) => {
+    const request = store.get(send.clientMsgId);
+    request.onsuccess = () => {
+      const current: unknown = request.result;
+      if (!isStoredSend(current)) return;
+      claimed = current.tabId === send.tabId;
+      if (claimed) store.put({ ...current, tabId: OUTBOX_TAB_ID });
+    };
   });
   return applied ? claimed : undefined;
 }
