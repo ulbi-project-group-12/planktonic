@@ -16,6 +16,7 @@ import { RequireAccess } from '../../core/access/access.decorator.js';
 import { requestLocale } from '../../core/i18n/request-locale.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
+import { CurrentSessionId } from '../auth/decorators/current-session-id.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { PushService } from './push.service.js';
 
@@ -61,9 +62,10 @@ export class PushController {
   subscribe(
     @Body({ schema: PushSubscriptionRequestSchema }) body: PushSubscriptionRequest,
     @CurrentUser() user: AuthenticatedUser,
+    @CurrentSessionId() sessionId: string,
     @Req() request: HeaderRequest,
   ): Promise<void> {
-    return this.push.subscribe(user.id, body, request.headers['user-agent']);
+    return this.push.subscribe(user.id, sessionId, body, request.headers['user-agent']);
   }
 
   @Post('unsubscribe')

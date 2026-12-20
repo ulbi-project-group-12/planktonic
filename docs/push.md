@@ -53,3 +53,23 @@ The clients use Node built-ins only (`node:http2`, `node:crypto`, `fetch`), so t
 dependencies. APNs uses token-based auth with one long-lived HTTP/2 connection, and the provider
 token is re-signed every 45 minutes. FCM uses HTTP v1 with an OAuth token from a signed
 service-account assertion, cached until 5 minutes before it expires.
+
+## Web push (UL-361, UL-810)
+
+A browser's subscription (`push_subscriptions`) belongs to the session that last sent it, like a
+native device:
+
+- `PUT /api/push/subscriptions` stores it for the caller's session. The web client sends it on every
+  load and after every sign-in, so a browser that still has its permission and subscription is bound
+  to the new session without a click. The endpoint is unique: another user's sign-in moves the row.
+- A revoke deletes the row (the `push_subscriptions_drop_on_session_revoke` trigger), whichever path
+  ended the session. An expired session fires no trigger; `PushSubscriptionsRepository.listForUser`
+  skips it, and the user's next save deletes the row.
+- Every sender reads `listForUser` when it sends, not when it queues. A message the push service has
+  already accepted cannot be recalled; its TTL bounds it (10 minutes for the test notification).
+
+Rows saved before UL-810 have no session. They are still sent to until any web session of the user
+that existed when the row was saved ends; then the row may be the signed-out browser's, so it is
+skipped until that browser opens the app and binds it. Once the longest session lifetime has passed
+since the release, the remaining rows without a session can be deleted and the column made
+`NOT NULL`.

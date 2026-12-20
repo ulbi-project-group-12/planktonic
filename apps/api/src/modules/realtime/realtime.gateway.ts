@@ -113,6 +113,7 @@ export class RealtimeGateway implements OnGatewayInit {
     });
     // The heartbeat refreshes this replica's own sockets only; the others refresh theirs.
     this.presence.startHeartbeat(() => server.of('/').sockets.values());
+    this.realtime.startSessionCheck();
   }
 
   /**

@@ -36,15 +36,19 @@ export class PushService {
 
   async subscribe(
     userId: string,
+    sessionId: string,
     body: PushSubscriptionRequest,
     userAgent: string | undefined,
   ): Promise<void> {
     if (!this.pushConfig.vapid()) throw apiError(503, 'push.not_configured');
-    await this.subscriptions.upsert(
+    const saved = await this.subscriptions.upsert(
       userId,
+      sessionId,
       body,
       userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
     );
+    // The session ended between the guard and the write: the answer the guard would give now.
+    if (!saved) throw apiError(401, 'auth.unauthorized');
   }
 
   /** Idempotent: an endpoint that is not stored (or not the user's) is already unsubscribed. */
@@ -53,7 +57,7 @@ export class PushService {
   }
 
   /**
-   * Sends a test notification to every browser the user subscribed (UL-361) and deletes the
+   * Sends a test notification to every signed-in browser the user subscribed (UL-361) and deletes the
    * subscriptions the push service reports as gone.
    */
   async sendTest(userId: string, locale: Locale): Promise<PushTestResponse> {

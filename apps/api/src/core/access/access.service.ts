@@ -614,6 +614,12 @@ export class AccessService {
     return rows.map(({ id }) => id);
   }
 
+  /** The ids among `sessionIds` that are still live, for the socket check of ADR-0006 (UL-810). */
+  async listLiveSessionIds(sessionIds: string[]): Promise<string[]> {
+    const rows = await this.repository.listLiveSessionIds(sessionIds);
+    return rows.map(({ id }) => id);
+  }
+
   /**
    * The ids among `userIds` that may read the channel right now, by the ADR-0002 §4 rule every
    * list and event recipient uses: who a mention may notify (UL-234). Pass the transaction's

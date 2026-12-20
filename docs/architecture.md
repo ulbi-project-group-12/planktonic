@@ -99,7 +99,9 @@ not roles, and a resource the user cannot see answers `404`, not `403` (rule P-4
 - **Sockets.** The handshake checks the access token and joins only `user:{id}` and
   `session:{id}`; the `connection` handler checks the session again after registration. Channel
   content reaches only the readers read after the commit (step 4 above), so a revoked session or
-  a removed member gets nothing more even if its socket is still open.
+  a removed member gets nothing more even if its socket is still open. Personal events go to
+  `user:{id}`: each replica disconnects its sockets of ended sessions every 15 s, in case the
+  disconnect signal was lost ([ADR-0006](adr/0006-channel-event-delivery.md), amendment of UL-810).
 - **Platform admin.** Routes with `kind: 'platform'` check `users.platform_role` and hide
   themselves as `404` from everyone else ([ADR-0007](adr/0007-platform-admin.md), still Proposed).
 - **Search and files** check access when the request is made. Search limits the query to the

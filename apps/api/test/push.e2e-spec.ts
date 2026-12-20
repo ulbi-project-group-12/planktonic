@@ -22,6 +22,8 @@ const user = {
   emailVerified: true,
 };
 
+const SESSION_ID = '019a8f00-0000-7000-8000-000000000005';
+
 // A throwaway pair made per run.
 const vapid = webPush.generateVAPIDKeys();
 
@@ -59,7 +61,10 @@ async function start(configured: boolean): Promise<string> {
   app.useGlobalGuards({
     canActivate(context: ExecutionContext) {
       const request = context.switchToHttp().getRequest<AuthRequest>();
-      if (request.headers.authorization) request.user = { ...user };
+      if (request.headers.authorization) {
+        request.user = { ...user };
+        request.sessionId = SESSION_ID;
+      }
       return true;
     },
   });
@@ -78,6 +83,7 @@ afterAll(async () => {
 beforeEach(() => {
   for (const mock of Object.values(repository))
     mock.mockReset().mockResolvedValue(undefined as never);
+  repository.upsert.mockResolvedValue(true);
   repository.listForUser.mockResolvedValue([]);
   send.mockReset().mockResolvedValue({ statusCode: 201 });
 });
@@ -153,6 +159,7 @@ describe('web push routes', () => {
     expect(response.status).toBe(204);
     expect(repository.upsert).toHaveBeenCalledExactlyOnceWith(
       user.id,
+      SESSION_ID,
       subscription,
       'TestBrowser/1.0',
     );
