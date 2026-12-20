@@ -25,11 +25,14 @@ export type EmailVerificationConfirmRequest = z.infer<typeof EmailVerificationCo
 
 /**
  * `200` when the link confirmed the address. A used link is a `409`, an expired or unknown one a
- * `410`; the client shows its own screen for each.
+ * `410`; the client shows its own screen for each. A named component, so that the model of the
+ * native apps keeps its name when another route answers with the same shape (UL-811).
  */
-export const EmailVerificationConfirmResponseSchema = z.object({
-  status: z.literal('confirmed'),
-});
+export const EmailVerificationConfirmResponseSchema = z
+  .object({
+    status: z.literal('confirmed'),
+  })
+  .meta({ id: 'EmailVerificationConfirmResponse' });
 
 export type EmailVerificationConfirmResponse = z.infer<
   typeof EmailVerificationConfirmResponseSchema

@@ -32,6 +32,9 @@ async function setup(
     .fn<SessionRepository['createIfPasswordUnchanged']>()
     .mockResolvedValue(true);
   const signAsync = vi.fn();
+  const createLoginChallenge = vi
+    .fn<TwoFactorService['createLoginChallenge']>()
+    .mockResolvedValue('ticket');
   const store = {
     begin: vi.fn().mockResolvedValue({ id: 'reservation' }),
     finish: vi.fn().mockResolvedValue(undefined),
@@ -62,7 +65,7 @@ async function setup(
         provide: SessionRepository,
         useValue: { createIfPasswordUnchanged: createSession },
       },
-      { provide: TwoFactorService, useValue: { createLoginChallenge: vi.fn() } },
+      { provide: TwoFactorService, useValue: { createLoginChallenge } },
       { provide: JwtService, useValue: { signAsync } },
       { provide: ConfigService, useValue: { get: config.get } },
     ],
@@ -71,6 +74,7 @@ async function setup(
     service: moduleRef.get(LoginService),
     findActiveByEmail,
     createSession,
+    createLoginChallenge,
     signAsync,
     store,
   };
@@ -107,6 +111,22 @@ describe('LoginService.login', () => {
 
     await expect(service.login(request, '127.0.0.1')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(signAsync).not.toHaveBeenCalled();
+  });
+
+  it('answers a second-factor sign-in whose password was just replaced as a wrong password (UL-811)', async () => {
+    const { service, findActiveByEmail, createLoginChallenge, store } = await setup();
+    findActiveByEmail.mockResolvedValue({
+      id: '019a8f00-0000-7000-8000-000000000004',
+      passwordHash,
+      totpEnabledAt: new Date(),
+    });
+    createLoginChallenge.mockResolvedValue(null);
+
+    await expect(service.login(request, '127.0.0.1')).rejects.toMatchObject({
+      status: 401,
+      response: expect.objectContaining({ code: 'auth.invalid_credentials' }) as unknown,
+    });
+    expect(store.finish).toHaveBeenCalledWith(request.email, '127.0.0.1', 'reservation', 'failure');
   });
 
   it('propagates unexpected repository errors without signing a token', async () => {

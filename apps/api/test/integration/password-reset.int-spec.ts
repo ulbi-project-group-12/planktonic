@@ -16,12 +16,18 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseTwoFactorKeyRing, type TwoFactorKeyRing } from '../../src/core/config/env.js';
 import { LogMailTransport } from '../../src/core/mail/log.transport.js';
 import type { MailMessage } from '../../src/core/mail/mail.types.js';
+import type { Queue } from 'bullmq';
+import { getQueueToken } from '@nestjs/bullmq';
+import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
+import { completeRecoveryJobId } from '../../src/modules/auth/two-factor/two-factor-recovery.queue.js';
+import { TwoFactorRecoveryService } from '../../src/modules/auth/two-factor/two-factor-recovery.service.js';
 import { encryptTotpSecret } from '../../src/modules/auth/two-factor/two-factor.secrets.js';
 import { totpAt } from '../../src/modules/auth/two-factor/totp.js';
 import { createMailbox } from './support/mail.js';
 import { useStand } from './support/stand.js';
-import { caseTimeout } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const passwordBreach = vi
   .spyOn(PasswordBreachService.prototype, 'isBlocked')
@@ -606,6 +612,349 @@ it('refuses an expired token with the same uniform 410', async () => {
   const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
   await expect(verify(user.passwordHash, INITIAL_PASSWORD)).resolves.toBe(true);
 });
+
+it.each(['expired', 'superseded'] as const)(
+  'refuses a token that is %s between the check and the use',
+  async (death) => {
+    const userId = await createUser();
+    const token = tokenOf(await requestResetLetter());
+    // The breach check runs after the token was found usable and before it is spent.
+    passwordBreach.mockImplementationOnce(async () => {
+      if (death === 'superseded') await requestResetLetter();
+      else {
+        await stand.prisma.passwordResetToken.updateMany({
+          where: { userId },
+          data: { expiresAt: new Date(Date.now() - 1000) },
+        });
+      }
+      return false;
+    });
+
+    await expectInvalidToken(await confirmToken(token, NEW_PASSWORD));
+
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    await expect(verify(user.passwordHash, INITIAL_PASSWORD)).resolves.toBe(true);
+    expect(
+      await stand.prisma.passwordResetToken.count({ where: { userId, usedAt: { not: null } } }),
+    ).toBe(0);
+  },
+  caseTimeout(2),
+);
+
+/** Waits until this many backends of the test database queue on a lock. */
+const waitForBlocked = (count: number) =>
+  waitFor(async () => {
+    const [blocked] = await stand.prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+    expect(blocked?.waiting).toBe(count);
+  });
+
+it.each([
+  ['the sign-in', 200],
+  ['the reset', 401],
+] as const)(
+  'leaves no session of the old password when a sign-in and a reset meet and %s goes first',
+  async (first, signInStatus) => {
+    const userId = await createUser();
+    const token = tokenOf(await requestResetLetter());
+    const signInOld = () => post('/auth/login', { email: EMAIL, password: INITIAL_PASSWORD });
+    const reset = () => confirmToken(token, NEW_PASSWORD, { instance: 1 });
+
+    // Hold the user row, so both have checked what they can without it and queue on the lock.
+    const { oldLogin, confirmed } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        if (first === 'the sign-in') {
+          const oldLogin = signInOld();
+          await waitForBlocked(1);
+          const confirmed = reset();
+          await waitForBlocked(2);
+          return { oldLogin, confirmed };
+        }
+        const confirmed = reset();
+        await waitForBlocked(1);
+        const oldLogin = signInOld();
+        await waitForBlocked(2);
+        return { oldLogin, confirmed };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect((await confirmed).status).toBe(200);
+    expect((await oldLogin).status).toBe(signInStatus);
+    expect(await stand.prisma.session.count({ where: { userId, revokedAt: null } })).toBe(0);
+  },
+  caseTimeout(3),
+);
+
+/** Turns two-factor on and leaves one challenge row that has already expired. */
+async function enableTwoFactorWithExpiredChallenge(userId: string): Promise<void> {
+  await stand.prisma.user.update({
+    where: { id: userId },
+    data: {
+      totpSecretEncrypted: encryptTotpSecret(TOTP_SECRET, twoFactorKeyRing()),
+      totpEnabledAt: new Date(),
+    },
+  });
+  await stand.prisma.twoFactorLoginChallenge.create({
+    data: {
+      userId,
+      tokenHash: 'e'.repeat(64),
+      kind: 'EMAIL_LINK',
+      expiresAt: new Date(Date.now() - 60_000),
+    },
+  });
+}
+
+it(
+  'does not deadlock with a two-factor sign-in that cleans up the same challenges (UL-811)',
+  async () => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+
+    // What a reset does in its transaction: the user row first, then the challenges. A sign-in
+    // that took the challenges first would now hold them and wait for the user row.
+    const { login } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        const login = post('/auth/login', { email: EMAIL, password: INITIAL_PASSWORD });
+        await waitForBlocked(1);
+        await tx.twoFactorLoginChallenge.deleteMany({ where: { userId } });
+        return { login };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    const response = await login;
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ code: 'auth.two_factor_required' });
+  },
+  caseTimeout(1),
+);
+
+it(
+  'ends a passwordless sign-in whose second factor was accepted just before the reset (UL-811)',
+  async () => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const next = mailbox.nextMail();
+    expect((await post('/auth/email-link', { email: EMAIL })).status).toBe(202);
+    const linkToken = /\/login\/link#([A-Za-z0-9_-]{43})/.exec((await next).text)?.[1];
+    const challenged = await post('/auth/email-link/verify', { token: linkToken });
+    const { twoFactorTicket } = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
+    const resetToken = tokenOf(await requestResetLetter());
+
+    // The whole reset lands after the code was checked and before the session is written.
+    const create = SessionRepository.prototype.createIfTwoFactorUnchanged;
+    const resetFirst = vi
+      .spyOn(SessionRepository.prototype, 'createIfTwoFactorUnchanged')
+      .mockImplementationOnce(async function (this: SessionRepository, ...args) {
+        expect((await confirmToken(resetToken, NEW_PASSWORD, { instance: 1 })).status).toBe(200);
+        return create.apply(this, args);
+      });
+    try {
+      const completed = await post('/auth/login/two-factor', {
+        ticket: twoFactorTicket,
+        code: currentTotp(),
+      });
+      expect(completed.status).toBe(401);
+      expect(await completed.json()).toMatchObject({ code: 'auth.two_factor_challenge_invalid' });
+    } finally {
+      resetFirst.mockRestore();
+    }
+    expect(await stand.prisma.session.count({ where: { userId } })).toBe(0);
+  },
+  caseTimeout(2),
+);
+
+it.each([
+  ['the sign-in', 'auth.two_factor_required'],
+  ['the reset', 'auth.invalid_credentials'],
+] as const)(
+  'leaves no challenge of the old password when a two-factor sign-in and a reset meet and %s goes first (UL-811)',
+  async (first, code) => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const token = tokenOf(await requestResetLetter());
+    const signInOld = () => post('/auth/login', { email: EMAIL, password: INITIAL_PASSWORD });
+    const reset = () => confirmToken(token, NEW_PASSWORD, { instance: 1 });
+
+    const { oldLogin, confirmed } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        if (first === 'the sign-in') {
+          const oldLogin = signInOld();
+          await waitForBlocked(1);
+          const confirmed = reset();
+          await waitForBlocked(2);
+          return { oldLogin, confirmed };
+        }
+        const confirmed = reset();
+        await waitForBlocked(1);
+        const oldLogin = signInOld();
+        await waitForBlocked(2);
+        return { oldLogin, confirmed };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect((await confirmed).status).toBe(200);
+    const refused = await oldLogin;
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toMatchObject({ code });
+    expect(
+      await stand.prisma.twoFactorLoginChallenge.count({ where: { userId, consumedAt: null } }),
+    ).toBe(0);
+  },
+  caseTimeout(3),
+);
+
+/** Signs in with the password and starts a two-factor recovery, as someone without the factor. */
+async function startRecovery(
+  userId: string,
+  password: string,
+): Promise<{ recoveryId: string; cancelToken: string }> {
+  const challenged = await post('/auth/login', { email: EMAIL, password });
+  const { twoFactorTicket } = LoginTwoFactorRequiredResponseSchema.parse(await challenged.json());
+  const next = mailbox.nextMail();
+  const requested = await post('/auth/login/two-factor/recovery', { ticket: twoFactorTicket });
+  expect(requested.status).toBe(200);
+  const cancelToken = /\/login\/two-factor\/recovery\/cancel#(\S+)/.exec((await next).text)?.[1];
+  if (!cancelToken) throw new Error('Expected a cancel link in the recovery letter');
+  const { id } = await stand.prisma.twoFactorRecovery.findFirstOrThrow({
+    where: { userId, status: 'PENDING' },
+  });
+  return { recoveryId: id, cancelToken };
+}
+
+/** What the worker does with a recovery whose delay is over. */
+async function completeDue(recoveryId: string): Promise<'completed' | 'cancelled' | 'skipped'> {
+  return stand.apps[0]!.get(TwoFactorRecoveryService).complete(recoveryId);
+}
+
+const makeDue = (recoveryId: string) =>
+  stand.prisma.twoFactorRecovery.update({
+    where: { id: recoveryId },
+    data: { executeAt: new Date(Date.now() - 1000) },
+  });
+
+it(
+  'cancels a pending two-factor recovery, tells the owner and lets a new one start (UL-811)',
+  async () => {
+    const userId = await createUser({ locale: 'en' });
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const { recoveryId, cancelToken } = await startRecovery(userId, INITIAL_PASSWORD);
+    const queue = stand.apps[0]!.get<Queue>(getQueueToken(QUEUES.twoFactorRecovery));
+    expect(await queue.getJob(completeRecoveryJobId(recoveryId))).toBeDefined();
+
+    const token = tokenOf(await requestResetLetter());
+    expect((await confirmToken(token, NEW_PASSWORD, { instance: 1 })).status).toBe(200);
+
+    expect(
+      await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: recoveryId } }),
+    ).toMatchObject({ status: 'CANCELLED', finishedAt: expect.any(Date) as unknown });
+    expect(
+      await stand.prisma.auditLog.findFirstOrThrow({
+        where: { targetId: recoveryId, action: 'two_factor.recovery_cancelled' },
+      }),
+    ).toMatchObject({ actorUserId: userId, reason: 'password_reset' });
+    await waitFor(async () => {
+      expect(await queue.getJob(completeRecoveryJobId(recoveryId))).toBeUndefined();
+    });
+    const notice = await mailbox.waitForLetter(
+      (letter) => letter.idempotencyKey?.startsWith('password-changed/') === true,
+      'the password-changed notice',
+    );
+    expect(notice.text).toContain('two-factor authentication stays on');
+
+    // Neither a worker that still runs the job nor the links of the old letter turn 2FA off.
+    await makeDue(recoveryId);
+    await expect(completeDue(recoveryId)).resolves.toBe('skipped');
+    const oldLink = await post('/auth/login/two-factor/recovery/cancel', { token: cancelToken });
+    expect(await oldLink.json()).toEqual({ outcome: 'already_cancelled' });
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.totpEnabledAt).not.toBeNull();
+
+    const again = await startRecovery(userId, NEW_PASSWORD);
+    expect(again.recoveryId).not.toBe(recoveryId);
+  },
+  caseTimeout(3),
+);
+
+it(
+  'cancels a recovery draft that the worker would activate later (UL-811)',
+  async () => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const draft = await stand.prisma.twoFactorRecovery.create({
+      data: {
+        userId,
+        cancelTokenHash: 'd'.repeat(64),
+        draftTokenEncrypted: 'v1:sealed',
+        totpGeneration: 0,
+        executeAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    const token = tokenOf(await requestResetLetter());
+    expect((await confirmToken(token, NEW_PASSWORD)).status).toBe(200);
+
+    const service = stand.apps[0]!.get(TwoFactorRecoveryService);
+    await expect(service.activateConfirmedDraft(draft.id)).resolves.toBe('skipped');
+    expect(
+      await stand.prisma.twoFactorRecovery.findUniqueOrThrow({ where: { id: draft.id } }),
+    ).toMatchObject({ status: 'CANCELLED', draftTokenEncrypted: null });
+  },
+  caseTimeout(1),
+);
+
+it.each([
+  ['the worker', 'completed', 'COMPLETED'],
+  ['the reset', 'skipped', 'CANCELLED'],
+] as const)(
+  'settles a reset and a recovery completing at the same moment when %s goes first (UL-811)',
+  async (first, completion, status) => {
+    const userId = await createUser();
+    await enableTwoFactorWithExpiredChallenge(userId);
+    const { recoveryId } = await startRecovery(userId, INITIAL_PASSWORD);
+    const token = tokenOf(await requestResetLetter());
+    await makeDue(recoveryId);
+    const reset = () => confirmToken(token, NEW_PASSWORD, { instance: 1 });
+
+    // Both have read the recovery or the token as live, and queue on the user row.
+    const { completed, confirmed } = await stand.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+        if (first === 'the worker') {
+          const completed = completeDue(recoveryId);
+          await waitForBlocked(1);
+          const confirmed = reset();
+          await waitForBlocked(2);
+          return { completed, confirmed };
+        }
+        const confirmed = reset();
+        await waitForBlocked(1);
+        const completed = completeDue(recoveryId);
+        await waitForBlocked(2);
+        return { completed, confirmed };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    expect((await confirmed).status).toBe(200);
+    expect(await completed).toBe(completion);
+    const recovery = await stand.prisma.twoFactorRecovery.findUniqueOrThrow({
+      where: { id: recoveryId },
+    });
+    expect(recovery.status).toBe(status);
+    // A recovery that finished before the reset stays finished; a cancelled one changes nothing.
+    const user = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(user.totpEnabledAt === null).toBe(status === 'COMPLETED');
+    await expect(verify(user.passwordHash, NEW_PASSWORD)).resolves.toBe(true);
+  },
+  caseTimeout(3),
+);
 
 it('lets exactly one of two parallel confirms succeed', async () => {
   const userId = await createUser();

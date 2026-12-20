@@ -5,6 +5,7 @@ const securityUrl = 'https://app.example/settings/security?from=<mail>';
 const letter = {
   when: '2026-12-16 12:30 UTC',
   device: 'Chrome 143, macOS 15.2',
+  recoveryCancelled: false,
   securityUrl,
   logoUrl: 'https://app.example/logo.png',
   productName: 'Acme <Teams>',
@@ -22,6 +23,18 @@ describe('passwordChangedLetter', () => {
     expect(rendered.html).toContain('&lt;');
     expect(rendered.html).not.toContain('Acme <Teams>');
     expect(rendered.html).toContain(`lang="${locale}"`);
+  });
+
+  it.each([
+    ['en', 'two-factor authentication stays on'],
+    ['ru', 'двухфакторная аутентификация остаётся включённой'],
+  ] as const)('tells about a cancelled recovery in %s only when there was one', (locale, words) => {
+    const told = passwordChangedLetter(locale, { ...letter, recoveryCancelled: true });
+    expect(told.text).toContain(words);
+    expect(told.html).toContain(words);
+    const plain = passwordChangedLetter(locale, letter);
+    expect(plain.text).not.toContain(words);
+    expect(plain.html).not.toContain(words);
   });
 
   it('omits the device line when the device is unknown', () => {

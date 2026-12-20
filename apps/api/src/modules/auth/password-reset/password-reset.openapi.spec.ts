@@ -69,6 +69,18 @@ it('documents the password reset request and confirm responses', async () => {
       '503',
     ]);
 
+    // Named components: without a name, generators call the model after whichever operation with
+    // this shape sorts first, and a new route renames it in the native apps (UL-811).
+    const verifyEmail = document.paths['/api/auth/verify-email']?.post;
+    for (const [operation, name] of [
+      [confirm, 'PasswordResetConfirmResponse'],
+      [verifyEmail, 'EmailVerificationConfirmResponse'],
+    ] as const) {
+      expect(operation?.responses['200']).toMatchObject({
+        content: { 'application/json': { schema: { $ref: `#/components/schemas/${name}` } } },
+      });
+    }
+
     const confirmSchema = confirm?.requestBody as
       { content?: { 'application/json'?: { schema?: object } } } | undefined;
     expect(confirmSchema?.content?.['application/json']?.schema).toMatchObject({

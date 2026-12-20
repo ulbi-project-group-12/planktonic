@@ -19,6 +19,8 @@ import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
+import { ExpiredLinksRepository } from './modules/auth/expired-links/expired-links.repository.js';
+import { ExpiredLinksSweepProcessor } from './modules/auth/expired-links/expired-links-sweep.processor.js';
 import { TwoFactorRecoveryWorkerModule } from './modules/auth/two-factor/two-factor-recovery.worker-module.js';
 import { FilePreviewProcessor } from './modules/files/file-preview.processor.js';
 import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
@@ -85,6 +87,9 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     FilesRepository,
     FilePreviewProcessor,
     FileSweepProcessor,
+    // The hourly sweep of long-expired password reset and sign-in links (UL-811).
+    ExpiredLinksRepository,
+    ExpiredLinksSweepProcessor,
     QueueMetrics,
     StandupRemindProcessor,
     StandupRunRepository,

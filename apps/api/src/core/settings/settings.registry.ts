@@ -1,4 +1,4 @@
-import { PASSWORD_MIN_LENGTH } from '@app/contracts';
+import { PASSWORD_MIN_LENGTH, PASSWORD_RESET_TTL_MINUTES } from '@app/contracts';
 import { z } from 'zod';
 import type { Env } from '../config/env.js';
 import { productNameFromFile } from '../mail/product-name.js';
@@ -221,7 +221,7 @@ export const SETTINGS = {
     description: 'How long a password reset link works, in minutes.',
     readers: API,
     schema: z.number().int().min(5).max(120),
-    default: () => 30,
+    default: () => PASSWORD_RESET_TTL_MINUTES,
   }),
 
   // B. Mail

@@ -29,6 +29,8 @@ import { Public } from '../decorators/public.decorator.js';
 import { PasswordResetService, type PasswordResetContext } from './password-reset.service.js';
 
 interface HeaderRequest {
+  /** pino-http's id, for the audit row of a cancelled recovery. */
+  id?: unknown;
   headers: RequestHeaders & { 'user-agent'?: string; 'accept-language'?: string };
 }
 
@@ -41,6 +43,8 @@ function contextOf(ip: string, request: HeaderRequest): PasswordResetContext {
     ip,
     userAgent: request.headers['user-agent'],
     acceptLanguage: request.headers['accept-language'],
+    requestId:
+      typeof request.id === 'string' || typeof request.id === 'number' ? String(request.id) : null,
   };
 }
 
@@ -102,7 +106,7 @@ export class PasswordResetController {
   @ApiOperation({
     summary: 'Reset the password with the emailed token',
     description:
-      'Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive, unless the address was never confirmed: then two-factor authentication and passkeys set up before are removed.',
+      'Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive, unless the address was never confirmed: then two-factor authentication and passkeys set up before are removed. A started two-factor recovery is cancelled.',
     operationId: 'Auth_confirmPasswordReset',
   })
   @ApiZodResponse(

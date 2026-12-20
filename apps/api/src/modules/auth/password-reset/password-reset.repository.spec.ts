@@ -37,7 +37,10 @@ function setupTransaction() {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       create: vi.fn().mockResolvedValue({}),
     },
-    user: { update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    user: {
+      update: vi.fn().mockResolvedValue({ totpEnabledAt: null }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     signInLink: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     session: {
       updateManyAndReturn: vi.fn().mockResolvedValue([]),
@@ -46,6 +49,7 @@ function setupTransaction() {
     twoFactorBackupCode: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     passkey: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     twoFactorLoginChallenge: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    twoFactorRecovery: { update: vi.fn() },
   };
   const prisma = {
     $transaction: vi.fn((callback: (tx: unknown) => unknown) => Promise.resolve(callback(tx))),
@@ -133,6 +137,9 @@ describe('PasswordResetRepository.isUsable', () => {
   });
 });
 
+/** For resets with no recovery to cancel. */
+const noRecovery = () => Promise.reject(new Error('No recovery was expected'));
+
 describe('PasswordResetRepository.consume', () => {
   const liveRow = {
     id: TOKEN_ID,
@@ -150,9 +157,11 @@ describe('PasswordResetRepository.consume', () => {
   it('returns invalid for an unknown token hash before any write', async () => {
     const { repository, tx } = consumeTransaction(null);
 
-    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toEqual({
-      outcome: 'invalid',
-    });
+    await expect(repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery)).resolves.toEqual(
+      {
+        outcome: 'invalid',
+      },
+    );
     expect(tx.$queryRaw).not.toHaveBeenCalled();
     expect(tx.session.updateManyAndReturn).not.toHaveBeenCalled();
   });
@@ -160,9 +169,11 @@ describe('PasswordResetRepository.consume', () => {
   it('returns invalid for an already used token before locking', async () => {
     const { repository, tx } = consumeTransaction({ ...liveRow, usedAt: NOW });
 
-    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toEqual({
-      outcome: 'invalid',
-    });
+    await expect(repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery)).resolves.toEqual(
+      {
+        outcome: 'invalid',
+      },
+    );
     expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
 
@@ -172,9 +183,11 @@ describe('PasswordResetRepository.consume', () => {
       user: { ...liveRow.user, deactivatedAt: NOW },
     });
 
-    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toEqual({
-      outcome: 'invalid',
-    });
+    await expect(repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery)).resolves.toEqual(
+      {
+        outcome: 'invalid',
+      },
+    );
     expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
 
@@ -182,9 +195,11 @@ describe('PasswordResetRepository.consume', () => {
     const { repository, tx } = consumeTransaction(liveRow);
     tx.$queryRaw.mockResolvedValue([]);
 
-    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toEqual({
-      outcome: 'invalid',
-    });
+    await expect(repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery)).resolves.toEqual(
+      {
+        outcome: 'invalid',
+      },
+    );
     expect(tx.session.updateManyAndReturn).not.toHaveBeenCalled();
   });
 
@@ -198,9 +213,11 @@ describe('PasswordResetRepository.consume', () => {
       .mockResolvedValueOnce(liveRow) // first read
       .mockResolvedValueOnce(liveRow); // re-read after the lock
 
-    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toEqual({
-      outcome: 'invalid',
-    });
+    await expect(repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery)).resolves.toEqual(
+      {
+        outcome: 'invalid',
+      },
+    );
     expect(tx.user.update).not.toHaveBeenCalled();
     expect(tx.session.updateManyAndReturn).not.toHaveBeenCalled();
   });
@@ -217,14 +234,18 @@ describe('PasswordResetRepository.consume', () => {
       .mockResolvedValueOnce(liveRow); // re-read after the lock
     tx.session.updateManyAndReturn.mockResolvedValue(revoked);
 
-    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toEqual({
-      outcome: 'reset',
-      userId: USER_ID,
-      email: 'ada@example.com',
-      locale: 'en',
-      tokenId: TOKEN_ID,
-      revokedSessionIds: ['session-1', 'session-2'],
-    });
+    await expect(repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery)).resolves.toEqual(
+      {
+        outcome: 'reset',
+        userId: USER_ID,
+        email: 'ada@example.com',
+        locale: 'en',
+        tokenId: TOKEN_ID,
+        revokedSessionIds: ['session-1', 'session-2'],
+        cancelledRecoveryIds: [],
+        twoFactorEnabled: false,
+      },
+    );
 
     expect(tx.session.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -245,7 +266,55 @@ describe('PasswordResetRepository.consume', () => {
     expect(tx.user.update).toHaveBeenCalledExactlyOnceWith({
       where: { id: USER_ID },
       data: { passwordHash: '$argon2id$hash' },
+      select: { totpEnabledAt: true },
     });
+  });
+
+  it('cancels every live two-factor recovery under the user lock, with its audit row (UL-811)', async () => {
+    const { repository, tx } = consumeTransaction(liveRow);
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ id: USER_ID }]) // user lock
+      .mockResolvedValueOnce([{ id: TOKEN_ID }]) // conditional UPDATE won
+      .mockResolvedValueOnce([
+        { id: 'recovery-1', status: 'PENDING' },
+        { id: 'recovery-2', status: 'DRAFT' },
+      ]);
+    tx.user.update.mockResolvedValue({ totpEnabledAt: NOW });
+    const record = vi.fn().mockResolvedValue(undefined);
+
+    await expect(
+      repository.consume('f'.repeat(64), '$argon2id$hash', record),
+    ).resolves.toMatchObject({
+      outcome: 'reset',
+      cancelledRecoveryIds: ['recovery-1', 'recovery-2'],
+      twoFactorEnabled: true,
+    });
+
+    expect(tx.$queryRaw).toHaveBeenNthCalledWith(
+      1,
+      expect.arrayContaining([expect.stringContaining('FROM users')]),
+      USER_ID,
+    );
+    expect(tx.$queryRaw).toHaveBeenNthCalledWith(
+      3,
+      expect.arrayContaining([expect.stringContaining('FOR UPDATE')]),
+      USER_ID,
+    );
+    for (const [id, status] of [
+      ['recovery-1', 'PENDING'],
+      ['recovery-2', 'DRAFT'],
+    ]) {
+      expect(tx.twoFactorRecovery.update).toHaveBeenCalledWith({
+        where: { id },
+        // The sealed cancel token goes too, or the sweep could still send and activate a draft.
+        data: {
+          status: 'CANCELLED',
+          finishedAt: expect.any(Date) as unknown,
+          draftTokenEncrypted: null,
+        },
+      });
+      expect(record).toHaveBeenCalledWith(tx, { id, userId: USER_ID, status });
+    }
   });
 
   it('sweeps planted access of a never-verified account before writing the new password', async () => {
@@ -256,7 +325,9 @@ describe('PasswordResetRepository.consume', () => {
     tx.session.updateManyAndReturn.mockResolvedValue([{ id: 'session-1' }]);
     tx.user.updateMany.mockResolvedValue({ count: 1 }); // the address was unverified
 
-    await expect(repository.consume('f'.repeat(64), '$argon2id$hash')).resolves.toMatchObject({
+    await expect(
+      repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery),
+    ).resolves.toMatchObject({
       outcome: 'reset',
       // Still named, so their sockets are disconnected.
       revokedSessionIds: ['session-1'],

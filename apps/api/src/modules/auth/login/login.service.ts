@@ -60,6 +60,11 @@ export class LoginService {
         // Half-authenticated state (UL-161): no token and no session yet, only a short-lived
         // database challenge. The ticket names that row; it cannot call any authenticated route.
         const twoFactorTicket = await this.twoFactor.createLoginChallenge(user.id, passwordHash);
+        if (twoFactorTicket === null) {
+          // A reset replaced the password after it was verified: the same answer as a wrong one.
+          outcome = 'failure';
+          throw apiError(401, 'auth.invalid_credentials');
+        }
         // A correct password alone is not a successful sign-in. It must not clear the failure
         // counters either: otherwise whoever knows the password could reset the second-factor
         // throttling before every guessed code. Only completing the challenge is a success.

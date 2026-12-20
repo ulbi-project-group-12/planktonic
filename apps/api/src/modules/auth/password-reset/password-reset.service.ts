@@ -25,6 +25,7 @@ import { SettingsService } from '../../../core/settings/settings.service.js';
 import { generateLinkToken, hashLinkToken } from '../email-link/email-link.secrets.js';
 import { PasswordPolicyService } from '../password-policy.service.js';
 import { parseUserAgent } from '../session/session-issuer.js';
+import { TwoFactorRecoveryService } from '../two-factor/two-factor-recovery.service.js';
 import { PasswordResetRepository } from './password-reset.repository.js';
 
 const MINUTE = 60_000;
@@ -44,6 +45,7 @@ export interface PasswordResetContext {
   ip: string;
   userAgent?: string;
   acceptLanguage?: string;
+  requestId?: string | null;
 }
 
 export interface PasswordResetUser {
@@ -108,6 +110,7 @@ export class PasswordResetService {
     private readonly config: ConfigService<Env, true>,
     private readonly settings: SettingsService,
     private readonly passwordPolicy: PasswordPolicyService,
+    private readonly recovery: TwoFactorRecoveryService,
     @Optional() private readonly sockets?: SessionSockets,
   ) {}
 
@@ -215,13 +218,18 @@ export class PasswordResetService {
 
     await this.passwordPolicy.validate(body.password);
     const passwordHash = await hash(body.password, { type: argon2id });
-    const outcome = await this.repository.consume(tokenHash, passwordHash);
+    const outcome = await this.repository.consume(tokenHash, passwordHash, (tx, recovery) =>
+      this.recovery.recordCancelled(tx, recovery, context, 'password_reset'),
+    );
     if (outcome.outcome === 'invalid') throw invalidToken();
 
     // After the commit: end the sockets of every revoked session, so a hijacker's open tabs die
     // at once on whichever replica they are connected to.
     for (const sessionId of outcome.revokedSessionIds) this.sockets?.disconnectSession(sessionId);
     this.logger.log(`Password reset user=${outcome.userId} token=${outcome.tokenId}`);
+
+    // Not awaited: the rows are already cancelled, so a slow or lost Redis must not hold the answer.
+    void this.recovery.removeJobs(outcome.cancelledRecoveryIds);
 
     // The notice is best-effort: the reset itself has already committed, and a lost letter is
     // only noise. It carries neither the token nor the password.
@@ -243,6 +251,8 @@ export class PasswordResetService {
     const rendered = passwordChangedLetter(letterLocale(outcome.locale, context.acceptLanguage), {
       when,
       device: deviceParts.length > 0 ? deviceParts.join(', ') : null,
+      // Turning 2FA off leaves its recovery pending: then "it stays on" would be wrong.
+      recoveryCancelled: outcome.cancelledRecoveryIds.length > 0 && outcome.twoFactorEnabled,
       securityUrl: `${origin}/settings/security`,
       logoUrl: `${origin}/brand/logo-light-640.png`,
       productName: await settingsProductName(this.settings),

@@ -2,6 +2,11 @@ import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { claimEmailOwnership } from '../email-ownership.js';
+import {
+  cancelLiveRecoveries,
+  type RecordCancelledRecovery,
+} from '../two-factor/two-factor-recovery.repository.js';
+import { KEEP_EXPIRED_LINK_MS } from '../expired-links/expired-links.policy.js';
 
 export interface ActivePasswordResetUser {
   id: string;
@@ -26,11 +31,12 @@ export type PasswordResetConsumeOutcome =
       locale: Locale | null;
       tokenId: string;
       revokedSessionIds: string[];
+      /** Started two-factor recoveries this reset cancelled; usually none. */
+      cancelledRecoveryIds: string[];
+      /** Whether two-factor authentication is on after the reset. */
+      twoFactorEnabled: boolean;
     }
   | { outcome: 'invalid' };
-
-/** Expired tokens are kept this long (for support questions), then the next request drops them. */
-const KEEP_EXPIRED_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class PasswordResetRepository {
@@ -82,7 +88,7 @@ export class PasswordResetRepository {
       await tx.passwordResetToken.deleteMany({
         where: {
           userId: token.userId,
-          expiresAt: { lt: new Date(now.getTime() - KEEP_EXPIRED_MS) },
+          expiresAt: { lt: new Date(now.getTime() - KEEP_EXPIRED_LINK_MS) },
         },
       });
       await tx.passwordResetToken.create({ data: { ...token, createdAt: now } });
@@ -104,8 +110,16 @@ export class PasswordResetRepository {
    * access that whoever registered it may have planted goes first: see claimEmailOwnership.
    * Every session dies — the attacker may hold one — and so does every sign-in already started:
    * unfinished two-factor login challenges and emailed sign-in links.
+   *
+   * A started two-factor recovery dies too (the lead's decision, 2026-12-20): someone who knew the
+   * old password may have started it, and it would turn two-factor authentication off later.
+   * `recordCancelled` writes the audit row of each in this transaction.
    */
-  async consume(tokenHash: string, passwordHash: string): Promise<PasswordResetConsumeOutcome> {
+  async consume(
+    tokenHash: string,
+    passwordHash: string,
+    recordCancelled: RecordCancelledRecovery,
+  ): Promise<PasswordResetConsumeOutcome> {
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.passwordResetToken.findUnique({
         where: { tokenHash },
@@ -153,9 +167,14 @@ export class PasswordResetRepository {
         where: { userId: row.userId, usedAt: null, supersededAt: null },
         data: { supersededAt: now },
       });
+      const cancelledRecoveryIds = await cancelLiveRecoveries(tx, row.userId, recordCancelled);
       // Does nothing for a verified address; it drops the old password, so the new one goes last.
       await claimEmailOwnership(tx, row.userId, now);
-      await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
+      const { totpEnabledAt } = await tx.user.update({
+        where: { id: row.userId },
+        data: { passwordHash },
+        select: { totpEnabledAt: true },
+      });
 
       return {
         outcome: 'reset',
@@ -165,6 +184,8 @@ export class PasswordResetRepository {
         locale: row.user.locale as Locale | null,
         tokenId: row.id,
         revokedSessionIds: revoked.map(({ id }) => id),
+        cancelledRecoveryIds,
+        twoFactorEnabled: totpEnabledAt !== null,
       };
     });
   }

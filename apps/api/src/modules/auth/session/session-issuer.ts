@@ -112,10 +112,12 @@ export class SessionIssuer {
 
   /**
    * An email-link second-factor session: written only while the exact enabled two-factor setting
-   * whose factor was verified is still enabled (SessionRepository.createIfTwoFactorUnchanged).
+   * whose factor was verified is still enabled and the login challenge is still there to spend
+   * (SessionRepository.createIfTwoFactorUnchanged).
    */
   async issueForEmailLink(
     userId: string,
+    challengeId: string,
     userAgent: string | undefined,
     fillLocale: Locale | undefined,
     verifiedTwoFactorGeneration: number,
@@ -124,6 +126,7 @@ export class SessionIssuer {
     const { row, ...session } = await this.prepare(userId, userAgent, client);
     const created = await this.sessionRepository.createIfTwoFactorUnchanged(
       row,
+      challengeId,
       fillLocale,
       verifiedTwoFactorGeneration,
     );

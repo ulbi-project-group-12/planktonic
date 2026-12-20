@@ -26,6 +26,8 @@ export const QUEUES = {
   githubWebhook: 'github.webhook',
   /** Delayed two-factor account recovery (UL-486): one delayed completion job plus the sweep. */
   twoFactorRecovery: 'auth.two-factor-recovery',
+  /** Hourly sweep of long-expired password reset and sign-in links (UL-811). */
+  expiredLinksSweep: 'auth.expired-links-sweep',
   /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
   aiGenerate: 'ai.generate',
 } as const;

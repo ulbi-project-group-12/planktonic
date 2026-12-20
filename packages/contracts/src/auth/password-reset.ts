@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { EmailInputSchema, NewPasswordSchema, PASSWORD_MIN_LENGTH } from './register.js';
 
-/** Minutes a password reset link stays usable; mirrored by the api's system setting default. */
+/** Minutes a password reset link stays usable: the default of `access.password_reset_ttl_minutes`. */
 export const PASSWORD_RESET_TTL_MINUTES = 30;
 
 /** Base64url-encoded 32-byte reset token, without padding. */
@@ -51,9 +51,15 @@ export const PasswordResetConfirmRequestSchema = z
 
 export type PasswordResetConfirmRequest = z.infer<typeof PasswordResetConfirmRequestSchema>;
 
-export const PasswordResetConfirmResponseSchema = z.object({
-  status: z.literal('password_reset'),
-});
+/**
+ * A named component (UL-811): without the `id`, generators name the model after whichever
+ * operation with the same shape sorts first, so a new route renamed it in the native apps.
+ */
+export const PasswordResetConfirmResponseSchema = z
+  .object({
+    status: z.literal('password_reset'),
+  })
+  .meta({ id: 'PasswordResetConfirmResponse' });
 
 export type PasswordResetConfirmResponse = z.infer<typeof PasswordResetConfirmResponseSchema>;
 

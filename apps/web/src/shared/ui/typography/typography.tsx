@@ -1,4 +1,4 @@
-import type { ElementType, HTMLAttributes } from 'react';
+import type { ElementType, HTMLAttributes, Ref } from 'react';
 import { cn } from '@/shared/lib';
 
 const typographySizes = [
@@ -67,6 +67,8 @@ interface TypographyProps extends HTMLAttributes<HTMLElement> {
   color?: TypographyColor;
   /** Onest weight: 200 (extralight), 400 (regular), 700 (bold). */
   weight?: TypographyWeight;
+  /** The rendered element, e.g. to move focus to a heading. */
+  ref?: Ref<HTMLElement>;
 }
 
 /** Size tokens from the mockup type scale (see shared/Atoms/Typography):
@@ -141,7 +143,7 @@ function Typography({
   className,
   ...props
 }: TypographyProps) {
-  const Comp: ElementType = as;
+  const Comp = as as ElementType;
 
   return (
     <Comp

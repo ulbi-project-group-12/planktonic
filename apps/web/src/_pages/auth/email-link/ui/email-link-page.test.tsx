@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,9 +59,38 @@ describe('EmailLinkPage', () => {
         element.textContent.startsWith('If ada@example.com belongs to an account'),
     );
     expect(subtitle).toHaveTextContent('They work once, for 15 minutes.');
+    // Nor does it claim that a letter was sent: the api only accepted the request.
+    expect(subtitle).toHaveTextContent('will arrive there soon');
+    expect(subtitle).not.toHaveTextContent('sent');
     expect(
       screen.getByRole('button', { name: /You can request a new email in 60 s/ }),
     ).toBeDisabled();
+  });
+
+  it('does not claim that the second letter was sent either', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithApi(<EmailLinkPage />, { locale: 'en' });
+      await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+      await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+      await screen.findByRole('heading', { name: 'Check your email' });
+      // The heading can be there before the effect that schedules the first tick has run.
+      await act(() => Promise.resolve());
+      // One second at a time: each tick of the pause is scheduled by the render of the previous.
+      for (let second = 0; second < 60; second += 1) {
+        act(() => {
+          vi.advanceTimersByTime(1000);
+        });
+      }
+      await user.click(screen.getByRole('button', { name: 'Send a new email' }));
+
+      expect(
+        await screen.findByText(/If the address belongs to an account, a new email will arrive/),
+      ).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sends an in-app return address with the request, and drops another site', async () => {

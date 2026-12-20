@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -121,22 +121,71 @@ describe('ForgotPasswordPage', () => {
     expect(screen.getByLabelText('Email')).toHaveValue(EMAIL);
   });
 
-  it('shows the unavailable alert for a 503', async () => {
+  it.each([
+    [
+      'ru',
+      'auth.password_reset_unavailable',
+      'Сброс пароля сейчас недоступен. Войдите другим способом или обратитесь в поддержку.',
+    ],
+    [
+      'en',
+      'service.unavailable',
+      'Password reset isn’t available right now. Try another way to sign in or contact support.',
+    ],
+  ] as const)('explains a 503 and keeps the typed email (%s, %s)', async (locale, code, text) => {
     server.use(
       http.post('*/api/auth/password-reset/request', () =>
-        HttpResponse.json(
-          {
-            statusCode: 503,
-            code: 'auth.password_reset_unavailable',
-            message: 'Password reset is not available',
-          },
-          { status: 503 },
-        ),
+        HttpResponse.json({ statusCode: 503, code, message: 'Unavailable' }, { status: 503 }),
       ),
     );
-    await fillAndSubmit('ru');
+    await fillAndSubmit(locale);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Сброс пароля сейчас недоступен');
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByLabelText('Email')).toHaveValue(EMAIL);
+  });
+
+  it('asks for one letter when the form is submitted twice in a row', async () => {
+    let posts = 0;
+    const asked = Promise.withResolvers<undefined>();
+    const answer = Promise.withResolvers<undefined>();
+    server.use(
+      http.post('*/api/auth/password-reset/request', async () => {
+        posts += 1;
+        asked.resolve(undefined);
+        await answer.promise;
+        return HttpResponse.json({ expiresInMinutes: 30 }, { status: 202 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<ForgotPasswordPage />, { locale: 'en' });
+    await user.type(screen.getByLabelText('Email'), EMAIL);
+    const form = screen.getByRole('button', { name: 'Send reset link' }).closest('form')!;
+    act(() => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await act(() => asked.promise);
+    // The ignored submit has ended, the request has not: the button still shows it.
+    expect(screen.getByRole('button', { name: 'Send reset link' })).toBeDisabled();
+    answer.resolve(undefined);
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeVisible();
+    expect(posts).toBe(1);
+  });
+
+  it('sends again after a failed request', async () => {
+    server.use(
+      http.post('*/api/auth/password-reset/request', () => HttpResponse.error(), { once: true }),
+      http.post('*/api/auth/password-reset/request', () =>
+        HttpResponse.json({ expiresInMinutes: 30 }, { status: 202 }),
+      ),
+    );
+    const user = await fillAndSubmit('en');
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeVisible();
   });
 
   it('shows the network error and keeps the typed email', async () => {

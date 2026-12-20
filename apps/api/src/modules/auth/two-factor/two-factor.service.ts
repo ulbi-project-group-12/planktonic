@@ -420,11 +420,13 @@ export class TwoFactorService {
     });
   }
 
-  /** Creates the half-authenticated ticket after a password login has verified the password. */
-  async createLoginChallenge(userId: string, passwordHash: string): Promise<string> {
+  /**
+   * Creates the half-authenticated ticket after a password login has verified the password; null
+   * when that password was replaced since (a reset): the sign-in is then a failed one.
+   */
+  async createLoginChallenge(userId: string, passwordHash: string): Promise<string | null> {
     const { ticket, challenge } = preparePasswordLoginChallenge(userId, passwordHash);
-    await this.repository.createLoginChallenge(challenge);
-    return ticket;
+    return (await this.repository.createLoginChallenge(challenge)) ? ticket : null;
   }
 
   /**
@@ -485,11 +487,11 @@ export class TwoFactorService {
         outcome = 'failure';
         throw apiError(401, 'auth.two_factor_invalid');
       }
-      const consumed = await this.repository.consumeLoginChallenge(challenge.id);
-      if (!consumed) throw apiError(401, 'auth.two_factor_challenge_invalid');
 
       let session: IssuedSession | null;
       if (challenge.kind === LoginChallengeKind.PASSWORD) {
+        const consumed = await this.repository.consumeLoginChallenge(challenge.id);
+        if (!consumed) throw apiError(401, 'auth.two_factor_challenge_invalid');
         if (!challenge.passwordHash) throw apiError(401, 'auth.two_factor_challenge_invalid');
         session = await this.sessions.issueForPassword(
           challenge.userId,
@@ -500,9 +502,12 @@ export class TwoFactorService {
           client,
         );
       } else {
-        // EMAIL_LINK and EXTERNAL (UL-526): no password to re-check, only the second factor.
+        // EMAIL_LINK and EXTERNAL (UL-526): no password to re-check, only the second factor. The
+        // challenge is spent in the session's transaction, so a password reset that deleted it
+        // meanwhile also stops this sign-in (UL-811).
         session = await this.sessions.issueForEmailLink(
           challenge.userId,
+          challenge.id,
           userAgent,
           locale,
           row.totpGeneration,
