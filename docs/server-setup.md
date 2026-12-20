@@ -250,9 +250,11 @@ landing page.
 The `.well-known` app-link files (UL-494) are served on `LANDING_HOST` by whichever stack owns it:
 while the apex is in the staging stack it publishes staging's `APPLE_TEAM_ID`,
 `ANDROID_CERT_SHA256` and the `.staging`/`.dev` builds, so staging lists the Play App Signing key
-too, or store installs fail verification there. The paths that open the app, password reset included
-(UL-812), are `APP_LINK_PATHS` in `apps/web/src/_app/app-links`. Apple's CDN caches the file, so a
-new path can take a while to reach devices.
+too, or store installs fail verification there. On iOS the paths that open the app, password reset
+included (UL-812), are `APP_LINK_PATHS` in `apps/web/src/_app/app-links`. Apple's CDN caches the file,
+so a new path can take a while to reach devices. On Android the intent filter in the app's manifest
+sets the paths, not the server: the password reset link opens in the app from the version with UL-813
+on, and in the browser on older ones.
 
 `APP_VERSION` is written by the deploy. A host must be in exactly one stack: moving the landing
 to production means editing `LANDING_HOST` in both stacks and both lists in the edge `.env`.
