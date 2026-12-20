@@ -61,6 +61,11 @@ describe('firstUnreadTarget', () => {
     expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 1 }, withOwnRows, ME)).toBeNull();
   });
 
+  it('opens the window when the loaded history holds the first unread far above its end', () => {
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 51 }, range(1, 91), ME)).toBe('41');
+    expect(firstUnreadTarget({ lastReadSeq: '40', unreadCount: 50 }, range(1, 90), ME)).toBeNull();
+  });
+
   it('reads duplicate live/window copies of one position once, conservatively as foreign', () => {
     const duplicateCopies = [msg(41, { authorId: ME }), msg(41), msg(42, { authorId: ME })];
     expect(
@@ -287,6 +292,8 @@ describe('useUnreadWindowTarget', () => {
     authorshipLoading = false,
     live = [],
     catchesUp = true,
+    refreshing = false,
+    viewingHistory = false,
     observe,
   }: {
     channelId: string;
@@ -295,6 +302,8 @@ describe('useUnreadWindowTarget', () => {
     authorshipLoading?: boolean;
     live?: readonly MessageResponse[];
     catchesUp?: boolean;
+    refreshing?: boolean;
+    viewingHistory?: boolean;
     observe: (target: ReturnType<typeof useUnreadWindowTarget>) => void;
   }) {
     observe(
@@ -302,7 +311,7 @@ describe('useUnreadWindowTarget', () => {
         SLUG,
         channelId,
         { projectKey, isConversation: projectKey === null },
-        { messages: live, settled: true, catchesUp },
+        { messages: live, settled: true, catchesUp, refreshing, viewingHistory },
         authorshipLoading ? undefined : ME,
         jumpTo,
       ),
@@ -483,6 +492,84 @@ describe('useUnreadWindowTarget', () => {
     // The three new messages arrived: they are on the live page, no window is needed.
     rerender(<TargetProbe channelId={CHANNEL} live={range(54, 103)} observe={observe} />);
     expect(target).toMatchObject({ pending: false, aroundSeq: null });
+  });
+
+  describe('a cached page that holds the first unread message (UL-808)', () => {
+    function openCached(unreadCount: number, probe: Partial<Parameters<typeof TargetProbe>[0]>) {
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(getChannelListDirectMessagesQueryKey(SLUG), [
+        {
+          channelId: CHANNEL,
+          peer: { userId: AUTHOR, name: 'Boris', active: true },
+          lastReadSeq: '55',
+          unreadCount,
+          mentionCount: 0,
+        },
+      ]);
+      let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+      const element = (props: Partial<Parameters<typeof TargetProbe>[0]>) => (
+        <TargetProbe channelId={CHANNEL} {...props} observe={(next) => (target = next)} />
+      );
+      const { rerender } = renderWithApi(element(probe), { queryClient });
+      return {
+        target: () => target,
+        show: (props: Partial<Parameters<typeof TargetProbe>[0]>) => {
+          rerender(element(props));
+        },
+      };
+    }
+    const cached = range(11, 60);
+
+    it('waits for the refresh, then opens on the first unread message', () => {
+      const feed = openCached(105, { live: cached });
+      expect(feed.target()).toMatchObject({ pending: true, aroundSeq: null });
+      feed.show({ live: cached, refreshing: true });
+      expect(feed.target()).toMatchObject({ pending: true });
+      // A live message does not fill the gap.
+      feed.show({ live: [...cached, msg(160)], refreshing: true });
+      expect(feed.target()).toMatchObject({ pending: true });
+      feed.show({ live: range(111, 160), refreshing: false });
+      expect(feed.target()).toMatchObject({ pending: false, aroundSeq: '56' });
+    });
+
+    it('stays in the live feed when the refreshed page still holds it', () => {
+      const feed = openCached(20, { live: cached, refreshing: true });
+      expect(feed.target()).toMatchObject({ pending: true });
+      feed.show({ live: range(26, 75), refreshing: true });
+      expect(feed.target()).toMatchObject({ pending: false, aroundSeq: null });
+    });
+
+    it('does not wait when the page holds every unread message', () => {
+      expect(openCached(5, { live: cached }).target()).toMatchObject({
+        pending: false,
+        aroundSeq: null,
+      });
+    });
+
+    it('does not wait for ever for a count that is too high', () => {
+      const feed = openCached(9, { live: cached, refreshing: true });
+      expect(feed.target()).toMatchObject({ pending: true });
+      feed.show({ live: cached, refreshing: false });
+      expect(feed.target()).toMatchObject({ pending: false, aroundSeq: null });
+    });
+
+    it('does not wait after the refresh failed', () => {
+      const feed = openCached(105, { live: cached, refreshing: true });
+      feed.show({ live: cached, refreshing: true, catchesUp: false });
+      expect(feed.target()).toMatchObject({ pending: false, aroundSeq: null });
+    });
+
+    it('waits on a history page only while opening replaces it', () => {
+      const history = { live: cached, catchesUp: false, viewingHistory: true };
+      const reopened = openCached(105, history);
+      expect(reopened.target()).toMatchObject({ pending: true });
+      reopened.show({ live: range(111, 160) });
+      expect(reopened.target()).toMatchObject({ pending: false, aroundSeq: '56' });
+
+      const scrolledUp = openCached(105, { live: cached });
+      scrolledUp.show(history);
+      expect(scrolledUp.target()).toMatchObject({ pending: false });
+    });
   });
 
   it('does not wait for a live page that no longer catches up', () => {

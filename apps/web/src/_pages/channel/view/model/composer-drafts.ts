@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { createStore, useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import {
+  claimStoredSend,
+  deleteAbandonedSend,
   deleteStoredSend,
   getSessionGeneration,
   liveOutboxTabs,
@@ -147,12 +149,14 @@ function restoredRow(row: OutgoingMessage): OutgoingMessage {
  * Loads the sends that closed pages left unconfirmed for this user back into the store (UL-194),
  * ahead of anything sent since this page started, oldest first. Runs once per user and session.
  *
- * - Records of another account are deleted: they are never shown to this one.
- * - Records of another page that is still open (it holds its tab lock) stay with that page: its
- *   in-flight send is not interrupted, and this page must not show or rewrite it.
+ * - Records of another page that is still open (it holds its tab lock) stay with that page,
+ *   whoever is signed in there (UL-808): its in-flight send is not interrupted, and this page must
+ *   not show, rewrite or delete it.
+ * - Other records of another account are deleted: they are never shown to this one.
  * - A send already in the store under the same key wins.
- * - Restored rows are not written back, so a delete or sign-out that lands meanwhile in another
- *   tab is not undone. Rows sent before the user was known are saved now.
+ * - A restored record only changes hands: from now on it is this open page's. Its row is not written
+ *   back, so a delete or sign-out that lands meanwhile in another tab is not undone. Rows sent
+ *   before the user was known are saved now.
  *
  * A restored send the server did store is confirmed by its canonical copy (`useOutbox`).
  */
@@ -160,21 +164,27 @@ export async function restorePendingSends(userId: string): Promise<void> {
   if (restoredFor === userId) return;
   restoredFor = userId;
   const resetsAtStart = sessionResets;
-  const [stored, liveTabs] = await Promise.all([readStoredSends(), liveOutboxTabs()]);
+  const stored = await readStoredSends();
+  // After the records: a page takes its lock before it writes one, so none looks abandoned.
+  const liveTabs = await liveOutboxTabs();
   if (sessionResets !== resetsAtStart) return;
   outboxOwner = userId;
 
   const comeBack: (StoredSend & { readonly row: OutgoingMessage })[] = [];
   for (const send of stored) {
+    if (send.tabId !== OUTBOX_TAB_ID && liveTabs.has(send.tabId)) continue;
     if (send.userId !== userId || !isOutgoingRow(send.row)) {
-      void deleteStoredSend(send.clientMsgId);
-    } else if (send.tabId === OUTBOX_TAB_ID || !liveTabs.has(send.tabId)) {
+      void deleteAbandonedSend(send);
+    } else {
       // This page's own records come back too: after a session reset (an expired session, the
       // same account signing in again) the store was emptied but the sends are still unsent.
       comeBack.push({ ...send, row: send.row });
     }
   }
   comeBack.sort((a, b) => a.row.createdAt - b.row.createdAt);
+
+  // Before the rows are in the store: whatever happens to one there is written after this.
+  for (const send of comeBack) void claimStoredSend(send);
 
   const restoredRows = new Set<OutgoingMessage>();
   withoutMirror(() => {

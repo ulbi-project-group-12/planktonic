@@ -217,6 +217,78 @@ describe('unsent messages across a reload (UL-194)', () => {
     expect(stored?.tabId).toBe(first.api.OUTBOX_TAB_ID);
   });
 
+  describe('of another user whose tab is still open (UL-808)', () => {
+    it('keeps them in storage, shows them to nobody else, and gives them back later', async () => {
+      const theirs = await openPage(OTHER_USER);
+      theirs.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'theirs', 100));
+      theirs.drafts.failPendingChannelSend(CHANNEL, ID_A, { retryable: true, reason: 'offline' });
+      const before = await theirs.api.readStoredSends();
+      stubLiveTabs([theirs.api.OUTBOX_TAB_ID]);
+
+      const mine = await openPage(USER);
+      expect(mine.drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
+      expect(await mine.api.readStoredSends()).toEqual(before);
+
+      await closePage(theirs);
+      stubLiveTabs([]);
+      const reloaded = await openPage(OTHER_USER);
+      expect(reloaded.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('theirs');
+    });
+
+    it('also keeps those an earlier page of that tab had written', async () => {
+      const closed = await openPage(OTHER_USER);
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'restored', 100));
+      await closePage(closed);
+      const theirs = await openPage(OTHER_USER);
+      expect(theirs.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('restored');
+      await theirs.api.readStoredSends();
+      stubLiveTabs([theirs.api.OUTBOX_TAB_ID]);
+
+      const mine = await openPage(USER);
+      expect(bodies(await mine.api.readStoredSends())).toEqual(['restored']);
+    });
+
+    it('deletes them once no open tab holds them', async () => {
+      const theirs = await openPage(OTHER_USER);
+      theirs.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'theirs', 100));
+      await theirs.api.readStoredSends();
+      stubLiveTabs([theirs.api.OUTBOX_TAB_ID]);
+      const mine = await openPage(USER);
+      await closePage(theirs);
+      stubLiveTabs([mine.api.OUTBOX_TAB_ID]);
+
+      const next = await openPage(USER);
+      expect(await next.api.readStoredSends()).toEqual([]);
+    });
+
+    it('deletes what the previous user of this same page left', async () => {
+      const { drafts, api } = await openPage(OTHER_USER);
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'theirs', 100));
+      stubLiveTabs([api.OUTBOX_TAB_ID]);
+      api.sessionStore.setState({ accessToken: 'token' });
+      api.sessionStore.setState({ accessToken: undefined });
+
+      await drafts.restorePendingSends(USER);
+      expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
+      expect(await api.readStoredSends()).toEqual([]);
+    });
+
+    it('neither brings back a copy deleted meanwhile nor deletes one taken over', async () => {
+      const closed = await openPage(OTHER_USER);
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'theirs', 100));
+      const [old] = await closed.api.readStoredSends();
+      if (!old) throw new Error('nothing was stored');
+      await closePage(closed);
+
+      const theirs = await openPage(OTHER_USER);
+      await theirs.api.deleteAbandonedSend(old);
+      expect(bodies(await theirs.api.readStoredSends())).toEqual(['theirs']);
+      await theirs.api.deleteStoredSend(old.clientMsgId);
+      await theirs.api.claimStoredSend(old);
+      expect(await theirs.api.readStoredSends()).toEqual([]);
+    });
+  });
+
   it('does not write restored sends back, so a delete made elsewhere meanwhile stays', async () => {
     const first = await openPage();
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'confirmed elsewhere', 100));

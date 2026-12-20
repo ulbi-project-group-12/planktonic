@@ -63,7 +63,7 @@ export function subscribeToUnread(
     // An older api sends no counts: what this tab cannot subtract itself would stay for ever.
     const uncounted =
       moved && (parsed.data.unreadCount === undefined || parsed.data.mentionCount === undefined);
-    if (uncertain || uncounted) reload.suspectAll();
+    if (uncertain || uncounted) reload.suspectAll(channelId);
   };
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);
@@ -81,7 +81,7 @@ export function subscribeToUnread(
         reload.now();
       }
     } else {
-      reload.messageCounted(applyChannelMessage(queryClient, { channelId, seq }));
+      reload.messageCounted(channelId, applyChannelMessage(queryClient, { channelId, seq }));
     }
   };
   const onMentionNew = (payload: unknown) => {

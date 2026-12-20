@@ -10,7 +10,7 @@ import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/enti
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
 import { addPendingChannelSend } from '../model/composer-drafts';
-import { applyMessageNewEvent } from '../model/messages';
+import { applyMessageNewEvent, messagesQueryKey } from '../model/messages';
 import { createStore } from 'zustand';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelUnreadAbove } from './channel-unread-above';
@@ -363,6 +363,93 @@ describe('ChannelMessages unread-above bar', () => {
       client.mockRestore();
       rect.mockRestore();
     }
+  });
+
+  it.each([
+    ['opens on the first unread message although an earlier visit left it in the cache', false],
+    ['stays at the end for a message sent before that is decided', true],
+  ])('%s (UL-808)', async (_name, sends) => {
+    const channel = await postChannel(`outgrown-${uuidv7()}`);
+    const all = Array.from({ length: 160 }, (_, index) => message(index + 1, channel.id));
+    let newest = 60;
+    let held = Promise.resolve();
+    const aroundRequests: string[] = [];
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, () =>
+        HttpResponse.json([
+          {
+            id: channel.id,
+            name: 'outgrown',
+            description: '',
+            type: 'PUBLIC',
+            archivedAt: null,
+            lastReadSeq: '55',
+            unreadCount: newest - 55,
+            mentionCount: 0,
+          },
+        ]),
+      ),
+      http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+        await held;
+        const params = new URL(request.url).searchParams;
+        const limit = Number(params.get('limit'));
+        const rows = all.slice(0, newest);
+        const around = params.get('aroundSeq');
+        if (around !== null) {
+          aroundRequests.push(around);
+          const start = Number(around) - 1 - limit / 2;
+          return HttpResponse.json({
+            messages: rows.slice(start, start + limit),
+            hasMore: true,
+            hasMoreAfter: true,
+          });
+        }
+        const after = params.get('afterSeq');
+        if (after !== null) {
+          const next = rows.slice(Number(after));
+          return HttpResponse.json({
+            messages: next.slice(0, limit),
+            hasMore: next.length > limit,
+          });
+        }
+        return HttpResponse.json({ messages: rows.slice(-limit), hasMore: true });
+      }),
+    );
+    const first = renderWithApi(subject(channel.id));
+    await screen.findByRole('log', { name: 'Channel messages' });
+    expect(aroundRequests).toEqual([]);
+    first.unmount();
+
+    // A hundred messages arrive while another page is open; the sidebar counts them.
+    newest = 160;
+    await first.queryClient.invalidateQueries({
+      queryKey: getChannelListQueryKey(SLUG, KEY),
+      refetchType: 'all',
+    });
+    let release: () => void = () => undefined;
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { rerender } = renderWithApi(subject(channel.id), { queryClient: first.queryClient });
+    await screen.findByRole('log', { name: 'Channel messages' });
+    if (sends) rerender(subject(channel.id, null, null, 1));
+    release();
+    if (sends) {
+      await waitFor(() => {
+        const key = messagesQueryKey(channel.id);
+        expect(first.queryClient.getQueryState(key)?.fetchStatus).toBe('idle');
+      });
+      expect(await screen.findByText('foreign 160')).toBeInTheDocument();
+      expect(aroundRequests).toEqual([]);
+      return;
+    }
+    expect(await screen.findByText('foreign 56')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(aroundRequests).toEqual(['56']);
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Back to latest messages' }),
+    ).toBeInTheDocument();
   });
 
   it('leaves a jump window for the live feed when the first unread message is loaded there', async () => {

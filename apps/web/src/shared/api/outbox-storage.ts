@@ -149,6 +149,38 @@ export function saveStoredSend(send: Omit<StoredSend, 'tabId'>): Promise<void> {
   return write((store) => store.put(record));
 }
 
+/** Changes a stored copy, unless it was deleted or another page took it over since it was read. */
+function changeIfSameHolder(
+  send: StoredSend,
+  change: (store: IDBObjectStore, current: StoredSend) => void,
+): Promise<void> {
+  return write((store) => {
+    const request = store.get(send.clientMsgId);
+    request.onsuccess = () => {
+      const current: unknown = request.result;
+      if (isStoredSend(current) && current.tabId === send.tabId) change(store, current);
+    };
+  });
+}
+
+/**
+ * Makes this page the holder of a send a closed page left, so that other pages see it is in the
+ * hands of an open one (UL-808).
+ */
+export function claimStoredSend(send: StoredSend): Promise<void> {
+  holdTabLock();
+  return changeIfSameHolder(send, (store, current) => {
+    store.put({ ...current, tabId: OUTBOX_TAB_ID });
+  });
+}
+
+/** Drops a send that no open page holds and nobody will restore. */
+export function deleteAbandonedSend(send: StoredSend): Promise<void> {
+  return changeIfSameHolder(send, (store) => {
+    store.delete(send.clientMsgId);
+  });
+}
+
 /** Drops the stored copy of one send: it was confirmed or the user removed it. */
 export function deleteStoredSend(clientMsgId: string): Promise<void> {
   return write((store) => store.delete(clientMsgId));

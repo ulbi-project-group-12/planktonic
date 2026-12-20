@@ -1,5 +1,5 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
-import { hasApiStatus } from '@/shared/api';
+import { hasApiStatus, sessionStore } from '@/shared/api';
 import {
   beginListLoad,
   endListLoad,
@@ -9,10 +9,12 @@ import {
   type UnreadDoubt,
 } from './unread-cache';
 
-/** How long no message may arrive before a doubtful list is loaded again. */
+/** How long no message may arrive in a doubtful channel before its list is loaded again. */
 const QUIET_MS = 5_000;
 /** In a chat that never pauses that long, the list is loaded this long after the first doubt. */
 const PATIENCE_MS = 60_000;
+/** Doubts load one list at most this often, however many channels raise them. */
+const RECOUNT_GAP_MS = 15_000;
 /** An event is at most this late: after that, a message is not one the list had counted. */
 const LATE_EVENT_MS = 30_000;
 /** So many loads at once may mentions and own messages start in this time; the rest wait. */
@@ -36,6 +38,8 @@ interface ListState {
   recountedAt?: number;
   failures: number;
   retry?: ReturnType<typeof setTimeout>;
+  /** When the last of the attempts after a 401 failed: only a new access token brings another. */
+  gaveUpAt?: number;
   /** The last load failed: the next one is the retry's business, however many events arrive. */
   failed: boolean;
   /** Only a server answer makes the list good again, whatever is written into the cache. */
@@ -48,19 +52,31 @@ interface ListState {
   burst: number[];
 }
 
+/** Why a list is to be loaded again: the count of one of its channels, or of any. */
+interface Doubt {
+  since: number;
+  /** When its channel will have paused for long enough; each message there moves it. */
+  quietAt: number;
+  /** The list is not loaded for this doubt before this moment. */
+  notBefore: number;
+}
+
+const ANY_CHANNEL = '';
+
 /**
  * Keeps the unread lists converging with the server without any action by the user (UL-800):
  * - a list whose load failed is loaded again after a growing pause until a load succeeds. A live
  *   event written into it does not make it look loaded. A 401 is repeated a few times only; after
- *   that the next connection loads the lists;
- * - a list whose count is in doubt is loaded once, after a pause in the chat;
+ *   that the next connection or the next access token loads the lists (UL-808);
+ * - a list whose count is in doubt is loaded once, after a pause in the channel the doubt is about:
+ *   messages in other channels do not put it off (UL-808);
  * - an answer keeps what arrived while it was on its way, so messages never restart a load.
  */
 export interface UnreadReload {
   /** A foreign message was counted; `doubt` names the lists that only a load can confirm. */
-  messageCounted: (doubt: UnreadDoubt) => void;
-  /** The count of every list is in doubt. */
-  suspectAll: () => void;
+  messageCounted: (channelId: string, doubt: UnreadDoubt) => void;
+  /** The count of this channel is in doubt in every list. */
+  suspectAll: (channelId: string) => void;
   /** Loads these lists now, all of them by default; not a list that waits for its retry. */
   now: (hashes?: readonly string[]) => void;
   stop: () => void;
@@ -71,9 +87,8 @@ const reloads = new WeakMap<QueryClient, UnreadReload>();
 export function createUnreadReload(queryClient: QueryClient): UnreadReload {
   const cache = queryClient.getQueryCache();
   const lists = new Map<string, ListState>();
-  /** Doubtful lists, with the moment before which they are not loaded. */
-  const suspects = new Map<string, number>();
-  let suspectedAt = 0;
+  /** The doubts of each list, by channel. A load settles all of them. */
+  const suspects = new Map<string, Map<string, Doubt>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
 
@@ -98,10 +113,16 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     void queryClient.invalidateQueries({ predicate: (query) => query.queryHash === hash });
   };
 
+  const dueAt = (hash: string): number =>
+    Math.min(
+      ...[...(suspects.get(hash)?.values() ?? [])].map(({ since, quietAt, notBefore }) =>
+        Math.max(notBefore, Math.min(quietAt, since + PATIENCE_MS)),
+      ),
+    );
   const loadSuspects = () => {
     const now = Date.now();
-    for (const [hash, notBefore] of [...suspects]) {
-      if (notBefore > now) continue;
+    for (const hash of [...suspects.keys()]) {
+      if (dueAt(hash) > now) continue;
       suspects.delete(hash);
       const state = stateOf(hash);
       if (state.failed) continue;
@@ -109,28 +130,34 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       if (cache.get(hash)?.state.fetchStatus === 'idle') load(hash);
       else state.again = true;
     }
-    suspectedAt = now;
     wait();
   };
   const wait = () => {
     clearTimeout(timer);
     if (suspects.size === 0) return;
-    const now = Date.now();
-    const quiet = Math.min(QUIET_MS, Math.max(0, suspectedAt + PATIENCE_MS - now));
-    timer = setTimeout(loadSuspects, Math.max(quiet, Math.min(...suspects.values()) - now));
+    const next = Math.min(...[...suspects.keys()].map(dueAt));
+    timer = setTimeout(loadSuspects, Math.max(0, next - Date.now()));
   };
-  const suspect = (hash: string, notBefore = 0) => {
-    if (suspects.size === 0) suspectedAt = Date.now();
-    suspects.set(hash, Math.min(notBefore, suspects.get(hash) ?? notBefore));
-    stateOf(hash).doubtedWhileLoading = true;
+  const suspect = (hash: string, channelId = ANY_CHANNEL, pause = RECOUNT_GAP_MS) => {
+    const now = Date.now();
+    const state = stateOf(hash);
+    state.doubtedWhileLoading = true;
+    const notBefore = state.recountedAt === undefined ? 0 : state.recountedAt + pause;
+    const doubts = suspects.get(hash) ?? new Map<string, Doubt>();
+    const known = doubts.get(channelId);
+    doubts.set(channelId, {
+      since: known?.since ?? now,
+      quietAt: now + QUIET_MS,
+      notBefore: Math.min(notBefore, known?.notBefore ?? notBefore),
+    });
+    suspects.set(hash, doubts);
   };
   /**
    * A count that may be one too high says nothing new after the load that follows it, and the next
    * message raises the same doubt: such loads are at least `PATIENCE_MS` apart.
    */
-  const suspectRarely = (hash: string) => {
-    const { recountedAt } = stateOf(hash);
-    suspect(hash, recountedAt === undefined ? 0 : recountedAt + PATIENCE_MS);
+  const suspectRarely = (hash: string, channelId?: string) => {
+    suspect(hash, channelId, PATIENCE_MS);
   };
 
   const reloadOne = (hash: string) => {
@@ -152,13 +179,17 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
 
   const onFetch = (hash: string, state: ListState) => {
     clearTimeout(state.retry);
+    state.gaveUpAt = undefined;
     state.doubtedWhileLoading = false;
     beginListLoad(queryClient, hash);
   };
   const retryLater = (query: Query, state: ListState) => {
     clearTimeout(state.retry);
     const unauthorized = hasApiStatus(query.state.error, 401);
-    if (unauthorized && state.failures > UNAUTHORIZED_RETRIES) return;
+    if (unauthorized && state.failures > UNAUTHORIZED_RETRIES) {
+      state.gaveUpAt = Date.now();
+      return;
+    }
     const pause = Math.min(LONGEST_RETRY_MS, RETRY_MS * 2 ** Math.max(0, state.failures - 1));
     state.retry = setTimeout(
       () => {
@@ -233,18 +264,42 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     else if (query.state.status === 'error') onError(query, state);
   }
 
+  // A new token proves that the session works again (UL-808). The load itself may have asked for it
+  // and been refused all the same, so this too is at most one attempt in `LONGEST_RETRY_MS`.
+  const stopWatchingSession = sessionStore.subscribe(({ accessToken }, previous) => {
+    if (accessToken === undefined || accessToken === previous.accessToken) return;
+    for (const [hash, state] of lists) {
+      if (state.gaveUpAt === undefined) continue;
+      clearTimeout(state.retry);
+      state.retry = setTimeout(
+        () => {
+          load(hash);
+        },
+        Math.max(0, state.gaveUpAt + LONGEST_RETRY_MS - Date.now()),
+      );
+    }
+  });
+
   const all = () => cache.findAll({ predicate: isUnreadList }).map((query) => query.queryHash);
   const reload: UnreadReload = {
-    messageCounted: ({ skipped, raised }) => {
-      for (const hash of skipped) suspect(hash);
+    messageCounted: (channelId, { skipped, raised }) => {
+      const id = channelId.toLowerCase();
+      for (const hash of skipped) suspect(hash, id);
       for (const hash of raised) {
         const { loadedAt } = stateOf(hash);
-        if (loadedAt !== undefined && Date.now() - loadedAt < LATE_EVENT_MS) suspectRarely(hash);
+        if (loadedAt !== undefined && Date.now() - loadedAt < LATE_EVENT_MS) {
+          suspectRarely(hash, id);
+        }
+      }
+      for (const doubts of suspects.values()) {
+        for (const doubt of [doubts.get(id), doubts.get(ANY_CHANNEL)]) {
+          if (doubt) doubt.quietAt = Date.now() + QUIET_MS;
+        }
       }
       wait();
     },
-    suspectAll: () => {
-      for (const hash of all()) suspect(hash);
+    suspectAll: (channelId) => {
+      for (const hash of all()) suspect(hash, channelId.toLowerCase());
       wait();
     },
     now: (hashes = all()) => {
@@ -253,6 +308,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     stop: () => {
       stopped = true;
       unsubscribe();
+      stopWatchingSession();
       clearTimeout(timer);
       for (const { retry } of lists.values()) clearTimeout(retry);
       endListLoad(queryClient);

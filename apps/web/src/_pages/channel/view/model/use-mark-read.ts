@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createStore, type StoreApi } from 'zustand';
-import { useSendChannelRead } from '@/entities/channel';
-import { getSessionGeneration, getSocket, isApiError } from '@/shared/api';
+import { canRetryMark, useKeepLeftMark, useSendChannelRead } from '@/entities/channel';
+import { getSessionGeneration, getSocket } from '@/shared/api';
 import { createReadTracker, type ReadTracker } from './read-tracker';
 import { VISIBLE_SHARE } from './visible-share';
 
@@ -19,11 +19,6 @@ const ROW_SELECTOR = '[data-message-seq]';
  * `VISIBLE_SHARE` of itself, and only a fresh callback tells it now fills half the viewport.
  */
 const THRESHOLDS = Array.from({ length: 21 }, (_, step) => step / 20);
-
-/** A refusal stays one: no access, no channel, a bad request. A full queue or a timeout passes. */
-function canRetryMark(error: unknown): boolean {
-  return !isApiError(error) || error.status >= 500 || error.status === 408 || error.status === 429;
-}
 
 function isTabActive(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
@@ -57,6 +52,7 @@ export function useMarkRead(
   loadedOwnSeqs: readonly string[] = [],
 ): StoreApi<ReadThrough | null> {
   const send = useSendChannelRead();
+  const keepLeftMark = useKeepLeftMark();
   const [readThrough] = useState(() => createStore<ReadThrough | null>(() => null));
   const trackerRef = useRef<ReadTracker | null>(null);
   const readThroughRef = useRef(readThroughSeq);
@@ -83,6 +79,9 @@ export function useMarkRead(
       onReadThrough: (seq) => {
         readThrough.setState({ channelId, seq }, true);
       },
+      onLeftUnsent: (seq, error) => {
+        if (sameSession()) keepLeftMark(channelId, seq, error);
+      },
     });
     trackerRef.current = tracker;
     // Followed for as long as the tracker lives, not only while a feed is on screen: the reader can
@@ -106,7 +105,7 @@ export function useMarkRead(
       if (trackerRef.current === tracker) trackerRef.current = null;
       tracker.dispose();
     };
-  }, [channelId, ready, readThrough, send]);
+  }, [channelId, keepLeftMark, ready, readThrough, send]);
 
   // A mark reply or `read:updated` from another device moves the base forward. A stale list load
   // or a late older event can never move it back (`setReadThrough` is forward-only).

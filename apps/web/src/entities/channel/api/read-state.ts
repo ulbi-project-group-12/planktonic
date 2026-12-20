@@ -9,6 +9,7 @@ import {
   provenChannelEnd,
   signedInUserId,
 } from '../model/unread-cache';
+import { createLeftMarks, type LeftMarks } from '../model/left-marks';
 import { reloadUnreadLists } from '../model/unread-reload';
 
 /**
@@ -43,6 +44,28 @@ export function useSendChannelRead(): (channelId: string, seq: string) => Promis
   return useCallback(
     async (channelId: string, seq: string) => {
       await markRead(queryClient, channelId, seq);
+    },
+    [queryClient],
+  );
+}
+
+const leftMarks = new WeakMap<QueryClient, LeftMarks>();
+
+/**
+ * Takes over the last mark of a visit when it failed while the reader was leaving the channel
+ * (UL-808): it is sent again until the server has it (`createLeftMarks`). The returned function is
+ * stable.
+ */
+export function useKeepLeftMark(): LeftMarks['keep'] {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (channelId, seq, error) => {
+      let marks = leftMarks.get(queryClient);
+      if (!marks) {
+        marks = createLeftMarks(queryClient, (id, position) => markRead(queryClient, id, position));
+        leftMarks.set(queryClient, marks);
+      }
+      marks.keep(channelId, seq, error);
     },
     [queryClient],
   );

@@ -12,6 +12,7 @@ import {
   createQueryClient,
   getAuthMeQueryKey,
   getChannelListQueryKey,
+  sessionStore,
 } from '@/shared/api';
 import { provenChannelEnd } from './unread-cache';
 import { subscribeToUnread } from './unread-events';
@@ -42,6 +43,8 @@ function open() {
     channels: CHANNELS.map((id) => ({ id, last: 50, read: 50, own: new Set<number>() })),
     fail: undefined as (() => Error) | undefined,
     loads: 0,
+    answers: 0,
+    latency: LATENCY_MS,
     mentions: 0,
   };
   const at = (index: number) => {
@@ -70,10 +73,12 @@ function open() {
     queryFn: async () => {
       server.loads += 1;
       // The server reads its database halfway through the request.
-      await new Promise((resolve) => setTimeout(resolve, LATENCY_MS / 2));
+      const { latency } = server;
+      await new Promise((resolve) => setTimeout(resolve, latency / 2));
       if (server.fail) throw server.fail();
       const counted = answer();
-      await new Promise((resolve) => setTimeout(resolve, LATENCY_MS / 2));
+      await new Promise((resolve) => setTimeout(resolve, latency / 2));
+      server.answers += 1;
       return counted;
     },
   });
@@ -107,8 +112,8 @@ function open() {
       at(index).last += count;
     },
     /** The user's own messages, sent from another device and not heard of here. */
-    missOwn: (count: number) => {
-      for (let sent = 0; sent < count; sent += 1) at(0).own.add((at(0).last += 1));
+    missOwn: (count: number, index = 0) => {
+      for (let sent = 0; sent < count; sent += 1) at(index).own.add((at(index).last += 1));
     },
     send: (index = 0) => {
       deliver((at(index).last += 1), { index });
@@ -627,4 +632,198 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.server.loads).toBeLessThanOrEqual(12);
     expect(tab.count()).toBe(300);
   });
+});
+
+describe('unread lists in a stream that never pauses (UL-808)', () => {
+  let tab: ReturnType<typeof open>;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    sessionStore.setState({ accessToken: 'token-0' });
+    tab = open();
+    await pass(60_000);
+    tab.server.loads = 0;
+    tab.server.answers = 0;
+  });
+  afterEach(() => {
+    tab.close();
+    sessionStore.setState({ accessToken: undefined });
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** Messages in channel `index`, one each `every` ms. */
+  const stream = async (ms: number, every: number, index: number) => {
+    for (let at = 0; at < ms; at += every) {
+      tab.send(index);
+      await pass(every);
+    }
+  };
+
+  it.each([0, 1])(
+    'finishes a load slower than the messages that arrive in channel %i meanwhile',
+    async (index) => {
+      tab.miss(7);
+      tab.server.latency = 8_000;
+      tab.reconnect();
+      await stream(10_000, 200, index);
+      expect(tab.server).toMatchObject({ loads: 1, answers: 1 });
+      expect(tab.count(0)).toBe(tab.truth(0));
+      expect(tab.count(1)).toBe(tab.truth(1));
+      await stream(600_000, 200, index);
+      expect(tab.server.loads).toBeLessThanOrEqual(12);
+      expect(tab.server.loads - tab.server.answers).toBeLessThanOrEqual(1);
+      expect(tab.count(0)).toBe(tab.truth(0));
+      expect(tab.count(1)).toBe(tab.truth(1));
+    },
+  );
+
+  it.each([200, 1_000, 4_000])(
+    'corrects a count while messages arrive in another channel every %i ms',
+    async (every) => {
+      // Also right after a load, when each of those messages raises a doubt of its own.
+      tab.reconnect();
+      await pass(1_000);
+      tab.send(0);
+      tab.missOwn(1);
+      tab.send(0);
+      expect(tab.count(0)).toBe(3);
+      await stream(8_000, every, 1);
+      expect(tab.count(0)).toBe(2);
+      tab.server.loads = 0;
+      await stream(600_000, every, 1);
+      expect(tab.server.loads).toBeLessThanOrEqual(11);
+      expect(tab.count(1)).toBe(tab.truth(1));
+    },
+  );
+
+  it('still waits for a pause in the doubtful channel itself, at most a minute', async () => {
+    tab.send(0);
+    tab.missOwn(1);
+    await stream(50_000, 1_000, 0);
+    expect(tab.server.loads).toBe(0);
+    await stream(15_000, 1_000, 0);
+    expect(tab.server.loads).toBe(1);
+    await pass(70_000);
+    expect(tab.count(0)).toBe(tab.truth(0));
+  });
+
+  it('loads the list at most four times a minute, however many doubts come up', async () => {
+    for (let sent = 0; sent < 100; sent += 1) {
+      tab.missOwn(1, sent % 2);
+      tab.send(sent % 2);
+      await pass(6_000);
+    }
+    expect(tab.server.loads).toBeLessThanOrEqual(41);
+    expect(tab.server.loads).toBeGreaterThan(0);
+  });
+
+  describe('after the attempts for a 401 ran out', () => {
+    beforeEach(async () => {
+      tab.server.fail = apiError(401);
+      tab.reconnect();
+      await pass(600_000);
+      expect(tab.server.loads).toBe(6);
+      tab.miss(3);
+    });
+
+    it('loads the list once the session has a new token, and answers doubts again', async () => {
+      tab.server.fail = undefined;
+      await pass(60_000);
+      expect(tab.server.loads).toBe(6);
+      sessionStore.setState({ accessToken: 'token-1' });
+      await pass(1_000);
+      expect(tab.server.loads).toBe(7);
+      expect(tab.count(0)).toBe(3);
+      tab.send(0);
+      tab.missOwn(1);
+      tab.send(0);
+      await pass(6_000);
+      expect(tab.count(0)).toBe(5);
+    });
+
+    it('asks once a minute at most while every new token is refused too', async () => {
+      tab.server.loads = 0;
+      for (let second = 0; second < 600; second += 1) {
+        sessionStore.setState({ accessToken: `token-${String(second)}-refused` });
+        await pass(1_000);
+      }
+      expect(tab.server.loads).toBeGreaterThan(5);
+      expect(tab.server.loads).toBeLessThanOrEqual(11);
+    });
+
+    it('does nothing when the session ends or the subscription has stopped', async () => {
+      tab.server.loads = 0;
+      sessionStore.setState({ accessToken: undefined });
+      tab.unsubscribe();
+      sessionStore.setState({ accessToken: 'next-user' });
+      await pass(600_000);
+      expect(tab.server.loads).toBe(0);
+    });
+  });
+
+  /** A repeatable source of chance (mulberry32). */
+  const chance = (seed: number) => {
+    let state = seed;
+    return () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+    };
+  };
+
+  it.each(Array.from({ length: 40 }, (_, seed) => seed + 1))(
+    'comes back to the truth of the server after any trouble, seed %i',
+    async (seed) => {
+      const random = chance(seed);
+      const late: { seq: number; index: number; own: boolean }[] = [];
+      const faults = [undefined, undefined, apiError(401), apiError(503), apiError(429)];
+      for (let step = 0; step < 200; step += 1) {
+        const index = random() < 0.5 ? 0 : 1;
+        const dice = random();
+        if (dice < 0.5) tab.send(index);
+        else if (dice < 0.6) tab.miss(1, index);
+        else if (dice < 0.65) tab.missOwn(1, index);
+        else if (dice < 0.75) {
+          const own = random() < 0.4;
+          if (own) tab.missOwn(1, index);
+          else tab.miss(1, index);
+          late.push({ seq: tab.server.channels[index]?.last ?? 0, index, own });
+        } else if (dice < 0.85) {
+          for (const { seq, index: where, own } of late.splice(0)) {
+            tab.deliver(seq, { index: where, own });
+          }
+        } else if (dice < 0.9) tab.server.fail = faults[Math.floor(random() * faults.length)];
+        else if (dice < 0.93) tab.reconnect();
+        else if (dice < 0.96) {
+          const channel = tab.server.channels[index];
+          if (channel) {
+            channel.read = channel.last;
+            tab.emit(READ_UPDATED_EVENT, {
+              channelId: channel.id,
+              lastReadSeq: String(channel.read),
+              unreadCount: 0,
+              mentionCount: 0,
+            });
+          }
+        } else tab.server.latency = random() < 0.5 ? LATENCY_MS : 6_000;
+        await pass(random() * 3_000);
+      }
+      // The server works again, and the session has a fresh token. Channel 1 never pauses.
+      tab.server.fail = undefined;
+      tab.server.latency = LATENCY_MS;
+      sessionStore.setState({ accessToken: `token-${String(seed)}` });
+      tab.send(0);
+      tab.server.loads = 0;
+      await stream(150_000, 1_000, 1);
+      expect(tab.count(0)).toBe(tab.truth(0));
+      expect(tab.server.loads).toBeLessThanOrEqual(10);
+      // Channel 1 may count a message twice that came between the start of a load and its snapshot,
+      // when the user has own messages there this tab knows nothing of (UL-796): until a pause.
+      expect(tab.count(1)).toBeGreaterThanOrEqual(tab.truth(1));
+      await pass(70_000);
+      expect(tab.count(1)).toBe(tab.truth(1));
+    },
+  );
 });

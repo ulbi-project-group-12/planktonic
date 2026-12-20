@@ -14,8 +14,10 @@ export { getApiErrorCode, getApiIssues, hasApiStatus, isApiError, type ApiIssue 
 export { createQueryClient } from './query-client';
 export { getSessionGeneration } from './session-generation';
 export {
+  claimStoredSend,
   clearStoredSends,
   closeOutboxStorage,
+  deleteAbandonedSend,
   deleteStoredSend,
   liveOutboxTabs,
   OUTBOX_TAB_ID,
