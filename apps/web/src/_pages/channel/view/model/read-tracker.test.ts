@@ -329,6 +329,40 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['11'], ['11']]);
   });
 
+  it.each([
+    ['sent on leaving', false],
+    ['still under way on leaving', true],
+  ])('hands over the last mark of the visit when it fails, %s (UL-808)', async (_name, sent) => {
+    const error = new Error('down');
+    const fails: (() => void)[] = [];
+    const left: [string, unknown][] = [];
+    const tracker = createReadTracker(
+      () =>
+        new Promise((_resolve, reject) => {
+          fails.push(() => {
+            reject(error);
+          });
+        }),
+      {
+        active: true,
+        readThroughSeq: '10',
+        onLeftUnsent: (seq, reason) => left.push([seq, reason]),
+      },
+    );
+    tracker.update({}, '11', true);
+    vi.advanceTimersByTime(MARK_READ_DELAY_MS / 2);
+    // Read while the mark of 11 waits for its answer, and not sent before the reader leaves.
+    if (!sent) tracker.update({}, '12', true);
+    // Never on screen for a second: it stays unread.
+    vi.advanceTimersByTime(MARK_READ_DELAY_MS);
+    tracker.update({}, '13', true);
+    tracker.dispose();
+    for (const fail of fails) fail();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(left).toEqual([[sent ? '11' : '12', error]]);
+    expect(fails).toHaveLength(sent ? 1 : 2);
+  });
+
   it('does not repeat a mark another tab has overtaken', async () => {
     const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
     const reported: string[] = [];

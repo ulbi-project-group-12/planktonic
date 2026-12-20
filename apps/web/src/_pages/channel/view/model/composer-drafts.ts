@@ -2,11 +2,15 @@ import { useEffect } from 'react';
 import { createStore, useStore } from 'zustand';
 import type { MessageResponse } from '@app/contracts';
 import {
+  claimStoredSend,
+  deleteAbandonedSend,
+  deleteHeldSend,
   deleteStoredSend,
   getSessionGeneration,
   liveOutboxTabs,
   OUTBOX_TAB_ID,
   readStoredSends,
+  releaseStoredSend,
   saveStoredSend,
   sessionStore,
   type StoredSend,
@@ -39,6 +43,10 @@ let outboxOwner: string | undefined;
 let restoredFor: string | undefined;
 /** Counts session resets, so a restore that started before one never brings old sends back. */
 let sessionResets = 0;
+/** Restored sends that are shown although this page could not take their copy over. */
+const unclaimed = new Map<string, StoredSend>();
+/** Sends confirmed or removed here in this session: a restore that read them before drops them. */
+const settledHere = new Set<string>();
 /** Set while a store update must not reach IndexedDB (a session reset, a restore). */
 let mirrorSuspended = false;
 
@@ -67,20 +75,39 @@ sessionStore.subscribe((state, prevState) => {
     sessionResets += 1;
     outboxOwner = undefined;
     restoredFor = undefined;
+    unclaimed.clear();
+    settledHere.clear();
     withoutMirror(() => {
       composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
     });
   }
 });
 
+/**
+ * Saves a new or changed row (UL-808). A copy that went missing under the page (a failed save, a
+ * cleared storage) is written again, but not once the send is settled or the user signed out. An
+ * expired session is no reason: the same account gets its sends back.
+ */
 function saveSend(owner: string, channelId: string, row: OutgoingMessage): void {
-  void saveStoredSend({ clientMsgId: keyOf(row.clientMsgId), channelId, userId: owner, row });
+  // A sign-out has emptied the storage already, before it ends the session here.
+  if (getSessionGeneration() !== draftsGeneration) return;
+  const key = keyOf(row.clientMsgId);
+  const resets = sessionResets;
+  // Storage may let this page take the closed page's copy over now.
+  const late = unclaimed.get(key);
+  if (late) void claimStoredSend(late);
+  void saveStoredSend({ clientMsgId: key, channelId, userId: owner, row }, () =>
+    sessionResets === resets
+      ? hasPendingChannelSend(channelId, key)
+      : sessionStore.getState().signedOut !== true,
+  );
 }
 
 /**
  * Mirrors every change of the unconfirmed sends into IndexedDB (UL-194): a new or changed row is
- * saved, a row that left the list (confirmed or removed by the user) is deleted. Rows are compared
- * by reference, since every store update replaces the rows it changes.
+ * saved, a row that left the list (confirmed or removed by the user) is deleted, neither in a copy
+ * another page holds (UL-808). Rows are compared by reference, since every store update replaces
+ * the rows it changes.
  */
 function mirrorPendingSends(
   owner: string,
@@ -93,7 +120,11 @@ function mirrorPendingSends(
     if (before === after) continue;
     const kept = new Set(after.map((row) => keyOf(row.clientMsgId)));
     for (const row of before) {
-      if (!kept.has(keyOf(row.clientMsgId))) void deleteStoredSend(keyOf(row.clientMsgId));
+      const key = keyOf(row.clientMsgId);
+      if (kept.has(key)) continue;
+      const closedPages = unclaimed.get(key);
+      if (closedPages) void deleteAbandonedSend(closedPages);
+      void deleteHeldSend(key);
     }
     for (const row of after) {
       if (!before.includes(row)) saveSend(owner, channelId, row);
@@ -147,12 +178,19 @@ function restoredRow(row: OutgoingMessage): OutgoingMessage {
  * Loads the sends that closed pages left unconfirmed for this user back into the store (UL-194),
  * ahead of anything sent since this page started, oldest first. Runs once per user and session.
  *
- * - Records of another account are deleted: they are never shown to this one.
- * - Records of another page that is still open (it holds its tab lock) stay with that page: its
- *   in-flight send is not interrupted, and this page must not show or rewrite it.
+ * - Records of another page that is still open (it holds its tab lock) stay with that page,
+ *   whoever is signed in there (UL-808): its in-flight send is not interrupted, and this page must
+ *   not show, rewrite or delete it.
+ * - Other records of another account are never shown to this one. They are deleted, unless the
+ *   browser cannot tell which pages are open: then only a sign-out does that.
  * - A send already in the store under the same key wins.
- * - Restored rows are not written back, so a delete or sign-out that lands meanwhile in another
- *   tab is not undone. Rows sent before the user was known are saved now.
+ * - A restored record only changes hands: from now on it is this open page's, and it is shown only
+ *   once that is certain. Of two tabs that restore at once, one gets it (UL-808). Its row is not
+ *   written back, so a delete or sign-out that lands meanwhile in another tab is not undone. Rows
+ *   sent before the user was known are saved now.
+ * - A record that went missing after it was read is shown, and saved with its next change: another
+ *   account's tab may have cleaned it up. If it was settled in another tab, its canonical copy or
+ *   the same `clientMsgId` keeps a Retry from sending a second message.
  *
  * A restored send the server did store is confirmed by its canonical copy (`useOutbox`).
  */
@@ -160,15 +198,20 @@ export async function restorePendingSends(userId: string): Promise<void> {
   if (restoredFor === userId) return;
   restoredFor = userId;
   const resetsAtStart = sessionResets;
-  const [stored, liveTabs] = await Promise.all([readStoredSends(), liveOutboxTabs()]);
+  const stored = await readStoredSends();
+  // After the records: a page takes its lock before it writes one, so none looks abandoned.
+  const liveTabs = await liveOutboxTabs();
   if (sessionResets !== resetsAtStart) return;
   outboxOwner = userId;
 
   const comeBack: (StoredSend & { readonly row: OutgoingMessage })[] = [];
   for (const send of stored) {
-    if (send.userId !== userId || !isOutgoingRow(send.row)) {
-      void deleteStoredSend(send.clientMsgId);
-    } else if (send.tabId === OUTBOX_TAB_ID || !liveTabs.has(send.tabId)) {
+    if (send.tabId !== OUTBOX_TAB_ID && liveTabs?.has(send.tabId)) continue;
+    if (send.userId !== userId) {
+      if (liveTabs || send.tabId === OUTBOX_TAB_ID) void deleteAbandonedSend(send);
+    } else if (!isOutgoingRow(send.row)) {
+      void deleteAbandonedSend(send);
+    } else {
       // This page's own records come back too: after a session reset (an expired session, the
       // same account signing in again) the store was emptied but the sends are still unsent.
       comeBack.push({ ...send, row: send.row });
@@ -176,16 +219,41 @@ export async function restorePendingSends(userId: string): Promise<void> {
   }
   comeBack.sort((a, b) => a.row.createdAt - b.row.createdAt);
 
-  const restoredRows = new Set<OutgoingMessage>();
+  const claims = Promise.all(comeBack.map(claimStoredSend));
+  // After the claims, so that a newer copy of one of them is written over it.
+  for (const [channelId, rows] of Object.entries(composerDraftsStore.getState().pendingSends)) {
+    for (const row of rows) saveSend(userId, channelId, row);
+  }
+  const claimed = await claims;
+  // A sign-out that is still under way has emptied the storage; its session ends here next.
+  if (getSessionGeneration() !== draftsGeneration) return;
+  if (sessionResets !== resetsAtStart) {
+    // Nobody sees them here, so another tab may have them. A restore that runs by now has read
+    // them as this page's own.
+    if (restoredFor !== userId) {
+      for (const [index, send] of comeBack.entries()) {
+        if (claimed[index]) void releaseStoredSend(send);
+      }
+    }
+    return;
+  }
+
+  for (const [index, send] of comeBack.entries()) {
+    if (settledHere.has(keyOf(send.clientMsgId))) {
+      void deleteAbandonedSend(send);
+      void deleteHeldSend(send.clientMsgId);
+    } else if (claimed[index] === undefined) unclaimed.set(send.clientMsgId, send);
+  }
   withoutMirror(() => {
     composerDraftsStore.setState((state) => {
       const restored: Record<string, OutgoingMessage[]> = {};
-      for (const { channelId, row } of comeBack) {
+      for (const [index, { channelId, row }] of comeBack.entries()) {
+        // A copy that is gone, or that storage did not let it take (`undefined`), does not hide the
+        // message. Should another tab show it too, both send it under one key.
+        if (claimed[index] === false || settledHere.has(keyOf(row.clientMsgId))) continue;
         const known = [...(state.pendingSends[channelId] ?? []), ...(restored[channelId] ?? [])];
         if (known.some((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId))) continue;
-        const revived = restoredRow(row);
-        restoredRows.add(revived);
-        restored[channelId] = [...(restored[channelId] ?? []), revived];
+        restored[channelId] = [...(restored[channelId] ?? []), restoredRow(row)];
       }
       if (Object.keys(restored).length === 0) return state;
       const pendingSends = { ...state.pendingSends };
@@ -195,12 +263,6 @@ export async function restorePendingSends(userId: string): Promise<void> {
       return { pendingSends };
     });
   });
-
-  for (const [channelId, rows] of Object.entries(composerDraftsStore.getState().pendingSends)) {
-    for (const row of rows) {
-      if (!restoredRows.has(row)) saveSend(userId, channelId, row);
-    }
-  }
 }
 
 /**
@@ -302,6 +364,7 @@ export function hasPendingChannelSend(channelId: string, clientMsgId: string): b
  * exists, its `createdAt` is preserved so retries keep the original position in the feed.
  */
 export function addPendingChannelSend(channelId: string, row: OutgoingMessage): void {
+  settledHere.delete(keyOf(row.clientMsgId));
   composerDraftsStore.setState((state) => {
     const existing = state.pendingSends[channelId] ?? [];
     const index = existing.findIndex((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId));
@@ -324,6 +387,7 @@ export function addPendingChannelSend(channelId: string, row: OutgoingMessage): 
 
 /** Removes a send from the backup store, for example when the user dismisses it. */
 export function removePendingChannelSend(channelId: string, clientMsgId: string): void {
+  if (hasPendingChannelSend(channelId, clientMsgId)) settledHere.add(keyOf(clientMsgId));
   composerDraftsStore.setState((state) => {
     const existing = state.pendingSends[channelId] ?? [];
     const next = existing.filter((r) => keyOf(r.clientMsgId) !== keyOf(clientMsgId));
@@ -332,14 +396,11 @@ export function removePendingChannelSend(channelId: string, clientMsgId: string)
   });
 }
 
-/** Removes a confirmed send from the backup store. */
+/** Removes a confirmed send from the backup store, and its stored copy whichever page holds it. */
 export function confirmPendingChannelSend(channelId: string, clientMsgId: string): void {
-  composerDraftsStore.setState((state) => {
-    const existing = state.pendingSends[channelId] ?? [];
-    const next = existing.filter((r) => keyOf(r.clientMsgId) !== keyOf(clientMsgId));
-    if (next.length === existing.length) return state;
-    return { pendingSends: { ...state.pendingSends, [channelId]: next } };
-  });
+  if (!hasPendingChannelSend(channelId, clientMsgId)) return;
+  removePendingChannelSend(channelId, clientMsgId);
+  if (outboxOwner !== undefined) void deleteStoredSend(keyOf(clientMsgId));
 }
 
 /** Marks a backed-up send as failed. */
@@ -396,6 +457,8 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
 
 /** Test-only: drops every channel draft, idempotency key and pending-send backup. Not re-exported from the page slice. */
 export function resetComposerDrafts(): void {
+  unclaimed.clear();
+  settledHere.clear();
   outboxOwner = undefined;
   restoredFor = undefined;
   withoutMirror(() => {

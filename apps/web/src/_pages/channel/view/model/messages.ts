@@ -835,7 +835,17 @@ export function subscribeToChannelMessages(
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
     returnToLatestMessages(queryClient, channelId);
   } else if (socket.connected) {
-    void runCatchUp(() => catchUpChannelMessages(queryClient, channelId, 'join'));
+    void runCatchUp(async () => {
+      try {
+        await catchUpChannelMessages(queryClient, channelId, 'join');
+      } catch (error) {
+        // The newest page is still to be read: the decision where to open waits for it (UL-808).
+        if (!isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
+          void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+        }
+        throw error;
+      }
+    });
   } else {
     void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   }

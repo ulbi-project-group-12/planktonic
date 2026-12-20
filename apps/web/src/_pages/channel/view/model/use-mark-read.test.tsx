@@ -5,7 +5,12 @@ import { MARK_READ_DELAY_MS, MARK_RETRY_MS } from './read-tracker';
 import { useMarkRead } from './use-mark-read';
 
 const send = vi.fn<(channelId: string, seq: string) => Promise<void>>(() => Promise.resolve());
-vi.mock('@/entities/channel', () => ({ useSendChannelRead: () => send }));
+const keepLeftMark = vi.fn();
+vi.mock('@/entities/channel', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useSendChannelRead: () => send,
+  useKeepLeftMark: () => keepLeftMark,
+}));
 
 const session = vi.hoisted(() => ({ generation: 1 }));
 vi.mock('@/shared/api', async (importOriginal) => ({
@@ -96,6 +101,7 @@ beforeEach(() => {
   visibility = 'visible';
   focused = true;
   send.mockClear();
+  keepLeftMark.mockClear();
 });
 
 afterEach(() => {
@@ -517,6 +523,17 @@ describe('useMarkRead (UL-231)', () => {
       await vi.advanceTimersByTimeAsync(600_000);
       unmount();
       expect(send).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(keepLeftMark).not.toHaveBeenCalled();
+    });
+
+    it('is handed over when the reader leaves the channel (UL-808)', async () => {
+      const error = new TypeError('Failed to fetch');
+      const { unmount } = await readOne(error);
+      expect(keepLeftMark).not.toHaveBeenCalled();
+      unmount();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(keepLeftMark.mock.calls).toEqual([[CHANNEL_ID, '11', error]]);
     });
   });
 

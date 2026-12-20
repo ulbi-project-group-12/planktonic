@@ -233,7 +233,11 @@ export function ChannelMessages({
     {
       messages: messages.data?.messages,
       settled: messages.data !== undefined || messages.isError,
-      catchesUp: !messages.isError && messages.data?.isViewingHistory !== true,
+      // `isError` alone forgets the failure when an edit is written into the cache.
+      failed:
+        messages.isError || (messages.fetchStatus === 'idle' && messages.failureReason !== null),
+      refreshing: messages.fetchStatus !== 'idle' && !messages.isFetchingNextPage,
+      viewingHistory: messages.data?.isViewingHistory === true,
     },
     currentUserId,
     jumpToSeq,
@@ -781,8 +785,8 @@ export function ChannelMessages({
   useEffect(() => {
     if (windowSendCountRef.current === sendCount) return;
     windowSendCountRef.current = sendCount;
-    if (inUnreadWindow) leaveUnreadWindow();
-  }, [sendCount, inUnreadWindow, leaveUnreadWindow]);
+    leaveUnreadWindow();
+  }, [sendCount, leaveUnreadWindow]);
 
   /** When the reader last touched the feed. */
   const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
