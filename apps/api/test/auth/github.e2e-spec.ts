@@ -24,6 +24,7 @@ import { AppleAccountRepository } from '../../src/modules/auth/apple/apple.repos
 import { TwoFactorRepository } from '../../src/modules/auth/two-factor/two-factor.repository.js';
 import { TwoFactorRecoveryRepository } from '../../src/modules/auth/two-factor/two-factor-recovery.repository.js';
 import { PasskeyRepository } from '../../src/modules/auth/passkey/passkey.repository.js';
+import { PasswordResetRepository } from '../../src/modules/auth/password-reset/password-reset.repository.js';
 import { ReauthRepository } from '../../src/modules/auth/reauth/reauth.repository.js';
 import { GithubOAuthStore } from '../../src/modules/auth/github/github.store.js';
 import { LoginAttemptsConnection } from '../../src/modules/auth/login/login-attempts.connection.js';
@@ -130,6 +131,8 @@ beforeAll(async () => {
     .overrideProvider(ReauthRepository)
     .useValue({})
     .overrideProvider(PasskeyRepository)
+    .useValue({})
+    .overrideProvider(PasswordResetRepository)
     .useValue({})
     .overrideProvider(MailService)
     .useValue(mail)

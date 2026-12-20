@@ -1,13 +1,11 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
-import { ResetPasswordPage } from './auth/reset-password';
 import { AppearanceSettingsPage } from './account/appearance';
 import { WorkspaceSettingsPage } from './workspace/settings';
 import { ProjectMembersPage } from './project/members';
 
 const pages = [
-  ['ResetPasswordPage', ResetPasswordPage],
   ['AppearanceSettingsPage', AppearanceSettingsPage],
   ['WorkspaceSettingsPage', WorkspaceSettingsPage],
   ['ProjectMembersPage', ProjectMembersPage],

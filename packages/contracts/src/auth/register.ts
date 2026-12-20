@@ -11,32 +11,35 @@ export const PASSWORD_MIN_LENGTH = 15;
 /** Upper bound for a password, in characters: long passphrases fit, hashing input stays bounded. */
 export const PASSWORD_MAX_LENGTH = 128;
 
+export const EmailInputSchema = z.string().trim().max(EMAIL_MAX_LENGTH).pipe(z.email());
+
+export const NewPasswordSchema = z
+  .string()
+  .max(PASSWORD_MAX_LENGTH)
+  // String.length counts UTF-16 units. Count Unicode code points for the minimum.
+  .refine((password) => Array.from(password).length >= PASSWORD_MIN_LENGTH, {
+    error: `Password must be at least ${String(PASSWORD_MIN_LENGTH)} characters long`,
+    params: { code: 'auth.password_too_short', minimum: PASSWORD_MIN_LENGTH },
+  });
+
 export const RegisterRequestSchema = z
   .object({
     name: UserName.meta({
       description: 'Display name. Leading and trailing whitespace is trimmed.',
       example: 'Ada',
     }),
-    email: z.string().trim().max(EMAIL_MAX_LENGTH).pipe(z.email()).meta({
+    email: EmailInputSchema.meta({
       description: 'Email address. Leading and trailing whitespace is trimmed.',
       format: 'email',
       example: 'ada@example.com',
     }),
-    password: z
-      .string()
-      .max(PASSWORD_MAX_LENGTH)
-      // String.length counts UTF-16 units. Count Unicode code points for the minimum.
-      .refine((password) => Array.from(password).length >= PASSWORD_MIN_LENGTH, {
-        error: `Password must be at least ${String(PASSWORD_MIN_LENGTH)} characters long`,
-        params: { code: 'auth.password_too_short', minimum: PASSWORD_MIN_LENGTH },
-      })
-      .meta({
-        minLength: PASSWORD_MIN_LENGTH,
-        description: 'Password for the new account.',
-        format: 'password',
-        writeOnly: true,
-        example: 'example-passphrase',
-      }),
+    password: NewPasswordSchema.meta({
+      minLength: PASSWORD_MIN_LENGTH,
+      description: 'Password for the new account.',
+      format: 'password',
+      writeOnly: true,
+      example: 'example-passphrase',
+    }),
     confirmPassword: z.string().meta({
       description: 'Must exactly match password.',
       format: 'password',

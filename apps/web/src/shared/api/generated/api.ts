@@ -132,6 +132,12 @@ import type {
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
+  AuthConfirmPasswordReset200,
+  AuthConfirmPasswordReset400,
+  AuthConfirmPasswordReset410,
+  AuthConfirmPasswordReset429,
+  AuthConfirmPasswordReset503,
+  AuthConfirmPasswordResetBody,
   AuthExchangeImpersonation200,
   AuthExchangeImpersonation400,
   AuthExchangeImpersonation403,
@@ -226,6 +232,11 @@ import type {
   AuthRequestEmailLink429,
   AuthRequestEmailLink503,
   AuthRequestEmailLinkBody,
+  AuthRequestPasswordReset202,
+  AuthRequestPasswordReset400,
+  AuthRequestPasswordReset429,
+  AuthRequestPasswordReset503,
+  AuthRequestPasswordResetBody,
   AuthResendEmailVerification202,
   AuthResendEmailVerification401,
   AuthResendEmailVerification429,
@@ -1047,6 +1058,249 @@ export const useAuthRegister = <
   TContext
 > => {
   return useMutation(getAuthRegisterMutationOptions(options), queryClient);
+};
+
+export const getAuthRequestPasswordResetUrl = () => {
+  return `/api/auth/password-reset/request`;
+};
+
+/**
+ * Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
+ * @summary Email a password reset link
+ */
+export const authRequestPasswordReset = async (
+  authRequestPasswordResetBody: AuthRequestPasswordResetBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthRequestPasswordReset202> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthRequestPasswordReset202>(getAuthRequestPasswordResetUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authRequestPasswordResetBody),
+  });
+};
+
+export const getAuthRequestPasswordResetMutationKey = () => ['authRequestPasswordReset'] as const;
+
+export const getAuthRequestPasswordResetMutationOptions = <
+  TError = ErrorType<
+    AuthRequestPasswordReset400 | AuthRequestPasswordReset429 | AuthRequestPasswordReset503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authRequestPasswordReset>>,
+    TError,
+    AuthRequestPasswordResetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authRequestPasswordReset>>,
+  TError,
+  AuthRequestPasswordResetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthRequestPasswordResetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authRequestPasswordReset>>,
+    AuthRequestPasswordResetMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authRequestPasswordReset(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthRequestPasswordResetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authRequestPasswordReset>>
+>;
+export type AuthRequestPasswordResetMutationBody = AuthRequestPasswordResetBody;
+export type AuthRequestPasswordResetMutationError = ErrorType<
+  AuthRequestPasswordReset400 | AuthRequestPasswordReset429 | AuthRequestPasswordReset503
+>;
+export type AuthRequestPasswordResetMutationVariables = { data: AuthRequestPasswordResetBody };
+
+/**
+ * Always 202 for a well-formed address, registered or not, so the answer reveals nothing.
+ * @summary Email a password reset link
+ */
+export const useAuthRequestPasswordReset = <
+  TError = ErrorType<
+    AuthRequestPasswordReset400 | AuthRequestPasswordReset429 | AuthRequestPasswordReset503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authRequestPasswordReset>>,
+      TError,
+      AuthRequestPasswordResetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authRequestPasswordReset>>,
+  TError,
+  AuthRequestPasswordResetMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthRequestPasswordResetMutationOptions(options), queryClient);
+};
+
+export const getAuthConfirmPasswordResetUrl = () => {
+  return `/api/auth/password-reset/confirm`;
+};
+
+/**
+ * Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive.
+ * @summary Reset the password with the emailed token
+ */
+export const authConfirmPasswordReset = async (
+  authConfirmPasswordResetBody: AuthConfirmPasswordResetBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AuthConfirmPasswordReset200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<AuthConfirmPasswordReset200>(getAuthConfirmPasswordResetUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(authConfirmPasswordResetBody),
+  });
+};
+
+export const getAuthConfirmPasswordResetMutationKey = () => ['authConfirmPasswordReset'] as const;
+
+export const getAuthConfirmPasswordResetMutationOptions = <
+  TError = ErrorType<
+    | AuthConfirmPasswordReset400
+    | AuthConfirmPasswordReset410
+    | AuthConfirmPasswordReset429
+    | AuthConfirmPasswordReset503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof authConfirmPasswordReset>>,
+    TError,
+    AuthConfirmPasswordResetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof authConfirmPasswordReset>>,
+  TError,
+  AuthConfirmPasswordResetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAuthConfirmPasswordResetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof authConfirmPasswordReset>>,
+    AuthConfirmPasswordResetMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return authConfirmPasswordReset(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AuthConfirmPasswordResetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof authConfirmPasswordReset>>
+>;
+export type AuthConfirmPasswordResetMutationBody = AuthConfirmPasswordResetBody;
+export type AuthConfirmPasswordResetMutationError = ErrorType<
+  | AuthConfirmPasswordReset400
+  | AuthConfirmPasswordReset410
+  | AuthConfirmPasswordReset429
+  | AuthConfirmPasswordReset503
+>;
+export type AuthConfirmPasswordResetMutationVariables = { data: AuthConfirmPasswordResetBody };
+
+/**
+ * Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive.
+ * @summary Reset the password with the emailed token
+ */
+export const useAuthConfirmPasswordReset = <
+  TError = ErrorType<
+    | AuthConfirmPasswordReset400
+    | AuthConfirmPasswordReset410
+    | AuthConfirmPasswordReset429
+    | AuthConfirmPasswordReset503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof authConfirmPasswordReset>>,
+      TError,
+      AuthConfirmPasswordResetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof authConfirmPasswordReset>>,
+  TError,
+  AuthConfirmPasswordResetMutationVariables,
+  TContext
+> => {
+  return useMutation(getAuthConfirmPasswordResetMutationOptions(options), queryClient);
 };
 
 export const getAuthLoginUrl = () => {

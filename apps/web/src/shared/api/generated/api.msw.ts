@@ -121,6 +121,12 @@ import type {
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
+  AuthConfirmPasswordReset200,
+  AuthConfirmPasswordReset400,
+  AuthConfirmPasswordReset410,
+  AuthConfirmPasswordReset429,
+  AuthConfirmPasswordReset503,
+  AuthConfirmPasswordResetBody,
   AuthExchangeImpersonation200,
   AuthExchangeImpersonation400,
   AuthExchangeImpersonation403,
@@ -215,6 +221,11 @@ import type {
   AuthRequestEmailLink429,
   AuthRequestEmailLink503,
   AuthRequestEmailLinkBody,
+  AuthRequestPasswordReset202,
+  AuthRequestPasswordReset400,
+  AuthRequestPasswordReset429,
+  AuthRequestPasswordReset503,
+  AuthRequestPasswordResetBody,
   AuthResendEmailVerification202,
   AuthResendEmailVerification401,
   AuthResendEmailVerification429,
@@ -896,6 +907,177 @@ export const getAuthRegisterResponseMock409 = (
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
+  ...overrideResponse,
+});
+
+export const getAuthRequestPasswordResetResponseMock = (
+  overrideResponse: Partial<Extract<AuthRequestPasswordReset202, object>> = {},
+): AuthRequestPasswordReset202 => ({
+  expiresInMinutes: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestPasswordResetResponseMock202 = (
+  overrideResponse: Partial<Extract<AuthRequestPasswordReset202, object>> = {},
+): AuthRequestPasswordReset202 => ({
+  expiresInMinutes: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestPasswordResetResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthRequestPasswordReset400, object>> = {},
+): AuthRequestPasswordReset400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthRequestPasswordResetResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthRequestPasswordReset429, object>> = {},
+): AuthRequestPasswordReset429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_password_reset_requests',
+    'auth.too_many_password_reset_attempts',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthRequestPasswordResetResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthRequestPasswordReset503, object>> = {},
+): AuthRequestPasswordReset503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthConfirmPasswordResetResponseMock = (
+  overrideResponse: Partial<Extract<AuthConfirmPasswordReset200, object>> = {},
+): AuthConfirmPasswordReset200 => ({
+  status: faker.helpers.arrayElement(['password_reset'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthConfirmPasswordResetResponseMock200 = (
+  overrideResponse: Partial<Extract<AuthConfirmPasswordReset200, object>> = {},
+): AuthConfirmPasswordReset200 => ({
+  status: faker.helpers.arrayElement(['password_reset'] as const),
+  ...overrideResponse,
+});
+
+export const getAuthConfirmPasswordResetResponseMock400 = (
+  overrideResponse: Partial<Extract<AuthConfirmPasswordReset400, object>> = {},
+): AuthConfirmPasswordReset400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getAuthConfirmPasswordResetResponseMock410 = (
+  overrideResponse: Partial<Extract<AuthConfirmPasswordReset410, object>> = {},
+): AuthConfirmPasswordReset410 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthConfirmPasswordResetResponseMock429 = (
+  overrideResponse: Partial<Extract<AuthConfirmPasswordReset429, object>> = {},
+): AuthConfirmPasswordReset429 => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement([
+    'auth.too_many_password_reset_requests',
+    'auth.too_many_password_reset_attempts',
+  ] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getAuthConfirmPasswordResetResponseMock503 = (
+  overrideResponse: Partial<Extract<AuthConfirmPasswordReset503, object>> = {},
+): AuthConfirmPasswordReset503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -19652,6 +19834,270 @@ export const getAuthRegisterMockHandler409 = (
             : overrideResponse
           : getAuthRegisterResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestPasswordResetMockHandler = (
+  overrideResponse?:
+    | AuthRequestPasswordReset202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0],
+      ) => Promise<AuthRequestPasswordReset202> | AuthRequestPasswordReset202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestPasswordResetBody>(
+    '*/api/auth/password-reset/request',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestPasswordResetResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestPasswordResetMockHandler202 = (
+  overrideResponse?:
+    | AuthRequestPasswordReset202
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0],
+      ) => Promise<AuthRequestPasswordReset202> | AuthRequestPasswordReset202),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestPasswordResetBody>(
+    '*/api/auth/password-reset/request',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestPasswordResetResponseMock202(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestPasswordResetMockHandler400 = (
+  overrideResponse?:
+    | AuthRequestPasswordReset400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0],
+      ) => Promise<AuthRequestPasswordReset400> | AuthRequestPasswordReset400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestPasswordResetBody>(
+    '*/api/auth/password-reset/request',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestPasswordResetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestPasswordResetMockHandler429 = (
+  overrideResponse?:
+    | AuthRequestPasswordReset429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0],
+      ) => Promise<AuthRequestPasswordReset429> | AuthRequestPasswordReset429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestPasswordResetBody>(
+    '*/api/auth/password-reset/request',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestPasswordResetResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthRequestPasswordResetMockHandler503 = (
+  overrideResponse?:
+    | AuthRequestPasswordReset503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0],
+      ) => Promise<AuthRequestPasswordReset503> | AuthRequestPasswordReset503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthRequestPasswordResetBody>(
+    '*/api/auth/password-reset/request',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthRequestPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthRequestPasswordResetResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthConfirmPasswordResetMockHandler = (
+  overrideResponse?:
+    | AuthConfirmPasswordReset200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
+      ) => Promise<AuthConfirmPasswordReset200> | AuthConfirmPasswordReset200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthConfirmPasswordResetBody>(
+    '*/api/auth/password-reset/confirm',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthConfirmPasswordResetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthConfirmPasswordResetMockHandler200 = (
+  overrideResponse?:
+    | AuthConfirmPasswordReset200
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
+      ) => Promise<AuthConfirmPasswordReset200> | AuthConfirmPasswordReset200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthConfirmPasswordResetBody>(
+    '*/api/auth/password-reset/confirm',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthConfirmPasswordResetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthConfirmPasswordResetMockHandler400 = (
+  overrideResponse?:
+    | AuthConfirmPasswordReset400
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
+      ) => Promise<AuthConfirmPasswordReset400> | AuthConfirmPasswordReset400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthConfirmPasswordResetBody>(
+    '*/api/auth/password-reset/confirm',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthConfirmPasswordResetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthConfirmPasswordResetMockHandler410 = (
+  overrideResponse?:
+    | AuthConfirmPasswordReset410
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
+      ) => Promise<AuthConfirmPasswordReset410> | AuthConfirmPasswordReset410),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthConfirmPasswordResetBody>(
+    '*/api/auth/password-reset/confirm',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthConfirmPasswordResetResponseMock410(),
+        { status: 410 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthConfirmPasswordResetMockHandler429 = (
+  overrideResponse?:
+    | AuthConfirmPasswordReset429
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
+      ) => Promise<AuthConfirmPasswordReset429> | AuthConfirmPasswordReset429),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthConfirmPasswordResetBody>(
+    '*/api/auth/password-reset/confirm',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthConfirmPasswordResetResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthConfirmPasswordResetMockHandler503 = (
+  overrideResponse?:
+    | AuthConfirmPasswordReset503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
+      ) => Promise<AuthConfirmPasswordReset503> | AuthConfirmPasswordReset503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AuthConfirmPasswordResetBody>(
+    '*/api/auth/password-reset/confirm',
+    async (info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthConfirmPasswordResetResponseMock503(),
+        { status: 503 },
       );
     },
     options,
@@ -42553,6 +42999,8 @@ export const getInviteRevokeMockHandler404 = (
 export const getApiMock = () => [
   getConfigMobileMockHandler(),
   getAuthRegisterMockHandler(),
+  getAuthRequestPasswordResetMockHandler(),
+  getAuthConfirmPasswordResetMockHandler(),
   getAuthLoginMockHandler(),
   getAuthMeMockHandler(),
   getAuthRefreshMockHandler(),

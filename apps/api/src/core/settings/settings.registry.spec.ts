@@ -94,4 +94,19 @@ describe('settings registry', () => {
     expect(isSettingKey('constructor')).toBe(false);
     expect(isSettingKey('maintenance')).toBe(false);
   });
+
+  it('pins the password reset lifetime and rate-limit defaults', () => {
+    expect(SETTINGS['access.password_reset_ttl_minutes'].default(env)).toBe(30);
+    expect(SETTINGS['rate_limits.password_reset'].default(env)).toEqual({
+      requestPerEmail: [
+        { limit: 3, windowMs: 15 * 60_000 },
+        { limit: 10, windowMs: 24 * 60 * 60_000 },
+      ],
+      requestPerIp: [
+        { limit: 10, windowMs: 15 * 60_000 },
+        { limit: 50, windowMs: 24 * 60 * 60_000 },
+      ],
+      confirmPerIp: [{ limit: 30, windowMs: 15 * 60_000 }],
+    });
+  });
 });

@@ -172,8 +172,8 @@ An unverified user sees the "confirm your email" screen instead of the app; UL-1
 | `/`                                                                 | `(public)` | `landing`               | UL-153                      | Guest (signed in → `/workspaces`)               |
 | `/register`                                                         | `(auth)`   | `auth/register`         | UL-213                      | Guest                                           |
 | `/login`                                                            | `(auth)`   | `auth/login`            | UL-216, UL-140              | Guest                                           |
-| `/forgot-password`                                                  | `(auth)`   | `auth/forgot-password`  | none yet (stub)             | Guest                                           |
-| `/reset-password?token=…`                                           | `(auth)`   | `auth/reset-password`   | none yet (stub)             | Guest with token                                |
+| `/forgot-password`                                                  | `(auth)`   | `auth/forgot-password`  | UL-754                      | Guest                                           |
+| `/reset-password#…`                                                 | `(auth)`   | `auth/reset-password`   | UL-754                      | Guest with the fragment token                   |
 | `/verify-email`                                                     | `(public)` | `verify-email`          | UL-224, UL-158              | Anyone: "confirm your email" screen             |
 | `/verify-email?token=…`                                             | `(public)` | `verify-email`          | UL-224, UL-158              | Anyone with token: link result                  |
 | `/invite/[token]`                                                   | `(public)` | `invite`                | UL-220, UL-148              | Anyone (guest → sign in → back)                 |
