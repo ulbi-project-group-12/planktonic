@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { PRODUCT_SLUG } from '@app/config/product';
 import type { MessageResponse } from '@app/contracts';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,6 +63,16 @@ function pending(clientMsgId: string, body: string, createdAt: number): Outgoing
 
 function bodies(sends: readonly { readonly row: unknown }[]): unknown[] {
   return sends.map((send) => (send.row as OutgoingMessage).body).sort();
+}
+
+/** Storage that can be read but takes no change, as on a full disk: until restored, or once. */
+function refuseWrites({ once = false } = {}) {
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+  const refuse = function (this: IDBObjectStore) {
+    this.transaction.abort();
+    return undefined as never;
+  };
+  return once ? put.mockImplementationOnce(refuse) : put.mockImplementation(refuse);
 }
 
 /** Makes `navigator.locks.query()` report these tab locks as held by open pages. */
@@ -300,6 +310,112 @@ describe('unsent messages across a reload (UL-194)', () => {
     });
   });
 
+  describe('when storage fails for a while (UL-808)', () => {
+    const failure = { retryable: true, reason: 'offline' as const };
+
+    it('saves a message with its next change until that succeeds', async () => {
+      const { drafts, api } = await openPage();
+      const full = refuseWrites();
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      await api.readStoredSends();
+      drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      await vi.waitFor(() => {
+        expect(full).toHaveBeenCalledTimes(2);
+      });
+      await api.readStoredSends();
+      full.mockRestore();
+      drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      await vi.waitFor(async () => {
+        const [stored] = await api.readStoredSends();
+        expect(stored?.row).toMatchObject({ body: 'unsent', status: 'pending' });
+      });
+      // From here on a missing copy was deleted on purpose.
+      await api.clearStoredSends();
+      drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      await api.readStoredSends();
+      expect(await api.readStoredSends()).toEqual([]);
+    });
+
+    it.each([
+      ['a failed', true],
+      ['a successful', false],
+    ])('a change during %s first save is stored, the last one wins', async (_name, fails) => {
+      const { drafts, api } = await openPage();
+      if (fails) refuseWrites({ once: true });
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      drafts.failPendingChannelSend(CHANNEL, ID_A, { ...failure, reason: 'rejected' });
+      await vi.waitFor(async () => {
+        const [stored] = await api.readStoredSends();
+        expect(stored?.row).toMatchObject({ status: 'failed', failure: { reason: 'rejected' } });
+      });
+    });
+
+    type End = (page: Page) => void | Promise<void>;
+    const ends: [string, End][] = [
+      [
+        'a confirmation',
+        ({ drafts }) => {
+          drafts.confirmPendingChannelSend(CHANNEL, ID_A);
+        },
+      ],
+      [
+        'Hide',
+        ({ drafts }) => {
+          drafts.removePendingChannelSend(CHANNEL, ID_A);
+        },
+      ],
+      [
+        'a sign-out',
+        ({ api }) => {
+          api.sessionStore.setState({ accessToken: 'token' });
+          // The server answers only after storage has: until then the session is still here.
+          vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+            for (let turn = 0; turn < 5; turn += 1) await api.readStoredSends();
+            return Response.json({});
+          });
+          return api.signOut();
+        },
+      ],
+    ];
+    it.each(
+      ends.flatMap(([name, end]) => [true, false].map((fails) => [name, fails, end] as const)),
+    )(
+      '%s during the first save (failing: %s) leaves nothing in storage',
+      async (_name, fails, end) => {
+        const page = await openPage();
+        if (fails) refuseWrites({ once: true });
+        page.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+        page.drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+        const ended = end(page);
+        // An answer that comes while the sign-out is still under way.
+        page.drafts.failPendingChannelSend(CHANNEL, ID_A, { ...failure, reason: 'rejected' });
+        page.drafts.retryPendingChannelSend(CHANNEL, ID_A);
+        await ended;
+        for (let turn = 0; turn < 5; turn += 1) await page.api.readStoredSends();
+        expect(await page.api.readStoredSends()).toEqual([]);
+        page.api.clearSignedOutFlag();
+      },
+    );
+
+    it('shows a message whose copy can be read but not taken over, and keeps the copy', async () => {
+      const closed = await openPage();
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      const before = await closed.api.readStoredSends();
+      await closePage(closed);
+      const full = refuseWrites();
+      const { drafts, api } = await openPage();
+      expect(full).toHaveBeenCalled();
+      expect(drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('unsent');
+      full.mockRestore();
+      drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      expect(await api.readStoredSends()).toEqual(before);
+      drafts.confirmPendingChannelSend(CHANNEL, ID_A);
+      expect(await api.readStoredSends()).toEqual([]);
+    });
+  });
+
   describe('in two tabs of one user that open at once (UL-808)', () => {
     /** Both read what a closed tab left before either has taken it. */
     async function openTwo() {
@@ -399,6 +515,36 @@ describe('unsent messages across a reload (UL-194)', () => {
       });
       await drafts.restorePendingSends(USER);
       expect(drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(false);
+      // This tab stays open, but another one of the same user can have the message.
+      stubLiveTabs([api.OUTBOX_TAB_ID]);
+      const other = await openPage();
+      expect(other.drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(true);
+    });
+
+    it('the same user signing in again during that gets the message here', async () => {
+      const closed = await openPage();
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      await closePage(closed);
+      const { drafts, api } = await loadPage();
+      let again: Promise<void> | undefined;
+      const signInAgain = async () => {
+        for (let turn = 0; turn < 30; turn += 1) await Promise.resolve();
+        api.sessionStore.setState({ accessToken: 'token' });
+        api.sessionStore.setState({ accessToken: undefined });
+        stubLiveTabs([api.OUTBOX_TAB_ID]);
+        again = drafts.restorePendingSends(USER);
+      };
+      const query = () => {
+        void signInAgain();
+        return Promise.resolve({ held: [], pending: [] });
+      };
+      Object.defineProperty(navigator, 'locks', {
+        configurable: true,
+        value: { request: () => new Promise(() => undefined), query },
+      });
+      await drafts.restorePendingSends(USER);
+      await again;
+      expect(drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(true);
       const [stored] = await api.readStoredSends();
       expect(stored?.tabId).toBe(api.OUTBOX_TAB_ID);
     });

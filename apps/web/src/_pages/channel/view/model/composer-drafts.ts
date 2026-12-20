@@ -10,6 +10,7 @@ import {
   liveOutboxTabs,
   OUTBOX_TAB_ID,
   readStoredSends,
+  releaseStoredSend,
   saveStoredSend,
   sessionStore,
   type StoredSend,
@@ -43,6 +44,11 @@ let outboxOwner: string | undefined;
 let restoredFor: string | undefined;
 /** Counts session resets, so a restore that started before one never brings old sends back. */
 let sessionResets = 0;
+/**
+ * Whether the last attempt to save each new send succeeded (UL-808): only then is a missing stored
+ * copy one that was deleted on purpose.
+ */
+const firstSaves = new Map<string, Promise<boolean>>();
 /** Set while a store update must not reach IndexedDB (a session reset, a restore). */
 let mirrorSuspended = false;
 
@@ -71,6 +77,7 @@ sessionStore.subscribe((state, prevState) => {
     sessionResets += 1;
     outboxOwner = undefined;
     restoredFor = undefined;
+    firstSaves.clear();
     withoutMirror(() => {
       composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
     });
@@ -78,7 +85,20 @@ sessionStore.subscribe((state, prevState) => {
 });
 
 function saveSend(owner: string, channelId: string, row: OutgoingMessage): void {
-  void saveStoredSend({ clientMsgId: keyOf(row.clientMsgId), channelId, userId: owner, row });
+  // A sign-out has emptied the storage already, before it ends the session here.
+  if (getSessionGeneration() !== draftsGeneration) return;
+  const key = keyOf(row.clientMsgId);
+  firstSaves.set(key, saveStoredSend({ clientMsgId: key, channelId, userId: owner, row }));
+}
+
+/** Writes a changed row into its stored copy, or saves it if no save has succeeded yet. */
+async function updateSend(owner: string, channelId: string, row: OutgoingMessage): Promise<void> {
+  const key = keyOf(row.clientMsgId);
+  const firstSave = firstSaves.get(key);
+  void updateStoredSend(key, row);
+  if (!firstSave || (await firstSave)) return;
+  // Confirmed, hidden, changed again or signed out meanwhile: this row is not to be stored.
+  if (getPendingChannelSend(channelId, key) === row) saveSend(owner, channelId, row);
 }
 
 /**
@@ -98,11 +118,13 @@ function mirrorPendingSends(
     const known = new Set(before.map((row) => keyOf(row.clientMsgId)));
     const kept = new Set(after.map((row) => keyOf(row.clientMsgId)));
     for (const row of before) {
-      if (!kept.has(keyOf(row.clientMsgId))) void deleteHeldSend(keyOf(row.clientMsgId));
+      if (kept.has(keyOf(row.clientMsgId))) continue;
+      firstSaves.delete(keyOf(row.clientMsgId));
+      void deleteHeldSend(keyOf(row.clientMsgId));
     }
     for (const row of after) {
       if (before.includes(row)) continue;
-      if (known.has(keyOf(row.clientMsgId))) void updateStoredSend(keyOf(row.clientMsgId), row);
+      if (known.has(keyOf(row.clientMsgId))) void updateSend(owner, channelId, row);
       else saveSend(owner, channelId, row);
     }
   }
@@ -195,13 +217,24 @@ export async function restorePendingSends(userId: string): Promise<void> {
     for (const row of rows) saveSend(userId, channelId, row);
   }
   const claimed = await claims;
-  if (sessionResets !== resetsAtStart) return;
+  if (sessionResets !== resetsAtStart) {
+    // Nobody sees them here, so another tab may have them. A restore that runs by now has read
+    // them as this page's own.
+    if (restoredFor !== userId) {
+      for (const [index, send] of comeBack.entries()) {
+        if (claimed[index]) void releaseStoredSend(send);
+      }
+    }
+    return;
+  }
 
   withoutMirror(() => {
     composerDraftsStore.setState((state) => {
       const restored: Record<string, OutgoingMessage[]> = {};
       for (const [index, { channelId, row }] of comeBack.entries()) {
-        if (!claimed[index]) continue;
+        // Storage that takes no change (`undefined`) does not hide the message. Should another tab
+        // show it too, both send it under one key, and the copy stays until the server has it.
+        if (claimed[index] === false) continue;
         const known = [...(state.pendingSends[channelId] ?? []), ...(restored[channelId] ?? [])];
         if (known.some((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId))) continue;
         restored[channelId] = [...(restored[channelId] ?? []), restoredRow(row)];
@@ -406,6 +439,7 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
 
 /** Test-only: drops every channel draft, idempotency key and pending-send backup. Not re-exported from the page slice. */
 export function resetComposerDrafts(): void {
+  firstSaves.clear();
   outboxOwner = undefined;
   restoredFor = undefined;
   withoutMirror(() => {

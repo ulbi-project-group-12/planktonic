@@ -374,6 +374,7 @@ describe('ChannelMessages unread-above bar', () => {
     ['stays at the end for a message sent before that is decided', 'send'],
     ['opens there too when the network goes away during the refresh', 'offline'],
     ['stays at the end for a message sent after the refresh failed', 'failure'],
+    ['opens there too when an edit comes right after the refresh failed', 'edit'],
   ])('%s (UL-808)', async (_name, trouble) => {
     const sends = trouble === 'send' || trouble === 'failure';
     let refuse = 0;
@@ -445,17 +446,29 @@ describe('ChannelMessages unread-above bar', () => {
     const { rerender } = renderWithApi(subject(channel.id), { queryClient: first.queryClient });
     await screen.findByRole('log', { name: 'Channel messages' });
     const feed = () => first.queryClient.getQueryState(messagesQueryKey(channel.id));
-    if (trouble === 'offline' || trouble === 'failure') {
+    if (trouble === 'offline' || trouble === 'failure' || trouble === 'edit') {
       await waitFor(() => {
         expect(feed()?.fetchStatus).toBe('fetching');
       });
+      if (trouble === 'edit') {
+        const stop = first.queryClient.getQueryCache().subscribe((event) => {
+          if (event.type !== 'updated' || event.action.type !== 'error') return;
+          stop();
+          // Before React has seen the error: the cache says `success` again.
+          first.queryClient.setQueryData(messagesQueryKey(channel.id), (data: object) => ({
+            ...data,
+          }));
+        });
+      }
       refuse = trouble === 'offline' ? 503 : 429;
       if (trouble === 'offline') onlineManager.setOnline(false);
       release();
       await waitFor(
         () => {
           expect(feed()).toMatchObject(
-            trouble === 'offline' ? { fetchStatus: 'paused' } : { status: 'error' },
+            trouble === 'offline'
+              ? { fetchStatus: 'paused' }
+              : { status: trouble === 'edit' ? 'success' : 'error', fetchFailureCount: 1 },
           );
         },
         { timeout: 5_000 },
@@ -468,7 +481,7 @@ describe('ChannelMessages unread-above bar', () => {
     }
     if (sends) rerender(subject(channel.id, null, null, 1));
     release();
-    if (trouble === 'failure') {
+    if (trouble === 'failure' || trouble === 'edit') {
       void first.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channel.id) });
     }
     if (sends) {
@@ -479,13 +492,12 @@ describe('ChannelMessages unread-above bar', () => {
       expect(aroundRequests).toEqual([]);
       return;
     }
-    expect(await screen.findByText('foreign 56')).toBeInTheDocument();
-    await waitFor(() => {
-      expect(aroundRequests).toEqual(['56']);
-    });
+    // The cached feed holds the row too: the window comes first.
     expect(
       await screen.findByRole('button', { name: 'Back to latest messages' }),
     ).toBeInTheDocument();
+    expect(await screen.findByText('foreign 56')).toBeInTheDocument();
+    expect(aroundRequests).toEqual(['56']);
   });
 
   it('leaves a jump window for the live feed when the first unread message is loaded there', async () => {

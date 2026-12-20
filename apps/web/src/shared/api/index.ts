@@ -23,6 +23,7 @@ export {
   liveOutboxTabs,
   OUTBOX_TAB_ID,
   readStoredSends,
+  releaseStoredSend,
   saveStoredSend,
   updateStoredSend,
   type StoredSend,

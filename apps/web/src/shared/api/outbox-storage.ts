@@ -181,17 +181,24 @@ export function updateStoredSend(clientMsgId: string, row: unknown): Promise<boo
 
 /**
  * Makes this page the holder of a send a closed page left, so that other pages see it is in the
- * hands of an open one (UL-808). Resolves to whether it does now: of several pages that found the
- * same send, one gets it, and only that one may show it.
+ * hands of an open one (UL-808). Of several pages that found the same send one gets it: `false`
+ * says that another has it, or that it is gone. `undefined`: storage took no change, nobody knows.
  */
-export async function claimStoredSend(send: StoredSend): Promise<boolean> {
+export async function claimStoredSend(send: StoredSend): Promise<boolean | undefined> {
   holdTabLock();
   let claimed = false;
   const applied = await changeIfHeldBy(send, (store, current) => {
     store.put({ ...current, tabId: OUTBOX_TAB_ID });
     claimed = true;
   });
-  return applied && claimed;
+  return applied ? claimed : undefined;
+}
+
+/** Gives a send claimed here back to the closed page it came from: this page will not show it. */
+export function releaseStoredSend({ clientMsgId, tabId }: StoredSend): Promise<boolean> {
+  return changeIfHeldBy({ clientMsgId, tabId: OUTBOX_TAB_ID }, (store, current) => {
+    store.put({ ...current, tabId });
+  });
 }
 
 /** Drops a send that no open page holds and nobody will restore. */

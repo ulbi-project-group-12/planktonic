@@ -46,6 +46,8 @@ function open() {
     sentAt: [] as number[],
     senders: new Set<string | undefined>(),
     aborted: 0,
+    /** An attempt of the current session has the answer that the mark is refused for good. */
+    onRefused: undefined as ((channelId: string, seq: number) => void) | undefined,
   };
   const marks = createLeftMarks(queryClient, async (channelId, seq, signal) => {
     signal.addEventListener('abort', () => {
@@ -57,6 +59,10 @@ function open() {
     server.sentAt.push(Date.now());
     await new Promise((resolve) => setTimeout(resolve, server.latency));
     const error = server.fail?.(channelId);
+    const isCurrent = sessionStore.getState().accessToken === sender && !signal.aborted;
+    if (isCurrent && error instanceof ApiError && error.status === 403) {
+      server.onRefused?.(channelId, Number(seq));
+    }
     if (error) throw error;
     // Stored for whoever sent it: it says nothing of the next user's pointer (`markRead`).
     if (sessionStore.getState().accessToken !== sender) return;
@@ -193,7 +199,10 @@ describe('marks left unsent by a closed channel (UL-808)', () => {
       let state = seed;
       const random = () => (state = (state * 16_807) % 2_147_483_647) / 2_147_483_647;
       const faults = [undefined, offline, 403, 503, 401];
-      let kept = new Map<string, number>();
+      const kept = new Map<string, number>();
+      tab.server.onRefused = (id, seq) => {
+        if (kept.get(id) === seq) kept.delete(id);
+      };
       for (let step = 0; step < 80; step += 1) {
         const id = CHANNELS[Math.floor(random() * 3)] ?? '';
         const dice = random();
@@ -205,16 +214,12 @@ describe('marks left unsent by a closed channel (UL-808)', () => {
           const fault = faults[Math.floor(random() * faults.length)];
           const error = typeof fault === 'number' ? new ApiError(fault, undefined) : fault;
           tab.server.fail = () => error;
-          // What a 403 refuses is dropped for good: only the others are owed.
-          if (fault === 403) kept = new Map();
         } else if (dice < 0.75) {
           tab.switchUser(`user ${String(step)}`);
-          kept = new Map();
+          kept.clear();
         } else if (dice < 0.85) connect();
         else tab.server.latency = [0, 100, 5_000, 60_000][Math.floor(random() * 4)] ?? 0;
         await pass(random() * 4_000);
-        // While marks are refused, those kept meanwhile may be dropped too.
-        if (tab.server.fail?.(id) instanceof ApiError && dice < 0.5) kept.delete(id);
       }
       tab.server.fail = undefined;
       tab.server.latency = 100;

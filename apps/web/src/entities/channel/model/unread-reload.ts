@@ -34,7 +34,7 @@ const UNAUTHORIZED_RETRIES = 5;
 interface ListState {
   /** When the server last answered; `undefined` before the first answer seen here. */
   loadedAt?: number;
-  /** When doubts last started a load. */
+  /** When the last load for doubts really started: a paused one waits for the network. */
   recountedAt?: number;
   failures: number;
   retry?: ReturnType<typeof setTimeout>;
@@ -48,7 +48,7 @@ interface ListState {
   doubtedWhileLoading: boolean;
   /** A reload was asked for during the running load. */
   again: boolean;
-  /** Doubts wait for that reload too. */
+  /** The next load that starts is one for doubts. */
   recount: boolean;
   /** When events last loaded the list at once. */
   burst: number[];
@@ -131,13 +131,11 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       suspects.delete(hash);
       const state = stateOf(hash);
       if (state.failed) continue;
-      if (cache.get(hash)?.state.fetchStatus === 'idle') {
-        state.recountedAt = now;
-        load(hash);
-      } else {
-        state.again = true;
-        state.recount = true;
-      }
+      state.recount = true;
+      const status = cache.get(hash)?.state.fetchStatus;
+      if (status === 'idle') load(hash);
+      // A paused load has asked nothing yet: its answer will settle this doubt.
+      else if (status !== 'paused') state.again = true;
     }
     wait();
   };
@@ -178,8 +176,6 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       return;
     } else if (state.burst.length < BURST_LOADS) {
       state.burst.push(now);
-      if (state.recount) state.recountedAt = now;
-      state.recount = false;
       load(hash);
     } else {
       state.recount = false;
@@ -188,6 +184,12 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     }
   };
 
+  const onStart = (state: ListState) => {
+    if (!state.recount) return;
+    state.recountedAt = Date.now();
+    // The load to come after this one is for doubts as well.
+    state.recount = state.again;
+  };
   const onFetch = (hash: string, state: ListState) => {
     clearTimeout(state.retry);
     state.gaveUpAt = undefined;
@@ -257,6 +259,12 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     if (event.type !== 'updated') return;
     const state = stateOf(hash);
     const { action } = event;
+    if (
+      (action.type === 'fetch' || action.type === 'continue') &&
+      query.state.fetchStatus === 'fetching'
+    ) {
+      onStart(state);
+    }
     if (action.type === 'fetch') onFetch(hash, state);
     else if (action.type === 'error') onError(query, state);
     else if (action.type === 'setState' && query.state.fetchStatus === 'idle') {

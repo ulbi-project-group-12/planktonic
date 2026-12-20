@@ -113,6 +113,14 @@ function missesUnread(
   return loaded.length < unread.unreadCount;
 }
 
+/** Whether `messages` hold every position above the pointer up to their newest one. */
+function reachesEndWithoutGap(messages: readonly SeqAndAuthor[], lastReadSeq: string): boolean {
+  const above = [...new Set(messages.map(({ seq }) => BigInt(seq)))].filter(
+    (seq) => seq > BigInt(lastReadSeq),
+  );
+  return above.every((seq) => seq <= BigInt(lastReadSeq) + BigInt(above.length));
+}
+
 /**
  * Where the window opens, if anywhere. The unread count is deliberately not a distance (UL-787):
  * the live feed may stay open only when its loaded rows prove that they contain the first foreign
@@ -217,8 +225,9 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
  * unread, so the safe fallback is the window at the first position above the pointer. A page
  * cached by an earlier visit can hold the first unread message and still end long before the newest
  * one: the refresh every opening starts would take it away, so the decision waits for that (UL-808).
- * After a failed refresh the cached rows can be read meanwhile, and the next one that succeeds
- * decides from where the reader has got to.
+ * After a failed refresh the cached rows can be read meanwhile, unless a live message has come
+ * after a gap: reading that one would mark the gap read. The next refresh that succeeds decides
+ * from where the reader has got to.
  * `leave` returns to the live feed for the rest of the visit.
  *
  * `jumpTo` (a search hit, UL-366) wins over the unread position: the window opens there at once,
@@ -233,8 +242,8 @@ export function useUnreadWindowTarget(
   liveFeed: {
     messages: readonly SeqAndAuthor[] | undefined;
     settled: boolean;
-    /** The feed still brings its newest end up to date: not failed, not a pinned history page. */
-    catchesUp: boolean;
+    /** The last request for the feed failed. A live event written into the cache is no answer. */
+    failed: boolean;
     /** The newest end is being read from the server, or will be once the network is back. */
     refreshing: boolean;
     /** The cache holds a pinned history page. Opening the channel goes back to the newest one. */
@@ -268,16 +277,6 @@ export function useUnreadWindowTarget(
     : scope.projectKey === null || settled(channels);
   const unread = findChannelUnread(queryClient, channelId, workspaceSlug);
   const unreadReady = unread !== undefined || listsSettled;
-  // A channel visited before opens on its cached page, which may end before the first unread
-  // message. That page says nothing about how far the unread is from the live end: wait for it.
-  const newestLive = liveFeed.messages?.at(-1);
-  const liveIsBehind =
-    liveFeed.catchesUp &&
-    newestLive !== undefined &&
-    unread !== undefined &&
-    unread.unreadCount > 0 &&
-    BigInt(newestLive.seq) <= BigInt(unread.lastReadSeq);
-
   interface TargetState {
     channelId: string;
     jumpTo: string | null;
@@ -286,6 +285,8 @@ export function useUnreadWindowTarget(
     revision: number;
     /** The refresh of the feed that opening the channel starts. */
     refresh: 'due' | 'running' | 'done';
+    /** A request for the feed failed, and no refresh has succeeded since. */
+    failed: boolean;
     /** The channel opened on a pinned history page. */
     fromHistory: boolean;
   }
@@ -296,6 +297,7 @@ export function useUnreadWindowTarget(
     decided: jumpTo !== null,
     revision: 0,
     refresh: 'due',
+    failed: false,
     fromHistory: liveFeed.viewingHistory,
   });
   const [target, setTarget] = useState<TargetState>(opened);
@@ -303,14 +305,27 @@ export function useUnreadWindowTarget(
   if (current.channelId !== channelId || current.jumpTo !== jumpTo) {
     current = opened();
   }
-  const failed = !liveFeed.catchesUp && !liveFeed.viewingHistory;
   if (!current.decided) {
+    if (liveFeed.failed && !current.failed) current = { ...current, failed: true };
     if (liveFeed.refreshing && current.refresh === 'due') {
       current = { ...current, refresh: 'running' };
     } else if (!liveFeed.refreshing && current.refresh === 'running') {
-      current = { ...current, refresh: failed ? 'due' : 'done' };
+      current = liveFeed.failed
+        ? { ...current, refresh: 'due' }
+        : { ...current, refresh: 'done', failed: false };
     }
   }
+  const failed = current.failed && !liveFeed.viewingHistory;
+  // A channel visited before opens on its cached page, which may end before the first unread
+  // message. That page says nothing about how far the unread is from the live end: wait for it.
+  const newestLive = liveFeed.messages?.at(-1);
+  const liveIsBehind =
+    !failed &&
+    !liveFeed.viewingHistory &&
+    newestLive !== undefined &&
+    unread !== undefined &&
+    unread.unreadCount > 0 &&
+    BigInt(newestLive.seq) <= BigInt(unread.lastReadSeq);
   const outgrown =
     current.refresh !== 'done' &&
     (!liveFeed.viewingHistory || current.fromHistory) &&
@@ -333,10 +348,15 @@ export function useUnreadWindowTarget(
       decided: true,
     };
   }
+  const readable =
+    failed &&
+    outgrown &&
+    liveFeed.messages !== undefined &&
+    reachesEndWithoutGap(liveFeed.messages, unread.lastReadSeq);
   if (current !== target) setTarget(current);
   return {
     aroundSeq: current.aroundSeq,
-    pending: !unreadReady || (!current.decided && !(failed && outgrown)),
+    pending: !unreadReady || (!current.decided && !readable),
     revision: current.revision,
     unread,
     leave: () => {
