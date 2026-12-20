@@ -9,8 +9,11 @@ interface UnreadAboveBarProps {
   markPending: boolean;
   /** The last explicit mark failed; the bar stays and its button becomes Retry. */
   markError: unknown;
-  /** The explicit mark succeeded: announced, since the bar is gone by then. */
-  markSucceeded: boolean;
+  /**
+   * The explicit mark succeeded: announced, since the bar is usually gone by then. `part`: newer
+   * messages are still unread.
+   */
+  marked?: 'all' | 'part';
   onGo: () => void;
   onMarkAllRead: () => void;
 }
@@ -25,7 +28,7 @@ export function UnreadAboveBar({
   count,
   markPending,
   markError,
-  markSucceeded,
+  marked,
   onGo,
   onMarkAllRead,
 }: UnreadAboveBarProps) {
@@ -62,14 +65,14 @@ export function UnreadAboveBar({
   }, [markError, t, announce]);
 
   useEffect(() => {
-    if (!markSucceeded) return undefined;
+    if (!marked) return undefined;
     const frame = requestAnimationFrame(() => {
-      announce(t('marked'));
+      announce(t(marked === 'all' ? 'marked' : 'markedPart'));
     });
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [markSucceeded, t, announce]);
+  }, [marked, t, announce]);
 
   return (
     <>

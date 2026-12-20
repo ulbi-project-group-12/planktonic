@@ -87,7 +87,8 @@
       "go": "Go to first unread",
       "markAll": "Mark all read",
       "markFailed": "Couldn't mark the channel read. Try again.",
-      "marked": "Channel marked as read."
+      "marked": "Channel marked as read.",
+      "markedPart": "Marked as read. Newer messages are still unread."
     }
   },
   "pins": {

@@ -9,7 +9,6 @@ function props(overrides: Partial<Parameters<typeof UnreadAboveBar>[0]> = {}) {
     count: 3,
     markPending: false,
     markError: null,
-    markSucceeded: false,
     onGo: vi.fn(),
     onMarkAllRead: vi.fn(),
     ...overrides,
@@ -59,8 +58,16 @@ describe('UnreadAboveBar (UL-788)', () => {
   });
 
   it('announces success once a mark succeeds, when the bar is gone', async () => {
-    renderWithIntl(<UnreadAboveBar {...props({ markSucceeded: true, count: 0 })} />);
+    renderWithIntl(<UnreadAboveBar {...props({ marked: 'all', count: 0 })} />);
     expect(await screen.findByText('Channel marked as read.')).toBeInTheDocument();
+  });
+
+  it('does not say that the whole channel was marked while something is left', async () => {
+    renderWithIntl(<UnreadAboveBar {...props({ marked: 'part' })} />);
+    expect(
+      await screen.findByText('Marked as read. Newer messages are still unread.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Channel marked as read.')).not.toBeInTheDocument();
   });
 
   it('uses the Russian few and many plural forms', () => {

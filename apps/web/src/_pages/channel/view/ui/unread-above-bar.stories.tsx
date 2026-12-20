@@ -9,7 +9,6 @@ const meta = {
     count: 12,
     markPending: false,
     markError: null,
-    markSucceeded: false,
     onGo: fn(),
     onMarkAllRead: fn(),
   },

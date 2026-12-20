@@ -31,6 +31,11 @@ interface LiveUnreadPositions {
   newest?: bigint;
   /** The same since the last list load: everything older is in the count of that load. */
   newestSinceLoad?: bigint;
+  /**
+   * The furthest position the server has shown to exist: a pointer plus its unread count, as it
+   * answered, or the newest message it returned. Never a count this tab has changed or guessed.
+   */
+  shownEnd?: bigint;
 }
 
 /** A longer gap (a night offline) is not remembered one by one: the next list load settles it. */
@@ -356,6 +361,33 @@ export function findChannelUnread(
   return undefined;
 }
 
+/** The pointer and the messages of others above it: the channel has at least this many. */
+function endOf(unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'>): bigint {
+  return BigInt(unread.lastReadSeq) + BigInt(unread.unreadCount);
+}
+
+/** The server has shown that the channel reaches `seq`. */
+export function noteChannelEnd(queryClient: QueryClient, channelId: string, seq: bigint): void {
+  const positions = positionsFor(queryClient, channelId, true);
+  if (positions && seq > (positions.shownEnd ?? -1n)) positions.shownEnd = seq;
+}
+
+/**
+ * The newest position of the channel that surely exists, from live events and the server's answers
+ * (UL-803). The real end may lie further. The cached count is used only as long as nothing has
+ * changed it here: a guess in it could name a message that does not exist yet.
+ */
+export function provenChannelEnd(queryClient: QueryClient, channelId: string): bigint {
+  const positions = positionsFor(queryClient, channelId);
+  const unread = findChannelUnread(queryClient, channelId);
+  const ends = [
+    positions?.newest ?? 0n,
+    positions?.shownEnd ?? (unread ? endOf(unread) : 0n),
+    BigInt(unread?.lastReadSeq ?? 0),
+  ];
+  return ends.reduce((furthest, end) => (end > furthest ? end : furthest));
+}
+
 /**
  * Rewrites the entry of `channelId` in every cached unread list (channel ids are unique across
  * workspaces, so no slug is needed). The server is the truth for the counts; these edits only
@@ -367,6 +399,11 @@ function updateEntries(
   update: (entry: ListEntry, query: Query) => ListEntry,
 ): void {
   const id = channelId.toLowerCase();
+  // Before the first edit the entry is still what the server answered.
+  if (positionsFor(queryClient, id)?.shownEnd === undefined) {
+    const answered = findChannelUnread(queryClient, id);
+    if (answered) noteChannelEnd(queryClient, id, endOf(answered));
+  }
   for (const query of queryClient.getQueryCache().findAll({ predicate: isUnreadList })) {
     const cached = query.state.data as ListEntry[] | undefined;
     const next = cached?.map((entry) => (idOf(entry) === id ? update(entry, query) : entry));
@@ -444,6 +481,7 @@ export function applyChannelRead(
     };
   });
   pruneThrough(positions, next);
+  noteChannelEnd(queryClient, state.channelId, next + BigInt(state.unreadCount ?? 0));
 }
 
 /**
@@ -459,6 +497,7 @@ export function settleLoadedList(queryClient: QueryClient, query: Query): boolea
   const answer = query.state.data as ListEntry[] | undefined;
   const settled = answer?.map((entry) => {
     const id = idOf(entry) ?? '';
+    noteChannelEnd(queryClient, id, endOf(entry));
     const positions = positionsFor(queryClient, id);
     const arrived = notes?.byChannel.get(id);
     if (positions) {

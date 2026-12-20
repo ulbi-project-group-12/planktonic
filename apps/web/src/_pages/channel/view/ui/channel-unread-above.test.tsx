@@ -5,7 +5,7 @@ import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 're
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import { sessionStore } from '@/shared/api';
+import { createQueryClient, getChannelListQueryKey, sessionStore } from '@/shared/api';
 import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/entities/channel';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -979,6 +979,10 @@ describe('ChannelMessages unread-above bar', () => {
     document.body.append(scroller);
     try {
       const user = userEvent.setup();
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(getChannelListQueryKey(SLUG, KEY), [
+        { id: channel.id, name: 'c', lastReadSeq: '0', unreadCount: 20, mentionCount: 0 },
+      ]);
       renderWithApi(
         <ChannelUnreadAbove
           channelId={channel.id}
@@ -990,13 +994,72 @@ describe('ChannelMessages unread-above bar', () => {
           readThrough={createStore(() => null)}
           onGo={() => undefined}
         />,
+        { queryClient },
       );
       await user.click(await screen.findByRole('button', { name: 'Mark all read' }));
+      // As far as the count of the list goes, not only to the last loaded row.
       await waitFor(() => {
         expect(marked).toEqual(['20']);
       });
     } finally {
       scroller.remove();
+      rect.mockRestore();
+    }
+  });
+
+  it('keeps the bar and its focus while something is left, and does not call the channel marked', async () => {
+    const { channel } = await serveUnreadChannel();
+    const visible = { seq: 20 };
+    const rect = layOutFeed(visible);
+    const marked: string[] = [];
+    server.use(
+      // The newest page never comes: the channel stays open at the message it was opened on.
+      http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get('limit') === '1') {
+          return HttpResponse.json({ messages: [message(41, channel.id)], hasMore: true });
+        }
+        if (params.get('aroundSeq') === null) return HttpResponse.json({}, { status: 400 });
+        return HttpResponse.json({
+          messages: Array.from({ length: 11 }, (_, index) => message(index + 15, channel.id)),
+          hasMore: true,
+          hasMoreAfter: true,
+        });
+      }),
+      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+        const { seq } = (await request.json()) as { seq: string };
+        marked.push(seq);
+        // An api with the own messages 26..40 left out of every count.
+        return HttpResponse.json({
+          channelId: channel.id,
+          lastReadSeq: seq,
+          unreadCount: seq === '41' ? 0 : 1,
+          mentionCount: 0,
+        });
+      }),
+    );
+    try {
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(subject(channel.id, '20'));
+      const markAll = await screen.findByRole('button', { name: 'Mark all read' });
+      await user.click(markAll);
+      // The window proves 25, the count only 20; 41 was not known at the press.
+      await waitFor(() => {
+        expect(marked).toEqual(['25']);
+      });
+      expect(
+        await screen.findByText('Marked as read. Newer messages are still unread.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Channel marked as read.')).not.toBeInTheDocument();
+      expect(findChannelUnread(queryClient, channel.id, SLUG)).toMatchObject({
+        lastReadSeq: '25',
+        unreadCount: 1,
+      });
+      // The bar has nothing above left to show; the focus of its button went to the feed.
+      await waitFor(() => {
+        expect(screen.getByRole('log')).toHaveFocus();
+      });
+    } finally {
       rect.mockRestore();
     }
   });

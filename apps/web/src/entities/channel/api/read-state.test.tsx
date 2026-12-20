@@ -12,7 +12,7 @@ import {
   getChannelListQueryKey,
 } from '@/shared/api';
 import { useMarkChannelEndRead, useSendChannelRead } from './read-state';
-import { applyChannelMessage, findChannelUnread } from '../model/unread-cache';
+import { applyChannelMessage, applyChannelRead, findChannelUnread } from '../model/unread-cache';
 
 const session = vi.hoisted(() => ({ generation: 1 }));
 vi.mock('@/shared/api', async (importOriginal) => ({
@@ -182,7 +182,7 @@ describe('useMarkChannelEndRead (UL-788)', () => {
     );
     const queryClient = createQueryClient({ retry: false });
     const listKey = getChannelListQueryKey('team', 'WEB');
-    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 7)]);
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 32)]);
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
@@ -205,8 +205,9 @@ describe('useMarkChannelEndRead (UL-788)', () => {
     ['the end of the loaded feed', { loadedEnd: '42' }, '42'],
     ['the newest live message when the feed does not have the end', { live: '42' }, '42'],
     ['the newer of the two', { loadedEnd: '41', live: '42' }, '42'],
-    ['the newest message of the server when this tab knows no end', {}, '45'],
-    ['the newest message of the server when the live one was read since', { live: '9' }, '45'],
+    ['the pointer plus the count when the feed has no newer row', {}, '42'],
+    ['the pointer plus the count when a cached page ends before it', { loadedEnd: '20' }, '42'],
+    ['the pointer plus the count when the live message was read since', { live: '9' }, '42'],
   ] as [string, { loadedEnd?: string; live?: string }, string][])(
     'marks up to %s, not what arrives during the requests',
     async (_name, { loadedEnd, live }, expected) => {
@@ -250,6 +251,98 @@ describe('useMarkChannelEndRead (UL-788)', () => {
       });
     },
   );
+
+  /** A press in a channel whose end moves to `newest` while the lookup is on its way. */
+  function pressable(queryClient: ReturnType<typeof createQueryClient>, newest: () => string) {
+    const marks: string[] = [];
+    server.use(
+      http.get('*/api/channels/:channelId/messages', () =>
+        HttpResponse.json(messagePage(newest())),
+      ),
+      http.post('*/api/channels/:channelId/read', async ({ request }) => {
+        const { seq } = (await request.json()) as { seq: string };
+        marks.push(seq);
+        return HttpResponse.json({
+          channelId: CHANNEL_ID,
+          lastReadSeq: seq,
+          unreadCount: Number(newest()) - Number(seq),
+          mentionCount: 0,
+        });
+      }),
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useMarkChannelEndRead(), { wrapper });
+    return {
+      marks,
+      press: (loadedEnd?: string) =>
+        result.current.mutateAsync({ channelId: CHANNEL_ID, loadedEnd }),
+    };
+  }
+
+  it('leaves what own messages hide from the count to a second press', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    // 11..60, ten of them the user's own: the pointer and the count prove only 50.
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 40)]);
+    const { marks, press } = pressable(queryClient, () => '60');
+    await expect(press()).resolves.toEqual({ complete: false });
+    // Nothing but the remembered answer says that the channel reaches 60.
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '50', 2)]);
+    await expect(press()).resolves.toEqual({ complete: true });
+    expect(marks).toEqual(['50', '60']);
+  });
+
+  it('is not complete when a message came after the lookup', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 40)]);
+    const ends = ['50', '51', '51'];
+    const { marks, press } = pressable(queryClient, () => ends.shift() ?? '51');
+    await expect(press()).resolves.toEqual({ complete: false });
+    expect(marks).toEqual(['50']);
+  });
+
+  it('never marks beyond the newest message of the server', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 40)]);
+    const { marks, press } = pressable(queryClient, () => '45');
+    await expect(press()).resolves.toEqual({ complete: true });
+    expect(marks).toEqual(['45']);
+  });
+
+  it('does not take a count this tab has changed itself for proof', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 5)]);
+    // An api without counts: the pointer moves on and the count stays, too high by two.
+    applyChannelRead(queryClient, { channelId: CHANNEL_ID, lastReadSeq: '12' });
+    expect(findChannelUnread(queryClient, CHANNEL_ID)).toMatchObject({ unreadCount: 5 });
+    const { marks, press } = pressable(queryClient, () => '16');
+    await expect(press()).resolves.toEqual({ complete: false });
+    expect(marks).toEqual(['15']);
+  });
+
+  it('takes the count of a read in another tab for proof', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 5)]);
+    applyChannelRead(queryClient, { channelId: CHANNEL_ID, lastReadSeq: '12', unreadCount: 8 });
+    const { marks, press } = pressable(queryClient, () => '21');
+    await press();
+    expect(marks).toEqual(['20']);
+  });
+
+  it('marks nothing when nothing is proven beyond the pointer, and the rest with the next press', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const { marks, press } = pressable(queryClient, () => '21');
+    await expect(press()).resolves.toEqual({ complete: false });
+    expect(marks).toEqual([]);
+    await expect(press()).resolves.toEqual({ complete: true });
+    expect(marks).toEqual(['21']);
+  });
 
   it('marks nothing for whoever signed in while the newest message was being read', async () => {
     const marks: string[] = [];
@@ -303,6 +396,8 @@ describe('useMarkChannelEndRead (UL-788)', () => {
         }),
       );
       const queryClient = createQueryClient();
+      const listKey = getChannelListQueryKey('team', 'WEB');
+      queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 32)]);
       const wrapper = ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
       );

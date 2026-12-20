@@ -13,6 +13,7 @@ import {
   getAuthMeQueryKey,
   getChannelListQueryKey,
 } from '@/shared/api';
+import { provenChannelEnd } from './unread-cache';
 import { subscribeToUnread } from './unread-events';
 
 const ME = '019a8f00-0000-7000-8000-000000000001';
@@ -392,6 +393,22 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.count()).toBe(4);
     await pass(10_000);
     expect(tab.count()).toBe(4);
+  });
+
+  it('proves the end of a channel by what the server answered, not by the count shown', async () => {
+    const end = () => provenChannelEnd(tab.queryClient, CHANNELS[0] ?? '');
+    tab.miss(3);
+    tab.reconnect();
+    await pass(1_000);
+    expect(end()).toBe(53n);
+    // The load is answered before 54, which the tab then adds by itself.
+    tab.miss(2);
+    expect(end()).toBe(53n);
+    tab.reconnect();
+    await pass(1_000);
+    expect(end()).toBe(55n);
+    tab.send();
+    expect(end()).toBe(56n);
   });
 
   it('takes back a skipped seq when its event turns out to be an own message', () => {
