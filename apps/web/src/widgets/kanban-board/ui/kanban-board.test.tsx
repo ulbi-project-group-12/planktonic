@@ -85,4 +85,26 @@ describe('KanbanBoard', () => {
     unmount();
     expect(clearIntervalSpy).toHaveBeenCalledWith(setIntervalSpy.mock.results[0]?.value);
   });
+
+  it('re-checks the deadlines at once when the tab is shown again', () => {
+    vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00.000Z') });
+    const addSpy = vi.spyOn(document, 'addEventListener');
+    const removeSpy = vi.spyOn(document, 'removeEventListener');
+    const tasks = [1, 2, 3].map((n) => task(n, { dueAt: '2030-01-01T00:00:30.000Z' }));
+    const { unmount } = renderWithIntl(<Board data={board({ TODO: tasks })} />, { locale: 'ru' });
+    const visibilityListeners = () =>
+      addSpy.mock.calls.filter(([type]) => type === 'visibilitychange');
+    expect(visibilityListeners()).toHaveLength(1);
+
+    // The tab slept past the deadline; its interval has not fired yet.
+    vi.setSystemTime(new Date('2030-01-01T00:00:45.000Z'));
+    expect(screen.queryByText('Просрочено')).not.toBeInTheDocument();
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.getAllByText('Просрочено')).toHaveLength(3);
+
+    unmount();
+    expect(removeSpy).toHaveBeenCalledWith('visibilitychange', visibilityListeners()[0]?.[1]);
+  });
 });

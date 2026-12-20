@@ -7,17 +7,31 @@ const MINUTE = 60_000;
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
 
-/** One interval for the whole tab, started by the first subscriber and stopped by the last. */
+function tick(): void {
+  for (const notify of listeners) notify();
+}
+
+/** A hidden or sleeping tab delays its timers: tick as soon as the tab is shown again. */
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') tick();
+}
+
+/**
+ * One interval and one `visibilitychange` listener for the whole tab, added with the first
+ * subscriber and removed with the last.
+ */
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  timer ??= setInterval(() => {
-    for (const notify of listeners) notify();
-  }, MINUTE);
+  if (timer === undefined) {
+    timer = setInterval(tick, MINUTE);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0 && timer !== undefined) {
       clearInterval(timer);
       timer = undefined;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     }
   };
 }
@@ -26,8 +40,10 @@ function subscribe(listener: () => void): () => void {
  * Something that depends on the current time, re-checked once a minute on one shared clock
  * (UL-816): a board of a thousand cards runs one timer, not a thousand. `select` must return a
  * primitive (for example «is it overdue»): a component re-renders only when that value changes,
- * not on every tick. `serverNow` is the moment the page was rendered with (next-intl `useNow()`),
- * so hydration sees the same value as the server.
+ * not on every tick. `serverNow` is the snapshot for the server render and for hydration
+ * (next-intl `useNow()`). The app's provider passes no `now`, so that is each side's own time: the
+ * server's when it renders, the browser's when it hydrates. A deadline that passes in between
+ * renders differently on the two sides; right after hydration the clock reads the current time.
  */
 export function useMinuteClock<T extends boolean | number | string | null>(
   select: (now: Date) => T,
