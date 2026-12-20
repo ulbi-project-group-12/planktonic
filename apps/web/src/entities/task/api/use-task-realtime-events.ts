@@ -12,13 +12,15 @@ import {
   sessionStore,
   type AppSocket,
 } from '@/shared/api';
+import { refreshMyTasks } from './tasks';
 
 /**
  * `task:updated` (UL-285/UL-571): a task's title, status or assignee changed. Every open task
  * list, board and task detail of the project refetches, so the assignee shown on the board or card
  * follows the server state without waiting for the next manual refresh. The event carries the
  * workspace slug, project key and task key, so only the affected project's list/board and the
- * affected task's detail/history are invalidated. Invalid payloads are ignored.
+ * affected task's detail/history are invalidated, and the workspace's "My work" list (UL-310).
+ * Invalid payloads are ignored.
  *
  * The cancel may end a refetch that a reconnect's catch-up is waiting for, so the replacement joins
  * the catch-up bookkeeping (`runCatchUp`) and `syncing` lasts until the fresh data is in.
@@ -37,7 +39,10 @@ export function applyTaskUpdated(queryClient: QueryClient, payload: unknown): vo
   const keys = [listKey, boardKey, detailKey, eventsKey];
   void runCatchUp(async () => {
     await Promise.all(keys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
-    await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+    await Promise.all([
+      ...keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      refreshMyTasks(queryClient, workspaceSlug),
+    ]);
   });
 }
 

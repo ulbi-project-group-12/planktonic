@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { MyTask } from '@app/contracts';
 import { TaskDueDate, TaskPriorityChip, TaskStatusChip, useMyTasks } from '@/entities/task';
+import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Table, Typography } from '@/shared/ui';
 
@@ -43,6 +44,21 @@ export function MyTasksSection({ workspaceSlug }: MyTasksSectionProps) {
       <section role="status" aria-label={t('myWork.loading')} className="flex flex-col gap-4">
         <Skeleton className="h-6 w-32" />
         <Skeleton className="h-48 w-full" />
+      </section>
+    );
+  }
+
+  // The workspace is gone or closed to the user: the loaded tasks go too, and a retry cannot help.
+  if (hasApiStatus(myTasks.error, 404) || hasApiStatus(myTasks.error, 403)) {
+    return (
+      <section className="flex flex-col items-start gap-3">
+        <Typography as="h2" size="h5">
+          {t('myWork.notFound')}
+        </Typography>
+        <Typography color="text-secondary">{t('myWork.notFoundHint')}</Typography>
+        <Link href={routes.workspaces()} className="text-brand-text hover:underline">
+          {t('myWork.backToWorkspaces')}
+        </Link>
       </section>
     );
   }

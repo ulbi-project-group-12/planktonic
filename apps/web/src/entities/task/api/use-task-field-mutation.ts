@@ -7,7 +7,7 @@ import {
 } from '@app/contracts';
 import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
-import { taskKeys } from './tasks';
+import { refreshMyTasks, taskKeys } from './tasks';
 
 /**
  * What the user's edit was based on: the task version and the field's value they saw when they
@@ -201,6 +201,8 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       void queryClient.invalidateQueries({
         queryKey: taskKeys.board(workspaceSlug, projectKey),
       });
+      // Done or reassigned, the task leaves "My work" (UL-310).
+      void refreshMyTasks(queryClient, workspaceSlug);
     },
     onError: async (error, { value }, context) => {
       if (context) overlays.delete(context.token);

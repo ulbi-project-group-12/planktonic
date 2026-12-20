@@ -160,6 +160,20 @@ describe('AppSidebar', () => {
     );
   });
 
+  it('links to "My work" and marks it active on its page only (UL-310)', () => {
+    params = { workspaceSlug: 'nav-team' };
+    pathname = '/workspaces/nav-team/my-work';
+    const { unmount } = renderRu(<AppSidebar />);
+    const link = screen.getByRole('link', { name: 'Моя работа' });
+    expect(link).toHaveAttribute('href', '/workspaces/nav-team/my-work');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    unmount();
+
+    pathname = '/workspaces/nav-team';
+    renderRu(<AppSidebar />);
+    expect(screen.getByRole('link', { name: 'Моя работа' })).not.toHaveAttribute('aria-current');
+  });
+
   it('disables workspace sections when no workspace is selected', () => {
     pathname = '/workspaces';
     renderRu(<AppSidebar />);

@@ -31,6 +31,7 @@ import {
   getTaskGetByKeyQueryKey,
   getTaskListAssigneesQueryKey,
   getTaskListEventsQueryKey,
+  getTaskListMineQueryKey,
   getTaskListQueryKey,
   hasApiStatus,
   type AppSocket,
@@ -281,6 +282,50 @@ describe('applyProjectRemoved', () => {
 
       expect(queryFn).toHaveBeenCalledTimes(2);
       expect(observer.getCurrentResult().data).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
+  it('drops the cached "My work" list of that workspace only (UL-310)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const mine = getTaskListMineQueryKey('team');
+    const otherWorkspace = getTaskListMineQueryKey('other-team');
+    queryClient.setQueryData(mine, [{ title: 'Secret' }]);
+    queryClient.setQueryData(otherWorkspace, [{ title: 'Kept' }]);
+
+    await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(queryClient.getQueryState(mine)).toBeUndefined();
+    expect(queryClient.getQueryData(otherWorkspace)).toEqual([{ title: 'Kept' }]);
+  });
+
+  it('empties an open "My work" list at once, even when its refetch fails (UL-310)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi
+      .fn<() => Promise<{ title: string }[]>>()
+      .mockResolvedValueOnce([{ title: 'Secret' }])
+      .mockRejectedValueOnce(new Error('offline'));
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getTaskListMineQueryKey('team'),
+      queryFn,
+    });
+    const visible: unknown[] = [];
+    const stop = observer.subscribe((result) => {
+      visible.push(result.data);
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual([{ title: 'Secret' }]);
+      });
+      visible.length = 0;
+
+      await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(visible.length).toBeGreaterThan(0);
+      expect(visible.every((data) => data === undefined)).toBe(true);
+      expect(observer.getCurrentResult()).toMatchObject({ status: 'error', data: undefined });
     } finally {
       stop();
     }
@@ -894,6 +939,38 @@ describe('subscribeToChannelAccess', () => {
         expect(queryFn).toHaveBeenCalledTimes(2);
         expect(observer.getCurrentResult().data).toBeUndefined();
       });
+      expect(queryClient.getQueryState(closed)).toBeUndefined();
+    } finally {
+      unsubscribe();
+      stop();
+    }
+  });
+
+  it('refetches an open "My work" list and removes a closed one on a reconnect (UL-310)', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const closed = getTaskListMineQueryKey('other-team');
+    queryClient.setQueryData(closed, [{ title: 'Closed' }]);
+    const queryFn = vi
+      .fn<() => Promise<{ title: string }[]>>()
+      .mockResolvedValueOnce([{ title: 'Done meanwhile' }])
+      .mockResolvedValueOnce([]);
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getTaskListMineQueryKey('team'),
+      queryFn,
+    });
+    const stop = observer.subscribe(() => undefined);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual([{ title: 'Done meanwhile' }]);
+      });
+
+      emit('disconnect');
+      await runRegisteredCatchUp();
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(observer.getCurrentResult().data).toEqual([]);
       expect(queryClient.getQueryState(closed)).toBeUndefined();
     } finally {
       unsubscribe();

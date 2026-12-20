@@ -35,6 +35,7 @@ const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/ch
 const PROJECT_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects$/;
 const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
 const PROJECT_PROTECTED_SUBTREE = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\//;
+const MY_TASKS_KEY = /^\/api\/workspaces\/([^/]+)\/my-tasks$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
@@ -54,6 +55,15 @@ function isTaskMention(query: Query, workspaceSlug?: string, projectKey?: string
     (workspaceSlug === undefined || slug === workspaceSlug) &&
     (projectKey === undefined || project === projectKey)
   );
+}
+
+/**
+ * The "My work" list (UL-310) holds task titles of every project of a workspace under the
+ * workspace's url. Without a workspace given, matches those of every workspace.
+ */
+function isMyTasks(query: Query, workspaceSlug?: string): boolean {
+  const match = MY_TASKS_KEY.exec(firstKey(query));
+  return match !== null && (workspaceSlug === undefined || match[1] === workspaceSlug);
 }
 
 /**
@@ -227,7 +237,8 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
  * removal committed, so it is cancelled and sent again.
  *
  * Every protected project-scoped subtree (tasks, board, assignees, members, decisions, standups,
- * etc., and the task mentions in messages) is cleaned before the lists invalidate: inactive queries are removed from the cache, while
+ * etc., the task mentions in messages and the workspace's "My work" list) is cleaned before the
+ * lists invalidate: inactive queries are removed from the cache, while
  * active ones (an open task list, task detail, board or history) are reset — clearing the data their
  * mounted QueryObserver still holds — and refetched at once, so the screen gets the server's fresh
  * 403/404 (or still-allowed data) instead of keeping the old protected data. Other workspaces,
@@ -248,7 +259,9 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
   const isProtected = (key: string) =>
     key.startsWith(protectedPrefix) && !key.startsWith(channelListPrefix);
   const isProtectedQuery = (query: Query) =>
-    isProtected(firstKey(query)) || isTaskMention(query, workspaceSlug, projectKey);
+    isProtected(firstKey(query)) ||
+    isTaskMention(query, workspaceSlug, projectKey) ||
+    isMyTasks(query, workspaceSlug);
   const isActiveProtected = (query: Query) =>
     isProtectedQuery(query) && query.getObserversCount() > 0;
   const isInactiveProtected = (query: Query) =>
@@ -315,15 +328,17 @@ function invalidateChannelAccessQueries(
   // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
   // `project:added`/`project:removed` may have been missed too, so project lists/details are
   // refreshed. The specific missed `project:removed` is unknown, so cached data of every protected
-  // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.) is checked
-  // again: closed queries are removed, mounted ones refetch and lose their data only when the
+  // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.) and of
+  // "My work" is checked again: closed queries are removed, mounted ones refetch and lose their data only when the
   // server now refuses it. They are not reset up front: a reconnect is frequent, and an emptied
   // query unmounts the open card together with the text the user is typing there.
   // Lists, details and channel data are only invalidated.
   const isProjectScopedProtected = (query: Query) => {
     const key = firstKey(query);
     return (
-      (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) || isTaskMention(query)
+      (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) ||
+      isTaskMention(query) ||
+      isMyTasks(query)
     );
   };
   const isStale = (query: Query) => {

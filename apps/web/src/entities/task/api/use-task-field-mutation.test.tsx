@@ -6,7 +6,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { TaskResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { createQueryClient, sessionStore } from '@/shared/api';
-import { type TaskFieldConfig, taskDueAtField, taskPriorityField } from '../model/task-fields';
+import { taskAssigneeField } from '../model/assignee-field';
+import {
+  type TaskFieldConfig,
+  taskDueAtField,
+  taskPriorityField,
+  taskStatusField,
+} from '../model/task-fields';
 import { taskKeys } from './tasks';
 import { useTaskFieldMutation } from './use-task-field-mutation';
 
@@ -199,5 +205,39 @@ describe('useTaskFieldMutation rollback', () => {
       expect(result.current.state.status).toBe('error');
     });
     expect(cached(queryClient)?.priority).toBe('MEDIUM');
+  });
+});
+
+describe('useTaskFieldMutation and "My work" (UL-310)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  const doneColumn = {
+    id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea2',
+    name: 'Done',
+    category: 'DONE' as const,
+  };
+
+  const colleague = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Bob' };
+
+  it.each([
+    ['set to Done', taskStatusField([doneColumn]), doneColumn.id],
+    ['reassigned', taskAssigneeField([colleague]), colleague.id],
+  ] as const)('marks the list stale once a task is %s', async (_case, config, value) => {
+    // Both fields carry an id; the hook is generic over one of them.
+    const field = config as TaskFieldConfig<'columnId'>;
+    server.use(http.patch(URL, () => HttpResponse.json({ ...task, version: 5 })));
+    const { queryClient, wrapper, options } = setup();
+    const mine = taskKeys.mine(SLUG);
+    queryClient.setQueryData(mine, []);
+    const { result } = renderHook(() => useTaskFieldMutation({ ...options, field }), { wrapper });
+
+    act(() => {
+      result.current.save(value, { version: 4, value: field.read(task) });
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(mine)?.isInvalidated).toBe(true);
+    });
   });
 });

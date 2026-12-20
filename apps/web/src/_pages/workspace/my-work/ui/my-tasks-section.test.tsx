@@ -1,7 +1,8 @@
-import { screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import type { MyTask } from '@app/contracts';
+import { taskKeys } from '@/entities/task';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { MyTasksSection } from './my-tasks-section';
@@ -44,6 +45,43 @@ describe('MyTasksSection (UL-310)', () => {
       'href',
       `/workspaces/${SLUG}/projects/WEB/tasks/WEB-2`,
     );
+  });
+
+  it('shows the status, the priority and the due date of each task', async () => {
+    serve([
+      { ...task('WEB-1', 'Dated', 'Website'), status: 'REVIEW', dueAt: '2099-12-20T15:00:00.000Z' },
+      { ...task('WEB-2', 'Undated', 'Website'), priority: 'LOW' },
+    ]);
+    renderWithApi(<MyTasksSection workspaceSlug={SLUG} />);
+
+    const dated = within((await screen.findByText('Dated')).closest<HTMLElement>('[role="row"]')!);
+    expect(dated.getByText('Review')).toBeInTheDocument();
+    expect(dated.getByText('High')).toBeInTheDocument();
+    expect(dated.getByText(/2099/)).toHaveAttribute('datetime', '2099-12-20T15:00:00.000Z');
+    const undated = within(screen.getByText('Undated').closest<HTMLElement>('[role="row"]')!);
+    expect(undated.getByText('To do')).toBeInTheDocument();
+    expect(undated.getByText('Low')).toBeInTheDocument();
+    expect(undated.getByText('No due date')).toBeInTheDocument();
+  });
+
+  it.each([404, 403])('drops the loaded tasks when a refetch answers %i', async (status) => {
+    serve([task('WEB-1', 'Secret task', 'Website')]);
+    const { queryClient } = renderWithApi(<MyTasksSection workspaceSlug={SLUG} />);
+    expect(await screen.findByText('Secret task')).toBeInTheDocument();
+
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/my-tasks`, () =>
+        HttpResponse.json(
+          { statusCode: status, code: 'workspace.not_found', message: 'Workspace not found' },
+          { status },
+        ),
+      ),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: taskKeys.mine(SLUG) }));
+
+    expect(await screen.findByText('Workspace not found')).toBeInTheDocument();
+    expect(screen.queryByText('Secret task')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('says so when nothing is assigned', async () => {

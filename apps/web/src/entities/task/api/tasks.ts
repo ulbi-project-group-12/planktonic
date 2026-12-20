@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { type Query, type QueryClient, useQueryClient } from '@tanstack/react-query';
 import {
   getBoardGetQueryKey,
   getTaskGetByKeyQueryKey,
@@ -38,6 +38,40 @@ export function useTasks(slug: string, key: string) {
  */
 export function useMyTasks(slug: string) {
   return useTaskListMine(slug);
+}
+
+/** The "My work" lists being refreshed, and those a change reached while they were. */
+const refreshing = new WeakMap<Query, Promise<void>>();
+const changedMeanwhile = new WeakSet<Query>();
+
+/**
+ * Reads the workspace's "My work" list again after a task changed (UL-310). The events of every
+ * project land on this one list, and some come in long series (a removed member's tasks), so
+ * changes during a refresh share one more read after it instead of starting a request each.
+ */
+export function refreshMyTasks(queryClient: QueryClient, slug: string): Promise<void> {
+  const queryKey = taskKeys.mine(slug);
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (!query) return Promise.resolve();
+  const running = refreshing.get(query);
+  if (running) {
+    changedMeanwhile.add(query);
+    return running;
+  }
+  const refresh = async () => {
+    try {
+      do {
+        // A read already in flight may predate the change.
+        await queryClient.cancelQueries({ queryKey });
+        await queryClient.invalidateQueries({ queryKey });
+      } while (changedMeanwhile.delete(query));
+    } finally {
+      refreshing.delete(query);
+    }
+  };
+  const promise = refresh();
+  refreshing.set(query, promise);
+  return promise;
 }
 
 export function useTask(slug: string, key: string, taskKey: string) {
