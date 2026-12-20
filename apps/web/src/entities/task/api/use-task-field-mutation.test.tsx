@@ -108,6 +108,53 @@ describe('useTaskFieldMutation with two fields of one card', () => {
     });
   });
 
+  it('keeps a pending deadline after an unchanged read of the card before the saves', async () => {
+    const deadlineHeld = deferred();
+    server.use(
+      http.get(URL, () => HttpResponse.json(task)),
+      http.patch(URL, async ({ request }) => {
+        const patch = (await request.json()) as Record<string, unknown>;
+        if ('dueAt' in patch) {
+          await deadlineHeld.promise;
+          return HttpResponse.json({ ...task, priority: 'HIGH', dueAt: DUE, version: 6 });
+        }
+        return HttpResponse.json({ ...task, priority: 'HIGH', version: 5 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    // The card reads the task in another component than the one that saves.
+    renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    const { result } = renderHook(
+      () => ({
+        priority: useTaskFieldMutation({ ...options, field: taskPriorityField }),
+        due: useTaskFieldMutation({ ...options, field: taskDueAtField }),
+      }),
+      { wrapper },
+    );
+    // A read with no save running (window focus, a reconnect) that changes nothing on the card:
+    // the saving component does not re-render, so it keeps what it had before it.
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+
+    act(() => {
+      result.current.due.save(DUE, { version: 4, value: null });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.dueAt).toBe(DUE);
+    });
+    act(() => {
+      result.current.priority.save('HIGH', { version: 4, value: 'MEDIUM' });
+    });
+    await waitFor(() => {
+      expect(result.current.priority.state.status).toBe('idle');
+    });
+    expect(cached(queryClient)).toMatchObject({ priority: 'HIGH', dueAt: DUE, version: 5 });
+
+    deadlineHeld.resolve();
+    await waitFor(() => {
+      expect(cached(queryClient)).toMatchObject({ dueAt: DUE, version: 6 });
+    });
+  });
+
   it('does not put an older conflict value over a newer server task', async () => {
     const conflictHeld = deferred();
     server.use(

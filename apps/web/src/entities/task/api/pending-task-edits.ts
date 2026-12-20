@@ -31,14 +31,17 @@ export function overlaysOf(queryClient: QueryClient, detailKey: QueryKey) {
  * A task as the server sent it, with the values the user is still saving put over it. A save
  * that will never settle leaves its value behind: `queryClient.clear()` at sign-out drops a paused
  * save with the cache. With no save running, every value left is such a leftover, and none of them
- * may reach the reads after it (the next account's included).
+ * may reach the reads after it (the next account's included). They are cleared in place: a map
+ * handed out by `overlaysOf` stays the one every later save of that card writes to.
  */
 export function withPendingEdits(
   queryClient: QueryClient,
   detailKey: QueryKey,
   task: TaskResponse,
 ): TaskResponse {
-  if (queryClient.isMutating() === 0) pendingOverlays.delete(queryClient);
+  if (queryClient.isMutating() === 0) {
+    for (const overlays of pendingOverlays.get(queryClient)?.values() ?? []) overlays.clear();
+  }
   let next = task;
   for (const overlay of overlaysOf(queryClient, detailKey).values()) next = overlay(next);
   return next;

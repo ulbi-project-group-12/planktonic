@@ -106,7 +106,9 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const detailKey = taskKeys.detail(workspaceSlug, projectKey, taskKey);
   const equals = field.equals ?? Object.is;
 
-  const overlays = overlaysOf(queryClient, detailKey);
+  // Looked up at each use, never kept from a render: the pending edits of the card are one map
+  // for the whole client, whichever render of whichever field hook writes to it.
+  const overlays = () => overlaysOf(queryClient, detailKey);
 
   /**
    * Writes a server task into the cache unless a newer one is already there, with the pending
@@ -157,14 +159,14 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       if (!task) return undefined;
       const writer = field;
       const token = {};
-      overlays.set(token, (current) => writer.apply(current, value));
+      overlays().set(token, (current) => writer.apply(current, value));
       queryClient.setQueryData<TaskResponse>(detailKey, writer.apply(task, value));
       // The rollback target can be newer than `base.value` when a refetch landed while the user
       // was typing.
       return { previous: writer.read(task), field: writer, token };
     },
     onSuccess: async (task, _variables, context) => {
-      if (context) overlays.delete(context.token);
+      if (context) overlays().delete(context.token);
       // A detail GET started during the save can carry the pre-PATCH task: it must not land
       // after the answer and put the old value back as fresh data.
       await queryClient.cancelQueries({ queryKey: detailKey });
@@ -183,7 +185,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       void refreshMyTasks(queryClient, workspaceSlug);
     },
     onError: async (error, { value }, context) => {
-      if (context) overlays.delete(context.token);
+      if (context) overlays().delete(context.token);
       const writer = context?.field ?? field;
       const showsOurs = (task: TaskResponse | undefined) =>
         task !== undefined && (writer.equals ?? Object.is)(writer.read(task), value);
