@@ -22,6 +22,16 @@ export function resetMessageSendQuota(): Promise<void> {
   return deleteCounters('ratelimit:user:message.send:*');
 }
 
+/**
+ * Resets the password-reset quota (letters per address and per client, confirm attempts per
+ * client). Every e2e request comes from the loopback address, so one run shares one quota: a
+ * suite that resets several passwords would otherwise hit the per-client letter limit and wait
+ * in vain for the next reset letter.
+ */
+export function resetPasswordResetQuota(): Promise<void> {
+  return deleteCounters('ratelimit:password-reset:*');
+}
+
 async function deleteCounters(pattern: string): Promise<void> {
   const url = process.env.REDIS_URL;
   if (!url) throw new Error('REDIS_URL is not set: run the browser tests through `pnpm e2e`');

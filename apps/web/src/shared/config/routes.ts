@@ -86,7 +86,7 @@ export const routes = {
   githubCallback: () => '/login/github',
   register: (next?: string) => withQuery('/register', { next: inAppPath(next) }),
   forgotPassword: () => '/forgot-password',
-  resetPassword: (token?: string) => withQuery('/reset-password', { token }),
+  resetPassword: () => '/reset-password',
 
   // Account
   profileSettings: () => '/settings/profile',

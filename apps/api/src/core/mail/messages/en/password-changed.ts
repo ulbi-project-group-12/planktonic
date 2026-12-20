@@ -1,0 +1,17 @@
+import type { PasswordChangedCopy } from '../password-changed.copy.js';
+
+/** The password-changed notice in English; `product` is the display name. */
+export const passwordChangedEn = (product: string): PasswordChangedCopy => ({
+  subject: `Your ${product} password was changed`,
+  intro:
+    `The password of your ${product} account was just changed. ` +
+    'All existing sessions were signed out.',
+  when: (when) => `When: ${when}`,
+  device: (device) => `Device: ${device}`,
+  notYou:
+    'If it was not you, someone else may have access to your mailbox or account. ' +
+    'Open the security settings, review two-factor authentication and devices, and reset the ' +
+    'password again from a device you trust.',
+  button: 'Open security settings',
+  manual: 'If the button does not work, copy this address into your browser:',
+});

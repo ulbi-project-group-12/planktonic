@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   DEFAULT_LOCALE,
   errorMessage,
@@ -7,12 +7,10 @@ import {
   type RegisterConflictResponse,
   type RegisterRequest,
   type RegisterResponse,
-  type ValidationErrorResponse,
 } from '@app/contracts';
 import { argon2id, hash } from 'argon2';
-import { SettingsService } from '../../../core/settings/settings.service.js';
 import { EmailVerificationService } from '../email-verification/email-verification.service.js';
-import { PasswordBreachService } from './password-breach.service.js';
+import { PasswordPolicyService } from '../password-policy.service.js';
 import { RegisterRepository } from './register.repository.js';
 
 @Injectable()
@@ -21,9 +19,8 @@ export class RegisterService {
 
   constructor(
     private readonly repository: RegisterRepository,
-    private readonly passwordBreach: PasswordBreachService,
+    private readonly passwordPolicy: PasswordPolicyService,
     private readonly verification: EmailVerificationService,
-    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -35,37 +32,7 @@ export class RegisterService {
     locale: Locale = DEFAULT_LOCALE,
     context: { ip: string; acceptLanguage?: string } = { ip: '' },
   ): Promise<RegisterResponse> {
-    // The contract checks the code floor; `security.password_min_length` may only raise it (UL-545).
-    const minimum = this.settings.get('security.password_min_length');
-    // Code points, as the contract counts them.
-    if (Array.from(password).length < minimum) {
-      const response: ValidationErrorResponse = {
-        statusCode: 400,
-        code: 'validation.failed',
-        message: 'Validation failed',
-        issues: [
-          {
-            path: 'password',
-            code: 'auth.password_too_short',
-            message: errorMessage('auth.password_too_short', { minimum }),
-            params: { minimum },
-          },
-        ],
-      };
-      throw new BadRequestException(response);
-    }
-    if (
-      this.settings.get('security.password_breach_check') &&
-      (await this.passwordBreach.isBlocked(password))
-    ) {
-      const response: ValidationErrorResponse = {
-        statusCode: 400,
-        code: 'validation.failed',
-        message: 'Validation failed',
-        issues: [fieldConflictIssue('password', 'auth.password_compromised')],
-      };
-      throw new BadRequestException(response);
-    }
+    await this.passwordPolicy.validate(password);
 
     const passwordHash = await hash(password, { type: argon2id });
     const user = await this.repository.create(name, email, passwordHash, locale);

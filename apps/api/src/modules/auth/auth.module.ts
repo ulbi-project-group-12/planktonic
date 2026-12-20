@@ -58,6 +58,10 @@ import { TwoFactorController } from './two-factor/two-factor.controller.js';
 import { TwoFactorRepository } from './two-factor/two-factor.repository.js';
 import { TwoFactorService } from './two-factor/two-factor.service.js';
 import { SessionsService } from './session/sessions.service.js';
+import { PasswordPolicyService } from './password-policy.service.js';
+import { PasswordResetController } from './password-reset/password-reset.controller.js';
+import { PasswordResetRepository } from './password-reset/password-reset.repository.js';
+import { PasswordResetService } from './password-reset/password-reset.service.js';
 import { PasswordBreachService } from './register/password-breach.service.js';
 import { RegisterController } from './register/register.controller.js';
 import { RegisterRepository } from './register/register.repository.js';
@@ -73,6 +77,7 @@ import { RegisterService } from './register/register.service.js';
   ],
   controllers: [
     RegisterController,
+    PasswordResetController,
     LoginController,
     MeController,
     RefreshController,
@@ -89,6 +94,9 @@ import { RegisterService } from './register/register.service.js';
     LinkedAccountsController,
   ],
   providers: [
+    PasswordPolicyService,
+    PasswordResetService,
+    PasswordResetRepository,
     RegisterService,
     PasswordBreachService,
     RegisterRepository,
@@ -132,6 +140,6 @@ import { RegisterService } from './register/register.service.js';
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   // The socket handshake checks the same access token as the REST guard (UL-184).
-  exports: [AccessTokenVerifier, TwoFactorService, SessionIssuer],
+  exports: [AccessTokenVerifier, TwoFactorService, SessionIssuer, PasswordResetService],
 })
 export class AuthModule {}

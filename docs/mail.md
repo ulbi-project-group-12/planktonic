@@ -202,6 +202,44 @@ user and link ids, never the token, the code or the address.
   value; `request_ip` for support. The token needs no HMAC: it is high-entropy, unlike the
   6-digit code.
 
+## Password reset (UL-754)
+
+- `POST /api/auth/password-reset/request {email}` → always `202 {expiresInMinutes}` for a
+  well-formed address, registered or not, and the answer is padded to at least 400 ms, so neither
+  the body nor the timing reveals whether the address exists. Only an active account gets the
+  letter: unknown and deactivated addresses are answered the same way but mailed nothing. Without
+  a mail transport the route answers `503 auth.password_reset_unavailable` before the rate
+  limits, because a reset that cannot mail anyone is useless input for the limiter.
+- The letter (kind `password-reset`) has a link `APP_PUBLIC_URL/reset-password#<token>`. The
+  token sits in the URL **fragment**, which browsers never send to a server, so it reaches no
+  access log, no `Referer` and no analytics. The page reads it once, removes it from the address
+  bar and keeps it in memory only.
+- Storage: `password_reset_tokens` keeps the token's sha256, never the raw value, plus
+  `request_ip` and `request_user_agent` for support. One live token per user (partial unique
+  index): a new request supersedes the previous one in one transaction that locks the user row,
+  and rows expired for more than a day are swept then. Single use, `access.password_reset_ttl_minutes`
+  minutes (default 30, 5–120).
+- `POST /api/auth/password-reset/confirm {token, password, confirmPassword}` spends the token in
+  one transaction that locks the user row: the conditional `UPDATE … WHERE used_at IS NULL`
+  decides exactly one winner even for parallel confirms. The same transaction writes the new
+  Argon2id hash (the password goes through the same policy as registration: length from the
+  settings, breach check), revokes **every** session of the account, deletes unfinished two-factor
+  login challenges and cancels an emailed sign-in link not used yet. Two-factor
+  authentication, passkeys and linked external accounts of a confirmed account survive; a
+  passwordless account (`password_hash = '!'`) simply gains a password. An address that was never
+  confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see
+  email confirmation) runs first: two-factor state and passkeys set up before are removed. After the
+  commit the api disconnects the account's sockets and mails the `password-changed` notice, which
+  carries no secret and no token.
+- Any refusal (unknown, expired, used, superseded token) is the same uniform
+  `410 auth.password_reset_invalid`, checked before the password policy; the web shows the
+  dead-link state for it.
+- Limits (Redis, shared by all replicas, `rate_limits.password_reset`): per normalized address
+  3 letters / 15 min and 10 / day; per IP 10 letters / 15 min and 50 / day; confirms 30 tries /
+  15 min per IP. Above a limit: `429` with `retryAfterSeconds` and `Retry-After`. The per-address
+  scope means anyone who knows an address can spend its letter limit — the same accepted risk as
+  passwordless sign-in.
+
 ## Re-authentication code (UL-484)
 
 Enabling 2FA (`POST /api/auth/two-factor/setup` and `/confirm`) needs a session that proved its

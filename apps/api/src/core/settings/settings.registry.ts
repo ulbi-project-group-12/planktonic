@@ -215,6 +215,14 @@ export const SETTINGS = {
     schema: z.number().int().min(5).max(60),
     default: () => 15,
   }),
+  'access.password_reset_ttl_minutes': db({
+    category: 'A',
+    storage: 'DB+ENV',
+    description: 'How long a password reset link works, in minutes.',
+    readers: API,
+    schema: z.number().int().min(5).max(120),
+    default: () => 30,
+  }),
 
   // B. Mail
   'mail.transport': envOnly({
@@ -492,6 +500,30 @@ export const SETTINGS = {
         { limit: 10, windowMs: 15 * MINUTE },
         { limit: 50, windowMs: DAY },
       ],
+    }),
+  }),
+  'rate_limits.password_reset': db({
+    category: 'G',
+    storage: 'DB+ENV',
+    description: 'Password reset letters and token confirmations.',
+    readers: API,
+    schema: z
+      .object({
+        requestPerEmail: rateWindows,
+        requestPerIp: rateWindows,
+        confirmPerIp: rateWindows,
+      })
+      .strict(),
+    default: () => ({
+      requestPerEmail: [
+        { limit: 3, windowMs: 15 * MINUTE },
+        { limit: 10, windowMs: DAY },
+      ],
+      requestPerIp: [
+        { limit: 10, windowMs: 15 * MINUTE },
+        { limit: 50, windowMs: DAY },
+      ],
+      confirmPerIp: [{ limit: 30, windowMs: 15 * MINUTE }],
     }),
   }),
   'rate_limits.github_oauth': db({
