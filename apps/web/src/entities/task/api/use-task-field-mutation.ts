@@ -168,7 +168,9 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       // A detail GET started during the save can carry the pre-PATCH task: it must not land
       // after the answer and put the old value back as fresh data.
       await queryClient.cancelQueries({ queryKey: detailKey });
-      putServerTask(task);
+      // A newer task is already on the card: somebody changed it after our commit, and a read
+      // that landed meanwhile may still carry our value over theirs. Read it again.
+      if (!putServerTask(task)) void queryClient.invalidateQueries({ queryKey: detailKey });
       // The title is in the project's task list; other fields land there with their own slices.
       void queryClient.invalidateQueries({
         queryKey: taskKeys.list(workspaceSlug, projectKey),

@@ -27,12 +27,18 @@ export function overlaysOf(queryClient: QueryClient, detailKey: QueryKey) {
   return overlays;
 }
 
-/** A task as the server sent it, with the values the user is still saving put over it. */
+/**
+ * A task as the server sent it, with the values the user is still saving put over it. A save
+ * that will never settle leaves its value behind: `queryClient.clear()` at sign-out drops a paused
+ * save with the cache. With no save running, every value left is such a leftover, and none of them
+ * may reach the reads after it (the next account's included).
+ */
 export function withPendingEdits(
   queryClient: QueryClient,
   detailKey: QueryKey,
   task: TaskResponse,
 ): TaskResponse {
+  if (queryClient.isMutating() === 0) pendingOverlays.delete(queryClient);
   let next = task;
   for (const overlay of overlaysOf(queryClient, detailKey).values()) next = overlay(next);
   return next;

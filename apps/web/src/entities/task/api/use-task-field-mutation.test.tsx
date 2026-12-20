@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TaskResponse } from '@app/contracts';
@@ -13,7 +13,7 @@ import {
   taskPriorityField,
   taskStatusField,
 } from '../model/task-fields';
-import { taskKeys } from './tasks';
+import { taskKeys, useTask } from './tasks';
 import { useTaskFieldMutation } from './use-task-field-mutation';
 
 const SLUG = 'field-mutation';
@@ -238,6 +238,41 @@ describe('useTaskFieldMutation and "My work" (UL-310)', () => {
     });
     await waitFor(() => {
       expect(queryClient.getQueryState(mine)?.isInvalidated).toBe(true);
+    });
+  });
+});
+
+describe('useTaskFieldMutation and a cleared cache (UL-817)', () => {
+  it('does not put a save that never settled over the reads after a sign-out', async () => {
+    sessionStore.setState({ accessToken: undefined });
+    server.use(
+      http.get(URL, () => HttpResponse.json(task)),
+      // Never answers: the save stays in flight if it ever leaves.
+      http.patch(URL, () => new Promise<never>(() => undefined)),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const save = renderHook(() => useTaskFieldMutation({ ...options, field: taskPriorityField }), {
+      wrapper,
+    });
+    onlineManager.setOnline(false);
+    try {
+      act(() => {
+        save.result.current.save('HIGH', { version: 4, value: 'MEDIUM' });
+      });
+      await waitFor(() => {
+        expect(cached(queryClient)?.priority).toBe('HIGH');
+      });
+      // Signing out clears the client; the paused save goes with it and never settles.
+      queryClient.clear();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    save.unmount();
+
+    const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+
+    await waitFor(() => {
+      expect(card.result.current.data).toMatchObject({ priority: 'MEDIUM', version: 4 });
     });
   });
 });

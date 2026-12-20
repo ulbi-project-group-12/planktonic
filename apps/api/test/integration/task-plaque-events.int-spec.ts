@@ -1,6 +1,6 @@
 // UL-285: the live task plaque. Creating a task from a message sends `task:created`, changing its
-// status, title, assignee, priority or deadline (UL-817) sends `task:updated`, across two app instances (shared Postgres and Redis). Recipients
-// are read after the commit (ADR-0006: no project rooms): `task:updated` reaches the live sessions
+// status, title, assignee, priority or deadline (UL-817) sends `task:updated`, across two app
+// instances (shared Postgres and Redis). Recipients are read after the commit (ADR-0006: no project rooms): `task:updated` reaches the live sessions
 // of the project's task readers, `task:created` those who also read the message's channel.
 // Run with `pnpm test:integration`.
 //

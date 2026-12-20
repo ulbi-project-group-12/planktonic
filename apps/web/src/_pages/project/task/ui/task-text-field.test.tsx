@@ -152,6 +152,28 @@ describe('TaskTextField', () => {
     expect(screen.getByRole('heading', { name: 'Новое название' })).toBeInTheDocument();
   });
 
+  it('shows a newer edit by someone else once the slower answer of the save comes', async () => {
+    const answer = Promise.withResolvers<undefined>();
+    server.use(
+      http.patch(URL, async () => {
+        await answer.promise;
+        return HttpResponse.json({ ...baseTask, title: 'Моё', version: 4 });
+      }),
+    );
+    const { queryClient } = renderCard();
+    await editTitle('Моё');
+
+    // Our save committed v4, then somebody renamed the task again (v5) and `task:updated` made
+    // the card read it before our answer arrived.
+    stored = { ...baseTask, title: 'Их', version: 5 };
+    const detailKey = taskKeys.detail(SLUG, KEY, 'WEB-12');
+    await act(() => queryClient.invalidateQueries({ queryKey: detailKey }));
+    answer.resolve(undefined);
+
+    expect(await screen.findByRole('heading', { name: 'Их' })).toBeInTheDocument();
+    expect(queryClient.getQueryData(detailKey)).toMatchObject({ title: 'Их', version: 5 });
+  });
+
   it('keeps the text being typed when the task is read again meanwhile', async () => {
     const { queryClient } = renderCard();
     const user = userEvent.setup();
