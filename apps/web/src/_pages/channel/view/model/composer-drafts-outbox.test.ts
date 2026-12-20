@@ -75,6 +75,17 @@ function refuseWrites({ once = false } = {}) {
   return once ? put.mockImplementationOnce(refuse) : put.mockImplementation(refuse);
 }
 
+/** A browser that cannot say which pages are open. */
+function stubNoAnswer(): void {
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: () => new Promise(() => undefined),
+      query: () => Promise.reject(new Error('no answer')),
+    },
+  });
+}
+
 /** Makes `navigator.locks.query()` report these tab locks as held by open pages. */
 function stubLiveTabs(tabIds: readonly string[]): void {
   Object.defineProperty(navigator, 'locks', {
@@ -188,6 +199,7 @@ describe('unsent messages across a reload (UL-194)', () => {
     const first = await openPage(OTHER_USER);
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'not yours', 100));
     await closePage(first);
+    stubLiveTabs([]);
 
     const second = await openPage(USER);
     expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
@@ -313,6 +325,89 @@ describe('unsent messages across a reload (UL-194)', () => {
   describe('when storage fails for a while (UL-808)', () => {
     const failure = { retryable: true, reason: 'offline' as const };
 
+    it.each([
+      ['there are no Web Locks', () => undefined],
+      ['the locks cannot be read', stubNoAnswer],
+      [
+        'the locks list nobody',
+        () => {
+          stubLiveTabs([]);
+        },
+      ],
+    ])('outlives another account in a second tab when %s', async (name, stub) => {
+      stub();
+      const theirs = await openPage(OTHER_USER);
+      theirs.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'theirs', 100));
+      theirs.drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      await theirs.api.readStoredSends();
+      const mine = await openPage(USER);
+      expect(mine.drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(false);
+      // Only a browser that says that nobody is open lets this tab clean up.
+      const left = bodies(await mine.api.readStoredSends());
+      expect(left).toEqual(name === 'the locks list nobody' ? [] : ['theirs']);
+
+      theirs.drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      theirs.drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      await closePage(theirs);
+      await closePage(mine);
+      const reloaded = await openPage(OTHER_USER);
+      expect(reloaded.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('theirs');
+      await reloaded.api.clearStoredSends();
+      expect(await reloaded.api.readStoredSends()).toEqual([]);
+    });
+
+    it('deletes what another account left on this very page, also without Web Locks', async () => {
+      const { drafts, api } = await openPage(OTHER_USER);
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'theirs', 100));
+      api.sessionStore.setState({ accessToken: 'token' });
+      api.sessionStore.setState({ accessToken: undefined });
+      await drafts.restorePendingSends(USER);
+      expect(await api.readStoredSends()).toEqual([]);
+    });
+
+    it('writes a message again that the browser dropped under the open page', async () => {
+      const first = await openPage();
+      stubLiveTabs([first.api.OUTBOX_TAB_ID]);
+      first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      first.drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      await first.api.clearStoredSends();
+      first.drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      first.drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      await closePage(first);
+      stubLiveTabs([]);
+      const second = await openPage();
+      expect(second.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('unsent');
+    });
+
+    it.each([
+      ['signs out', true, []],
+      ['expires', undefined, ['unsent']],
+    ])(
+      'a change still on its way when the session %s finds its copy gone',
+      async (_name, signedOut, left) => {
+        const { drafts, api } = await openPage();
+        api.sessionStore.setState({ accessToken: 'token', signedOut: false });
+        await drafts.restorePendingSends(USER);
+        drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+        const emptied = api.clearStoredSends();
+        drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+        api.sessionStore.setState({ accessToken: undefined, ...(signedOut && { signedOut }) });
+        await emptied;
+        expect(bodies(await api.readStoredSends())).toEqual(left);
+      },
+    );
+
+    it('a change on its way does not bring back a message hidden meanwhile', async () => {
+      const { drafts, api } = await openPage();
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      await api.clearStoredSends();
+      drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+      // Even the delete that follows does not get through.
+      vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(() => undefined as never);
+      drafts.removePendingChannelSend(CHANNEL, ID_A);
+      expect(await api.readStoredSends()).toEqual([]);
+    });
+
     it('saves a message with its next change until that succeeds', async () => {
       const { drafts, api } = await openPage();
       const full = refuseWrites();
@@ -329,11 +424,6 @@ describe('unsent messages across a reload (UL-194)', () => {
         const [stored] = await api.readStoredSends();
         expect(stored?.row).toMatchObject({ body: 'unsent', status: 'pending' });
       });
-      // From here on a missing copy was deleted on purpose.
-      await api.clearStoredSends();
-      drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
-      await api.readStoredSends();
-      expect(await api.readStoredSends()).toEqual([]);
     });
 
     it.each([
@@ -399,21 +489,29 @@ describe('unsent messages across a reload (UL-194)', () => {
       },
     );
 
-    it('shows a message whose copy can be read but not taken over, and keeps the copy', async () => {
-      const closed = await openPage();
-      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
-      const before = await closed.api.readStoredSends();
-      await closePage(closed);
-      const full = refuseWrites();
-      const { drafts, api } = await openPage();
-      expect(full).toHaveBeenCalled();
-      expect(drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('unsent');
-      full.mockRestore();
-      drafts.retryPendingChannelSend(CHANNEL, ID_A);
-      expect(await api.readStoredSends()).toEqual(before);
-      drafts.confirmPendingChannelSend(CHANNEL, ID_A);
-      expect(await api.readStoredSends()).toEqual([]);
-    });
+    it.each(['Retry', 'Hide', 'a confirmation'])(
+      'shows a message whose copy can be read but not taken over; then %s',
+      async (next) => {
+        const closed = await openPage();
+        closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+        const before = await closed.api.readStoredSends();
+        await closePage(closed);
+        const full = refuseWrites();
+        const { drafts, api } = await openPage();
+        expect(full).toHaveBeenCalled();
+        expect(drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('unsent');
+        full.mockRestore();
+        expect(await api.readStoredSends()).toEqual(before);
+        // Storage works again: the next change takes the copy over, Hide and a confirmation delete it.
+        if (next === 'Hide') drafts.removePendingChannelSend(CHANNEL, ID_A);
+        else if (next === 'a confirmation') drafts.confirmPendingChannelSend(CHANNEL, ID_A);
+        else drafts.retryPendingChannelSend(CHANNEL, ID_A);
+        const after = await api.readStoredSends();
+        expect(after.map(({ tabId }) => tabId)).toEqual(
+          next === 'Retry' ? [api.OUTBOX_TAB_ID] : [],
+        );
+      },
+    );
   });
 
   describe('in two tabs of one user that open at once (UL-808)', () => {
@@ -450,7 +548,6 @@ describe('unsent messages across a reload (UL-194)', () => {
       const key = ID_A.toLowerCase();
       const row = pending(ID_A, 'other', 1);
       await loser.api.saveStoredSend({ clientMsgId: key, channelId: CHANNEL, userId: USER, row });
-      await loser.api.updateStoredSend(key, row);
       await loser.api.deleteHeldSend(key);
       expect(await winner.api.readStoredSends()).toEqual([before]);
 
@@ -469,14 +566,6 @@ describe('unsent messages across a reload (UL-194)', () => {
       const taker = await openPage();
       winner.drafts.confirmPendingChannelSend(CHANNEL, ID_A);
       expect(await taker.api.readStoredSends()).toEqual([]);
-    });
-
-    it('a message removed from storage elsewhere does not come back with a retry', async () => {
-      const { winner, loser } = await openTwo();
-      await loser.api.clearStoredSends();
-      winner.drafts.retryPendingChannelSend(CHANNEL, ID_A);
-      winner.drafts.failPendingChannelSend(CHANNEL, ID_A, { retryable: true, reason: 'offline' });
-      expect(await winner.api.readStoredSends()).toEqual([]);
     });
 
     it('a tab that closes between taking a message and showing it loses nothing', async () => {

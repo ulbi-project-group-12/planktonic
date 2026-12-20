@@ -52,19 +52,25 @@ function holdTabLock(): void {
     .catch(() => undefined);
 }
 
-/** Ids of the other pages of this browser that are still open (they hold their tab lock). */
-export async function liveOutboxTabs(): Promise<ReadonlySet<string>> {
-  if (typeof navigator === 'undefined' || !('locks' in navigator)) return new Set();
+/**
+ * Ids of the other pages of this browser that are still open (they hold their tab lock), or
+ * `undefined` when the browser cannot tell: then any page may be (UL-808).
+ */
+export async function liveOutboxTabs(): Promise<ReadonlySet<string> | undefined> {
+  if (typeof navigator === 'undefined' || !('locks' in navigator)) return undefined;
   try {
-    const { held = [] } = await navigator.locks.query();
-    return new Set(
-      held
-        .map((lock) => lock.name ?? '')
-        .filter((name) => name.startsWith(TAB_LOCK_PREFIX))
-        .map((name) => name.slice(TAB_LOCK_PREFIX.length)),
+    const { held } = await navigator.locks.query();
+    return (
+      held &&
+      new Set(
+        held
+          .map((lock) => lock.name ?? '')
+          .filter((name) => name.startsWith(TAB_LOCK_PREFIX))
+          .map((name) => name.slice(TAB_LOCK_PREFIX.length)),
+      )
     );
   } catch {
-    return new Set();
+    return undefined;
   }
 }
 
@@ -142,14 +148,20 @@ function write(operation: (store: IDBObjectStore) => void): Promise<boolean> {
   );
 }
 
-/** Saves the first stored copy of one send, unless another page holds one under the same key. */
-export function saveStoredSend(send: Omit<StoredSend, 'tabId'>): Promise<boolean> {
+/**
+ * Saves (or replaces) the stored copy of one send, unless another page holds it. A copy that is
+ * missing, whoever removed it, is added while the send `isWanted`, asked at that very moment.
+ */
+export function saveStoredSend(
+  send: Omit<StoredSend, 'tabId'>,
+  isWanted: () => boolean = () => true,
+): Promise<boolean> {
   holdTabLock();
   return write((store) => {
     const request = store.get(send.clientMsgId);
     request.onsuccess = () => {
       const current: unknown = request.result;
-      if (isStoredSend(current) && current.tabId !== OUTBOX_TAB_ID) return;
+      if (isStoredSend(current) ? current.tabId !== OUTBOX_TAB_ID : !isWanted()) return;
       store.put({ ...send, tabId: OUTBOX_TAB_ID } satisfies StoredSend);
     };
   });
@@ -166,16 +178,6 @@ function changeIfHeldBy(
       const current: unknown = request.result;
       if (isStoredSend(current) && current.tabId === tabId) change(store, current);
     };
-  });
-}
-
-/**
- * Replaces the row of a copy this page holds. One deleted meanwhile (confirmed or signed out in
- * another tab) does not come back.
- */
-export function updateStoredSend(clientMsgId: string, row: unknown): Promise<boolean> {
-  return changeIfHeldBy({ clientMsgId, tabId: OUTBOX_TAB_ID }, (store, current) => {
-    store.put({ ...current, row });
   });
 }
 

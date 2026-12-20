@@ -741,30 +741,38 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
     expect(tab.count(0)).toBe(tab.truth(0));
   });
 
-  it('counts that pause from the moment a load paused without a network starts', async () => {
-    tab.queryClient.mount();
-    const begin = Date.now();
-    tab.server.starts.length = 0;
-    tab.send(0);
-    tab.miss(1);
-    tab.send(0);
-    onlineManager.setOnline(false);
-    await pass(22_000);
-    // Another doubt while the load waits: the same answer settles it.
-    tab.miss(1);
-    tab.send(0);
-    await pass(8_000);
-    expect(tab.server.starts).toEqual([]);
-    onlineManager.setOnline(true);
-    await pass(1_000);
-    tab.miss(1);
-    tab.send(0);
-    await pass(60_000);
-    const starts = tab.server.starts.map((at) => Math.round((at - begin) / 1_000));
-    expect(starts).toEqual([30, 45]);
-    expect(tab.count(0)).toBe(tab.truth(0));
-    tab.queryClient.unmount();
-  });
+  it.each([
+    ['', false],
+    [', also with another doubt meanwhile', true],
+  ])(
+    'counts that pause from the moment a load paused without a network starts%s',
+    async (_name, again) => {
+      tab.queryClient.mount();
+      const begin = Date.now();
+      tab.server.starts.length = 0;
+      tab.send(0);
+      tab.miss(1);
+      tab.send(0);
+      onlineManager.setOnline(false);
+      await pass(22_000);
+      if (again) {
+        // The same answer settles it.
+        tab.miss(1);
+        tab.send(0);
+      }
+      await pass(8_000);
+      expect(tab.server.starts).toEqual([]);
+      onlineManager.setOnline(true);
+      await pass(1_000);
+      tab.miss(1);
+      tab.send(0);
+      await pass(60_000);
+      const starts = tab.server.starts.map((at) => Math.round((at - begin) / 1_000));
+      expect(starts).toEqual([30, 45]);
+      expect(tab.count(0)).toBe(tab.truth(0));
+      tab.queryClient.unmount();
+    },
+  );
 
   describe('after the attempts for a 401 ran out', () => {
     beforeEach(async () => {

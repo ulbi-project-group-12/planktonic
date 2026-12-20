@@ -25,7 +25,6 @@ export {
   readStoredSends,
   releaseStoredSend,
   saveStoredSend,
-  updateStoredSend,
   type StoredSend,
 } from './outbox-storage';
 export {
