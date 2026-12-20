@@ -27,6 +27,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
+import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { ChecklistRepository } from './checklist.repository.js';
 import { TaskFilesRepository } from './task-files.repository.js';
@@ -342,6 +343,11 @@ export class TasksService {
    * Edits the mutable card fields under the task's optimistic version. The transaction in the
    * repository is authoritative; this method maps its outcome onto the route contract and keeps
    * the response at detail quality so it can replace the client's canonical card state.
+   *
+   * The transaction holds the task while it waits for the new assignee's memberships, and member
+   * removals hold memberships while they wait for tasks, so together they can close a cycle
+   * (UL-807). A deadlock victim wrote nothing, so the edit runs again, access checks included;
+   * the event goes out once, after the commit.
    */
   async updateTask(
     slug: WorkspaceSlug,
@@ -350,29 +356,33 @@ export class TasksService {
     input: UpdateTaskRequest,
     userId: string,
   ): Promise<TaskResponse> {
-    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
-    if (
-      !(await this.access.can(user, 'project.task.write', {
-        workspaceId: workspace.id,
-        projectId: project.id,
-      }))
-    ) {
-      throw apiError(403, 'task.write_forbidden');
-    }
-    const number = this.taskNumberForProject(project.key, taskKey);
-    const result = await this.repository.updateTask(
-      workspace.id,
-      project.id,
-      number,
-      input,
-      userId,
-      {
-        canRead: (workspaceRole, projectRole) =>
-          this.access.canReadTaskFacts(workspaceRole, projectRole),
-        canWrite: (workspaceRole, projectRole) =>
-          this.access.canWriteTaskFacts(workspaceRole, projectRole),
-      },
-    );
+    const { user, project, result } = await withDeadlockRetry(async () => {
+      const readable = await this.requireReadableProject(slug, key, userId);
+      const { workspace } = readable;
+      if (
+        !(await this.access.can(readable.user, 'project.task.write', {
+          workspaceId: workspace.id,
+          projectId: readable.project.id,
+        }))
+      ) {
+        throw apiError(403, 'task.write_forbidden');
+      }
+      const number = this.taskNumberForProject(readable.project.key, taskKey);
+      const outcome = await this.repository.updateTask(
+        workspace.id,
+        readable.project.id,
+        number,
+        input,
+        userId,
+        {
+          canRead: (workspaceRole, projectRole) =>
+            this.access.canReadTaskFacts(workspaceRole, projectRole),
+          canWrite: (workspaceRole, projectRole) =>
+            this.access.canWriteTaskFacts(workspaceRole, projectRole),
+        },
+      );
+      return { user: readable.user, project: readable.project, result: outcome };
+    });
 
     if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');
     if (result.status === 'task_not_found') throw apiError(404, 'task.not_found');
@@ -418,6 +428,7 @@ export class TasksService {
    * in the repository transaction; here its outcome is mapped onto the route contract and, when
    * the card changed columns, the plaques of the task in open feeds are told like the PATCH's
    * status change does. A same-column reorder changes no plaque, so it publishes nothing.
+   * It holds the task while it waits for the column, so it retries a deadlock like the PATCH.
    */
   async moveTask(
     slug: WorkspaceSlug,
@@ -426,21 +437,32 @@ export class TasksService {
     input: MoveTaskRequest,
     userId: string,
   ): Promise<MoveTaskResponse> {
-    const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
-    if (
-      !(await this.access.can(user, 'project.task.write', {
-        workspaceId: workspace.id,
-        projectId: project.id,
-      }))
-    ) {
-      throw apiError(403, 'task.write_forbidden');
-    }
-    const number = this.taskNumberForProject(project.key, taskKey);
-    const result = await this.repository.moveTask(workspace.id, project.id, number, input, userId, {
-      canRead: (workspaceRole, projectRole) =>
-        this.access.canReadTaskFacts(workspaceRole, projectRole),
-      canWrite: (workspaceRole, projectRole) =>
-        this.access.canWriteTaskFacts(workspaceRole, projectRole),
+    const { user, project, result } = await withDeadlockRetry(async () => {
+      const readable = await this.requireReadableProject(slug, key, userId);
+      const { workspace } = readable;
+      if (
+        !(await this.access.can(readable.user, 'project.task.write', {
+          workspaceId: workspace.id,
+          projectId: readable.project.id,
+        }))
+      ) {
+        throw apiError(403, 'task.write_forbidden');
+      }
+      const number = this.taskNumberForProject(readable.project.key, taskKey);
+      const outcome = await this.repository.moveTask(
+        workspace.id,
+        readable.project.id,
+        number,
+        input,
+        userId,
+        {
+          canRead: (workspaceRole, projectRole) =>
+            this.access.canReadTaskFacts(workspaceRole, projectRole),
+          canWrite: (workspaceRole, projectRole) =>
+            this.access.canWriteTaskFacts(workspaceRole, projectRole),
+        },
+      );
+      return { user: readable.user, project: readable.project, result: outcome };
     });
 
     if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');

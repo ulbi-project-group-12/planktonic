@@ -1,10 +1,13 @@
-// Removing a member from the workspace takes their tasks in every project off them (UL-771).
+// Removing a member from the workspace takes their tasks in every project off them (UL-771), the
+// tasks of people removed before that (UL-807), and task edits that deadlock with a removal.
+import { readdir, readFile } from 'node:fs/promises';
 import { TASK_UPDATED_EVENT, TaskUpdatedEvent } from '@app/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { Prisma, ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { TasksRepository } from '../../src/modules/tasks/tasks.repository.js';
 import { WorkspaceRepository } from '../../src/modules/workspace/workspace.repository.js';
 import { recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
@@ -20,7 +23,7 @@ afterEach(() => {
 
 async function api(
   userId: string,
-  method: 'PATCH' | 'DELETE',
+  method: 'PATCH' | 'DELETE' | 'POST',
   path: string,
   body?: unknown,
 ): Promise<Response> {
@@ -76,7 +79,7 @@ async function createProject(
   key: string,
   memberIds: readonly string[],
   assignees: readonly (string | null)[],
-): Promise<{ id: string; tasks: string[] }> {
+): Promise<{ id: string; tasks: string[]; columns: { id: string; category: string }[] }> {
   const project = await stand.prisma.project.create({
     data: {
       workspaceId,
@@ -89,23 +92,21 @@ async function createProject(
     include: { boardColumns: true },
   });
   const column = project.boardColumns.find(({ category }) => category === 'TODO')!;
-  const tasks: string[] = [];
-  for (const [index, assigneeId] of assignees.entries()) {
-    const task = await stand.prisma.task.create({
-      data: {
-        projectId: project.id,
-        number: index + 1,
-        title: `${key} task ${String(index + 1)}`,
-        description: '',
-        authorId: owner,
-        columnId: column.id,
-        position: `a${String(index)}`,
-        assigneeId,
-      },
-    });
-    tasks.push(task.id);
-  }
-  return { id: project.id, tasks };
+  const tasks = await stand.prisma.task.createManyAndReturn({
+    data: assignees.map((assigneeId, index) => ({
+      projectId: project.id,
+      number: index + 1,
+      title: `${key} task ${String(index + 1)}`,
+      description: '',
+      authorId: owner,
+      columnId: column.id,
+      position: `a${String(index)}`,
+      assigneeId,
+    })),
+    select: { id: true, number: true },
+  });
+  tasks.sort((one, two) => one.number - two.number);
+  return { id: project.id, tasks: tasks.map(({ id }) => id), columns: project.boardColumns };
 }
 
 async function setup() {
@@ -131,16 +132,19 @@ const eventsOf = (taskId: string) =>
 const isWorkspaceMember = async (workspaceId: string, userId: string) =>
   (await stand.prisma.workspaceMember.count({ where: { workspaceId, userId } })) === 1;
 
-/** Waits until a backend is queued behind `holderPid` and returns its pid. */
-async function blockedBy(holderPid: number): Promise<number> {
+/** Waits until `count` backends are queued behind any of `holderPids` and returns their pids. */
+async function allBlockedBy(holderPids: number[], count: number): Promise<number[]> {
   return waitFor(async () => {
-    const [blocked] = await stand.prisma.$queryRaw<{ pid: number }[]>`
-      SELECT pid FROM pg_stat_activity WHERE ${holderPid}::int = ANY(pg_blocking_pids(pid))
+    const blocked = await stand.prisma.$queryRaw<{ pid: number }[]>`
+      SELECT pid FROM pg_stat_activity WHERE pg_blocking_pids(pid) && ${holderPids}::int[]
     `;
-    expect(blocked).toBeDefined();
-    return blocked!.pid;
+    expect(blocked).toHaveLength(count);
+    return blocked.map(({ pid }) => pid);
   });
 }
+
+/** Waits until a backend is queued behind `holderPid` and returns its pid. */
+const blockedBy = async (holderPid: number) => (await allBlockedBy([holderPid], 1))[0]!;
 
 /**
  * Runs `during` while writes to `table` wait, and row locks and reads on it do not. A request
@@ -405,4 +409,277 @@ describe('DELETE /workspaces/:slug/members/:userId and the tasks of the member (
     },
     caseTimeout(2),
   );
+
+  it('refuses to assign a workspace member who is not in the project, and clears an old assignment of theirs', async () => {
+    const { workspaceId, leaver, editor } = await setup();
+    const web = await createProject(workspaceId, 'WEB', [owner, editor], [null, leaver]);
+
+    const refused = await patchTask(editor, 'WEB', 1, { version: 1, assigneeId: leaver });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: 'task.assignee_not_member' });
+    expect(await stateOf(web.tasks[0]!)).toEqual({ assigneeId: null, version: 1 });
+
+    expect((await removeFromWorkspace(owner, leaver)).status).toBe(204);
+    expect(await stateOf(web.tasks[1]!)).toEqual({ assigneeId: null, version: 2 });
+    expect(await eventsOf(web.tasks[1]!)).toHaveLength(1);
+  });
+
+  it(
+    'clears the tasks once when the same person is removed twice at the same time',
+    async () => {
+      const { workspaceId, leaver, everyone } = await setup();
+      const web = await createProject(workspaceId, 'WEB', everyone, [leaver, leaver]);
+      const publish = vi.spyOn(stand.apps[0]!.get(RealtimePublisher), 'publishToTaskReaders');
+      let first: Promise<Response> | undefined;
+      let second: Promise<Response> | undefined;
+
+      await whileWritesWait('task_events', async (holderPid) => {
+        first = removeFromWorkspace(owner, leaver);
+        const firstPid = await blockedBy(holderPid);
+        second = removeFromWorkspace(owner, leaver);
+        await blockedBy(firstPid);
+      });
+
+      expect((await first!).status).toBe(204);
+      expect((await second!).status).toBe(409);
+      for (const taskId of web.tasks) {
+        expect(await stateOf(taskId)).toEqual({ assigneeId: null, version: 2 });
+        expect(await eventsOf(taskId)).toHaveLength(1);
+      }
+      await waitFor(() => {
+        expect(publish).toHaveBeenCalledTimes(2);
+      });
+    },
+    caseTimeout(3),
+  );
+
+  it('removes a member with a thousand tasks within the transaction limit', async () => {
+    const { workspaceId, leaver, everyone } = await setup();
+    const assignees = Array.from({ length: 1_000 }, () => leaver);
+    const web = await createProject(workspaceId, 'WEB', everyone, assignees);
+    // The thousand announcements after the commit are not part of the request.
+    vi.spyOn(stand.apps[0]!.get(RealtimePublisher), 'publishToTaskReaders').mockResolvedValue();
+
+    const startedAt = performance.now();
+    const removed = await removeFromWorkspace(owner, leaver);
+    const elapsed = Math.round(performance.now() - startedAt);
+    // No bound of our own: past Prisma's 5 s transaction limit the request itself fails.
+    console.log(`removal of a member with 1000 tasks: ${String(elapsed)} ms`);
+
+    expect(removed.status).toBe(204);
+    expect(
+      await stand.prisma.task.count({
+        where: { projectId: web.id, assigneeId: null, version: 2 },
+      }),
+    ).toBe(1_000);
+    expect(await stand.prisma.taskEvent.count({ where: { kind: 'ASSIGNEE' } })).toBe(1_000);
+  });
+});
+
+describe('a task edit that Postgres aborts as a deadlock victim (UL-807)', () => {
+  /** Fails the first insert into `table` as a deadlock, with everything before it written. */
+  async function failFirstInsert(
+    table: 'outbox' | 'task_events',
+    during: () => Promise<void>,
+  ): Promise<void> {
+    // A sequence is not rolled back with the victim, so only the first attempt fails.
+    await stand.prisma.$executeRaw`CREATE SEQUENCE ul807_attempts`;
+    try {
+      await stand.prisma.$executeRaw`
+        CREATE FUNCTION ul807_deadlock() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF nextval('ul807_attempts') = 1 THEN
+            RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01';
+          END IF;
+          RETURN NULL;
+        END $$
+      `;
+      await stand.prisma.$executeRaw`
+        CREATE TRIGGER ul807_deadlock AFTER INSERT ON ${Prisma.raw(table)}
+        FOR EACH ROW EXECUTE FUNCTION ul807_deadlock()
+      `;
+      await during();
+    } finally {
+      await stand.prisma.$executeRaw`DROP FUNCTION IF EXISTS ul807_deadlock() CASCADE`;
+      await stand.prisma.$executeRaw`DROP SEQUENCE ul807_attempts`;
+    }
+  }
+
+  it('repeats the PATCH with one history entry, one notification and one event', async () => {
+    const { workspaceId, leaver, editor, everyone } = await setup();
+    const web = await createProject(workspaceId, 'WEB', everyone, [null]);
+    const attempts = vi.spyOn(stand.apps[0]!.get(TasksRepository), 'updateTask');
+    const publish = vi.spyOn(stand.apps[0]!.get(RealtimePublisher), 'publishToTaskReaders');
+
+    await failFirstInsert('outbox', async () => {
+      const edited = await patchTask(editor, 'WEB', 1, {
+        version: 1,
+        title: 'Edited',
+        assigneeId: leaver,
+      });
+      expect(edited.status).toBe(200);
+    });
+
+    expect(attempts).toHaveBeenCalledTimes(2);
+    expect(await stateOf(web.tasks[0]!)).toEqual({ assigneeId: leaver, version: 2 });
+    expect((await eventsOf(web.tasks[0]!)).map(({ kind }) => kind).sort()).toEqual([
+      'ASSIGNEE',
+      'TITLE',
+    ]);
+    expect(await stand.prisma.outbox.count({ where: { type: 'task.assigned' } })).toBe(1);
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it('repeats a board move with one history entry and one event', async () => {
+    const { workspaceId, editor, everyone } = await setup();
+    const web = await createProject(workspaceId, 'WEB', everyone, [null]);
+    const attempts = vi.spyOn(stand.apps[0]!.get(TasksRepository), 'moveTask');
+    const publish = vi.spyOn(stand.apps[0]!.get(RealtimePublisher), 'publishToTaskReaders');
+
+    await failFirstInsert('task_events', async () => {
+      const moved = await api(editor, 'POST', '/projects/WEB/tasks/WEB-1/move', {
+        version: 1,
+        toColumnId: web.columns.find(({ category }) => category === 'DONE')!.id,
+        beforeId: null,
+        afterId: null,
+      });
+      expect(moved.status).toBe(200);
+    });
+
+    expect(attempts).toHaveBeenCalledTimes(2);
+    expect(await stateOf(web.tasks[0]!)).toEqual({ assigneeId: null, version: 2 });
+    expect(await eventsOf(web.tasks[0]!)).toHaveLength(1);
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it(
+    'settles two removals and two edits that hand the tasks of each member to the other',
+    async () => {
+      const { workspaceId, leaver, editor, everyone } = await setup();
+      const second = await createUser('Second');
+      await stand.prisma.workspaceMember.create({
+        data: { workspaceId, userId: second, role: WsRole.MEMBER },
+      });
+      const web = await createProject(workspaceId, 'WEB', [...everyone, second], [leaver, second]);
+      let removals: Promise<Response>[] = [];
+      let edits: Promise<Response>[] = [];
+
+      // Both removals hold their membership; each edit then holds a task and waits for the other
+      // member. Released, the removals go for those tasks and close the cycle.
+      await whileWritesWait('project_members', async (holderPid) => {
+        removals = [removeFromWorkspace(owner, leaver), removeFromWorkspace(owner, second)];
+        const removalPids = await allBlockedBy([holderPid], 2);
+        edits = [
+          patchTask(editor, 'WEB', 1, { version: 1, assigneeId: second }),
+          patchTask(editor, 'WEB', 2, { version: 1, assigneeId: leaver }),
+        ];
+        await allBlockedBy(removalPids, 2);
+      });
+
+      expect((await Promise.all(removals)).map(({ status }) => status)).toEqual([204, 204]);
+      for (const edit of await Promise.all(edits)) {
+        // Done before the retried removal, refused (no member any more) or stale.
+        expect([200, 400, 409]).toContain(edit.status);
+      }
+      for (const taskId of web.tasks) {
+        const { assigneeId, version } = await stateOf(taskId);
+        expect(assigneeId).toBeNull();
+        expect(await eventsOf(taskId)).toHaveLength(version - 1);
+      }
+    },
+    caseTimeout(2),
+  );
+});
+
+describe('the migration that unassigns people removed earlier (UL-807)', () => {
+  async function runMigration(): Promise<void> {
+    const folder = new URL('../../prisma/migrations/', import.meta.url);
+    const name = (await readdir(folder)).find((entry) =>
+      entry.endsWith('_unassign_past_workspace_members'),
+    );
+    await stand.prisma.$executeRawUnsafe(
+      await readFile(new URL(`${name!}/migration.sql`, folder), 'utf8'),
+    );
+  }
+
+  /** What removals did before UL-771: the memberships go, the assignment stays. */
+  async function removeTheOldWay(workspaceId: string, userId: string): Promise<void> {
+    await stand.prisma.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+    await stand.prisma.workspaceMember.deleteMany({ where: { userId, workspaceId } });
+  }
+
+  it('clears only the tasks of people outside the workspace, records it, and does nothing twice', async () => {
+    const { workspaceId, leaver, editor, everyone } = await setup();
+    const inactive = await createUser('Inactive');
+    const otherWorkspaceId = await createWorkspace('other', [leaver, inactive]);
+    const web = await createProject(workspaceId, 'WEB', everyone, [leaver, editor, null]);
+    const ops = await createProject(workspaceId, 'OPS', [owner], [leaver, editor]);
+    const foreign = await createProject(otherWorkspaceId, 'WEB', [leaver], [leaver, inactive]);
+    await stand.prisma.user.update({
+      where: { id: inactive },
+      data: { deactivatedAt: new Date() },
+    });
+    await removeTheOldWay(workspaceId, leaver);
+
+    for (let run = 0; run < 2; run += 1) {
+      await runMigration();
+
+      for (const taskId of [web.tasks[0]!, ops.tasks[0]!]) {
+        expect(await stateOf(taskId)).toEqual({ assigneeId: null, version: 2 });
+        expect(await eventsOf(taskId)).toEqual([
+          {
+            kind: 'ASSIGNEE',
+            actorType: 'SYSTEM',
+            actorId: null,
+            before: { id: leaver, name: 'Leaver' },
+            after: null,
+          },
+        ]);
+      }
+      const untouched: [string, string | null][] = [
+        [web.tasks[1]!, editor],
+        [web.tasks[2]!, null],
+        // In the workspace but not in the project: not this migration's case.
+        [ops.tasks[1]!, editor],
+        [foreign.tasks[0]!, leaver],
+        [foreign.tasks[1]!, inactive],
+      ];
+      for (const [taskId, assigneeId] of untouched) {
+        expect(await stateOf(taskId)).toEqual({ assigneeId, version: 1 });
+        expect(await eventsOf(taskId)).toEqual([]);
+      }
+    }
+    // The JSON null the api writes, not an SQL NULL.
+    expect(
+      await stand.prisma.taskEvent.count({ where: { after: { equals: Prisma.JsonNull } } }),
+    ).toBe(2);
+  });
+
+  it('keeps an edit it waited for: a reassigned task stays, an edited one is cleared', async () => {
+    const { workspaceId, leaver, editor, everyone } = await setup();
+    const web = await createProject(workspaceId, 'WEB', everyone, [leaver, leaver]);
+    await removeTheOldWay(workspaceId, leaver);
+    let migration: Promise<void> | undefined;
+
+    await stand.prisma.$transaction(
+      async (tx) => {
+        const bump = { version: { increment: 1 } };
+        await tx.task.update({
+          where: { id: web.tasks[0]! },
+          data: { assigneeId: editor, ...bump },
+        });
+        await tx.task.update({ where: { id: web.tasks[1]! }, data: { title: 'Edited', ...bump } });
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        migration = runMigration();
+        await blockedBy(holder!.pid);
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+    await migration;
+
+    expect(await stateOf(web.tasks[0]!)).toEqual({ assigneeId: editor, version: 2 });
+    expect(await eventsOf(web.tasks[0]!)).toEqual([]);
+    expect(await stateOf(web.tasks[1]!)).toEqual({ assigneeId: null, version: 3 });
+    expect(await eventsOf(web.tasks[1]!)).toHaveLength(1);
+  });
 });
