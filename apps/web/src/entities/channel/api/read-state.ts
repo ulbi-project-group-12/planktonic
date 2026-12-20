@@ -5,6 +5,8 @@ import {
   applyChannelRead,
   findChannelUnread,
   newestLiveForeign,
+  noteChannelEnd,
+  provenChannelEnd,
   signedInUserId,
 } from '../model/unread-cache';
 import { reloadUnreadLists } from '../model/unread-reload';
@@ -47,29 +49,13 @@ export function useSendChannelRead(): (channelId: string, seq: string) => Promis
 }
 
 /**
- * The newest message this tab knows when the button is pressed: `loadedEnd`, the end of the feed when
- * the feed has it, or the newest live message. `undefined` when it knows neither.
- */
-function knownEnd(
-  queryClient: QueryClient,
-  channelId: string,
-  loadedEnd: string | undefined,
-): bigint | undefined {
-  const loaded = BigInt(loadedEnd ?? 0);
-  const live = newestLiveForeign(queryClient, channelId);
-  const newest = live > loaded ? live : loaded;
-  // At or below the stored pointer there is nothing left to mark: old knowledge, not the end.
-  const read = BigInt(findChannelUnread(queryClient, channelId)?.lastReadSeq ?? 0);
-  return newest > read ? newest : undefined;
-}
-
-/**
- * Marks the channel read up to the newest message at the press (UL-788): what arrives while the
- * requests are under way stays unread. The newest seq is read fresh, and goes no further than the
- * end this tab knew (`knownEnd`). A tab that knew none, because the feed shows old history and no
- * message came live, takes the server's answer as it is. Used for the explicit "mark all read"
- * action, so the two requests are one user action rather than background read tracking. They belong
- * to one session: nothing is marked for whoever signed in between them.
+ * Marks the channel read up to the newest message at the press (UL-788, UL-803): what arrives while
+ * the requests are under way stays unread. The mark never passes the newest position proven to exist
+ * at the press: `loadedEnd`, the newest loaded row, a live event, or what the server had shown
+ * (`provenChannelEnd`). The newest message is read fresh, but that answer comes after the press, so
+ * it can only lower the mark. It is remembered as proof for the next press: `complete` is false while
+ * something is left unread. The two requests are one user action and belong to one session: nothing
+ * is marked for whoever signed in between them.
  */
 export function useMarkChannelEndRead() {
   const queryClient = useQueryClient();
@@ -79,15 +65,25 @@ export function useMarkChannelEndRead() {
     networkMode: 'always',
     mutationFn: async ({ channelId, loadedEnd }: { channelId: string; loadedEnd?: string }) => {
       const generation = getSessionGeneration();
-      const known = knownEnd(queryClient, channelId, loadedEnd);
+      const loaded = BigInt(loadedEnd ?? 0);
+      const proven = provenChannelEnd(queryClient, channelId);
+      const bound = loaded > proven ? loaded : proven;
       const page = await messagesList(channelId, { limit: '1' });
       if (getSessionGeneration() !== generation) {
         throw new Error('The session that asked for the mark has ended');
       }
-      const newest = page.messages.at(-1);
-      if (!newest) throw new Error('Cannot mark an empty channel read');
-      const beyond = known !== undefined && BigInt(newest.seq) > known;
-      return markRead(queryClient, channelId, beyond ? known.toString() : newest.seq);
+      const last = page.messages.at(-1);
+      if (!last) throw new Error('Cannot mark an empty channel read');
+      const newest = BigInt(last.seq);
+      noteChannelEnd(queryClient, channelId, newest);
+      const end = newest < bound ? newest : bound;
+      const read = BigInt(findChannelUnread(queryClient, channelId)?.lastReadSeq ?? 0);
+      if (newest <= read) return { complete: true };
+      // Nothing was proven beyond the pointer: the next press knows the end.
+      if (end <= read) return { complete: false };
+      const { unreadCount } = await markRead(queryClient, channelId, end.toString());
+      // The count also knows what arrived after the lookup, and leaves out the user's own messages.
+      return { complete: unreadCount === 0 };
     },
   });
 }

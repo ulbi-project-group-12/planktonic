@@ -63,28 +63,36 @@ export function ChannelUnreadAbove({
   const barRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef(scroller);
   scrollerRef.current = scroller;
+  // The bar can also go a moment after the mark that left newer messages unread.
+  const focusWithBarRef = useRef(false);
+  useEffect(() => {
+    if (shown || !focusWithBarRef.current) return;
+    focusWithBarRef.current = false;
+    if (document.activeElement === document.body) scrollerRef.current?.focus();
+  }, [shown]);
   return (
     <div ref={barRef}>
       <UnreadAboveBar
         count={count}
         markPending={markAllRead.isPending}
         markError={markAllRead.error}
-        markSucceeded={markAllRead.isSuccess}
+        marked={markAllRead.data?.complete === false ? 'part' : markAllRead.data && 'all'}
         onGo={onGo}
         onMarkAllRead={() => {
-          const loadedEnd = liveReachesEnd
-            ? messages.reduce((end, { seq }) => (BigInt(seq) > BigInt(end) ? seq : end), '0')
-            : undefined;
+          const loadedEnd = messages.reduce(
+            (end, { seq }) => (BigInt(seq) > BigInt(end) ? seq : end),
+            '0',
+          );
           markAllRead.mutate(
             { channelId, loadedEnd },
             {
-              onSuccess: () => {
-                // The pressed button usually goes away with the bar. Somebody who moved on to the composer
-                // meanwhile keeps their focus.
+              onSuccess: ({ complete }) => {
+                // The pressed button goes away with the bar, and stays with it while something is left
+                // above. Somebody who moved on to the composer meanwhile keeps their focus.
                 const focused = document.activeElement;
-                if (focused === document.body || barRef.current?.contains(focused)) {
-                  scrollerRef.current?.focus();
-                }
+                const inBar = barRef.current?.contains(focused) === true;
+                if (focused === document.body || (complete && inBar)) scrollerRef.current?.focus();
+                else focusWithBarRef.current = inBar;
               },
             },
           );

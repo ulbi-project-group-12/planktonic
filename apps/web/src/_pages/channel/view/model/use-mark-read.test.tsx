@@ -1,10 +1,17 @@
 import { act, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MARK_READ_DELAY_MS } from './read-tracker';
+import { ApiError, getSocket } from '@/shared/api';
+import { MARK_READ_DELAY_MS, MARK_RETRY_MS } from './read-tracker';
 import { useMarkRead } from './use-mark-read';
 
 const send = vi.fn<(channelId: string, seq: string) => Promise<void>>(() => Promise.resolve());
 vi.mock('@/entities/channel', () => ({ useSendChannelRead: () => send }));
+
+const session = vi.hoisted(() => ({ generation: 1 }));
+vi.mock('@/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getSessionGeneration: () => session.generation,
+}));
 
 const CHANNEL_ID = '019a8f00-0000-7000-8000-0000000000c1';
 
@@ -455,6 +462,62 @@ describe('useMarkRead (UL-231)', () => {
     rerender({ channelId: '019a8f00-0000-7000-8000-0000000000c2' });
     rerender({ channelId: CHANNEL_ID });
     expect(result.current.getState()).toBeNull();
+  });
+
+  describe('a failed mark (UL-803)', () => {
+    async function readOne(error: Error) {
+      send.mockImplementation(() => Promise.reject(error));
+      const scroller = scrollerWithRows('11');
+      const view = render(<Feed scroller={scroller} readThroughSeq="10" />);
+      await act(async () => {
+        FakeIntersectionObserver.current!.report(row(scroller, '11'), 1);
+        await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      return view;
+    }
+    afterEach(() => {
+      send.mockImplementation(() => Promise.resolve());
+    });
+
+    it.each([
+      ['a lost connection', new TypeError('Failed to fetch'), 2],
+      ['a 503', new ApiError(503, undefined), 2],
+      ['a 429', new ApiError(429, undefined), 2],
+      ['a 400', new ApiError(400, undefined), 1],
+      ['a 401', new ApiError(401, undefined), 1],
+      ['a 403', new ApiError(403, undefined), 1],
+      ['a 404', new ApiError(404, undefined), 1],
+    ])('after %s is sent again only when it can succeed', async (_name, error, calls) => {
+      await readOne(error);
+      await vi.advanceTimersByTimeAsync(MARK_RETRY_MS);
+      expect(send).toHaveBeenCalledTimes(calls);
+    });
+
+    it('goes out when the socket connects again, and not after the channel was left', async () => {
+      const { unmount } = await readOne(new TypeError('Failed to fetch'));
+      await vi.advanceTimersByTimeAsync(40_000);
+      send.mockClear();
+      const connect = () => {
+        for (const listener of getSocket().listeners('connect')) listener();
+      };
+      connect();
+      expect(send.mock.calls).toEqual([[CHANNEL_ID, '11']]);
+      await vi.advanceTimersByTimeAsync(0);
+      unmount();
+      send.mockClear();
+      connect();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('is not sent for whoever signs in next', async () => {
+      const { unmount } = await readOne(new TypeError('Failed to fetch'));
+      session.generation += 1;
+      await vi.advanceTimersByTimeAsync(600_000);
+      unmount();
+      expect(send).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('does not watch or mark rows before the stored read pointer is known', () => {

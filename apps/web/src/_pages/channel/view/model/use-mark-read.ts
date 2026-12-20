@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createStore, type StoreApi } from 'zustand';
 import { useSendChannelRead } from '@/entities/channel';
+import { getSessionGeneration, getSocket, isApiError } from '@/shared/api';
 import { createReadTracker, type ReadTracker } from './read-tracker';
 import { VISIBLE_SHARE } from './visible-share';
 
@@ -18,6 +19,11 @@ const ROW_SELECTOR = '[data-message-seq]';
  * `VISIBLE_SHARE` of itself, and only a fresh callback tells it now fills half the viewport.
  */
 const THRESHOLDS = Array.from({ length: 21 }, (_, step) => step / 20);
+
+/** A refusal stays one: no access, no channel, a bad request. A full queue or a timeout passes. */
+function canRetryMark(error: unknown): boolean {
+  return !isApiError(error) || error.status >= 500 || error.status === 408 || error.status === 429;
+}
 
 function isTabActive(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
@@ -65,8 +71,14 @@ export function useMarkRead(
     if (!ready) return undefined;
     const initial = readThroughRef.current;
     if (initial === undefined) return undefined;
-    const tracker = createReadTracker((seq) => send(channelId, seq), {
+    const session = getSessionGeneration();
+    const sameSession = () => getSessionGeneration() === session;
+    const sendMark = (seq: string) =>
+      // What one user read says nothing about whoever signs in next.
+      sameSession() ? send(channelId, seq) : Promise.reject(new Error('The session has ended'));
+    const tracker = createReadTracker(sendMark, {
       active: isTabActive(),
+      canRetry: (error) => sameSession() && canRetryMark(error),
       readThroughSeq: initial,
       onReadThrough: (seq) => {
         readThrough.setState({ channelId, seq }, true);
@@ -81,10 +93,16 @@ export function useMarkRead(
     document.addEventListener('visibilitychange', onActivity);
     window.addEventListener('focus', onActivity);
     window.addEventListener('blur', onActivity);
+    const socket = getSocket();
+    const onConnect = () => {
+      tracker.reconnected();
+    };
+    socket.on('connect', onConnect);
     return () => {
       document.removeEventListener('visibilitychange', onActivity);
       window.removeEventListener('focus', onActivity);
       window.removeEventListener('blur', onActivity);
+      socket.off('connect', onConnect);
       if (trackerRef.current === tracker) trackerRef.current = null;
       tracker.dispose();
     };

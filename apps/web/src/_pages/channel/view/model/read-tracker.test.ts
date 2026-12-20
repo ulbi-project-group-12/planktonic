@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MARK_READ_DELAY_MS, createReadTracker } from './read-tracker';
+import {
+  LONGEST_MARK_RETRY_MS,
+  MARK_READ_DELAY_MS,
+  MARK_RETRY_MS,
+  createReadTracker,
+} from './read-tracker';
 
 function sender() {
   return vi.fn<(seq: string) => Promise<void>>(() => Promise.resolve());
@@ -225,28 +230,120 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['3'], ['3']]);
   });
 
-  it('sends a failed mark again with the next row read, even one beyond a gap', async () => {
+  it.each([50, 5_000])('sends a mark that failed after %i ms again by itself', async (after) => {
     const send = sender();
-    let fail: (() => void) | undefined;
     send.mockImplementationOnce(
       () =>
         new Promise((_resolve, reject) => {
-          fail = () => {
+          setTimeout(() => {
             reject(new Error('down'));
-          };
+          }, after);
         }),
     );
     const tracker = trackerFor(send, '10');
     tracker.update({}, '11', true);
-    // The answer comes only after the pause between marks is over: no timer is left to retry.
-    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 3);
-    fail?.();
-    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 3);
+    // Nothing else happens in the tab.
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS + after + MARK_RETRY_MS - 1);
     expect(send.mock.calls).toEqual([['11']]);
-
-    tracker.update({}, '20', true);
-    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(1);
     expect(send.mock.calls).toEqual([['11'], ['11']]);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('grows the pause between attempts, also while rows are read', async () => {
+    const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
+    const tracker = trackerFor(send, '0');
+    const sentAt: number[] = [];
+    const started = Date.now();
+    send.mockImplementation(() => {
+      sentAt.push(Date.now() - started);
+      return Promise.reject(new Error('down'));
+    });
+    for (let seq = 1; seq <= 300; seq += 1) {
+      tracker.update({}, String(seq), true);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    const pauses = sentAt.slice(1).map((at, index) => at - (sentAt[index] ?? 0));
+    expect(pauses.slice(0, 6)).toEqual([2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+    expect(Math.max(...pauses)).toBe(LONGEST_MARK_RETRY_MS);
+
+    // What was read meanwhile goes with the next attempt, and the pause starts short again.
+    send.mockImplementation(() => Promise.resolve());
+    await vi.advanceTimersByTimeAsync(LONGEST_MARK_RETRY_MS);
+    expect(send).toHaveBeenLastCalledWith('300');
+    send.mockClear();
+    send.mockImplementationOnce(() => Promise.reject(new Error('down')));
+    tracker.update({}, '301', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS + MARK_RETRY_MS);
+    expect(send.mock.calls).toEqual([['301'], ['301']]);
+  });
+
+  it('sends a failed mark at once after a reconnect, with the short pause after it', async () => {
+    const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
+    const tracker = trackerFor(send, '10');
+    tracker.update({}, '11', true);
+    await vi.advanceTimersByTimeAsync(40_000);
+    send.mockClear();
+    tracker.reconnected();
+    expect(send.mock.calls).toEqual([['11']]);
+    await vi.advanceTimersByTimeAsync(MARK_RETRY_MS);
+    expect(send).toHaveBeenCalledTimes(2);
+
+    // Nothing failed, nothing to send.
+    send.mockImplementation(() => Promise.resolve());
+    tracker.reconnected();
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    send.mockClear();
+    tracker.reconnected();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('does not repeat a mark the server refused, until more is read or the reader returns', async () => {
+    const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('refused')));
+    const tracker = createReadTracker(send, {
+      active: true,
+      readThroughSeq: '10',
+      canRetry: () => false,
+    });
+    tracker.update({}, '11', true);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(send.mock.calls).toEqual([['11']]);
+    tracker.update({}, '12', true);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(send.mock.calls).toEqual([['11'], ['12']]);
+    tracker.setActive(false);
+    tracker.setActive(true);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(send.mock.calls).toEqual([['11'], ['12'], ['12']]);
+  });
+
+  it('on dispose sends a failed mark once more and then nothing', async () => {
+    const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
+    const tracker = trackerFor(send, '10');
+    tracker.update({}, '11', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 2);
+    tracker.dispose();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(send.mock.calls).toEqual([['11'], ['11']]);
+  });
+
+  it('does not repeat a mark another tab has overtaken', async () => {
+    const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
+    const reported: string[] = [];
+    const tracker = createReadTracker(send, {
+      active: true,
+      readThroughSeq: '10',
+      onReadThrough: (seq) => reported.push(seq),
+    });
+    tracker.update({}, '11', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    expect(reported).toEqual(['11', '10']);
+    tracker.setReadThrough('11');
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(send.mock.calls).toEqual([['11']]);
+    expect(reported).toEqual(['11', '10', '11']);
   });
 
   it('takes back what it reported when the mark fails, but not after dispose', async () => {
@@ -295,9 +392,7 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS * 3);
     answers[0]?.reject();
     await vi.advanceTimersByTimeAsync(0);
-    // A row beyond a gap moves nothing, but sends the failed mark again.
-    tracker.update({}, '20', true);
-    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(MARK_RETRY_MS);
     expect(send.mock.calls).toEqual([['11'], ['11']]);
     if (leave) tracker.dispose();
     answers[1]?.resolve();
