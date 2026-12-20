@@ -169,14 +169,16 @@ describe('another account signed in from a neighbour tab (UL-804)', () => {
     expect(replace).toHaveBeenCalledTimes(1);
   });
 
-  it('deletes the stored sends of the previous user and keeps those of the new one', async () => {
+  it('deletes the stored sends of the previous user only, not those of a third account', async () => {
     await saveStoredSend({ clientMsgId: 'a', channelId: 'c', userId: 'ada', row: {} });
     await saveStoredSend({ clientMsgId: 'b', channelId: 'c', userId: 'bob', row: {} });
+    // The cookie changed hands again before this tab noticed the first switch.
+    await saveStoredSend({ clientMsgId: 'c', channelId: 'c', userId: 'cleo', row: {} });
     mockApi(BOB);
 
     await refreshAccessToken();
 
-    await expect(readStoredSends()).resolves.toMatchObject([{ userId: 'bob' }]);
+    await expect(readStoredSends()).resolves.toMatchObject([{ userId: 'bob' }, { userId: 'cleo' }]);
   });
 
   it('loads afresh when Back brings the abandoned page from the browser cache', async () => {

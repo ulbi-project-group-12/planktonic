@@ -159,15 +159,18 @@ export function clearStoredSends(): Promise<void> {
   return write((store) => store.clear());
 }
 
-/** Drops every stored send that is not `userId`'s: another account took over this browser. */
-export function deleteStoredSendsOfOthers(userId: string): Promise<void> {
+/**
+ * Drops the stored sends of `userId`, whose session another account has replaced. Only theirs: by
+ * now a third account may have signed in and saved sends of its own.
+ */
+export function deleteStoredSendsOf(userId: string): Promise<void> {
   return write((store) => {
     const request = store.openCursor();
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
       const record: unknown = cursor.value;
-      if (!isStoredSend(record) || record.userId !== userId) cursor.delete();
+      if (isStoredSend(record) && record.userId === userId) cursor.delete();
       cursor.continue();
     };
   });
