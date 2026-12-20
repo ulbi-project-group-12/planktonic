@@ -17,10 +17,15 @@ import { reloadUnreadLists } from '../model/unread-reload';
  * mark was under way may or may not be in the reply's count, so the lists are loaded again then. The
  * reply to a user who has signed out meanwhile says nothing about the next one's lists.
  */
-async function markRead(queryClient: QueryClient, channelId: string, seq: string) {
+async function markRead(
+  queryClient: QueryClient,
+  channelId: string,
+  seq: string,
+  signal?: AbortSignal,
+) {
   const reader = signedInUserId(queryClient);
   const before = newestLiveForeign(queryClient, channelId);
-  const state = await channelMarkRead(channelId, { seq });
+  const state = await channelMarkRead(channelId, { seq }, { signal });
   if (signedInUserId(queryClient) !== reader) {
     reloadUnreadLists(queryClient);
     return state;
@@ -62,7 +67,9 @@ export function useKeepLeftMark(): LeftMarks['keep'] {
     (channelId, seq, error) => {
       let marks = leftMarks.get(queryClient);
       if (!marks) {
-        marks = createLeftMarks(queryClient, (id, position) => markRead(queryClient, id, position));
+        marks = createLeftMarks(queryClient, (id, position, signal) =>
+          markRead(queryClient, id, position, signal),
+        );
         leftMarks.set(queryClient, marks);
       }
       marks.keep(channelId, seq, error);

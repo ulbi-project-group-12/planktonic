@@ -48,6 +48,8 @@ interface ListState {
   doubtedWhileLoading: boolean;
   /** A reload was asked for during the running load. */
   again: boolean;
+  /** Doubts wait for that reload too. */
+  recount: boolean;
   /** When events last loaded the list at once. */
   burst: number[];
 }
@@ -57,8 +59,8 @@ interface Doubt {
   since: number;
   /** When its channel will have paused for long enough; each message there moves it. */
   quietAt: number;
-  /** The list is not loaded for this doubt before this moment. */
-  notBefore: number;
+  /** The list is not loaded for this doubt sooner than this after the last load for doubts. */
+  gap: number;
 }
 
 const ANY_CHANNEL = '';
@@ -101,6 +103,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
         stale: false,
         doubtedWhileLoading: false,
         again: false,
+        recount: false,
         burst: [],
       };
       lists.set(hash, state);
@@ -113,12 +116,14 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     void queryClient.invalidateQueries({ predicate: (query) => query.queryHash === hash });
   };
 
-  const dueAt = (hash: string): number =>
-    Math.min(
-      ...[...(suspects.get(hash)?.values() ?? [])].map(({ since, quietAt, notBefore }) =>
-        Math.max(notBefore, Math.min(quietAt, since + PATIENCE_MS)),
+  const dueAt = (hash: string): number => {
+    const { recountedAt = Number.NEGATIVE_INFINITY } = stateOf(hash);
+    return Math.min(
+      ...[...(suspects.get(hash)?.values() ?? [])].map(({ since, quietAt, gap }) =>
+        Math.max(recountedAt + gap, Math.min(quietAt, since + PATIENCE_MS)),
       ),
     );
+  };
   const loadSuspects = () => {
     const now = Date.now();
     for (const hash of [...suspects.keys()]) {
@@ -126,9 +131,13 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       suspects.delete(hash);
       const state = stateOf(hash);
       if (state.failed) continue;
-      state.recountedAt = now;
-      if (cache.get(hash)?.state.fetchStatus === 'idle') load(hash);
-      else state.again = true;
+      if (cache.get(hash)?.state.fetchStatus === 'idle') {
+        state.recountedAt = now;
+        load(hash);
+      } else {
+        state.again = true;
+        state.recount = true;
+      }
     }
     wait();
   };
@@ -138,17 +147,16 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     const next = Math.min(...[...suspects.keys()].map(dueAt));
     timer = setTimeout(loadSuspects, Math.max(0, next - Date.now()));
   };
-  const suspect = (hash: string, channelId = ANY_CHANNEL, pause = RECOUNT_GAP_MS) => {
+  const suspect = (hash: string, channelId = ANY_CHANNEL, gap = RECOUNT_GAP_MS) => {
     const now = Date.now();
     const state = stateOf(hash);
     state.doubtedWhileLoading = true;
-    const notBefore = state.recountedAt === undefined ? 0 : state.recountedAt + pause;
     const doubts = suspects.get(hash) ?? new Map<string, Doubt>();
     const known = doubts.get(channelId);
     doubts.set(channelId, {
       since: known?.since ?? now,
       quietAt: now + QUIET_MS,
-      notBefore: Math.min(notBefore, known?.notBefore ?? notBefore),
+      gap: Math.min(gap, known?.gap ?? gap),
     });
     suspects.set(hash, doubts);
   };
@@ -170,8 +178,11 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       return;
     } else if (state.burst.length < BURST_LOADS) {
       state.burst.push(now);
+      if (state.recount) state.recountedAt = now;
+      state.recount = false;
       load(hash);
     } else {
+      state.recount = false;
       suspect(hash);
       wait();
     }
@@ -203,6 +214,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     state.failed = true;
     state.stale = true;
     state.again = false;
+    state.recount = false;
     state.failures += 1;
     retryLater(query, state);
   };

@@ -21,6 +21,17 @@ interface Page {
   api: Api;
 }
 
+/** A repeatable source of chance (mulberry32). */
+const chance = (seed: number) => {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+};
+
 let pages: Page[] = [];
 
 /** Loads a "page": fresh module instances (a new tab id) over the same IndexedDB, as after a reload. */
@@ -287,6 +298,167 @@ describe('unsent messages across a reload (UL-194)', () => {
       await theirs.api.claimStoredSend(old);
       expect(await theirs.api.readStoredSends()).toEqual([]);
     });
+  });
+
+  describe('in two tabs of one user that open at once (UL-808)', () => {
+    /** Both read what a closed tab left before either has taken it. */
+    async function openTwo() {
+      const closed = await openPage();
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      closed.drafts.failPendingChannelSend(CHANNEL, ID_A, { retryable: true, reason: 'offline' });
+      await closePage(closed);
+      const tabs = [await loadPage(), await loadPage()] as const;
+      stubLiveTabs(tabs.map(({ api }) => api.OUTBOX_TAB_ID));
+      await Promise.all(tabs.map(({ drafts }) => drafts.restorePendingSends(USER)));
+      const shows = ({ drafts }: Page) => drafts.hasPendingChannelSend(CHANNEL, ID_A);
+      const [one, two] = tabs;
+      return shows(one) ? { winner: one, loser: two, shows } : { winner: two, loser: one, shows };
+    }
+
+    it('shows the message in one of them, and the other can neither hide nor retry it', async () => {
+      const { winner, loser, shows } = await openTwo();
+      expect([shows(winner), shows(loser)]).toEqual([true, false]);
+      loser.drafts.removePendingChannelSend(CHANNEL, ID_A);
+      expect(loser.drafts.retryPendingChannelSend(CHANNEL, ID_A)).toBe(false);
+      const [stored] = await loser.api.readStoredSends();
+      expect(stored?.tabId).toBe(winner.api.OUTBOX_TAB_ID);
+
+      await closePage(winner);
+      stubLiveTabs([loser.api.OUTBOX_TAB_ID]);
+      expect(shows(await openPage())).toBe(true);
+    });
+
+    it('a tab changes or removes only a copy it holds', async () => {
+      const { winner, loser } = await openTwo();
+      const [before] = await winner.api.readStoredSends();
+      const key = ID_A.toLowerCase();
+      const row = pending(ID_A, 'other', 1);
+      await loser.api.saveStoredSend({ clientMsgId: key, channelId: CHANNEL, userId: USER, row });
+      await loser.api.updateStoredSend(key, row);
+      await loser.api.deleteHeldSend(key);
+      expect(await winner.api.readStoredSends()).toEqual([before]);
+
+      // Without Web Locks a tab takes the copy of an open one, which still shows the message.
+      stubLiveTabs([]);
+      const taker = await openPage();
+      winner.drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      winner.drafts.removePendingChannelSend(CHANNEL, ID_A);
+      const [taken] = await taker.api.readStoredSends();
+      expect(taken).toEqual({ ...before, tabId: taker.api.OUTBOX_TAB_ID });
+    });
+
+    it('a confirmed message leaves storage whichever tab holds the copy', async () => {
+      const { winner } = await openTwo();
+      stubLiveTabs([]);
+      const taker = await openPage();
+      winner.drafts.confirmPendingChannelSend(CHANNEL, ID_A);
+      expect(await taker.api.readStoredSends()).toEqual([]);
+    });
+
+    it('a message removed from storage elsewhere does not come back with a retry', async () => {
+      const { winner, loser } = await openTwo();
+      await loser.api.clearStoredSends();
+      winner.drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      winner.drafts.failPendingChannelSend(CHANNEL, ID_A, { retryable: true, reason: 'offline' });
+      expect(await winner.api.readStoredSends()).toEqual([]);
+    });
+
+    it('a tab that closes between taking a message and showing it loses nothing', async () => {
+      const closed = await openPage();
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      const [stored] = await closed.api.readStoredSends();
+      if (!stored) throw new Error('nothing was stored');
+      await closePage(closed);
+      const dying = await loadPage();
+      expect(await dying.api.claimStoredSend(stored)).toBe(true);
+      expect(await dying.api.claimStoredSend(stored)).toBe(false);
+      await closePage(dying);
+      stubLiveTabs([]);
+      const next = await openPage();
+      expect(next.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('unsent');
+    });
+
+    it('a session that ends while a message is being taken over does not show it', async () => {
+      const closed = await openPage();
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      await closePage(closed);
+      const { drafts, api } = await loadPage();
+      const endSession = async () => {
+        // The claim has been asked for by then; its answer takes longer than these.
+        for (let turn = 0; turn < 30; turn += 1) await Promise.resolve();
+        api.sessionStore.setState({ accessToken: 'token' });
+        api.sessionStore.setState({ accessToken: undefined });
+      };
+      const query = () => {
+        void endSession();
+        return Promise.resolve({ held: [], pending: [] });
+      };
+      Object.defineProperty(navigator, 'locks', {
+        configurable: true,
+        value: { request: () => new Promise(() => undefined), query },
+      });
+      await drafts.restorePendingSends(USER);
+      expect(drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(false);
+      const [stored] = await api.readStoredSends();
+      expect(stored?.tabId).toBe(api.OUTBOX_TAB_ID);
+    });
+
+    it.each(Array.from({ length: 25 }, (_, seed) => seed + 1))(
+      'never loses or doubles a message, seed %i',
+      async (seed) => {
+        const random = chance(seed);
+        const ids = [ID_A, ID_B, ID_C].map((id) => id.toLowerCase());
+        const unsent = new Set(ids);
+        const closed = await openPage();
+        for (const [at, id] of ids.entries()) {
+          closed.drafts.addPendingChannelSend(CHANNEL, pending(id, id, at));
+        }
+        await closePage(closed);
+        let tabs: Page[] = [];
+        const openTabs = async (count: number) => {
+          const opened: Page[] = [];
+          for (let tab = 0; tab < count; tab += 1) opened.push(await loadPage());
+          tabs = [...tabs, ...opened];
+          stubLiveTabs(tabs.map(({ api }) => api.OUTBOX_TAB_ID));
+          await Promise.all(opened.map(({ drafts }) => drafts.restorePendingSends(USER)));
+        };
+        const shown = (id: string) =>
+          tabs.filter(({ drafts }) => drafts.hasPendingChannelSend(CHANNEL, id));
+        await openTabs(2);
+        for (let step = 0; step < 12; step += 1) {
+          const id = ids[Math.floor(random() * ids.length)] ?? '';
+          const tab = tabs[Math.floor(random() * tabs.length)];
+          const dice = random();
+          // Hide and Retry are pressed in any tab, also in one that does not show the message.
+          const shows = tab?.drafts.hasPendingChannelSend(CHANNEL, id) === true;
+          if (dice < 0.2) {
+            tab?.drafts.removePendingChannelSend(CHANNEL, id);
+            if (shows) unsent.delete(id);
+          } else if (dice < 0.6) {
+            if (tab?.drafts.retryPendingChannelSend(CHANNEL, id)) {
+              if (random() < 0.3) {
+                tab.drafts.confirmPendingChannelSend(CHANNEL, id);
+                unsent.delete(id);
+              } else if (random() < 0.7) {
+                const failure = { retryable: true, reason: 'offline' as const };
+                tab.drafts.failPendingChannelSend(CHANNEL, id, failure);
+              }
+            }
+          } else if (dice < 0.8 && tab) {
+            await closePage(tab);
+            tabs = tabs.filter((other) => other !== tab);
+            stubLiveTabs(tabs.map(({ api }) => api.OUTBOX_TAB_ID));
+          } else if (tabs.length < 3) await openTabs(random() < 0.5 ? 1 : 2);
+          for (const each of ids) {
+            expect(shown(each).length).toBeLessThanOrEqual(unsent.has(each) ? 1 : 0);
+          }
+        }
+        for (const tab of tabs) await closePage(tab);
+        tabs = [];
+        await openTabs(2);
+        for (const id of ids) expect(shown(id)).toHaveLength(unsent.has(id) ? 1 : 0);
+      },
+    );
   });
 
   it('does not write restored sends back, so a delete made elsewhere meanwhile stays', async () => {

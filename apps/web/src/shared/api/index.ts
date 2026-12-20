@@ -18,11 +18,13 @@ export {
   clearStoredSends,
   closeOutboxStorage,
   deleteAbandonedSend,
+  deleteHeldSend,
   deleteStoredSend,
   liveOutboxTabs,
   OUTBOX_TAB_ID,
   readStoredSends,
   saveStoredSend,
+  updateStoredSend,
   type StoredSend,
 } from './outbox-storage';
 export {

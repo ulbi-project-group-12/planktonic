@@ -234,7 +234,7 @@ export function ChannelMessages({
       messages: messages.data?.messages,
       settled: messages.data !== undefined || messages.isError,
       catchesUp: !messages.isError && messages.data?.isViewingHistory !== true,
-      refreshing: messages.isFetching && !messages.isFetchingNextPage,
+      refreshing: messages.fetchStatus !== 'idle' && !messages.isFetchingNextPage,
       viewingHistory: messages.data?.isViewingHistory === true,
     },
     currentUserId,
@@ -783,8 +783,8 @@ export function ChannelMessages({
   useEffect(() => {
     if (windowSendCountRef.current === sendCount) return;
     windowSendCountRef.current = sendCount;
-    if (inUnreadWindow || unreadTarget.pending) leaveUnreadWindow();
-  }, [sendCount, inUnreadWindow, unreadTarget.pending, leaveUnreadWindow]);
+    leaveUnreadWindow();
+  }, [sendCount, leaveUnreadWindow]);
 
   /** When the reader last touched the feed. */
   const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);

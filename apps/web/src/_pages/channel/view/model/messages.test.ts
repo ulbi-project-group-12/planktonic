@@ -1,5 +1,5 @@
 import type { InfiniteData } from '@tanstack/react-query';
-import { onlineManager } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
@@ -2676,6 +2676,38 @@ describe('subscribeToChannelMessages', () => {
     ).toBe(true);
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4']);
+    unsubscribe();
+  });
+
+  it('reads the newest page at once when the catch-up of the opening fails (UL-808)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+    const requested: string[] = [];
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+        const after = new URL(request.url).searchParams.get('afterSeq');
+        requested.push(after === null ? 'newest' : 'catch-up');
+        return after === null
+          ? HttpResponse.json({ messages: [msg(1), msg(2)], hasMore: false })
+          : HttpResponse.json({ statusCode: 429, message: 'slow down' }, { status: 429 });
+      }),
+    );
+    connectionMocks.runCatchUp.mockImplementationOnce((task) => task().catch(() => undefined));
+    // A fresh cache: the mounted feed itself asks for nothing.
+    const { result } = renderHook(() => useChannelMessages(CHANNEL, AUTHOR), {
+      wrapper: ({ children }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    });
+    const unsubscribe = subscribeToChannelMessages(
+      CHANNEL,
+      queryClient,
+      fakeSocket(true).socket,
+      AUTHOR,
+    );
+    await waitFor(() => {
+      expect(result.current.data?.messages.map(({ seq }) => seq)).toEqual(['1', '2']);
+    });
+    expect(requested).toEqual(['catch-up', 'newest']);
     unsubscribe();
   });
 

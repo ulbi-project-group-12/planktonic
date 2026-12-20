@@ -4,6 +4,7 @@ import type { MessageResponse } from '@app/contracts';
 import {
   claimStoredSend,
   deleteAbandonedSend,
+  deleteHeldSend,
   deleteStoredSend,
   getSessionGeneration,
   liveOutboxTabs,
@@ -12,6 +13,7 @@ import {
   saveStoredSend,
   sessionStore,
   type StoredSend,
+  updateStoredSend,
 } from '@/shared/api';
 import type { MentionPick } from './mention-input';
 import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
@@ -80,9 +82,9 @@ function saveSend(owner: string, channelId: string, row: OutgoingMessage): void 
 }
 
 /**
- * Mirrors every change of the unconfirmed sends into IndexedDB (UL-194): a new or changed row is
- * saved, a row that left the list (confirmed or removed by the user) is deleted. Rows are compared
- * by reference, since every store update replaces the rows it changes.
+ * Mirrors every change of the unconfirmed sends into IndexedDB (UL-194): a new row is saved, a
+ * changed one updated, one that left the list deleted, the last two only in a copy this page holds
+ * (UL-808). Rows are compared by reference, since every store update replaces the rows it changes.
  */
 function mirrorPendingSends(
   owner: string,
@@ -93,12 +95,15 @@ function mirrorPendingSends(
     const before = prev[channelId] ?? [];
     const after = next[channelId] ?? [];
     if (before === after) continue;
+    const known = new Set(before.map((row) => keyOf(row.clientMsgId)));
     const kept = new Set(after.map((row) => keyOf(row.clientMsgId)));
     for (const row of before) {
-      if (!kept.has(keyOf(row.clientMsgId))) void deleteStoredSend(keyOf(row.clientMsgId));
+      if (!kept.has(keyOf(row.clientMsgId))) void deleteHeldSend(keyOf(row.clientMsgId));
     }
     for (const row of after) {
-      if (!before.includes(row)) saveSend(owner, channelId, row);
+      if (before.includes(row)) continue;
+      if (known.has(keyOf(row.clientMsgId))) void updateStoredSend(keyOf(row.clientMsgId), row);
+      else saveSend(owner, channelId, row);
     }
   }
 }
@@ -154,9 +159,10 @@ function restoredRow(row: OutgoingMessage): OutgoingMessage {
  *   not show, rewrite or delete it.
  * - Other records of another account are deleted: they are never shown to this one.
  * - A send already in the store under the same key wins.
- * - A restored record only changes hands: from now on it is this open page's. Its row is not written
- *   back, so a delete or sign-out that lands meanwhile in another tab is not undone. Rows sent
- *   before the user was known are saved now.
+ * - A restored record only changes hands: from now on it is this open page's, and it is shown only
+ *   once that is certain. Of two tabs that restore at once, one gets it (UL-808). Its row is not
+ *   written back, so a delete or sign-out that lands meanwhile in another tab is not undone. Rows
+ *   sent before the user was known are saved now.
  *
  * A restored send the server did store is confirmed by its canonical copy (`useOutbox`).
  */
@@ -183,19 +189,22 @@ export async function restorePendingSends(userId: string): Promise<void> {
   }
   comeBack.sort((a, b) => a.row.createdAt - b.row.createdAt);
 
-  // Before the rows are in the store: whatever happens to one there is written after this.
-  for (const send of comeBack) void claimStoredSend(send);
+  const claims = Promise.all(comeBack.map(claimStoredSend));
+  // After the claims, so that a newer copy of one of them is written over it.
+  for (const [channelId, rows] of Object.entries(composerDraftsStore.getState().pendingSends)) {
+    for (const row of rows) saveSend(userId, channelId, row);
+  }
+  const claimed = await claims;
+  if (sessionResets !== resetsAtStart) return;
 
-  const restoredRows = new Set<OutgoingMessage>();
   withoutMirror(() => {
     composerDraftsStore.setState((state) => {
       const restored: Record<string, OutgoingMessage[]> = {};
-      for (const { channelId, row } of comeBack) {
+      for (const [index, { channelId, row }] of comeBack.entries()) {
+        if (!claimed[index]) continue;
         const known = [...(state.pendingSends[channelId] ?? []), ...(restored[channelId] ?? [])];
         if (known.some((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId))) continue;
-        const revived = restoredRow(row);
-        restoredRows.add(revived);
-        restored[channelId] = [...(restored[channelId] ?? []), revived];
+        restored[channelId] = [...(restored[channelId] ?? []), restoredRow(row)];
       }
       if (Object.keys(restored).length === 0) return state;
       const pendingSends = { ...state.pendingSends };
@@ -205,12 +214,6 @@ export async function restorePendingSends(userId: string): Promise<void> {
       return { pendingSends };
     });
   });
-
-  for (const [channelId, rows] of Object.entries(composerDraftsStore.getState().pendingSends)) {
-    for (const row of rows) {
-      if (!restoredRows.has(row)) saveSend(userId, channelId, row);
-    }
-  }
 }
 
 /**
@@ -342,14 +345,11 @@ export function removePendingChannelSend(channelId: string, clientMsgId: string)
   });
 }
 
-/** Removes a confirmed send from the backup store. */
+/** Removes a confirmed send from the backup store, and its stored copy whichever page holds it. */
 export function confirmPendingChannelSend(channelId: string, clientMsgId: string): void {
-  composerDraftsStore.setState((state) => {
-    const existing = state.pendingSends[channelId] ?? [];
-    const next = existing.filter((r) => keyOf(r.clientMsgId) !== keyOf(clientMsgId));
-    if (next.length === existing.length) return state;
-    return { pendingSends: { ...state.pendingSends, [channelId]: next } };
-  });
+  if (!hasPendingChannelSend(channelId, clientMsgId)) return;
+  removePendingChannelSend(channelId, clientMsgId);
+  if (outboxOwner !== undefined) void deleteStoredSend(keyOf(clientMsgId));
 }
 
 /** Marks a backed-up send as failed. */

@@ -5,6 +5,8 @@ import { findChannelUnread } from './unread-cache';
 /** The pause before the next attempt: doubled by each failure, up to the longest one. */
 const RETRY_MS = 2_000;
 const LONGEST_RETRY_MS = 30_000;
+/** An attempt without an answer for this long has failed: the others do not wait for it. */
+const ATTEMPT_MS = 20_000;
 
 /** A refusal stays one: no access, no channel, a bad request. A full queue or a timeout passes. */
 export function canRetryMark(error: unknown): boolean {
@@ -31,7 +33,7 @@ export interface LeftMarks {
  */
 export function createLeftMarks(
   queryClient: QueryClient,
-  send: (channelId: string, seq: string) => Promise<unknown>,
+  send: (channelId: string, seq: string, signal: AbortSignal) => Promise<unknown>,
 ): LeftMarks {
   const marks = new Map<string, bigint>();
   let generation = getSessionGeneration();
@@ -47,24 +49,45 @@ export function createLeftMarks(
     if (marks.get(channelId) === seq) marks.delete(channelId);
   };
 
-  /** Sends the kept marks until one fails. */
+  const attempt = async (channelId: string, seq: bigint) => {
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        send(channelId, seq.toString(), controller.signal),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => {
+            reject(new Error('The read mark timed out'));
+            controller.abort();
+          }, ATTEMPT_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  /** Sends the kept marks until one fails, or until another session has marks of its own. */
   const sendAll = async () => {
+    const mine = generation;
     for (const [channelId, seq] of [...marks]) {
-      if (!isSameSession()) return;
+      if (generation !== mine || !isSameSession()) return;
       // Replaced by a further mark, or dropped with its session, while another one was under way.
       if (marks.get(channelId) !== seq) continue;
       if (!isStored(channelId, seq)) {
-        try {
-          await send(channelId, seq.toString());
-        } catch (error) {
-          if (canStillArrive(error)) {
-            // Last in the next round: a channel that always fails does not hold up the others.
-            const kept = marks.get(channelId);
-            marks.delete(channelId);
-            if (kept !== undefined) marks.set(channelId, kept);
-            failures += 1;
-            return;
-          }
+        const error = await attempt(channelId, seq).then(
+          () => undefined,
+          (reason: unknown) => reason,
+        );
+        // Another session has marks of its own by now: this answer says nothing about them.
+        if (generation !== mine) return;
+        if (error !== undefined && canStillArrive(error)) {
+          // Last in the next round: a channel that always fails does not hold up the others.
+          const kept = marks.get(channelId);
+          marks.delete(channelId);
+          if (kept !== undefined) marks.set(channelId, kept);
+          failures += 1;
+          return;
         }
         failures = 0;
       }
@@ -106,6 +129,8 @@ export function createLeftMarks(
       const isFirst = marks.size === 0;
       marks.set(id, value);
       if (!isFirst) return;
+      // The visit's own attempt was the first failure.
+      failures = 1;
       getSocket().off('connect', onConnect).on('connect', onConnect);
       // During an attempt, its end starts the pause.
       if (!sending) wait();

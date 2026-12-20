@@ -53,7 +53,16 @@ test('an unsent message of an open tab survives another user opening the channel
   await page.unroute(`**${MESSAGES_PATH}`);
   await loginAsSeedUser(page, member);
   await page.goto(CHANNEL_PATH);
-  await unsent.getByRole('button', { name: t('common.actions.retry') }).click();
+  const [stored] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === MESSAGES_PATH,
+    ),
+    unsent.getByRole('button', { name: t('common.actions.retry') }).click(),
+  ]);
+  expect(stored.ok()).toBe(true);
+  await expect(unsent.getByText(t('chat.feed.sending'))).toHaveCount(0);
   await expect(unsent).toHaveCount(1);
   await expect(unsent.getByRole('button', { name: t('common.actions.retry') })).toHaveCount(0);
 });

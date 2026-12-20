@@ -1,4 +1,4 @@
-import { QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type ListChannelsResponse,
@@ -43,6 +43,7 @@ function open() {
     channels: CHANNELS.map((id) => ({ id, last: 50, read: 50, own: new Set<number>() })),
     fail: undefined as (() => Error) | undefined,
     loads: 0,
+    starts: [] as number[],
     answers: 0,
     latency: LATENCY_MS,
     mentions: 0,
@@ -72,6 +73,7 @@ function open() {
     queryKey,
     queryFn: async () => {
       server.loads += 1;
+      server.starts.push(Date.now());
       // The server reads its database halfway through the request.
       const { latency } = server;
       await new Promise((resolve) => setTimeout(resolve, latency / 2));
@@ -718,6 +720,27 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
     expect(tab.server.loads).toBeGreaterThan(0);
   });
 
+  it('counts the pause between two such loads from the real start of a postponed one', async () => {
+    const begin = Date.now();
+    tab.server.starts.length = 0;
+    tab.send(0);
+    tab.miss(1);
+    tab.send(0);
+    await pass(3_000);
+    tab.server.latency = 5_000;
+    tab.reconnect();
+    await pass(2_500);
+    tab.server.latency = LATENCY_MS;
+    // The check was due at 5 s, during that load: it starts with the answer, at 8 s.
+    await pass(3_500);
+    tab.miss(1);
+    tab.send(0);
+    await pass(60_000);
+    const starts = tab.server.starts.map((at) => Math.round((at - begin) / 1_000));
+    expect(starts).toEqual([3, 8, 23]);
+    expect(tab.count(0)).toBe(tab.truth(0));
+  });
+
   describe('after the attempts for a 401 ran out', () => {
     beforeEach(async () => {
       tab.server.fail = apiError(401);
@@ -777,6 +800,8 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
     'comes back to the truth of the server after any trouble, seed %i',
     async (seed) => {
       const random = chance(seed);
+      // The real client: it continues paused loads when the network is back.
+      tab.queryClient.mount();
       const late: { seq: number; index: number; own: boolean }[] = [];
       const faults = [undefined, undefined, apiError(401), apiError(503), apiError(429)];
       for (let step = 0; step < 200; step += 1) {
@@ -795,7 +820,8 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
             tab.deliver(seq, { index: where, own });
           }
         } else if (dice < 0.9) tab.server.fail = faults[Math.floor(random() * faults.length)];
-        else if (dice < 0.93) tab.reconnect();
+        else if (dice < 0.92) tab.reconnect();
+        else if (dice < 0.94) onlineManager.setOnline(!onlineManager.isOnline());
         else if (dice < 0.96) {
           const channel = tab.server.channels[index];
           if (channel) {
@@ -811,6 +837,7 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
         await pass(random() * 3_000);
       }
       // The server works again, and the session has a fresh token. Channel 1 never pauses.
+      onlineManager.setOnline(true);
       tab.server.fail = undefined;
       tab.server.latency = LATENCY_MS;
       sessionStore.setState({ accessToken: `token-${String(seed)}` });
@@ -824,6 +851,7 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
       expect(tab.count(1)).toBeGreaterThanOrEqual(tab.truth(1));
       await pass(70_000);
       expect(tab.count(1)).toBe(tab.truth(1));
+      tab.queryClient.unmount();
     },
   );
 });

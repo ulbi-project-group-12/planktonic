@@ -1,9 +1,10 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Ref } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { createQueryClient, getChannelListQueryKey, sessionStore } from '@/shared/api';
 import { applyChannelMessage, applyChannelRead, findChannelUnread } from '@/entities/channel';
@@ -199,6 +200,9 @@ function controlTab() {
 }
 
 describe('ChannelMessages unread-above bar', () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
   beforeEach(async () => {
     sessionStore.setState({ accessToken: undefined });
     await postWorkspace();
@@ -366,9 +370,13 @@ describe('ChannelMessages unread-above bar', () => {
   });
 
   it.each([
-    ['opens on the first unread message although an earlier visit left it in the cache', false],
-    ['stays at the end for a message sent before that is decided', true],
-  ])('%s (UL-808)', async (_name, sends) => {
+    ['opens on the first unread message although an earlier visit left it in the cache', ''],
+    ['stays at the end for a message sent before that is decided', 'send'],
+    ['opens there too when the network goes away during the refresh', 'offline'],
+    ['stays at the end for a message sent after the refresh failed', 'failure'],
+  ])('%s (UL-808)', async (_name, trouble) => {
+    const sends = trouble === 'send' || trouble === 'failure';
+    let refuse = 0;
     const channel = await postChannel(`outgrown-${uuidv7()}`);
     const all = Array.from({ length: 160 }, (_, index) => message(index + 1, channel.id));
     let newest = 60;
@@ -391,6 +399,9 @@ describe('ChannelMessages unread-above bar', () => {
       ),
       http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
         await held;
+        if (refuse > 0) {
+          return HttpResponse.json({ statusCode: refuse, message: 'no' }, { status: refuse });
+        }
         const params = new URL(request.url).searchParams;
         const limit = Number(params.get('limit'));
         const rows = all.slice(0, newest);
@@ -415,7 +426,8 @@ describe('ChannelMessages unread-above bar', () => {
         return HttpResponse.json({ messages: rows.slice(-limit), hasMore: true });
       }),
     );
-    const first = renderWithApi(subject(channel.id));
+    // With the retries of the app: the network can go away before one.
+    const first = renderWithApi(subject(channel.id), { queryClient: createQueryClient() });
     await screen.findByRole('log', { name: 'Channel messages' });
     expect(aroundRequests).toEqual([]);
     first.unmount();
@@ -432,12 +444,36 @@ describe('ChannelMessages unread-above bar', () => {
     });
     const { rerender } = renderWithApi(subject(channel.id), { queryClient: first.queryClient });
     await screen.findByRole('log', { name: 'Channel messages' });
+    const feed = () => first.queryClient.getQueryState(messagesQueryKey(channel.id));
+    if (trouble === 'offline' || trouble === 'failure') {
+      await waitFor(() => {
+        expect(feed()?.fetchStatus).toBe('fetching');
+      });
+      refuse = trouble === 'offline' ? 503 : 429;
+      if (trouble === 'offline') onlineManager.setOnline(false);
+      release();
+      await waitFor(
+        () => {
+          expect(feed()).toMatchObject(
+            trouble === 'offline' ? { fetchStatus: 'paused' } : { status: 'error' },
+          );
+        },
+        { timeout: 5_000 },
+      );
+      expect(aroundRequests).toEqual([]);
+      refuse = 0;
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+    }
     if (sends) rerender(subject(channel.id, null, null, 1));
     release();
+    if (trouble === 'failure') {
+      void first.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channel.id) });
+    }
     if (sends) {
       await waitFor(() => {
-        const key = messagesQueryKey(channel.id);
-        expect(first.queryClient.getQueryState(key)?.fetchStatus).toBe('idle');
+        expect(feed()).toMatchObject({ fetchStatus: 'idle', status: 'success' });
       });
       expect(await screen.findByText('foreign 160')).toBeInTheDocument();
       expect(aroundRequests).toEqual([]);

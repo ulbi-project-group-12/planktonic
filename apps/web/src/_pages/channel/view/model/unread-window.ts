@@ -217,6 +217,8 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
  * unread, so the safe fallback is the window at the first position above the pointer. A page
  * cached by an earlier visit can hold the first unread message and still end long before the newest
  * one: the refresh every opening starts would take it away, so the decision waits for that (UL-808).
+ * After a failed refresh the cached rows can be read meanwhile, and the next one that succeeds
+ * decides from where the reader has got to.
  * `leave` returns to the live feed for the rest of the visit.
  *
  * `jumpTo` (a search hit, UL-366) wins over the unread position: the window opens there at once,
@@ -233,7 +235,7 @@ export function useUnreadWindowTarget(
     settled: boolean;
     /** The feed still brings its newest end up to date: not failed, not a pinned history page. */
     catchesUp: boolean;
-    /** The newest end is being read from the server. */
+    /** The newest end is being read from the server, or will be once the network is back. */
     refreshing: boolean;
     /** The cache holds a pinned history page. Opening the channel goes back to the newest one. */
     viewingHistory: boolean;
@@ -301,16 +303,17 @@ export function useUnreadWindowTarget(
   if (current.channelId !== channelId || current.jumpTo !== jumpTo) {
     current = opened();
   }
+  const failed = !liveFeed.catchesUp && !liveFeed.viewingHistory;
   if (!current.decided) {
     if (liveFeed.refreshing && current.refresh === 'due') {
       current = { ...current, refresh: 'running' };
     } else if (!liveFeed.refreshing && current.refresh === 'running') {
-      current = { ...current, refresh: 'done' };
+      current = { ...current, refresh: failed ? 'due' : 'done' };
     }
   }
   const outgrown =
     current.refresh !== 'done' &&
-    (liveFeed.catchesUp || (liveFeed.viewingHistory && current.fromHistory)) &&
+    (!liveFeed.viewingHistory || current.fromHistory) &&
     liveFeed.messages !== undefined &&
     unread !== undefined &&
     currentUserId !== undefined &&
@@ -333,11 +336,15 @@ export function useUnreadWindowTarget(
   if (current !== target) setTarget(current);
   return {
     aroundSeq: current.aroundSeq,
-    pending: !unreadReady || !current.decided,
+    pending: !unreadReady || (!current.decided && !(failed && outgrown)),
     revision: current.revision,
     unread,
     leave: () => {
-      setTarget((state) => ({ ...state, aroundSeq: null, decided: true }));
+      setTarget((state) =>
+        state.decided && state.aroundSeq === null
+          ? state
+          : { ...state, aroundSeq: null, decided: true },
+      );
     },
     open: (seq) => {
       // A window already open at this seq may have dropped the page that holds it (`maxPages`).
