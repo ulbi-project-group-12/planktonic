@@ -35,7 +35,7 @@ import {
 } from './http-client';
 import { bumpSessionGeneration, getSessionGeneration } from './session-generation';
 import { routes } from '@/shared/config';
-import { clearStoredSends, deleteStoredSendsOf } from './outbox-storage';
+import { clearStoredSends } from './outbox-storage';
 import { forgetPushSubscription, rebindPushSubscription } from './push-binding';
 
 interface SessionState {
@@ -124,13 +124,13 @@ function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /**
- * The id of the user in `previous` when `next` names somebody else. A token that cannot be read
- * proves nothing, so it never counts as a switch.
+ * Whether `next` names somebody else than `previous`. A token that cannot be read proves nothing,
+ * so it never counts as a switch.
  */
-function replacedUser(previous: string | undefined, next: string): string | undefined {
+function isAnotherUser(previous: string | undefined, next: string): boolean {
   const previousUser = previous === undefined ? undefined : tokenUserId(previous);
   const nextUser = tokenUserId(next);
-  return nextUser !== undefined && nextUser !== previousUser ? previousUser : undefined;
+  return previousUser !== undefined && nextUser !== undefined && nextUser !== previousUser;
 }
 
 /**
@@ -139,13 +139,14 @@ function replacedUser(previous: string | undefined, next: string): string | unde
  * previous user started here loses its token and generation, and the app loads again from its
  * start page, where the restore signs the new user in with empty memory. It cannot loop: a page
  * that has just loaded has no previous user to differ from.
+ *
+ * The stored unsent messages stay as they are: they may belong to another live tab or to whoever
+ * signed in since, and nobody is ever shown or sends another account's (`restorePendingSends`).
  */
-function leaveReplacedSession(previousUser: string): void {
+function leaveReplacedSession(): void {
   bumpSessionGeneration();
   // `pending` keeps the gate on its spinner instead of the login screen until the page is gone.
   sessionStore.setState({ accessToken: undefined, restoreStatus: 'pending' });
-  // Not `clearStoredSends`: whoever signed in since may have unsent messages from a neighbour tab.
-  void deleteStoredSendsOf(previousUser);
   // Back can bring this page from the browser's cache, still waiting: load it afresh.
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) window.location.reload();
@@ -174,9 +175,8 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
       if (getSessionGeneration() !== generation) return 'unavailable';
       // Another tab signed out while this refresh was in flight.
       if (hasSignedOutFlag()) return 'rejected';
-      const previousUser = replacedUser(previousToken, accessToken);
-      if (previousUser !== undefined) {
-        leaveReplacedSession(previousUser);
+      if (isAnotherUser(previousToken, accessToken)) {
+        leaveReplacedSession();
         return 'unavailable';
       }
       sessionStore.setState({ accessToken });

@@ -1,9 +1,7 @@
-import 'fake-indexeddb/auto';
 import { io } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetConnectionStore } from './connection';
 import { apiFetch, setAccessTokenProvider, setRefreshHandler } from './http-client';
-import { clearStoredSends, readStoredSends, saveStoredSend } from './outbox-storage';
 import {
   clearSignedOutFlag,
   ensureSessionHandlers,
@@ -39,7 +37,7 @@ beforeEach(() => {
   stopWatching = sessionStore.subscribe((state) => heldTokens.push(state.accessToken));
 });
 
-afterEach(async () => {
+afterEach(() => {
   stopWatching();
   resetSocket();
   resetConnectionStore();
@@ -47,7 +45,6 @@ afterEach(async () => {
   setAccessTokenProvider(undefined);
   setRefreshHandler(undefined);
   clearSignedOutFlag();
-  await clearStoredSends();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   replace.mockReset();
@@ -167,18 +164,6 @@ describe('another account signed in from a neighbour tab (UL-804)', () => {
 
     expect(sessionStore.getState()).toMatchObject({ accessToken: BOB, restoreStatus: 'done' });
     expect(replace).toHaveBeenCalledTimes(1);
-  });
-
-  it('deletes the stored sends of the previous user only, not those of a third account', async () => {
-    await saveStoredSend({ clientMsgId: 'a', channelId: 'c', userId: 'ada', row: {} });
-    await saveStoredSend({ clientMsgId: 'b', channelId: 'c', userId: 'bob', row: {} });
-    // The cookie changed hands again before this tab noticed the first switch.
-    await saveStoredSend({ clientMsgId: 'c', channelId: 'c', userId: 'cleo', row: {} });
-    mockApi(BOB);
-
-    await refreshAccessToken();
-
-    await expect(readStoredSends()).resolves.toMatchObject([{ userId: 'bob' }, { userId: 'cleo' }]);
   });
 
   it('loads afresh when Back brings the abandoned page from the browser cache', async () => {
