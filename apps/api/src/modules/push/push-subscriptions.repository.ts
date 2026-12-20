@@ -107,9 +107,10 @@ export class PushSubscriptionsRepository {
       ORDER BY p.created_at`;
   }
 
-  async deleteByIds(ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    await this.deleteUnlocked(Prisma.sql`p.id = ANY(${ids}::uuid[])`);
+  /** Returns how many were deleted: a row somebody else is changing is left (`deleteUnlocked`). */
+  async deleteByIds(ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    return this.deleteUnlocked(Prisma.sql`p.id = ANY(${ids}::uuid[])`);
   }
 
   /**
@@ -118,8 +119,8 @@ export class PushSubscriptionsRepository {
    * another could deadlock with it and fail the revoke. A skipped row is either going away with
    * its session or being saved again; the next cleanup takes whatever is left.
    */
-  private async deleteUnlocked(condition: Prisma.Sql): Promise<void> {
-    await this.prisma.$executeRaw`
+  private async deleteUnlocked(condition: Prisma.Sql): Promise<number> {
+    return this.prisma.$executeRaw`
       DELETE FROM push_subscriptions WHERE id IN (
         SELECT p.id FROM push_subscriptions p WHERE ${condition} FOR UPDATE SKIP LOCKED
       )`;

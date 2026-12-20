@@ -4,9 +4,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 /**
  * Postgres cancels the socket check's query itself after this long, which frees its connection.
- * Transaction-local, so product queries keep no limit (prisma.service.ts).
+ * Transaction-local, so product queries keep no limit (prisma.service.ts). Below the 5 s after
+ * which Prisma gives the transaction up by itself, without cancelling its query.
  */
-export const LIVE_SESSIONS_STATEMENT_TIMEOUT_MS = 5000;
+export const LIVE_SESSIONS_STATEMENT_TIMEOUT_MS = 4000;
 
 @Injectable()
 export class AccessRepository {

@@ -49,11 +49,13 @@ export class PushDevicesRepository {
    *
    * The user row is locked before the session, in the order of the transactions that end sessions
    * (password reset, two-factor), as in PushSubscriptionsRepository.upsert: the insert's foreign
-   * key needs that lock, and taking it after the session would deadlock with them.
+   * key needs that lock, and taking it after the session would deadlock with them. Both locks are
+   * taken before the insert, so its expiry check runs after the wait for them.
    */
   register(data: RegisterPushDeviceData): Promise<StoredPushDevice | null> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${data.userId}::uuid FOR KEY SHARE`;
+      await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ${data.sessionId}::uuid FOR NO KEY UPDATE`;
       const rows = await tx.$queryRaw<PushDeviceRow[]>`
         INSERT INTO "push_devices"
           ("user_id", "session_id", "platform", "token", "app_version", "created_at", "last_seen_at")
@@ -65,7 +67,6 @@ export class PushDevicesRepository {
           AND s."client"::text = ${data.platform}
           AND s."revoked_at" IS NULL
           AND s."expires_at" > clock_timestamp()
-        FOR NO KEY UPDATE
         ON CONFLICT ("token") DO UPDATE SET
           "created_at" = CASE WHEN "push_devices"."user_id" = EXCLUDED."user_id"
                               THEN "push_devices"."created_at" ELSE EXCLUDED."created_at" END,

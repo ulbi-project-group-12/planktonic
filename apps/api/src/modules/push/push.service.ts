@@ -83,10 +83,10 @@ export class PushService {
       })),
     );
     const gone = results.filter(({ result }) => result === 'gone').map(({ id }) => id);
-    await this.subscriptions.deleteByIds(gone);
+    const removed = await this.subscriptions.deleteByIds(gone);
     return {
       sent: results.filter(({ result }) => result === 'sent').length,
-      removed: gone.length,
+      removed,
     };
   }
 }

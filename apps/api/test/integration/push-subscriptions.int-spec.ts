@@ -129,7 +129,7 @@ it('does not wait for a row that a revoke is deleting, so the two cannot deadloc
     async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM push_subscriptions WHERE id = ${locked!.id}::uuid FOR UPDATE`;
       // Returns while the other transaction still holds its row.
-      await push.deleteByIds([locked!.id, free!.id]);
+      expect(await push.deleteByIds([locked!.id, free!.id])).toBe(1);
     },
     { timeout: LOCK_HOLD_TIMEOUT_MS },
   );

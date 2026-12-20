@@ -44,7 +44,7 @@ function setup({
     upsert: vi.fn().mockResolvedValue(true),
     deleteOwn: vi.fn().mockResolvedValue(undefined),
     listForUser: vi.fn().mockResolvedValue(subscriptions),
-    deleteByIds: vi.fn().mockResolvedValue(undefined),
+    deleteByIds: vi.fn((ids: string[]) => Promise.resolve(ids.length)),
   };
   const deliver = vi.fn<PushSender['deliver']>((subscription) =>
     Promise.resolve(deliveries[subscription.id] ?? 'sent'),
