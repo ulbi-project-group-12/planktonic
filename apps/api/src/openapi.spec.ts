@@ -161,6 +161,8 @@ describe('pnpm openapi:export', () => {
       'post /api/auth/passkeys Auth_passkeyRegister',
       'post /api/auth/passkeys/registration-options Auth_passkeyRegistrationOptions',
       'post /api/auth/passkeys/{id}/delete Auth_passkeyDelete',
+      'post /api/auth/password-reset/confirm Auth_confirmPasswordReset',
+      'post /api/auth/password-reset/request Auth_requestPasswordReset',
       'post /api/auth/reauth Auth_reauth',
       'post /api/auth/reauth/code Auth_reauthSendCode',
       'post /api/auth/refresh Auth_refresh',

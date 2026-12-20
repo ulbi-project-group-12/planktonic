@@ -1,14 +1,12 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { RegisterConflictResponseSchema, type RegisterRequest } from '@app/contracts';
 import { verify } from 'argon2';
 import { describe, expect, it, vi } from 'vitest';
 import { EmailVerificationService } from '../email-verification/email-verification.service.js';
-import { PasswordBreachService } from './password-breach.service.js';
+import { PasswordPolicyService } from '../password-policy.service.js';
 import { RegisterRepository } from './register.repository.js';
 import { RegisterService } from './register.service.js';
-import { SettingsService } from '../../../core/settings/settings.service.js';
-import { settingsStub } from '../../../core/settings/settings.testing.js';
 
 const request: RegisterRequest = {
   name: 'Ada',
@@ -24,12 +22,9 @@ const user = {
 
 type VerificationMock = Pick<EmailVerificationService, 'mailEnabled' | 'issueFirstLetter'>;
 
-async function setup(
-  verification: Partial<VerificationMock> = {},
-  settings: Parameters<typeof settingsStub>[0] = {},
-) {
+async function setup(verification: Partial<VerificationMock> = {}) {
   const create = vi.fn<RegisterRepository['create']>();
-  const isBlocked = vi.fn<PasswordBreachService['isBlocked']>().mockResolvedValue(false);
+  const validate = vi.fn<PasswordPolicyService['validate']>().mockResolvedValue();
   const issueFirstLetter = vi
     .fn<EmailVerificationService['issueFirstLetter']>()
     .mockResolvedValue();
@@ -40,71 +35,36 @@ async function setup(
   };
   const moduleRef = await Test.createTestingModule({
     providers: [
-      { provide: SettingsService, useValue: settingsStub(settings) },
       RegisterService,
       { provide: RegisterRepository, useValue: { create } },
-      { provide: PasswordBreachService, useValue: { isBlocked } },
+      { provide: PasswordPolicyService, useValue: { validate } },
       { provide: EmailVerificationService, useValue: verificationService },
     ],
   }).compile();
   return {
     service: moduleRef.get(RegisterService),
     create,
-    isBlocked,
+    validate,
     issueFirstLetter,
   };
 }
 
 describe('RegisterService.register', () => {
-  it('enforces a raised password minimum from the settings, counting code points', async () => {
-    const { service, create, isBlocked } = await setup({}, { 'security.password_min_length': 40 });
-    const error: unknown = await service.register(request).catch((cause: unknown) => cause);
-    if (!(error instanceof BadRequestException)) throw error;
-    expect(error.getResponse()).toMatchObject({
-      issues: [{ path: 'password', code: 'auth.password_too_short', params: { minimum: 40 } }],
-    });
-    expect(isBlocked).not.toHaveBeenCalled();
-    expect(create).not.toHaveBeenCalled();
-
-    const astral = '😀'.repeat(39);
-    const again: unknown = await service
-      .register({ ...request, password: astral, confirmPassword: astral })
-      .catch((cause: unknown) => cause);
-    expect(again).toBeInstanceOf(BadRequestException);
-  });
-
-  it('skips the breach check when the setting turns it off', async () => {
-    const { service, create, isBlocked } = await setup(
-      {},
-      { 'security.password_breach_check': false },
-    );
-    isBlocked.mockResolvedValue(true);
+  it('validates the password through the shared policy before hashing', async () => {
+    const { service, create, validate } = await setup();
     create.mockImplementation((_name, _email, passwordHash) =>
       Promise.resolve({ ...user, password: request.password, passwordHash }),
     );
+
     await expect(service.register(request)).resolves.toEqual(user);
-    expect(isBlocked).not.toHaveBeenCalled();
+    expect(validate).toHaveBeenCalledExactlyOnceWith(request.password);
   });
 
-  it('rejects a blocked password on its field before creating the user', async () => {
-    const { service, create, isBlocked } = await setup();
-    isBlocked.mockResolvedValue(true);
+  it('creates nothing when the password policy rejects', async () => {
+    const { service, create, validate } = await setup();
+    validate.mockRejectedValue(new Error('policy failure'));
 
-    const error: unknown = await service.register(request).catch((cause: unknown) => cause);
-    expect(error).toBeInstanceOf(BadRequestException);
-    if (!(error instanceof BadRequestException)) throw error;
-    expect(error.getResponse()).toMatchObject({
-      statusCode: 400,
-      issues: [
-        {
-          path: 'password',
-          code: 'auth.password_compromised',
-          message:
-            'This password is too common or has appeared in a data breach. Choose another one.',
-        },
-      ],
-    });
-    expect(isBlocked).toHaveBeenCalledWith(request.password);
+    await expect(service.register(request)).rejects.toThrow('policy failure');
     expect(create).not.toHaveBeenCalled();
   });
 

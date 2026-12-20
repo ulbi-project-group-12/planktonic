@@ -52,19 +52,25 @@ function holdTabLock(): void {
     .catch(() => undefined);
 }
 
-/** Ids of the other pages of this browser that are still open (they hold their tab lock). */
-export async function liveOutboxTabs(): Promise<ReadonlySet<string>> {
-  if (typeof navigator === 'undefined' || !('locks' in navigator)) return new Set();
+/**
+ * Ids of the other pages of this browser that are still open (they hold their tab lock), or
+ * `undefined` when the browser cannot tell: then any page may be (UL-808).
+ */
+export async function liveOutboxTabs(): Promise<ReadonlySet<string> | undefined> {
+  if (typeof navigator === 'undefined' || !('locks' in navigator)) return undefined;
   try {
-    const { held = [] } = await navigator.locks.query();
-    return new Set(
-      held
-        .map((lock) => lock.name ?? '')
-        .filter((name) => name.startsWith(TAB_LOCK_PREFIX))
-        .map((name) => name.slice(TAB_LOCK_PREFIX.length)),
+    const { held } = await navigator.locks.query();
+    return (
+      held &&
+      new Set(
+        held
+          .map((lock) => lock.name ?? '')
+          .filter((name) => name.startsWith(TAB_LOCK_PREFIX))
+          .map((name) => name.slice(TAB_LOCK_PREFIX.length)),
+      )
     );
   } catch {
-    return new Set();
+    return undefined;
   }
 }
 
@@ -113,49 +119,117 @@ function openDatabase(): Promise<IDBDatabase | undefined> {
 
 /**
  * Runs one read-write operation. Operations are queued on the same open promise, so their
- * transactions are created, and therefore applied, in call order.
+ * transactions are created, and therefore applied, in call order. Resolves to whether it was applied.
  */
-function write(operation: (store: IDBObjectStore) => void): Promise<void> {
+function write(operation: (store: IDBObjectStore) => void): Promise<boolean> {
   return openDatabase().then(
     (db) =>
-      new Promise<void>((resolve) => {
+      new Promise<boolean>((resolve) => {
         if (!db) {
-          resolve();
+          resolve(false);
           return;
         }
         try {
           const tx = db.transaction(STORE, 'readwrite');
           tx.oncomplete = () => {
-            resolve();
+            resolve(true);
           };
           tx.onerror = () => {
-            resolve();
+            resolve(false);
           };
           tx.onabort = () => {
-            resolve();
+            resolve(false);
           };
           operation(tx.objectStore(STORE));
         } catch {
-          resolve();
+          resolve(false);
         }
       }),
   );
 }
 
-/** Saves (or replaces) the stored copy of one send, as written by this page. */
-export function saveStoredSend(send: Omit<StoredSend, 'tabId'>): Promise<void> {
+/**
+ * Saves (or replaces) the stored copy of one send, unless another page holds it. A copy that is
+ * missing, whoever removed it, is added while the send `isWanted`, asked at that very moment.
+ */
+export function saveStoredSend(
+  send: Omit<StoredSend, 'tabId'>,
+  isWanted: () => boolean = () => true,
+): Promise<boolean> {
   holdTabLock();
-  const record: StoredSend = { ...send, tabId: OUTBOX_TAB_ID };
-  return write((store) => store.put(record));
+  return write((store) => {
+    const request = store.get(send.clientMsgId);
+    request.onsuccess = () => {
+      const current: unknown = request.result;
+      if (isStoredSend(current) ? current.tabId !== OUTBOX_TAB_ID : !isWanted()) return;
+      store.put({ ...send, tabId: OUTBOX_TAB_ID } satisfies StoredSend);
+    };
+  });
 }
 
-/** Drops the stored copy of one send: it was confirmed or the user removed it. */
-export function deleteStoredSend(clientMsgId: string): Promise<void> {
+/** Changes a stored copy, but only while `tabId` still holds it: not a deleted or a taken one. */
+function changeIfHeldBy(
+  { clientMsgId, tabId }: Pick<StoredSend, 'clientMsgId' | 'tabId'>,
+  change: (store: IDBObjectStore, current: StoredSend) => void,
+): Promise<boolean> {
+  return write((store) => {
+    const request = store.get(clientMsgId);
+    request.onsuccess = () => {
+      const current: unknown = request.result;
+      if (isStoredSend(current) && current.tabId === tabId) change(store, current);
+    };
+  });
+}
+
+/**
+ * Makes this page the holder of a send a closed page left, so that other pages see it is in the
+ * hands of an open one (UL-808). Of several pages that found the same send one gets it: `false`
+ * says that another has it. `undefined`: nobody is known to, the copy is gone or storage took no
+ * change.
+ */
+export async function claimStoredSend(send: StoredSend): Promise<boolean | undefined> {
+  holdTabLock();
+  let claimed: boolean | undefined;
+  const applied = await write((store) => {
+    const request = store.get(send.clientMsgId);
+    request.onsuccess = () => {
+      const current: unknown = request.result;
+      if (!isStoredSend(current)) return;
+      claimed = current.tabId === send.tabId;
+      if (claimed) store.put({ ...current, tabId: OUTBOX_TAB_ID });
+    };
+  });
+  return applied ? claimed : undefined;
+}
+
+/** Gives a send claimed here back to the closed page it came from: this page will not show it. */
+export function releaseStoredSend({ clientMsgId, tabId }: StoredSend): Promise<boolean> {
+  return changeIfHeldBy({ clientMsgId, tabId: OUTBOX_TAB_ID }, (store, current) => {
+    store.put({ ...current, tabId });
+  });
+}
+
+/** Drops a send that no open page holds and nobody will restore. */
+export function deleteAbandonedSend(send: StoredSend): Promise<boolean> {
+  return changeIfHeldBy(send, (store) => {
+    store.delete(send.clientMsgId);
+  });
+}
+
+/** Drops a send the user removed here; a copy another page holds is that page's to drop. */
+export function deleteHeldSend(clientMsgId: string): Promise<boolean> {
+  return changeIfHeldBy({ clientMsgId, tabId: OUTBOX_TAB_ID }, (store) => {
+    store.delete(clientMsgId);
+  });
+}
+
+/** Drops the stored copy of a send the server has, whichever page holds it. */
+export function deleteStoredSend(clientMsgId: string): Promise<boolean> {
   return write((store) => store.delete(clientMsgId));
 }
 
 /** Empties the store: the session ended, so nothing of it may be left on this device. */
-export function clearStoredSends(): Promise<void> {
+export function clearStoredSends(): Promise<boolean> {
   return write((store) => store.clear());
 }
 

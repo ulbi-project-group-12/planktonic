@@ -178,6 +178,15 @@ export class AccessRepository {
     `;
   }
 
+  /** The sessions among `ids` that are neither revoked nor expired, of active users. */
+  async listLiveSessionIds(ids: string[]) {
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id FROM sessions s
+      JOIN users u ON u.id = s.user_id AND u.deactivated_at IS NULL
+      WHERE s.id = ANY(${ids}::uuid[]) AND s.revoked_at IS NULL AND s.expires_at > now()
+    `;
+  }
+
   /**
    * The impersonation session `s` (ADR-0007 §7.5) is open, its parent session is alive and in
    * Admin Mode, and the admin is active: revoking the parent stops the events, not just the REST

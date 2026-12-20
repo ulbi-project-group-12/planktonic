@@ -60,6 +60,10 @@ export const ERROR_MESSAGES = {
   'auth.password_compromised':
     'This password is too common or has appeared in a data breach. Choose another one.',
   'auth.passwords_mismatch': 'Passwords must match',
+  'auth.password_reset_invalid': 'This password reset link is invalid or has expired',
+  'auth.password_reset_unavailable': 'Password reset is unavailable',
+  'auth.too_many_password_reset_requests': 'Too many password reset letters requested',
+  'auth.too_many_password_reset_attempts': 'Too many password reset attempts',
   'auth.email_link_invalid': 'This sign-in link or code is invalid or has expired',
   'auth.too_many_email_link_requests': 'Too many sign-in letters requested',
   'auth.too_many_email_link_attempts': 'Too many sign-in attempts',

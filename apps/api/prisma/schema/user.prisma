@@ -81,6 +81,7 @@ model User {
   externalAccountTombstones ExternalAccountTombstone[]
   appleRefreshTokens        AppleRefreshToken[]
   signInLinks               SignInLink[]
+  passwordResetTokens       PasswordResetToken[]
   emailVerifications        EmailVerification[]
   createdChannels           Channel[]
   channelMemberships        ChannelMember[]

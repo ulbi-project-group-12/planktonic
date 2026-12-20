@@ -97,6 +97,10 @@ second one while the member's channel is open in the first. A message sent from 
 a 401 from a route, the refresh brings the owner's token, and the tab opens the workspace list as
 the owner, once, without repeating the message.
 
+`tests/unsent-messages.spec.ts` covers the same two tabs when a message could not be sent (UL-808):
+the owner opens the channel in the second one, does not see the member's unsent message, and the
+member still has it, with Retry, after the first tab loads again.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to

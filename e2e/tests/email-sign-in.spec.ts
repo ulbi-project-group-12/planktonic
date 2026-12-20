@@ -1,72 +1,12 @@
-import { randomUUID } from 'node:crypto';
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { confirmEmail, enableTwoFactor, registerFreshUser } from '../support/fresh-user.js';
 import { userMenu } from '../support/login.js';
 import { signInCodeOf, signInLinkOf, verificationLinkOf } from '../support/mailpit.js';
-import { currentTotp } from '../support/totp.js';
-import { resetVerificationLetterQuota } from '../support/rate-limits.js';
 import { localeName, t, translator } from '../support/messages.js';
 
 // Passwordless sign-in (UL-458) read back from Mailpit (UL-466). The subject is signing in, so
 // each test starts as a guest instead of reusing the seed member's saved session.
 test.use({ storageState: { cookies: [], origins: [] } });
-
-/**
- * A fresh account registered through the api: the registration form is covered by
- * auth-flow.spec.ts, and a throwaway account keeps the seed users' passwords untouched (the first
- * email sign-in into an unconfirmed account makes it passwordless, docs/mail.md).
- */
-async function registerFreshUser(request: APIRequestContext) {
-  const id = randomUUID().replaceAll('-', '').slice(0, 12);
-  const user = {
-    name: `Eml${id}`,
-    email: `e2e-eml-${id}@users.invalid`,
-    password: `e2e-passphrase-${id}`,
-  };
-  // The suite registers more accounts than one client's letter quota allows; see the helper.
-  await resetVerificationLetterQuota();
-  const response = await request.post('/api/auth/register', {
-    data: { ...user, confirmPassword: user.password },
-  });
-  expect(response.status()).toBe(201);
-  return user;
-}
-
-async function confirmEmail(request: APIRequestContext, email: string): Promise<void> {
-  const link = await verificationLinkOf(email);
-  const token = new URL(link).hash.slice(1);
-  const response = await request.post('/api/auth/verify-email', { data: { token } });
-  expect(response.status()).toBe(200);
-}
-
-/** Enables TOTP through the api, so the browser test itself starts at the emailed link. */
-async function enableTwoFactor(
-  request: APIRequestContext,
-  user: { email: string; password: string },
-): Promise<string> {
-  const login = await request.post('/api/auth/login', {
-    data: { email: user.email, password: user.password },
-  });
-  expect(login.status()).toBe(200);
-  const { accessToken } = (await login.json()) as { accessToken: string };
-  const headers = { authorization: `Bearer ${accessToken}` };
-  // UL-484: enabling 2FA needs a recent re-authentication of the session.
-  const reauth = await request.post('/api/auth/reauth', {
-    headers,
-    data: { password: user.password },
-  });
-  expect(reauth.status()).toBe(200);
-  const setup = await request.post('/api/auth/two-factor/setup', { headers });
-  expect(setup.status()).toBe(200);
-  const { secret } = (await setup.json()) as { secret: string };
-  const confirm = await request.post('/api/auth/two-factor/confirm', {
-    headers,
-    data: { code: currentTotp(secret) },
-  });
-  expect(confirm.status()).toBe(200);
-  const { recoveryCodes } = (await confirm.json()) as { recoveryCodes: string[] };
-  expect(recoveryCodes).toHaveLength(10);
-  return recoveryCodes[0]!;
-}
 
 /** Requests the letter through the real form, starting from the password sign-in page. */
 async function requestSignInLetter(page: Page, email: string): Promise<void> {

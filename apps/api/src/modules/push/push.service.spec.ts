@@ -41,7 +41,7 @@ function setup({
     publicKey: () => vapid?.publicKey ?? null,
   } as unknown as PushConfigService;
   const repository = {
-    upsert: vi.fn().mockResolvedValue(undefined),
+    upsert: vi.fn().mockResolvedValue(true),
     deleteOwn: vi.fn().mockResolvedValue(undefined),
     listForUser: vi.fn().mockResolvedValue(subscriptions),
     deleteByIds: vi.fn().mockResolvedValue(undefined),
@@ -77,9 +77,10 @@ describe('PushService', () => {
 
   it('saves the browser subscription with a trimmed user agent', async () => {
     const { service, repository } = setup();
-    await service.subscribe('user-1', subscriptionRequest, 'x'.repeat(600));
+    await service.subscribe('user-1', 'session-1', subscriptionRequest, 'x'.repeat(600));
     expect(repository.upsert).toHaveBeenCalledExactlyOnceWith(
       'user-1',
+      'session-1',
       subscriptionRequest,
       'x'.repeat(512),
     );
@@ -87,9 +88,19 @@ describe('PushService', () => {
 
   it('refuses to subscribe or test with 503 while web push is not configured', async () => {
     const { service, repository } = setup({ configured: false });
-    expect(await statusOf(service.subscribe('user-1', subscriptionRequest, undefined))).toBe(503);
+    expect(
+      await statusOf(service.subscribe('user-1', 'session-1', subscriptionRequest, undefined)),
+    ).toBe(503);
     expect(await statusOf(service.sendTest('user-1', 'en'))).toBe(503);
     expect(repository.upsert).not.toHaveBeenCalled();
+  });
+
+  it('answers 401 when the session ended before the subscription was saved', async () => {
+    const { service, repository } = setup();
+    repository.upsert.mockResolvedValue(false);
+    expect(
+      await statusOf(service.subscribe('user-1', 'session-1', subscriptionRequest, undefined)),
+    ).toBe(401);
   });
 
   it('deletes only the user’s own subscription on unsubscribe', async () => {

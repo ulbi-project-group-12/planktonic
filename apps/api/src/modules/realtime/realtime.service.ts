@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ServerToClientEvents } from '@app/contracts';
 import type { Namespace, Server } from 'socket.io';
@@ -10,6 +10,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { TaskReadersScope } from '../../core/realtime/relay-message.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
+import type { AppSocket } from './realtime.gateway.js';
 
 type BroadcastOptions = Parameters<Namespace['adapter']['disconnectSockets']>[0];
 
@@ -37,6 +38,12 @@ export const DEBUG_ROOM = 'debug';
 /** Diagnostic event; its payload names the replica that emitted it. */
 export const DEBUG_EVENT = 'debug:ping';
 
+/**
+ * How often a replica looks for ended sessions among its own sockets (UL-810). With the time of one
+ * query, this is the longest a socket outlives its session when the disconnect signal is lost.
+ */
+export const SESSION_CHECK_MS = 15_000;
+
 export interface DebugPing {
   instanceId: string;
 }
@@ -49,12 +56,14 @@ export interface DebugPing {
 @Injectable()
 export class RealtimeService
   extends RealtimePublisher
-  implements SessionSockets, LocalRealtimeEmitter
+  implements SessionSockets, LocalRealtimeEmitter, OnApplicationShutdown
 {
   readonly debugEnabled: boolean;
 
   private readonly logger = new Logger(RealtimeService.name);
   private server?: Server;
+  private sessionCheck?: NodeJS.Timeout;
+  private checking = false;
 
   constructor(
     @Inject(INSTANCE_ID) private readonly instanceId: string,
@@ -69,6 +78,49 @@ export class RealtimeService
 
   bindServer(server: Server): void {
     this.server = server;
+  }
+
+  /** Starts the periodic check of this replica's sockets (ADR-0006, amendment of UL-810). */
+  startSessionCheck(): void {
+    clearInterval(this.sessionCheck);
+    this.sessionCheck = setInterval(() => {
+      void this.disconnectEndedSessions();
+    }, SESSION_CHECK_MS);
+    this.sessionCheck.unref();
+  }
+
+  onApplicationShutdown(): void {
+    clearInterval(this.sessionCheck);
+  }
+
+  /**
+   * Disconnects this replica's sockets whose session has ended: revoked, with the disconnect signal
+   * lost, or expired, which sends no signal. `user:{id}` events go to a room, not to live sessions,
+   * so this bounds how long such a socket gets them. One query for all sockets, however many
+   * events there are. An ended session never comes back, so acting after the read is safe. Never
+   * rejects: without an answer the sockets stay, and the next round asks again.
+   */
+  async disconnectEndedSessions(): Promise<void> {
+    if (!this.server || this.checking) return;
+    const sockets = this.server.of('/').sockets.values() as Iterable<AppSocket>;
+    const open = new Set(Array.from(sockets, (socket) => socket.data.sessionId));
+    if (open.size === 0) return;
+    this.checking = true;
+    try {
+      const live = new Set(await this.access.listLiveSessionIds([...open]));
+      const ended = [...open].filter((sessionId) => !live.has(sessionId));
+      for (const sessionId of ended) this.disconnectLocalSession(sessionId);
+      if (ended.length > 0) {
+        this.logger.log(`Disconnected the sockets of ${String(ended.length)} ended session(s)`);
+      }
+    } catch (error) {
+      this.logger.error(
+        'Failed to check the sessions of the open sockets',
+        error instanceof Error ? error.stack : String(error),
+      );
+    } finally {
+      this.checking = false;
+    }
   }
 
   publish<E extends keyof ServerToClientEvents>(
@@ -230,7 +282,8 @@ export class RealtimeService
    * Disconnects the session's sockets: on this replica at once (no Redis needed), on the others
    * through the adapter, without waiting for it (a Redis outage must not hold the request). This
    * is cleanup, not the access boundary: a revoked session is no longer among the recipients of
-   * channel events (ADR-0006, amendment), so a socket the disconnect misses gets nothing more.
+   * channel events (ADR-0006, amendment), and a socket the disconnect misses loses its personal
+   * events within SESSION_CHECK_MS (`disconnectEndedSessions`).
    * The cluster adapter does not retry a failed publish and swallows its error (only its `debug`
    * output shows it); anything else it rejects with is logged here.
    */

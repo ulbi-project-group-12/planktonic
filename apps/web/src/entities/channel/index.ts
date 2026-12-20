@@ -16,7 +16,8 @@ export {
   useCreateGroupConversation,
   useGroupConversations,
 } from './api/group-conversations';
-export { useMarkChannelEndRead, useSendChannelRead } from './api/read-state';
+export { useKeepLeftMark, useMarkChannelEndRead, useSendChannelRead } from './api/read-state';
+export { canRetryMark } from './model/left-marks';
 export {
   applyChannelMessage,
   applyChannelOwnMessage,

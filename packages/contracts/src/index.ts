@@ -728,6 +728,20 @@ export {
   EmailVerificationResendResponseSchema,
 } from './auth/email-verification.js';
 export {
+  PASSWORD_RESET_TOKEN_PATTERN,
+  PASSWORD_RESET_TTL_MINUTES,
+  type PasswordResetConfirmRequest,
+  PasswordResetConfirmRequestSchema,
+  type PasswordResetConfirmResponse,
+  PasswordResetConfirmResponseSchema,
+  type PasswordResetRateLimitResponse,
+  PasswordResetRateLimitResponseSchema,
+  type PasswordResetRequest,
+  PasswordResetRequestSchema,
+  type PasswordResetRequestResponse,
+  PasswordResetRequestResponseSchema,
+} from './auth/password-reset.js';
+export {
   type NativeTokenPair,
   NativeTokenPairSchema,
   REFRESH_TOKEN_MAX_LENGTH,
@@ -845,6 +859,8 @@ export {
 } from './auth/github.js';
 export {
   EMAIL_MAX_LENGTH,
+  EmailInputSchema,
+  NewPasswordSchema,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   type RegisterConflictResponse,

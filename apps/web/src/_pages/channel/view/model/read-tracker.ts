@@ -20,7 +20,10 @@ export interface ReadTracker {
    * Never backwards: the tracker keeps the furthest contiguous position it knows.
    */
   setReadThrough(seq: string): void;
-  /** Sends what was read and not sent yet now (leaving the channel) and stops the tracker. */
+  /**
+   * Sends what was read and not sent yet now (leaving the channel) and stops the tracker. When that
+   * mark, or the one still under way, fails, `onLeftUnsent` gets it (UL-808).
+   */
   dispose(): void;
 }
 
@@ -59,6 +62,7 @@ export function createReadTracker(
     active: initiallyActive,
     readThroughSeq,
     onReadThrough,
+    onLeftUnsent,
     canRetry = () => true,
     delayMs = MARK_READ_DELAY_MS,
   }: {
@@ -69,6 +73,8 @@ export function createReadTracker(
      * fails, the stretch is back where the server has it.
      */
     onReadThrough?: (seq: string) => void;
+    /** The last mark failed after `dispose`: the tracker does not repeat it any more. */
+    onLeftUnsent?: (seq: string, error: unknown) => void;
     /** Whether the same mark can succeed later, after it failed with `error`. */
     canRetry?: (error: unknown) => boolean;
     delayMs?: number;
@@ -113,7 +119,10 @@ export function createReadTracker(
       (error: unknown) => {
         if (attempted !== value) return;
         attempted = confirmed;
-        if (disposed) return;
+        if (disposed) {
+          onLeftUnsent?.(value.toString(), error);
+          return;
+        }
         report(confirmed);
         if (canRetry(error)) retryLater();
         else refused = value;

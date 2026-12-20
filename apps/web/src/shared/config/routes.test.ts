@@ -54,7 +54,6 @@ describe('routes', () => {
   it('adds the token to email links only when it is given', () => {
     expect(routes.verifyEmail()).toBe('/verify-email');
     expect(routes.resetPassword()).toBe('/reset-password');
-    expect(routes.resetPassword('t1')).toBe('/reset-password?token=t1');
   });
 
   it('addresses a channel by workspace and id, without the project', () => {

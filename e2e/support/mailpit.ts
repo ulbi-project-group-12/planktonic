@@ -98,6 +98,25 @@ export async function signInCodeOf(email: string): Promise<string> {
   );
 }
 
+/** The newest password-reset link sent to `email`, as a path with its secret hash fragment. */
+export async function passwordResetLinkOf(email: string): Promise<string> {
+  return latestLinkOf(email, '/reset-password');
+}
+
+/**
+ * Waits for the password-changed notice to `email`. The notice is mailed fire-and-forget after
+ * the reset commits, so a test that does not wait for it can end with a letter still in flight —
+ * and the next registration's verification letter then competes with it for a cold local Mailpit
+ * SMTP handshake and can outlast the api's mail timeout.
+ */
+export async function passwordChangedNoticeOf(email: string): Promise<string> {
+  return latestOf(email, 'a password-changed notice', (letter) =>
+    letter.Text.includes('password was changed') || letter.Text.includes('was just changed')
+      ? letter.Text
+      : undefined,
+  );
+}
+
 export async function twoFactorRecoveryCancelLinkOf(email: string): Promise<string> {
   return latestLinkOf(email, '/login/two-factor/recovery/cancel');
 }

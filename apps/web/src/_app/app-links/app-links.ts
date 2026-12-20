@@ -21,10 +21,15 @@ import { PRODUCT_SLUG } from '@app/config/product';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** The paths that open the app when it is installed: sign-in and verification links, invites. */
+/**
+ * The paths that open the app when it is installed: sign-in, verification and password reset links,
+ * invites. On iOS this list alone decides, for every installed version: one without a screen for a
+ * path hands the link to the browser. Android opens only the paths in its own intent filters.
+ */
 export const APP_LINK_PATHS = [
   '/login/link',
   '/verify-email',
+  '/reset-password',
   '/invite/*',
   '/channel-invite/*',
 ] as const;
@@ -116,8 +121,8 @@ export interface AssetLinksStatement {
 
 /**
  * The assetlinks.json statements, or why there are none: App Links for every path
- * (`handle_all_urls`; the app's intent filters narrow it to APP_LINK_PATHS) and the site's
- * credentials for passkeys (`get_login_creds`, UL-533).
+ * (`handle_all_urls`; the app's intent filters narrow it to the paths it has a screen for) and the
+ * site's credentials for passkeys (`get_login_creds`, UL-533).
  */
 export function buildAssetLinks(env: Env): AppLinksConfigResult<AssetLinksStatement[]> {
   const raw = clean(env.ANDROID_CERT_SHA256);
