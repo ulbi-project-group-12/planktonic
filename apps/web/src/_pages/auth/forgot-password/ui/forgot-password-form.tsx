@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -44,6 +44,9 @@ export function ForgotPasswordForm({
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
   const requestReset = useAuthRequestPasswordReset();
+  // The button is blocked only from the next render: a second submit before it must not send again:
+  // each letter replaces the link of the previous one.
+  const sendingRef = useRef(false);
   const [failure, setFailure] = useState<Failure>();
   const [failureText, setFailureText] = useState<string>();
   const {
@@ -57,6 +60,8 @@ export function ForgotPasswordForm({
   });
 
   const onSubmit = handleSubmit(async ({ email }) => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setFailure(undefined);
     try {
       const { expiresInMinutes } = await requestReset.mutateAsync({ data: { email } });
@@ -78,6 +83,8 @@ export function ForgotPasswordForm({
       const kind = classifyFailure(error);
       setFailure(kind);
       setFailureText(isApiError(error) ? apiErrorText(error) : undefined);
+    } finally {
+      sendingRef.current = false;
     }
   });
 

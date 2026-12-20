@@ -127,6 +127,8 @@ user and link ids, never the token, the code or the address.
 - Storage: `sign_in_links` keeps the token's sha256 and an HMAC of the code bound to the link id
   (key derived from `JWT_REFRESH_SECRET`), never the raw values. Codes are compared in constant
   time. One live link per user: a new request supersedes the previous one (partial unique index).
+  The row also holds `request_ip` and `request_user_agent`, so it goes a day after the link
+  expires: with the user's next request, or with the worker's hourly `auth.expired-links-sweep`.
 - Single use, 15 minutes. Any refusal (unknown, expired, used, superseded, wrong code) is the same
   `400 auth.email_link_invalid`.
 - Limits (Redis, shared by all replicas): per address 3 letters / 15 min and 10 / day; per IP
@@ -217,14 +219,17 @@ user and link ids, never the token, the code or the address.
 - Storage: `password_reset_tokens` keeps the token's sha256, never the raw value, plus
   `request_ip` and `request_user_agent` for support. One live token per user (partial unique
   index): a new request supersedes the previous one in one transaction that locks the user row,
-  and rows expired for more than a day are swept then. Single use, `access.password_reset_ttl_minutes`
+  and rows expired for more than a day are deleted then, or by the worker's hourly
+  `auth.expired-links-sweep`. Single use, `access.password_reset_ttl_minutes`
   minutes (default 30, 5–120).
 - `POST /api/auth/password-reset/confirm {token, password, confirmPassword}` spends the token in
   one transaction that locks the user row: the conditional `UPDATE … WHERE used_at IS NULL`
   decides exactly one winner even for parallel confirms. The same transaction writes the new
   Argon2id hash (the password goes through the same policy as registration: length from the
   settings, breach check), revokes **every** session of the account, deletes unfinished two-factor
-  login challenges and cancels an emailed sign-in link not used yet. Two-factor
+  login challenges and cancels an emailed sign-in link not used yet. A sign-in without a password
+  that is at its second factor spends its challenge in the session's own transaction, so it cannot
+  finish after the reset. Two-factor
   authentication, passkeys and linked external accounts of a confirmed account survive; a
   passwordless account (`password_hash = '!'`) simply gains a password. An address that was never
   confirmed becomes confirmed, and the pre-hijacking sweep of the first email-link sign-in (see

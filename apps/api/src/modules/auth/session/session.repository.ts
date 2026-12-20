@@ -188,9 +188,14 @@ export class SessionRepository {
    * factor, and the generation check is what prevents a concurrent disable/re-enable race from
    * turning a factor verified for the old setting into a session under the new one. It compares the
    * setting's generation, not its ciphertext, so a re-encryption (UL-482) refuses nothing.
+   *
+   * The login challenge is spent in the same transaction. A password reset deletes unfinished
+   * challenges under the same lock, so it is ordered either before (no challenge, nothing is
+   * written) or after (the session exists, and the reset revokes it) (UL-811).
    */
   async createIfTwoFactorUnchanged(
     data: CreateSessionData,
+    challengeId: string,
     fillLocale: Locale | undefined,
     verifiedTwoFactorGeneration: number,
   ): Promise<boolean> {
@@ -204,6 +209,15 @@ export class SessionRepository {
       if (user.totp_enabled_at === null || user.totp_generation !== verifiedTwoFactorGeneration) {
         return false;
       }
+      const { count } = await tx.twoFactorLoginChallenge.deleteMany({
+        where: {
+          id: challengeId,
+          userId: data.userId,
+          consumedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+      });
+      if (count !== 1) return false;
       if (fillLocale) {
         await tx.user.updateMany({
           where: { id: data.userId, locale: null },

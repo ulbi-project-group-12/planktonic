@@ -21,13 +21,21 @@ type ResetLinkState =
  * reaches a server; the page reads it after hydration and drops it from the address bar, so
  * it does not linger in the history. A newer link opened in the same tab only changes the
  * fragment, without a load, so it is read on `hashchange` too. A missing, malformed or dead token
- * shows the same dead-link state. A success does not sign the user in: they sign in with the new
- * password themselves.
+ * shows the same dead-link state, which also covers a reset whose answer was lost: the retry of a
+ * spent token is refused like any dead one, so the screen suggests signing in. A success does not
+ * sign the user in: they sign in with the new password themselves.
  */
 export function ResetPasswordPage() {
   const t = useTranslations('auth.resetPassword');
   const [state, setState] = useState<ResetLinkState>({ status: 'reading' });
   const readRef = useRef(false);
+  const titleRef = useRef<HTMLElement>(null);
+  const { status } = state;
+  useEffect(() => {
+    // The form had the focus and is gone: the new title takes it, so a keyboard or a screen
+    // reader continues from what replaced the form. The form focuses its own first field.
+    if (status !== 'reading' && status !== 'ready') titleRef.current?.focus();
+  }, [status]);
   useEffect(() => {
     const read = () => {
       // The fragment is gone once read: neither StrictMode's second run of this effect nor a
@@ -54,20 +62,37 @@ export function ResetPasswordPage() {
 
   if (state.status === 'missing' || state.status === 'invalid') {
     return (
-      <ResetPasswordCard title={t('invalid.title')} subtitle={t('invalid.subtitle')}>
+      <ResetPasswordCard
+        title={t('invalid.title')}
+        subtitle={t('invalid.subtitle')}
+        titleRef={titleRef}
+      >
         <Link2Off className="mx-auto size-10 text-fg-muted" aria-hidden />
         <p className="text-center">
           <Link href={routes.forgotPassword()} className="font-bold leading-6">
             {t('invalid.requestNew')}
           </Link>
         </p>
+        <Typography as="p" size="body-s" color="text-secondary" className="text-center">
+          {t.rich('invalid.alreadyChanged', {
+            link: (chunks) => (
+              <Link href={routes.login()} className="font-bold">
+                {chunks}
+              </Link>
+            ),
+          })}
+        </Typography>
       </ResetPasswordCard>
     );
   }
 
   if (state.status === 'done') {
     return (
-      <ResetPasswordCard title={t('success.title')} subtitle={t('success.subtitle')}>
+      <ResetPasswordCard
+        title={t('success.title')}
+        subtitle={t('success.subtitle')}
+        titleRef={titleRef}
+      >
         <CircleCheck
           className="mx-auto size-10 text-brand-primary dark:text-brand-text"
           aria-hidden
@@ -81,6 +106,13 @@ export function ResetPasswordPage() {
     );
   }
 
+  // A late answer about the previous link says nothing about a newer one opened since.
+  const finish = (status: 'done' | 'invalid') => {
+    setState((current) =>
+      current.status === 'ready' && current.token === state.token ? { status } : current,
+    );
+  };
+
   return (
     <ResetPasswordCard title={t('title')} subtitle={t('subtitle')}>
       <KeyRound className="mx-auto size-10 text-brand-primary dark:text-brand-text" aria-hidden />
@@ -88,15 +120,10 @@ export function ResetPasswordPage() {
         key={state.token}
         token={state.token}
         onSuccess={() => {
-          setState({ status: 'done' });
+          finish('done');
         }}
         onInvalidLink={() => {
-          // A late answer about the previous link says nothing about a newer one opened since.
-          setState((current) =>
-            current.status === 'ready' && current.token === state.token
-              ? { status: 'invalid' }
-              : current,
-          );
+          finish('invalid');
         }}
       />
     </ResetPasswordCard>
@@ -107,8 +134,14 @@ export function ResetPasswordPage() {
 function ResetPasswordCard({
   title,
   subtitle,
+  titleRef,
   children,
-}: Readonly<{ title: string; subtitle?: React.ReactNode; children?: React.ReactNode }>) {
+}: Readonly<{
+  title: string;
+  subtitle?: React.ReactNode;
+  titleRef?: React.Ref<HTMLElement>;
+  children?: React.ReactNode;
+}>) {
   return (
     <main className="flex min-h-[calc(100svh-4rem)] items-center justify-center bg-app p-4">
       <div className="flex w-full max-w-[400px] flex-col gap-5 rounded-2xl border border-line bg-surface p-8">
@@ -119,7 +152,14 @@ function ResetPasswordCard({
           </Typography>
         </div>
         <div className="flex flex-col items-center gap-1 text-center">
-          <Typography as="h1" size="h4" weight="700" className="tracking-[-0.12px]">
+          <Typography
+            as="h1"
+            size="h4"
+            weight="700"
+            ref={titleRef}
+            tabIndex={titleRef ? -1 : undefined}
+            className="tracking-[-0.12px] outline-none"
+          >
             {title}
           </Typography>
           {subtitle ? (

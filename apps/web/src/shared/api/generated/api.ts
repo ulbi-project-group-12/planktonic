@@ -127,12 +127,10 @@ import type {
   AuthCompleteGithubNativeLink502,
   AuthCompleteGithubNativeLink503,
   AuthCompleteGithubNativeLinkBody,
-  AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
-  AuthConfirmPasswordReset200,
   AuthConfirmPasswordReset400,
   AuthConfirmPasswordReset410,
   AuthConfirmPasswordReset429,
@@ -432,6 +430,7 @@ import type {
   DndSet400,
   DndSet401,
   DndSetBody,
+  EmailVerificationConfirmResponse,
   FilesComplete200,
   FilesComplete400,
   FilesComplete403,
@@ -518,6 +517,7 @@ import type {
   NotificationList401,
   NotificationListParams,
   Passkey,
+  PasswordResetConfirmResponse,
   PinsList200,
   PinsList400,
   PinsList404,
@@ -1188,7 +1188,7 @@ export const getAuthConfirmPasswordResetUrl = () => {
 export const authConfirmPasswordReset = async (
   authConfirmPasswordResetBody: AuthConfirmPasswordResetBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthConfirmPasswordReset200> => {
+): Promise<PasswordResetConfirmResponse> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -1208,7 +1208,7 @@ export const authConfirmPasswordReset = async (
     }
     return headers;
   };
-  return apiFetch<AuthConfirmPasswordReset200>(getAuthConfirmPasswordResetUrl(), {
+  return apiFetch<PasswordResetConfirmResponse>(getAuthConfirmPasswordResetUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
@@ -1982,7 +1982,7 @@ export const getAuthConfirmEmailVerificationUrl = () => {
 export const authConfirmEmailVerification = async (
   authConfirmEmailVerificationBody: AuthConfirmEmailVerificationBody,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<AuthConfirmEmailVerification200> => {
+): Promise<EmailVerificationConfirmResponse> => {
   const getHeaders = (
     h?: NonNullable<RequestInit['headers']>,
   ): Record<string, string | readonly string[]> => {
@@ -2002,7 +2002,7 @@ export const authConfirmEmailVerification = async (
     }
     return headers;
   };
-  return apiFetch<AuthConfirmEmailVerification200>(getAuthConfirmEmailVerificationUrl(), {
+  return apiFetch<EmailVerificationConfirmResponse>(getAuthConfirmEmailVerificationUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },

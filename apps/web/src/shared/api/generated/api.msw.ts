@@ -116,12 +116,10 @@ import type {
   AuthCompleteGithubNativeLink502,
   AuthCompleteGithubNativeLink503,
   AuthCompleteGithubNativeLinkBody,
-  AuthConfirmEmailVerification200,
   AuthConfirmEmailVerification400,
   AuthConfirmEmailVerification409,
   AuthConfirmEmailVerification410,
   AuthConfirmEmailVerificationBody,
-  AuthConfirmPasswordReset200,
   AuthConfirmPasswordReset400,
   AuthConfirmPasswordReset410,
   AuthConfirmPasswordReset429,
@@ -421,6 +419,7 @@ import type {
   DndSet400,
   DndSet401,
   DndSetBody,
+  EmailVerificationConfirmResponse,
   FilesComplete200,
   FilesComplete400,
   FilesComplete403,
@@ -504,6 +503,7 @@ import type {
   NotificationList400,
   NotificationList401,
   Passkey,
+  PasswordResetConfirmResponse,
   PinsList200,
   PinsList400,
   PinsList404,
@@ -986,15 +986,15 @@ export const getAuthRequestPasswordResetResponseMock503 = (
 });
 
 export const getAuthConfirmPasswordResetResponseMock = (
-  overrideResponse: Partial<Extract<AuthConfirmPasswordReset200, object>> = {},
-): AuthConfirmPasswordReset200 => ({
+  overrideResponse: Partial<Extract<PasswordResetConfirmResponse, object>> = {},
+): PasswordResetConfirmResponse => ({
   status: faker.helpers.arrayElement(['password_reset'] as const),
   ...overrideResponse,
 });
 
 export const getAuthConfirmPasswordResetResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthConfirmPasswordReset200, object>> = {},
-): AuthConfirmPasswordReset200 => ({
+  overrideResponse: Partial<Extract<PasswordResetConfirmResponse, object>> = {},
+): PasswordResetConfirmResponse => ({
   status: faker.helpers.arrayElement(['password_reset'] as const),
   ...overrideResponse,
 });
@@ -1501,15 +1501,15 @@ export const getAuthVerifyEmailLinkResponseMock503 = (
 });
 
 export const getAuthConfirmEmailVerificationResponseMock = (
-  overrideResponse: Partial<Extract<AuthConfirmEmailVerification200, object>> = {},
-): AuthConfirmEmailVerification200 => ({
+  overrideResponse: Partial<Extract<EmailVerificationConfirmResponse, object>> = {},
+): EmailVerificationConfirmResponse => ({
   status: faker.helpers.arrayElement(['confirmed'] as const),
   ...overrideResponse,
 });
 
 export const getAuthConfirmEmailVerificationResponseMock200 = (
-  overrideResponse: Partial<Extract<AuthConfirmEmailVerification200, object>> = {},
-): AuthConfirmEmailVerification200 => ({
+  overrideResponse: Partial<Extract<EmailVerificationConfirmResponse, object>> = {},
+): EmailVerificationConfirmResponse => ({
   status: faker.helpers.arrayElement(['confirmed'] as const),
   ...overrideResponse,
 });
@@ -19962,10 +19962,10 @@ export const getAuthRequestPasswordResetMockHandler503 = (
 
 export const getAuthConfirmPasswordResetMockHandler = (
   overrideResponse?:
-    | AuthConfirmPasswordReset200
+    | PasswordResetConfirmResponse
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
-      ) => Promise<AuthConfirmPasswordReset200> | AuthConfirmPasswordReset200),
+      ) => Promise<PasswordResetConfirmResponse> | PasswordResetConfirmResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthConfirmPasswordResetBody>(
@@ -19986,10 +19986,10 @@ export const getAuthConfirmPasswordResetMockHandler = (
 
 export const getAuthConfirmPasswordResetMockHandler200 = (
   overrideResponse?:
-    | AuthConfirmPasswordReset200
+    | PasswordResetConfirmResponse
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthConfirmPasswordResetBody>>[0],
-      ) => Promise<AuthConfirmPasswordReset200> | AuthConfirmPasswordReset200),
+      ) => Promise<PasswordResetConfirmResponse> | PasswordResetConfirmResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthConfirmPasswordResetBody>(
@@ -20793,10 +20793,10 @@ export const getAuthVerifyEmailLinkMockHandler503 = (
 
 export const getAuthConfirmEmailVerificationMockHandler = (
   overrideResponse?:
-    | AuthConfirmEmailVerification200
+    | EmailVerificationConfirmResponse
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthConfirmEmailVerificationBody>>[0],
-      ) => Promise<AuthConfirmEmailVerification200> | AuthConfirmEmailVerification200),
+      ) => Promise<EmailVerificationConfirmResponse> | EmailVerificationConfirmResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthConfirmEmailVerificationBody>(
@@ -20819,10 +20819,10 @@ export const getAuthConfirmEmailVerificationMockHandler = (
 
 export const getAuthConfirmEmailVerificationMockHandler200 = (
   overrideResponse?:
-    | AuthConfirmEmailVerification200
+    | EmailVerificationConfirmResponse
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AuthConfirmEmailVerificationBody>>[0],
-      ) => Promise<AuthConfirmEmailVerification200> | AuthConfirmEmailVerification200),
+      ) => Promise<EmailVerificationConfirmResponse> | EmailVerificationConfirmResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AuthConfirmEmailVerificationBody>(

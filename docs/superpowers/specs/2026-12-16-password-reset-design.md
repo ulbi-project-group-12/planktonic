@@ -16,7 +16,8 @@ This is a security-sensitive account-recovery flow. The implementation should re
 - Reset tokens are cryptographically random 256-bit values, stored only as SHA-256 hashes, valid for 30 minutes by default, single-use, and superseded by a newer request.
 - The emailed link is `/reset-password#<token>`; opening it only renders the form. The token leaves the browser only in the explicit confirm POST.
 - A successful reset writes the new Argon2id hash, verifies a previously unverified email address, revokes all live web and native sessions, deletes unfinished two-factor login challenges, and disconnects the revoked sessions' sockets after the commit.
-- Existing enabled 2FA, including recovery codes, survives the reset and is required on the next password sign-in. Platform administrators receive no bypass.
+- Existing enabled 2FA, including recovery codes, survives the reset of an account with a confirmed address and is required on the next password sign-in. Platform administrators receive no bypass.
+- An address that was never confirmed is the exception: whoever registered it may not own it, so 2FA, recovery codes and passkeys set up before the reset are removed (decision 6, step 7).
 - A passwordless account (`password_hash = '!'`) can gain a password through the same flow.
 - The reset-letter issuing service is callable directly by the future admin support flow of UL-568.
 - `/forgot-password` and `/reset-password` stop being stubs in English and Russian, in both themes and at mobile width.

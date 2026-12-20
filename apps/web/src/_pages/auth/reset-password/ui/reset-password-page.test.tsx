@@ -1,7 +1,7 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
-import { delay, HttpResponse, http } from 'msw';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HttpResponse, http } from 'msw';
+import { afterEach, describe, expect, it } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -44,7 +44,10 @@ describe('ResetPasswordPage', () => {
     expect(window.location.hash).toBe('');
     await user.click(submit());
 
-    expect(await screen.findByRole('heading', { name: 'Пароль изменён' })).toBeVisible();
+    const title = await screen.findByRole('heading', { name: 'Пароль изменён' });
+    expect(title).toBeVisible();
+    // The form is gone: the keyboard goes on from the new title, not from the top of the page.
+    expect(title).toHaveFocus();
     expect(body).toEqual({ token: TOKEN, password: PASSWORD, confirmPassword: PASSWORD });
     expect(screen.getByRole('link', { name: 'Войти' })).toHaveAttribute('href', '/login');
   });
@@ -155,10 +158,18 @@ describe('ResetPasswordPage', () => {
     await fillValid(user);
     await user.click(submit());
 
-    expect(await screen.findByRole('heading', { name: 'Эта ссылка не работает' })).toBeVisible();
+    const title = await screen.findByRole('heading', { name: 'Эта ссылка не работает' });
+    expect(title).toBeVisible();
+    expect(title).toHaveFocus();
     expect(screen.getByRole('link', { name: 'Запросить новую ссылку' })).toHaveAttribute(
       'href',
       '/forgot-password',
+    );
+    // The answer to a successful reset may have been lost, and this is its retry.
+    expect(screen.getByText(/Только что сменили пароль по этой ссылке/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Попробуйте войти' })).toHaveAttribute(
+      'href',
+      '/login',
     );
   });
 
@@ -290,29 +301,72 @@ describe('ResetPasswordPage', () => {
     expect(tokens).toEqual([NEWER_TOKEN]);
   });
 
-  it('keeps the form of a newer link when the previous one is refused late', async () => {
-    let answered = false;
+  it.each([
+    [
+      'refused',
+      410,
+      { statusCode: 410, code: 'auth.password_reset_invalid', message: 'Invalid link' },
+    ],
+    ['accepted', 200, { status: 'password_reset' }],
+  ])('keeps the form of a newer link when the previous one is %s late', async (_, status, body) => {
+    const asked = Promise.withResolvers<undefined>();
+    const answer = Promise.withResolvers<undefined>();
     server.use(
       http.post('*/api/auth/password-reset/confirm', async () => {
-        await delay(100);
-        answered = true;
-        return HttpResponse.json(
-          { statusCode: 410, code: 'auth.password_reset_invalid', message: 'Invalid link' },
-          { status: 410 },
-        );
+        asked.resolve(undefined);
+        await answer.promise;
+        return HttpResponse.json(body, { status });
+      }),
+    );
+    arriveWithFragment(`#${TOKEN}`);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<ResetPasswordPage />, { locale: 'ru' });
+    await fillValid(user);
+    await user.click(submit());
+    await asked.promise;
+    const [confirm] = queryClient.getMutationCache().getAll();
+
+    openLinkInSameTab(`#${NEWER_TOKEN}`);
+    expect(screen.getByLabelText('Новый пароль')).toHaveValue('');
+    // Only now does the answer about the previous link arrive; the page has handled it once the
+    // mutation has settled and its callbacks have run.
+    answer.resolve(undefined);
+    await waitFor(() => {
+      expect(confirm?.state.status).toBe(status === 200 ? 'success' : 'error');
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(screen.getByLabelText('Новый пароль')).toHaveValue('');
+    expect(screen.getByRole('heading', { name: 'Выберите новый пароль' })).toBeVisible();
+  });
+
+  it('posts once when the form is submitted twice in a row', async () => {
+    let posts = 0;
+    server.use(
+      http.post('*/api/auth/password-reset/confirm', () => {
+        posts += 1;
+        // As the api answers: the token is spent by the first request.
+        return posts === 1
+          ? HttpResponse.json({ status: 'password_reset' }, { status: 200 })
+          : HttpResponse.json(
+              { statusCode: 410, code: 'auth.password_reset_invalid', message: 'Invalid link' },
+              { status: 410 },
+            );
       }),
     );
     arriveWithFragment(`#${TOKEN}`);
     const user = userEvent.setup();
     renderWithApi(<ResetPasswordPage />, { locale: 'ru' });
     await fillValid(user);
-    await user.click(submit());
 
-    openLinkInSameTab(`#${NEWER_TOKEN}`);
-    await vi.waitFor(() => {
-      expect(answered).toBe(true);
+    // Both events land before React renders the button as loading.
+    const form = submit().closest('form')!;
+    act(() => {
+      form.requestSubmit();
+      form.requestSubmit();
     });
-    await act(() => delay(50));
-    expect(screen.getByLabelText('Новый пароль')).toHaveValue('');
+
+    expect(await screen.findByRole('heading', { name: 'Пароль изменён' })).toBeVisible();
+    expect(posts).toBe(1);
   });
 });

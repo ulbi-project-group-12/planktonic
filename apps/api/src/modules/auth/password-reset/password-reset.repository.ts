@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { claimEmailOwnership } from '../email-ownership.js';
+import { KEEP_EXPIRED_LINK_MS } from '../expired-links/expired-links.policy.js';
 
 export interface ActivePasswordResetUser {
   id: string;
@@ -28,9 +29,6 @@ export type PasswordResetConsumeOutcome =
       revokedSessionIds: string[];
     }
   | { outcome: 'invalid' };
-
-/** Expired tokens are kept this long (for support questions), then the next request drops them. */
-const KEEP_EXPIRED_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class PasswordResetRepository {
@@ -82,7 +80,7 @@ export class PasswordResetRepository {
       await tx.passwordResetToken.deleteMany({
         where: {
           userId: token.userId,
-          expiresAt: { lt: new Date(now.getTime() - KEEP_EXPIRED_MS) },
+          expiresAt: { lt: new Date(now.getTime() - KEEP_EXPIRED_LINK_MS) },
         },
       });
       await tx.passwordResetToken.create({ data: { ...token, createdAt: now } });

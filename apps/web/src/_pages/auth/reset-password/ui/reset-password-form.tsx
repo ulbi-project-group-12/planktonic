@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type FieldError } from 'react-hook-form';
@@ -74,6 +74,9 @@ export function ResetPasswordForm({
   const tCommon = useTranslations('common');
   const apiErrorText = useApiErrorText();
   const confirmReset = useAuthConfirmPasswordReset();
+  // The button is blocked only from the next render: a second submit before it must not send again,
+  // or its 410 for the token just spent would replace the success.
+  const sendingRef = useRef(false);
   const [submitError, setSubmitError] = useState<string>();
   const [rateLimited, setRateLimited] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -90,6 +93,8 @@ export function ResetPasswordForm({
 
   const onSubmit = handleSubmit(
     async (values) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
       setSubmitError(undefined);
       setRateLimited(false);
       try {
@@ -125,6 +130,8 @@ export function ResetPasswordForm({
           return;
         }
         setSubmitError(tCommon('errors.network'));
+      } finally {
+        sendingRef.current = false;
       }
     },
     () => {

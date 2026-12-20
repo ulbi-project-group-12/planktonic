@@ -55,8 +55,13 @@ export type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
  * Writes a login challenge inside the caller's transaction while keeping at most ten live ones
  * per user. Spent and expired rows are deleted rather than kept as audit noise: password rows
  * duplicate the password hash of their login.
+ *
+ * The user row is locked first, before any challenge row: the order of every other writer here
+ * (a password reset, disabling 2FA, its recovery). The insert needs a share lock on that row for
+ * its foreign key anyway; taken last, it deadlocked with a reset deleting the same challenges.
  */
 export async function insertLoginChallenge(tx: Tx, challenge: LoginChallengeInsert): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${challenge.userId}::uuid FOR UPDATE`;
   const now = new Date();
   await tx.twoFactorLoginChallenge.deleteMany({
     where: {
@@ -375,6 +380,10 @@ export class TwoFactorRepository {
     });
   }
 
+  /**
+   * Spends a password challenge. A passwordless one is spent together with its session instead
+   * (SessionRepository.createIfTwoFactorUnchanged).
+   */
   async consumeLoginChallenge(id: string): Promise<boolean> {
     const result = await this.prisma.twoFactorLoginChallenge.deleteMany({
       where: { id, consumedAt: null, expiresAt: { gt: new Date() } },

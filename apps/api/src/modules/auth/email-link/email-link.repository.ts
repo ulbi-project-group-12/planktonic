@@ -3,6 +3,7 @@ import type { Locale } from '@app/contracts';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { claimEmailOwnership } from '../email-ownership.js';
+import { KEEP_EXPIRED_LINK_MS } from '../expired-links/expired-links.policy.js';
 import type { CreateSessionData } from '../session/session.repository.js';
 import type { LoginChallengeInsert } from '../two-factor/login-challenge.js';
 import { insertLoginChallenge } from '../two-factor/two-factor.repository.js';
@@ -80,9 +81,6 @@ async function completeSignIn(
   return 'session';
 }
 
-/** Expired links are kept this long (for support questions), then the next request drops them. */
-const KEEP_EXPIRED_MS = 24 * 60 * 60 * 1000;
-
 @Injectable()
 export class EmailLinkRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -113,7 +111,7 @@ export class EmailLinkRepository {
       await tx.signInLink.deleteMany({
         where: {
           userId: link.userId,
-          expiresAt: { lt: new Date(now.getTime() - KEEP_EXPIRED_MS) },
+          expiresAt: { lt: new Date(now.getTime() - KEEP_EXPIRED_LINK_MS) },
         },
       });
       await tx.signInLink.create({ data: { ...link, createdAt: now } });

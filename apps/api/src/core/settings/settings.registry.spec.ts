@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PASSWORD_RESET_TTL_MINUTES } from '@app/contracts';
 import { envSchema, validateEnv } from '../config/env.js';
 import {
   definitionOf,
@@ -96,7 +97,9 @@ describe('settings registry', () => {
   });
 
   it('pins the password reset lifetime and rate-limit defaults', () => {
-    expect(SETTINGS['access.password_reset_ttl_minutes'].default(env)).toBe(30);
+    expect(SETTINGS['access.password_reset_ttl_minutes'].default(env)).toBe(
+      PASSWORD_RESET_TTL_MINUTES,
+    );
     expect(SETTINGS['rate_limits.password_reset'].default(env)).toEqual({
       requestPerEmail: [
         { limit: 3, windowMs: 15 * 60_000 },
