@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -18,6 +19,9 @@ import { toast } from '@/shared/ui/toast';
 import { SupersedeDecisionDialog } from './supersede-decision-dialog';
 
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
+
+// jsdom does not implement scrollIntoView; the window calls it to show a refusal.
+(Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
 
 const SLUG = 'team';
 const DECISION = {
@@ -50,6 +54,11 @@ function useApi(respond: () => Response, { hold = false } = {}) {
   return { bodies, answer };
 }
 
+/** Lets user-event move on under fake timers too. */
+const advanceTimers = (ms: number) => {
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(ms);
+};
+
 function renderDialog() {
   const onClose = vi.fn();
   const { queryClient } = renderWithApi(
@@ -62,7 +71,7 @@ function renderDialog() {
   );
   queryClient.setQueryData(LIST_KEY, []);
   const listIsStale = () => queryClient.getQueryState(LIST_KEY)?.isInvalidated;
-  return { onClose, queryClient, listIsStale, user: userEvent.setup() };
+  return { onClose, queryClient, listIsStale, user: userEvent.setup({ advanceTimers }) };
 }
 
 const reasonField = () => screen.getByLabelText(/^Why the decision changed/);
@@ -152,15 +161,25 @@ describe('SupersedeDecisionDialog', () => {
     [
       'somebody was faster',
       refused(409, 'decision.already_superseded'),
-      /^This decision has already been replaced\. Your text is still here/,
+      /^This decision has already been replaced\..*your earlier attempt went through: check the list.*Your text is still here/,
     ],
     [
       'the membership has ended',
       refused(403, 'decision.write_forbidden'),
       'You cannot save decisions in this project.',
     ],
+    ['the decision is gone', refused(404, 'decision.not_found'), 'Decision not found.'],
     ['the connection is lost', () => HttpResponse.error(), /connection|network/i],
   ])('keeps the typed text and reads the list again when %s', async (_name, respond, text) => {
+    const scrolledTo: Element[] = [];
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+      this: Element,
+    ) {
+      scrolledTo.push(this);
+    });
+    onTestFinished(() => {
+      scroll.mockRestore();
+    });
     useApi(respond);
     const { onClose, listIsStale, user } = renderDialog();
     await user.type(reasonField(), 'A long explanation');
@@ -171,9 +190,57 @@ describe('SupersedeDecisionDialog', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
     expect(reasonField()).toHaveValue('A long explanation');
     expect(submitButton()).toBeEnabled();
+    // On a phone the message would otherwise stay below the edge of the window.
+    expect(scrolledTo.some((element) => element.contains(submitButton()))).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
     expect(listIsStale()).toBe(true);
+  });
+
+  it('fails at once without a connection, keeps the text and can be cancelled', async () => {
+    useApi(() => HttpResponse.error());
+    const { onClose, user } = renderDialog();
+    await user.type(reasonField(), 'A long explanation');
+    // What the browser's `offline` event does: a mutation of the default mode would now wait.
+    onlineManager.setOnline(false);
+    onTestFinished(() => {
+      onlineManager.setOnline(true);
+    });
+    await user.click(submitButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Check your internet connection and try again.',
+    );
+    expect(reasonField()).toHaveValue('A long explanation');
+    expect(submitButton()).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('gives up on an answer that never comes and keeps the text', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { bodies, answer } = useApi(created, { hold: true });
+    onTestFinished(answer);
+    const { onClose, user } = renderDialog();
+    await user.type(reasonField(), 'A long explanation');
+    await user.click(submitButton());
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1);
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // The time limit of a request (`REQUEST_TIMEOUT_MS`).
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Check your internet connection and try again.',
+    );
+    expect(reasonField()).toHaveValue('A long explanation');
+    expect(submitButton()).toBeEnabled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   describe('an answer after a sign-out in another tab', () => {

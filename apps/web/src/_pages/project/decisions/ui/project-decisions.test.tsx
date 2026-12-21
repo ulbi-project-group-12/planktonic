@@ -7,6 +7,9 @@ import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ProjectDecisions } from './project-decisions';
 
+// jsdom does not implement scrollIntoView; the window calls it to show a refusal.
+(Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
+
 const SLUG = 'team';
 const KEY = 'WEB';
 const url = `/api/workspaces/${SLUG}/projects/${KEY}/decisions`;

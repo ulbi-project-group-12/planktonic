@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type FieldError, useForm } from 'react-hook-form';
 import {
   DECISION_BODY_MAX_LENGTH,
@@ -42,6 +42,12 @@ export function SupersedeDecisionDialog({
   const [submitting, setSubmitting] = useState(false);
   // State is not enough against a double click: both clicks may read it before it is set.
   const inFlightRef = useRef(false);
+
+  // On a phone the refusal pushes itself and the buttons below the edge of the window.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (submitError) actionsRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [submitError]);
 
   const {
     register,
@@ -145,7 +151,7 @@ export function SupersedeDecisionDialog({
             }
           />
         ) : null}
-        <div className="flex justify-end gap-3 pt-1">
+        <div ref={actionsRef} className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" disabled={submitting} onClick={close}>
             {tCommon('actions.cancel')}
           </Button>

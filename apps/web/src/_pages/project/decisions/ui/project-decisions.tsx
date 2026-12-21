@@ -106,7 +106,7 @@ function ReplacedItem({
       </Typography>
       <ReplacedLabel />
       <DecisionMeta decision={decision} />
-      <Typography as="p" size="body-s" className="wrap-anywhere whitespace-pre-wrap">
+      <Typography as="p" className="wrap-anywhere whitespace-pre-wrap">
         {t('chain.reason', { reason: replacedBy.supersedeReason ?? '' })}
       </Typography>
       <a href={`#${anchorId(replacedBy.id)}`} className={anchorClass}>

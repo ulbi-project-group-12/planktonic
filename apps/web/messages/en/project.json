@@ -155,7 +155,7 @@
       "submit": "Replace decision",
       "failed": "Couldn’t replace the decision",
       "saved": "Decision replaced",
-      "conflictHint": "Your text is still here: copy it before you close this window.",
+      "conflictHint": "Somebody else may have done it, or your earlier attempt went through: check the list of decisions. Your text is still here: copy it before you close this window.",
       "validation": {
         "reasonRequired": "Explain why the decision changed",
         "reasonTooLong": "The explanation must be {max} characters or fewer"
