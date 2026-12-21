@@ -657,6 +657,45 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
     open.stop();
   });
 
+  it('keeps the newest membership when an older project:added arrives after it', async () => {
+    const open = await openTask(() => Promise.resolve({ title: 'New' }));
+
+    await applyProjectAdded(open.queryClient, ADDED);
+    await applyProjectAdded(open.queryClient, { ...project, addedAt: '2026-12-21T09:00:00.000Z' });
+    await applyProjectRemoved(open.queryClient, LATE);
+
+    expect(open.queryFn).toHaveBeenCalledTimes(2);
+    expect(open.seen).not.toContain(undefined);
+    open.stop();
+  });
+
+  it('reads only the mounted queries without data of that project again on project:added', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const refused = () =>
+      Promise.reject(new ApiError(404, { statusCode: 404, code: 'project.not_found' }));
+    const observe = async (queryKey: readonly unknown[], answer: () => Promise<unknown>) => {
+      const queryFn = vi.fn(answer);
+      const stop = new QueryObserver(queryClient, { queryKey, queryFn }).subscribe(() => undefined);
+      await vi.waitFor(() => {
+        expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe('idle');
+      });
+      return { queryFn, stop };
+    };
+    const failed = await observe(getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'), refused);
+    const loaded = await observe(getTaskListQueryKey('team', 'WEB'), () => Promise.resolve([]));
+    const otherProject = await observe(getTaskListQueryKey('team', 'APP'), refused);
+    const closed = await observe(getBoardGetQueryKey('team', 'WEB'), refused);
+    closed.stop();
+
+    await applyProjectAdded(queryClient, ADDED);
+
+    expect(failed.queryFn).toHaveBeenCalledTimes(2);
+    for (const { queryFn } of [loaded, otherProject, closed]) {
+      expect(queryFn).toHaveBeenCalledTimes(1);
+    }
+    for (const { stop } of [failed, loaded, otherProject]) stop();
+  });
+
   it('clears on the second of two removals, whatever order they arrive in', async () => {
     const open = await openTask(() => new Promise(() => undefined));
     const current = { ...project, removedAt: '2026-12-21T10:00:02.000Z' };

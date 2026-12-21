@@ -254,7 +254,9 @@ async function recheckAccess(
  * refetches, so the sidebar shows the new project without a reload; the project detail refetches
  * too, so an open project overview updates its capabilities (e.g. the user may now be a MEMBER
  * with ADMIN rights). A request already in flight may have read before the addition committed,
- * so it is cancelled and sent again. Other workspaces and channel lists are left untouched.
+ * so it is cancelled and sent again. So are the project's mounted queries without data: an open task
+ * card that a `project:removed` just emptied, or the server refused, comes back (UL-772). Other
+ * workspaces, and what is loaded or closed, are left untouched.
  */
 export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectAddedEvent.safeParse(payload);
@@ -266,14 +268,25 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
   rememberProjectAdded(queryClient, parsed.data);
   const listKey = getProjectListQueryKey(workspaceSlug);
   const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
+  // Chosen once, before the cancel, which may put a query back into another state.
+  const emptyOnScreen = new Set(
+    queryClient.getQueryCache().findAll({
+      type: 'active',
+      predicate: (query) =>
+        firstKey(query).startsWith(`${detailKey[0]}/`) && query.state.data === undefined,
+    }),
+  );
+  const isEmptyOnScreen = (query: Query) => emptyOnScreen.has(query);
   return Promise.all([
     queryClient.cancelQueries({ queryKey: listKey }),
     queryClient.cancelQueries({ queryKey: detailKey }),
+    queryClient.cancelQueries({ predicate: isEmptyOnScreen }),
   ])
     .then(() =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: listKey }),
         queryClient.invalidateQueries({ queryKey: detailKey }),
+        queryClient.invalidateQueries({ predicate: isEmptyOnScreen }),
       ]),
     )
     .then(() => undefined);

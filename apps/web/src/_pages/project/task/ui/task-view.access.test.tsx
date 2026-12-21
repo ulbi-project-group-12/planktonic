@@ -75,11 +75,17 @@ async function openCard() {
     disconnect: vi.fn(),
   };
   vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
-  const reads = { hold: false, answers: [] as (() => void)[] };
+  const reads = { hold: false, refuse: false, answers: [] as (() => void)[] };
   server.use(
     http.get(`${PROJECT_URL}/tasks/WEB-12`, async () => {
+      const { refuse } = reads;
       if (reads.hold) await new Promise<void>((resolve) => reads.answers.push(resolve));
-      return HttpResponse.json(task);
+      return refuse
+        ? HttpResponse.json(
+            { statusCode: 404, code: 'project.not_found', message: 'error' },
+            { status: 404 },
+          )
+        : HttpResponse.json(task);
     }),
     http.get(`${PROJECT_URL}/columns`, () => HttpResponse.json([task.column])),
     http.get(`${PROJECT_URL}/assignees`, () => HttpResponse.json([])),
@@ -147,6 +153,30 @@ describe('TaskView and the end of a project membership (UL-772)', () => {
       expect(draft).not.toBeInTheDocument();
     });
     expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['after the refusal is shown', false],
+    ['while the refused read is in flight', true],
+  ])('brings the card back when project:added arrives %s', async (_case, inFlight) => {
+    const { reads, emit } = await openCard();
+    reads.refuse = true;
+    reads.hold = inFlight;
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
+    if (inFlight) {
+      await waitFor(() => {
+        expect(reads.answers).toHaveLength(1);
+      });
+    } else {
+      await screen.findByRole('heading', { name: 'Task not found' });
+    }
+
+    reads.refuse = false;
+    reads.hold = false;
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:01.000Z' });
+    reads.answers[0]?.();
+
+    expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument();
   });
 
   it('stays syncing until the task is read when project:removed follows task:updated', async () => {
