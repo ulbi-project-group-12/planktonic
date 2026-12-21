@@ -4,11 +4,16 @@
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test, type TestingModule } from '@nestjs/testing';
-import type { Queue } from 'bullmq';
-import { ListChannelsResponseSchema } from '@app/contracts';
+import type { Job, Queue } from 'bullmq';
+import {
+  ListChannelsResponseSchema,
+  ListNotificationsResponse as ListNotificationsResponseSchema,
+  StandupReminderNotificationPayload,
+} from '@app/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
+import { StandupRemindProcessor } from '../../src/modules/standups/standup-remind.processor.js';
 import { StandupRunRepository } from '../../src/modules/standups/standup-run.repository.js';
 import {
   STANDUP_REMIND_JOB,
@@ -211,6 +216,73 @@ describe('standup runs (UL-371)', () => {
     await expect(
       stand.prisma.message.count({ where: { channelId: channel.id, kind: 'STANDUP' } }),
     ).resolves.toBe(1);
+  });
+
+  it('reminds each project member once a day, and nobody who left or with the standup off', async () => {
+    const { slug, admin, project, channel } = await fixture();
+    const join = async (name: string, options: { inProject?: boolean; left?: Date } = {}) => {
+      const user = await stand.prisma.user.create({
+        data: {
+          emailVerifiedAt: new Date(),
+          deactivatedAt: options.left,
+          name,
+          email: `${name}-${randomUUID()}@example.test`,
+          passwordHash: '!',
+          workspaceMemberships: { create: { workspaceId: project.workspaceId, role: 'MEMBER' } },
+        },
+        select: { id: true },
+      });
+      if (options.inProject !== false) {
+        await stand.prisma.projectMember.create({
+          data: { userId: user.id, projectId: project.id, role: 'MEMBER' },
+        });
+      }
+      return user.id;
+    };
+    const bob = await join('bob');
+    const carl = await join('carl');
+    await join('gone', { left: new Date() });
+    await join('outsider', { inProject: false });
+    await save(slug, admin.id, settings(channel.id, { days: [1, 2, 3, 4, 5, 6, 7] }));
+    const config = await stand.prisma.standupConfig.findUniqueOrThrow({
+      where: { projectId: project.id },
+    });
+    const worker = await Test.createTestingModule({ imports: [WorkerModule] }).compile();
+    workers.push(worker);
+    await worker.init();
+    const processor = worker.get(StandupRemindProcessor);
+    const remind = (prevMillis: number) =>
+      processor.process({
+        data: { configId: config.id },
+        opts: { prevMillis },
+      } as Job<StandupRemindJob>);
+    const reminders = () =>
+      stand.prisma.notification.findMany({
+        where: { type: 'standup_reminder' },
+        orderBy: { userId: 'asc' },
+      });
+    const due = Date.parse('2026-12-09T23:00:00.000Z');
+
+    await Promise.all([remind(due), remind(due)]);
+    await remind(due);
+
+    const rows = await reminders();
+    expect(rows.map((row) => row.userId)).toEqual([admin.id, bob, carl].sort());
+    const list = await fetch(`${await stand.apps[0]!.getUrl()}/api/notifications`, {
+      headers: { authorization: await authorization(stand.apps[0]!, bob) },
+    });
+    const [item] = ListNotificationsResponseSchema.parse(await list.json()).items;
+    expect(StandupReminderNotificationPayload.parse(item?.payload)).toMatchObject({
+      configId: config.id,
+      localDate: '2026-12-10',
+      channelId: channel.id,
+      workspaceSlug: slug,
+      projectKey: 'WEB',
+    });
+
+    await save(slug, admin.id, settings(channel.id, { enabled: false }));
+    await remind(due + 86_400_000);
+    await expect(reminders()).resolves.toHaveLength(3);
   });
 
   it("leaves the standup author's read pointer alone and never counts the standup as unread", async () => {

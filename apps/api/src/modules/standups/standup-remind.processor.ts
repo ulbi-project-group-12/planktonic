@@ -1,14 +1,21 @@
 import { InjectQueue, Processor } from '@nestjs/bullmq';
 import type { Job, Queue } from 'bullmq';
+import type { StandupReminderNotificationPayloadInput } from '@app/contracts';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
-import { StandupRunRepository, type OpenRunResult } from './standup-run.repository.js';
+import { NotificationService } from '../notifications/notification.service.js';
+import {
+  StandupRunRepository,
+  type OpenedRun,
+  type OpenRunResult,
+} from './standup-run.repository.js';
 import { scheduledAt, type StandupRemindJob, standupSchedulerId } from './standup-schedule.js';
 
 /**
  * Worker side of `standup.remind` (UL-371): opens the standup day of a configuration at its
- * scheduled local time. Idempotent: running the same job twice, or two jobs for one day, leaves
- * one run and one thread (the database's unique index decides, see StandupRunRepository).
+ * scheduled local time and reminds the project's members (UL-372). Idempotent: running the same
+ * job twice, or two jobs for one day, leaves one run, one thread and one reminder per person (the
+ * database's unique indexes decide, see StandupRunRepository and `notify()`).
  *
  * The thread root reaches open clients on their next catch-up: the worker has no Socket.IO
  * publisher yet (RealtimePublisher, "a future worker to a Redis relay").
@@ -17,6 +24,7 @@ import { scheduledAt, type StandupRemindJob, standupSchedulerId } from './standu
 export class StandupRemindProcessor extends QueueProcessor {
   constructor(
     private readonly runs: StandupRunRepository,
+    private readonly notifications: NotificationService,
     @InjectQueue(QUEUES.standupRemind) private readonly queue: Queue<StandupRemindJob>,
   ) {
     super();
@@ -30,6 +38,12 @@ export class StandupRemindProcessor extends QueueProcessor {
         this.logger.log(
           `Standup ${configId} opened ${result.localDate}: run ${result.runId}, thread ${result.messageId}`,
         );
+        await this.remind(configId, result);
+        break;
+      case 'exists':
+        // Also here: a job that died after opening the day finishes the reminders on its retry.
+        this.logger.log(`Standup ${configId} already open: ${result.localDate}`);
+        await this.remind(configId, result);
         break;
       case 'config_missing':
         // The settings are gone with their project or channel: nothing will remove the
@@ -42,5 +56,46 @@ export class StandupRemindProcessor extends QueueProcessor {
         this.logger.log(`Standup ${configId} skipped: ${result.status}`);
     }
     return result;
+  }
+
+  /** One `standup_reminder` per member; one failure does not cost the others theirs. */
+  private async remind(configId: string, run: OpenedRun): Promise<void> {
+    const { runId, localDate, projectId, workspaceId } = run;
+    const payload: StandupReminderNotificationPayloadInput = {
+      configId,
+      runId,
+      projectId,
+      localDate,
+      channelId: run.channelId,
+      threadRootId: run.messageId,
+      workspaceSlug: run.workspaceSlug,
+      projectKey: run.projectKey,
+    };
+    const recipients = await this.runs.listReminderRecipients(projectId, workspaceId);
+    const failures: unknown[] = [];
+    for (const userId of recipients) {
+      try {
+        // No `channelId` for notify(): a reminder is never muted by a channel level (rule A4).
+        await this.notifications.notify({
+          userId,
+          actorId: null,
+          workspaceId,
+          type: 'standup_reminder',
+          entityType: 'STANDUP_RUN',
+          entityId: runId,
+          payload,
+          dedupeKey: `remind:${configId}:${localDate}:${userId}`,
+        });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      // The job is retried; the dedupe key keeps the ones already written from repeating.
+      throw new AggregateError(
+        failures,
+        `Standup ${configId}: ${String(failures.length)} of ${String(recipients.length)} reminders failed`,
+      );
+    }
   }
 }
