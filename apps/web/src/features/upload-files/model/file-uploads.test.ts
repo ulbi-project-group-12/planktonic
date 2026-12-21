@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@/shared/api';
+import { ApiError, RequestTimeoutError } from '@/shared/api';
 import { FILE_MAX_SIZE_BYTES, type FileResponse, type UploadUrlResponse } from '@app/contracts';
 import {
   FileTooLargeError,
@@ -331,6 +331,39 @@ describe('putWithProgress (UL-270)', () => {
   });
 });
 
+describe('uploadFile and the time limit of requests (UL-827)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    FakeXhr.last = undefined;
+  });
+
+  it('cuts neither a long upload nor a slow check of the file after it', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url === '/api/files/upload-url') return Promise.resolve(Response.json(issued));
+      return new Promise((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason as Error);
+        });
+        setTimeout(() => {
+          resolve(Response.json(stored));
+        }, 45_000);
+      });
+    });
+    const settled = vi.fn();
+    void uploadFile({ channelId: CHANNEL }, fileOf('notes.txt', 5)).then(settled, settled);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(lastXhr().aborted).toBe(false);
+    lastXhr().finish(200);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(stored);
+  });
+});
+
 describe('useFileUploads progress and cancel (UL-270)', () => {
   /** A transport whose PUT stays open: the test reports progress and finishes it by hand. */
   function heldPut() {
@@ -418,6 +451,99 @@ describe('useFileUploads progress and cancel (UL-270)', () => {
 
     rerender({ id: '00000000-0000-7000-8000-000000000002' });
     expect(held.signal()?.aborted).toBe(true);
+    expect(result.current.uploads).toEqual([]);
+  });
+});
+
+describe('useFileUploads retry after a lost answer of complete (UL-827)', () => {
+  async function failedComplete(complete: UploadTransport['complete']) {
+    const calls = transport({ complete });
+    const { result } = renderHook(() => useFileUploads({ channelId: CHANNEL }, calls));
+    act(() => {
+      result.current.add([fileOf('notes.txt', 5)]);
+    });
+    await waitFor(() => {
+      expect(result.current.uploads).toMatchObject([{ status: 'error' }]);
+    });
+    const retry = () => {
+      act(() => {
+        result.current.retry(result.current.uploads[0]!.localId);
+      });
+    };
+    return { calls, result, retry };
+  }
+
+  it.each([
+    ['no answer in time', new RequestTimeoutError()],
+    ['a dropped connection', new TypeError('Failed to fetch')],
+    ['another check of the file still running', new ApiError(409, { code: 'file.completing' })],
+  ])('completes the same file after %s, without a second copy', async (_case, error) => {
+    const complete = vi
+      .fn<UploadTransport['complete']>()
+      .mockRejectedValueOnce(error)
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue(stored);
+    const { calls, result, retry } = await failedComplete(complete);
+
+    retry();
+    await waitFor(() => {
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(result.current.uploads).toMatchObject([{ status: 'error' }]);
+    });
+    retry();
+    await waitFor(() => {
+      expect(result.current.uploads).toMatchObject([{ status: 'ready', file: stored }]);
+    });
+
+    expect(complete.mock.calls).toEqual([[FILE_ID], [FILE_ID], [FILE_ID]]);
+    expect(calls.createUploadUrl).toHaveBeenCalledOnce();
+    expect(calls.put).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['is gone', new ApiError(404, { code: 'file.not_found' })],
+    ['never arrived', new ApiError(409, { code: 'file.not_uploaded' })],
+    ['was refused', new ApiError(409, { code: 'file.rejected' })],
+  ])('uploads the file again when the api says it %s', async (_case, error) => {
+    const complete = vi
+      .fn<UploadTransport['complete']>()
+      .mockRejectedValueOnce(new RequestTimeoutError())
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue(stored);
+    const { calls, result, retry } = await failedComplete(complete);
+
+    retry();
+    await waitFor(() => {
+      expect(result.current.uploads).toMatchObject([{ status: 'ready', file: stored }]);
+    });
+    expect(calls.createUploadUrl).toHaveBeenCalledTimes(2);
+    expect(calls.put).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts nothing again for a file removed while it is completed', async () => {
+    let refuse: ((error: Error) => void) | undefined;
+    const complete = vi
+      .fn<UploadTransport['complete']>()
+      .mockRejectedValueOnce(new RequestTimeoutError())
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = reject;
+          }),
+      );
+    const { calls, result, retry } = await failedComplete(complete);
+    retry();
+    await waitFor(() => {
+      expect(refuse).toBeDefined();
+    });
+    act(() => {
+      result.current.remove(result.current.uploads[0]!.localId);
+    });
+    await act(async () => {
+      refuse?.(new ApiError(404, { code: 'file.not_found' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(calls.createUploadUrl).toHaveBeenCalledOnce();
     expect(result.current.uploads).toEqual([]);
   });
 });

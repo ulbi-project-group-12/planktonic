@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -443,6 +443,241 @@ describe('TaskView', () => {
       { version: 1, assigneeId: BORIS.id },
     ]);
   });
+
+  it.each([
+    {
+      field: /Исполнитель/,
+      list: 'assignees',
+      failed: 'Не удалось сохранить исполнителя',
+      before: 'Не назначен',
+      chosen: BORIS.name,
+      patch: { assigneeId: BORIS.id },
+      saved: { ...taskBody, assignee: BORIS, version: 2 },
+    },
+    {
+      field: /Статус/,
+      list: 'columns',
+      failed: 'Не удалось сохранить статус',
+      before: 'В работе',
+      chosen: 'QA',
+      patch: { columnId: COLUMNS[2].id },
+      saved: { ...taskBody, status: 'REVIEW', column: COLUMNS[2], version: 2 },
+    },
+  ])(
+    'shows a failure when a closed card opens again, named without the $list (UL-827)',
+    async (item) => {
+      const button = () => screen.getByRole('button', { name: item.field });
+      useTaskApi();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const sent = vi.fn();
+      server.use(
+        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, async () => {
+          sent();
+          await held;
+          return HttpResponse.json({ message: 'down' }, { status: 503 });
+        }),
+      );
+      const first = renderWithApi(view(), { locale: 'ru' });
+      await waitFor(() => {
+        expect(button()).toBeEnabled();
+      });
+      await userEvent.click(button());
+      await userEvent.click(screen.getByRole('option', { name: item.chosen }));
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalled();
+      });
+      const { queryClient } = first;
+      first.unmount();
+      release();
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(0);
+      });
+      // The list the name was taken from is gone, and does not load again.
+      const list = `/api/workspaces/${SLUG}/projects/${KEY}/${item.list}`;
+      queryClient.removeQueries({ queryKey: [list] });
+      server.use(http.get(list, () => new Promise<never>(() => undefined)));
+
+      renderWithApi(view(), { locale: 'ru', queryClient });
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(item.failed);
+      expect(alert).toHaveTextContent(`Ваш вариант: «${item.chosen}»`);
+      expect(button()).toHaveTextContent(item.before);
+      expect(document.body).toHaveFocus();
+
+      const received = usePatchApi(() => HttpResponse.json(item.saved));
+      await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+      await waitFor(() => {
+        expect(button()).toHaveTextContent(item.chosen);
+      });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(received).toEqual([{ version: 1, ...item.patch }]);
+    },
+  );
+
+  it('says that the server did not answer in time and opens the field again (UL-827)', async () => {
+    useTaskApi();
+    const sent = vi.fn();
+    server.use(
+      http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () => {
+        sent();
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    renderWithApi(view(), { locale: 'ru' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole('button', { name: /Исполнитель/ }));
+      await user.click(screen.getByRole('option', { name: 'Борис Петров' }));
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalled();
+      });
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeDisabled();
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Сервер слишком долго не отвечает. Возможно, изменение сохранилось.',
+      );
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+      expect(sent).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  const pick = (field: string) => async (option: string) => {
+    await userEvent.click(screen.getByRole('button', { name: field }));
+    await userEvent.click(screen.getByRole('option', { name: option }));
+  };
+  const retype = (field: 'title' | 'description') => async (text: string) => {
+    await userEvent.click(screen.getByRole('button', { name: `Edit ${field}` }));
+    const editor = screen.getByRole('textbox', { name: `Task ${field}` });
+    await userEvent.clear(editor);
+    await userEvent.type(editor, text);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+  /** What the card shows in the field `name`. */
+  const shownIn = (name: string) => {
+    if (name === 'deadline') return screen.getByLabelText<HTMLInputElement>('Due').value;
+    if (name === 'title') return screen.getByRole('heading', { level: 1 }).textContent;
+    if (name === 'description') return screen.getByText('Second').textContent;
+    const label = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    return screen.getByRole('button', { name: label }).textContent;
+  };
+  const DAY_ONE = '2099-12-20T18:30';
+  const DAY_TWO = '2099-12-21T18:30';
+  const iso = (local: string) => new Date(local).toISOString();
+
+  // One row per field: how to edit it, the two values entered, their PATCH bodies and the task
+  // that has the first one.
+  it.each([
+    {
+      name: 'title',
+      edit: retype('title'),
+      enter: ['First', 'Second'],
+      patches: [{ title: 'First' }, { title: 'Second' }],
+      landed: { title: 'First' },
+      saved: { title: 'Second' },
+    },
+    {
+      name: 'description',
+      edit: retype('description'),
+      enter: ['First', 'Second'],
+      patches: [{ description: 'First' }, { description: 'Second' }],
+      landed: { description: 'First' },
+      saved: { description: 'Second' },
+    },
+    {
+      name: 'assignee',
+      edit: pick('Assignee'),
+      enter: [BORIS.name, 'Анна'],
+      patches: [{ assigneeId: BORIS.id }, { assigneeId: AUTHOR_ID }],
+      landed: { assignee: BORIS },
+      saved: { assignee: members.find(({ id }) => id === AUTHOR_ID) },
+    },
+    {
+      name: 'status',
+      edit: pick('Status'),
+      enter: ['QA', 'Done'],
+      patches: [{ columnId: COLUMNS[2].id }, { columnId: COLUMNS[3].id }],
+      landed: { status: 'REVIEW', column: COLUMNS[2] },
+      saved: { status: 'DONE', column: COLUMNS[3] },
+    },
+    {
+      name: 'priority',
+      edit: pick('Priority'),
+      enter: ['High', 'Urgent'],
+      patches: [{ priority: 'HIGH' }, { priority: 'URGENT' }],
+      landed: { priority: 'HIGH' },
+      saved: { priority: 'URGENT' },
+    },
+    {
+      name: 'deadline',
+      edit: (value: string) => {
+        const input = screen.getByLabelText('Due');
+        fireEvent.change(input, { target: { value } });
+        fireEvent.blur(input);
+        return Promise.resolve();
+      },
+      enter: [DAY_ONE, DAY_TWO],
+      patches: [{ dueAt: iso(DAY_ONE) }, { dueAt: iso(DAY_TWO) }],
+      landed: { dueAt: iso(DAY_ONE) },
+      saved: { dueAt: iso(DAY_TWO) },
+    },
+  ])(
+    'edits the $name again over the own value a lost save left on the server (UL-827)',
+    async ({ name, edit, enter, patches, landed, saved }) => {
+      useTaskApi();
+      // The first save lands, but its answer is lost, and the card is read before it lands.
+      const received = usePatchApi(({ version }) => {
+        if (received.length === 1) return HttpResponse.json({ message: 'down' }, { status: 503 });
+        const current = { ...taskBody, ...landed, version: 2 };
+        return version === 1
+          ? HttpResponse.json(
+              {
+                statusCode: 409,
+                code: 'task.version_conflict',
+                message: 'The task has been changed by someone else',
+                error: 'Conflict',
+                task: current,
+              },
+              { status: 409 },
+            )
+          : HttpResponse.json({ ...current, ...saved, version: 3 });
+      });
+      const { queryClient } = renderWithApi(view());
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Assignee' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Status' })).toBeEnabled();
+      });
+
+      await edit(enter[0] ?? '');
+      await screen.findByRole('alert');
+      await edit(enter[1] ?? '');
+      await waitFor(() => {
+        expect(received.length).toBeGreaterThan(1);
+        expect(queryClient.isMutating()).toBe(0);
+      });
+
+      expect(received).toEqual([
+        { version: 1, ...patches[0] },
+        { version: 1, ...patches[1] },
+        { version: 2, ...patches[1] },
+      ]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // The card shows the second value, also once it is read again.
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      expect(shownIn(name)).toBe(enter[1]);
+    },
+  );
 
   it('re-sends at the newer version when a 409 changed only other fields', async () => {
     useTaskApi();

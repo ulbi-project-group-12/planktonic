@@ -504,12 +504,12 @@ describe('useTaskFieldMutation in a card opened again during a save (UL-817)', (
   }
 
   it.each([
-    ['success', titleSaved],
-    ['conflict', titleConflict],
-    ['failure', down],
+    ['success', 'idle', titleSaved],
+    ['conflict', 'conflict', titleConflict],
+    ['failure', 'error', down],
   ] as const)(
     'saves the field again only after the first save, a %s, let the newer value be seen',
-    async (_case, answer) => {
+    async (_case, status, answer) => {
       const card = await closedDuringSave(answer);
       renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper: card.wrapper });
       card.api.served = { ...task, title: 'Theirs', version: 6 };
@@ -527,7 +527,7 @@ describe('useTaskFieldMutation in a card opened again during a save (UL-817)', (
 
       card.answerHeld.resolve();
       await waitFor(() => {
-        expect(result.current.title.state.status).toBe('idle');
+        expect(result.current.title.state.status).toBe(status);
       });
       expect(cached(card.queryClient)).toMatchObject({ title: 'Theirs', version: 6 });
       act(() => {
@@ -540,12 +540,12 @@ describe('useTaskFieldMutation in a card opened again during a save (UL-817)', (
   );
 
   it.each([
-    ['success', titleSaved],
-    ['conflict', titleConflict],
-    ['failure', down],
+    ['success', 'idle', titleSaved],
+    ['conflict', 'conflict', titleConflict],
+    ['failure', 'error', down],
   ] as const)(
     'stays locked by a save whose card was dropped and loaded again, until its late %s',
-    async (_case, answer) => {
+    async (_case, status, answer) => {
       const card = await closedDuringSave(answer);
       const theirs = { ...task, title: 'Theirs', version: 6 };
       card.api.served = theirs;
@@ -573,7 +573,7 @@ describe('useTaskFieldMutation in a card opened again during a save (UL-817)', (
 
       card.answerHeld.resolve();
       await waitFor(() => {
-        expect(result.current.title.state.status).toBe('idle');
+        expect(result.current.title.state.status).toBe(status);
       });
       expect(cached(card.queryClient)).toMatchObject({
         title: 'Theirs',
@@ -662,10 +662,10 @@ describe('useTaskFieldMutation answered after a refused read (UL-817)', () => {
   });
 
   it.each([
-    ['success', 'idle', titleSaved],
-    ['conflict', 'conflict', titleConflict],
-    ['failure', 'error', down],
-  ] as const)('does not bring the card back on a %s', async (_case, status, answer) => {
+    ['success', titleSaved],
+    ['conflict', titleConflict],
+    ['failure', down],
+  ] as const)('does not bring the card back on a %s', async (_case, answer) => {
     const answerHeld = deferred();
     let reads = 0;
     let refused = false;
@@ -705,15 +705,16 @@ describe('useTaskFieldMutation answered after a refused read (UL-817)', () => {
     reads = 0;
 
     answerHeld.resolve();
-    await waitFor(() => {
-      expect(result.current.state.status).toBe(status);
-    });
     // Whether the user may see the task again is asked from the server.
     await waitFor(() => {
       expect(reads).toBe(1);
       expect(card.result.current.isError).toBe(true);
     });
     stop();
+    // The refusal takes the value that was not saved with it (UL-827).
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('idle');
+    });
 
     expect(shown.filter((seen) => seen !== undefined)).toEqual([]);
   });
@@ -1222,9 +1223,9 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
     clearPendingTaskEdits(queryClient);
     queryClient.clear();
     answerHeld.resolve();
-    await waitFor(() => {
-      expect(result.current.state.status).toBe('conflict');
-    });
+    // The cleared cache does not know the save any more, so nothing tells that it was answered.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(result.current.state.status).toBe('idle');
 
     expect(cached(queryClient)).toBeUndefined();
   });
@@ -1267,8 +1268,9 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
 
     failHeld.resolve();
     await waitFor(() => {
-      expect(result.current.state.status).toBe('error');
+      expect(queryClient.isMutating()).toBe(0);
     });
+    expect(result.current.state.status).toBe('idle');
 
     // Neither rolled back to what the first account saw nor marked for a new read.
     expect(cached(queryClient)).toMatchObject({ title: 'Mine', version: 5 });
@@ -1295,8 +1297,9 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
       clearPendingTaskEdits(queryClient);
     });
     await waitFor(() => {
-      expect(result.current.state.status).toBe('error');
+      expect(queryClient.isMutating()).toBe(0);
     });
+    expect(result.current.state.status).toBe('idle');
 
     expect(cached(queryClient)?.title).toBe('Ship it');
     expect(patches).toEqual([]);
@@ -1335,14 +1338,14 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
       act(async () => {
         await signIn({ email: 'bob@example.com', password: 'correct horse' });
       });
-    return { result, sent, save, switchAccount };
+    return { queryClient, result, sent, save, switchAccount };
   }
 
   const firstSent = { token: 'Bearer first-account', body: { version: 4, title: 'Mine' } };
 
   it('does not repeat a save after a 409 as the account that signed in meanwhile', async () => {
     const answerHeld = deferred();
-    const { result, sent, save, switchAccount } = firstAccountSave(async () => {
+    const { queryClient, result, sent, save, switchAccount } = firstAccountSave(async () => {
       await answerHeld.promise;
       // Only another field changed: within one session this is merged by a second PATCH.
       return HttpResponse.json(
@@ -1364,13 +1367,14 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
     answerHeld.resolve();
 
     await waitFor(() => {
-      expect(result.current.state.status).toBe('conflict');
+      expect(queryClient.isMutating()).toBe(0);
     });
+    expect(result.current.state.status).toBe('idle');
     expect(sent).toEqual([firstSent]);
   });
 
   it('does not send a save that waited for the network as the next account', async () => {
-    const { result, sent, save, switchAccount } = firstAccountSave(titleSaved);
+    const { queryClient, result, sent, save, switchAccount } = firstAccountSave(titleSaved);
     onlineManager.setOnline(false);
     try {
       await save();
@@ -1382,8 +1386,9 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
     }
 
     await waitFor(() => {
-      expect(result.current.state.status).toBe('error');
+      expect(queryClient.isMutating()).toBe(0);
     });
+    expect(result.current.state.status).toBe('idle');
     expect(sent).toEqual([]);
   });
 
@@ -1408,5 +1413,497 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
     });
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(sent).toEqual([firstSent]);
+  });
+});
+
+describe('useTaskFieldMutation after a failure nobody saw (UL-827)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /** A card whose title and priority failed to save after it was closed. */
+  async function failedWhileClosed(answer: () => Response = down) {
+    const answersHeld = deferred();
+    const patches: unknown[] = [];
+    const api: { served: TaskResponse | undefined; answer: () => Response } = {
+      served: task,
+      answer,
+    };
+    server.use(
+      http.get(URL, () =>
+        api.served
+          ? HttpResponse.json(api.served)
+          : HttpResponse.json({ message: 'Not found' }, { status: 404 }),
+      ),
+      http.patch(URL, async ({ request }) => {
+        patches.push(await request.json());
+        await answersHeld.promise;
+        return api.answer();
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const open = () =>
+      renderHook(
+        () => ({
+          task: useTask(SLUG, KEY, 'WEB-7'),
+          title: useTaskFieldMutation({ ...options, field: taskTitleField }),
+          priority: useTaskFieldMutation({ ...options, field: taskPriorityField }),
+        }),
+        { wrapper },
+      );
+    const first = open();
+    act(() => {
+      first.result.current.title.save('Mine', { version: 4, value: 'Ship it' });
+      first.result.current.priority.save('HIGH', { version: 4, value: 'MEDIUM' });
+    });
+    await waitFor(() => {
+      expect(patches).toHaveLength(2);
+    });
+    first.unmount();
+    answersHeld.resolve();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    patches.length = 0;
+    return { queryClient, wrapper, options, open, api, patches };
+  }
+
+  it('shows every failed field of the card opened again, over the server values', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+
+    expect(result.current.title.state).toMatchObject({ status: 'error', value: 'Mine' });
+    expect(result.current.priority.state).toMatchObject({ status: 'error', value: 'HIGH' });
+    expect(cached(card.queryClient)).toMatchObject({ title: 'Ship it', priority: 'MEDIUM' });
+    expect(card.patches).toEqual([]);
+
+    // One field settled leaves the other one waiting.
+    act(() => {
+      result.current.title.dismiss();
+    });
+    await waitFor(() => {
+      expect(result.current.title.state).toEqual({ status: 'idle' });
+    });
+    expect(result.current.priority.state.status).toBe('error');
+  });
+
+  it('keeps the value however long the card stays closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const card = await failedWhileClosed();
+      act(() => {
+        vi.advanceTimersByTime(DAY_MS);
+      });
+      expect(card.open().result.current.title.state).toMatchObject({
+        status: 'error',
+        value: 'Mine',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('saves the kept value on Retry and keeps nothing of it after that', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    card.api.answer = titleSaved;
+    act(() => {
+      result.current.title.retry(task);
+    });
+    await waitFor(() => {
+      expect(result.current.title.state).toEqual({ status: 'idle' });
+    });
+
+    expect(card.patches).toEqual([{ version: 4, title: 'Mine' }]);
+    const kept = card.queryClient.getMutationCache().findAll({ mutationKey: detailKey });
+    expect(kept.map(({ options }) => options.mutationKey?.at(-1))).toEqual(['priority']);
+  });
+
+  it('asks before it saves over a value somebody else set meanwhile', async () => {
+    const card = await failedWhileClosed();
+    card.api.served = { ...task, title: 'Theirs', version: 5 };
+    card.api.answer = () =>
+      HttpResponse.json(
+        {
+          statusCode: 409,
+          code: 'task.version_conflict',
+          message: 'The task has been changed by someone else',
+          error: 'Conflict',
+          task: card.api.served,
+        },
+        { status: 409 },
+      );
+    const { result } = card.open();
+    await waitFor(() => {
+      expect(result.current.task.data?.title).toBe('Theirs');
+    });
+    expect(result.current.title.state).toMatchObject({ status: 'error', value: 'Mine' });
+
+    act(() => {
+      result.current.title.retry({ ...task, title: 'Theirs', version: 5 });
+    });
+    await waitFor(() => {
+      expect(result.current.title.state).toEqual({ status: 'conflict', value: 'Mine' });
+    });
+    expect(cached(card.queryClient)?.title).toBe('Theirs');
+    expect(card.patches).toEqual([{ version: 4, title: 'Mine' }]);
+  });
+
+  it('forgets a failure whose value a read of the card shows saved', async () => {
+    const card = await failedWhileClosed();
+    card.api.served = { ...task, title: 'Mine', version: 5 };
+    const { result } = card.open();
+    await waitFor(() => {
+      expect(result.current.task.data?.title).toBe('Mine');
+    });
+
+    expect(result.current.title.state).toEqual({ status: 'idle' });
+    expect(result.current.priority.state.status).toBe('error');
+  });
+
+  it('forgets the values with the access to the card', async () => {
+    const card = await failedWhileClosed();
+    card.api.served = undefined;
+    const { result } = card.open();
+    await waitFor(() => {
+      expect(result.current.task.isError).toBe(true);
+    });
+
+    expect(result.current.title.state).toEqual({ status: 'idle' });
+    expect(card.queryClient.getMutationCache().getAll()).toEqual([]);
+  });
+
+  it('shows nothing of it to the next session, nor on the same key elsewhere', async () => {
+    const card = await failedWhileClosed();
+    const elsewhere = renderHook(
+      () =>
+        useTaskFieldMutation({ ...card.options, workspaceSlug: 'other', field: taskTitleField }),
+      { wrapper: card.wrapper },
+    );
+    expect(elsewhere.result.current.state).toEqual({ status: 'idle' });
+
+    clearPendingTaskEdits(card.queryClient);
+    const { result } = card.open();
+    expect(result.current.title.state).toEqual({ status: 'idle' });
+    act(() => {
+      result.current.title.retry(task);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(card.patches).toEqual([]);
+  });
+
+  /** The server that has `title` at version 5, whatever version 4 of the card says. */
+  const titleOnServer = (title: string, patches: unknown[]) => (): Response => {
+    const patch = patches.at(-1) as { version: number; title: string };
+    return patch.version === 4
+      ? HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'task.version_conflict',
+            message: 'The task has been changed by someone else',
+            error: 'Conflict',
+            task: { ...task, title, version: 5 },
+          },
+          { status: 409 },
+        )
+      : HttpResponse.json({ ...task, title: patch.title, version: 6 });
+  };
+
+  it.each([
+    ['the own value that landed', down, 'Mine', 'idle'],
+    ['a value of somebody else', down, 'Theirs', 'conflict'],
+    [
+      'the same value after a refusal that saved nothing',
+      () => HttpResponse.json({ message: 'Bad request' }, { status: 400 }),
+      'Mine',
+      'conflict',
+    ],
+  ] as const)(
+    'edits the field again before the card is read, over %s',
+    async (_case, failure, onServer, status) => {
+      const card = await failedWhileClosed(failure);
+      const { result } = card.open();
+      const base = result.current.title.baseOf(task);
+      // The editor is open while the read comes and settles the failure.
+      card.api.served = { ...task, title: onServer, version: 5 };
+      await waitFor(() => {
+        expect(result.current.task.data?.version).toBe(5);
+      });
+      card.api.answer = titleOnServer(onServer, card.patches);
+      act(() => {
+        result.current.title.save('Second', base);
+      });
+      await waitFor(() => {
+        expect(card.queryClient.isMutating()).toBe(0);
+        expect(card.patches.length).toBeGreaterThan(0);
+      });
+
+      await waitFor(() => {
+        expect(result.current.title.state.status).toBe(status);
+      });
+      expect(card.patches).toEqual(
+        status === 'idle'
+          ? [
+              { version: 4, title: 'Second' },
+              { version: 5, title: 'Second' },
+            ]
+          : [{ version: 4, title: 'Second' }],
+      );
+    },
+  );
+
+  it.each([
+    ['the first of them', 'Mine', 'idle'],
+    ['the second of them', 'Second', 'idle'],
+    ['a value of somebody else', 'Theirs', 'conflict'],
+  ] as const)(
+    'edits the field after two saves without an answer, over %s',
+    async (_case, onServer, status) => {
+      const card = await failedWhileClosed();
+      const { result } = card.open();
+      act(() => {
+        result.current.title.save('Second', result.current.title.baseOf(task));
+      });
+      await waitFor(() => {
+        expect(result.current.title.state).toMatchObject({ status: 'error', value: 'Second' });
+      });
+      card.patches.length = 0;
+
+      card.api.answer = titleOnServer(onServer, card.patches);
+      act(() => {
+        result.current.title.save('Third', result.current.title.baseOf(task));
+      });
+      await waitFor(() => {
+        expect(result.current.title.state.status).toBe(status);
+      });
+      const first = { version: 4, title: 'Third' };
+      expect(card.patches).toEqual(status === 'idle' ? [first, { ...first, version: 5 }] : [first]);
+    },
+  );
+
+  it('takes no value of an ended session for its own', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    expect(result.current.title.baseOf(task).unconfirmed).toEqual([
+      { value: 'Mine', sentVersion: 4 },
+    ]);
+
+    clearPendingTaskEdits(card.queryClient);
+    expect(result.current.title.baseOf(task)).toEqual({ version: 4, value: 'Ship it' });
+  });
+
+  it('does not take a value for its own once the card showed a newer task without it', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    expect(result.current.title.baseOf(task).unconfirmed).toEqual([
+      { value: 'Mine', sentVersion: 4 },
+    ]);
+    expect(result.current.title.baseOf({ ...task, version: 5 }).unconfirmed).toBeUndefined();
+  });
+
+  it('forgets a save that fails after the access to the card was lost', async () => {
+    const answerHeld = deferred();
+    let refused = false;
+    server.use(
+      http.get(URL, () =>
+        refused
+          ? HttpResponse.json({ message: 'Not found' }, { status: 404 })
+          : HttpResponse.json(task),
+      ),
+      http.patch(URL, async () => {
+        await answerHeld.promise;
+        return down();
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => ({
+        task: useTask(SLUG, KEY, 'WEB-7'),
+        title: useTaskFieldMutation({ ...options, field: taskTitleField }),
+      }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.title.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+    refused = true;
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    // The access is back before the save fails.
+    refused = false;
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    expect(result.current.title.state.status).toBe('saving');
+
+    answerHeld.resolve();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    await waitFor(() => {
+      expect(result.current.title.state).toEqual({ status: 'idle' });
+    });
+    expect(queryClient.getMutationCache().getAll()).toEqual([]);
+    expect(cached(queryClient)?.title).toBe('Ship it');
+  });
+
+  /** A 409 with `title` at `version`. */
+  const conflictAt = (title: string, version: number) => () =>
+    HttpResponse.json(
+      {
+        statusCode: 409,
+        code: 'task.version_conflict',
+        message: 'The task has been changed by someone else',
+        error: 'Conflict',
+        task: { ...task, title, version },
+      },
+      { status: 409 },
+    );
+
+  /** Answers the PATCHes with `answers` in turn; what is left over fails the test. */
+  const inTurn =
+    (...answers: (() => Response)[]) =>
+    () =>
+      (answers.shift() ?? (() => HttpResponse.json({ message: 'Unexpected' }, { status: 400 })))();
+
+  it('knows its value that was lost by the repeat at a newer version', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    act(() => {
+      result.current.title.dismiss();
+    });
+    // Another field changed, so the save is repeated at version 5; that answer is lost.
+    const other = { ...task, version: 5 };
+    card.api.served = other;
+    card.api.answer = inTurn(conflictAt('Ship it', 5), down);
+    act(() => {
+      result.current.title.save('Second', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(result.current.title.state).toMatchObject({ status: 'error', value: 'Second' });
+      expect(result.current.task.data?.version).toBe(5);
+    });
+    expect(result.current.title.baseOf({ ...task, version: 6 }).unconfirmed).toBeUndefined();
+
+    card.patches.length = 0;
+    card.api.answer = inTurn(conflictAt('Second', 6), () =>
+      HttpResponse.json({ ...task, title: 'Third', version: 7 }),
+    );
+    act(() => {
+      result.current.title.save('Third', result.current.title.baseOf(other));
+    });
+    await waitFor(() => {
+      expect(card.patches).toHaveLength(2);
+      expect(result.current.title.state).toEqual({ status: 'idle' });
+    });
+    expect(card.patches).toEqual([
+      { version: 5, title: 'Third' },
+      { version: 6, title: 'Third' },
+    ]);
+  });
+
+  it('knows a value lost at a newer version than the Retry after it was sent at', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    const other = { ...task, version: 5 };
+    card.api.served = other;
+    card.api.answer = inTurn(conflictAt('Ship it', 5), down, down);
+    act(() => {
+      result.current.title.save('Second', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(card.patches).toHaveLength(2);
+      expect(result.current.title.state.status).toBe('error');
+    });
+    act(() => {
+      result.current.title.retry(other);
+    });
+    await waitFor(() => {
+      expect(card.patches).toHaveLength(3);
+      expect(result.current.title.state.status).toBe('error');
+    });
+    expect(card.patches.at(-1)).toEqual({ version: 4, title: 'Second' });
+
+    expect(result.current.title.baseOf(other).unconfirmed).toEqual([
+      { value: 'Second', sentVersion: 5 },
+    ]);
+  });
+
+  it.each([
+    ['the first value put back after the own one was seen', 'Mine', 'Ship it'],
+    ['the lost value set after a newer task did not have it', 'Ship it', 'Mine'],
+  ])('asks before it saves over %s', async (_case, seenFirst, seenNext) => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    const base = result.current.title.baseOf(task);
+    card.api.served = { ...task, title: seenNext, version: 6 };
+    card.api.answer = inTurn(conflictAt(seenFirst, 5), conflictAt(seenNext, 6));
+    act(() => {
+      result.current.title.save('Second', base);
+    });
+    await waitFor(() => {
+      expect(result.current.title.state).toEqual({ status: 'conflict', value: 'Second' });
+    });
+    expect(card.patches).toEqual([
+      { version: 4, title: 'Second' },
+      { version: 5, title: 'Second' },
+    ]);
+    expect(cached(card.queryClient)?.title).toBe(seenNext);
+  });
+
+  it('opens a stuck field after the time limit and reads the card again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let reads = 0;
+      const patches: unknown[] = [];
+      server.use(
+        http.get(URL, () => {
+          reads += 1;
+          // The server saved the title; only its answer is lost.
+          return HttpResponse.json(patches.length ? { ...task, title: 'Mine', version: 5 } : task);
+        }),
+        http.patch(URL, async ({ request }) => {
+          patches.push(await request.json());
+          return new Promise<never>(() => undefined);
+        }),
+      );
+      const { queryClient, wrapper, options } = setup();
+      const { result } = renderHook(
+        () => ({
+          task: useTask(SLUG, KEY, 'WEB-7'),
+          title: useTaskFieldMutation({ ...options, field: taskTitleField }),
+        }),
+        { wrapper },
+      );
+      const seen: string[] = [];
+      const stop = queryClient.getMutationCache().subscribe(({ mutation }) => {
+        const error: unknown = mutation?.state.error;
+        if (error instanceof Error) seen.push(error.name);
+      });
+      act(() => {
+        result.current.title.save('Mine', { version: 4, value: 'Ship it' });
+      });
+      await waitFor(() => {
+        expect(patches).toHaveLength(1);
+      });
+      expect(result.current.title.state.status).toBe('saving');
+      reads = 0;
+
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      await waitFor(() => {
+        expect(result.current.title.state).toEqual({ status: 'idle' });
+      });
+      stop();
+      expect(seen).toContain('TimeoutError');
+      expect(reads).toBe(1);
+      expect(cached(queryClient)).toMatchObject({ title: 'Mine', version: 5 });
+      expect(patches).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

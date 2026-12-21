@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import {
   type Mutation,
+  type MutationState,
   useMutation,
   useMutationState,
   useQueryClient,
@@ -19,17 +20,13 @@ import {
   removePendingEdit,
   withPendingEdits,
 } from './pending-task-edits';
+import {
+  forgetFailedSaves,
+  type SaveVariables,
+  type TaskFieldBase,
+  type UnconfirmedValue,
+} from './failed-task-saves';
 import { isRefusal, refreshMyTasks, taskKeys } from './tasks';
-
-/**
- * What the user's edit was based on: the task version and the field's value they saw when they
- * started editing. The base decides whether a 409 is a real conflict on this field or only a
- * change of another field that can be merged.
- */
-export interface TaskFieldBase<V> {
-  version: number;
-  value: V;
-}
 
 /**
  * The save state of one field, for the card to render next to it:
@@ -39,8 +36,9 @@ export interface TaskFieldBase<V> {
  * - `conflict` — someone else changed this field: the card already shows their state (the 409
  *   carries it), `value` is the user's text kept for Retry (save over it) or editing again;
  * - `error` — network failure or another error: the field was rolled back and the task is read
- *   again; `value` is kept, `retryable` is false for answers a repeat cannot change (400, 403,
- *   404), `error` is for the message text.
+ *   again; if the value was saved after all (no answer in time), that read settles the failure.
+ *   `value` is kept, `retryable` is false for answers a repeat cannot change (400, 403, 404),
+ *   `error` is for the message text.
  */
 export type TaskFieldMutationState<V> =
   | { status: 'idle' }
@@ -48,20 +46,8 @@ export type TaskFieldMutationState<V> =
   | { status: 'conflict'; value: V }
   | { status: 'error'; value: V; error: unknown; retryable: boolean };
 
-interface SaveVariables<V> {
-  value: V;
-  base: TaskFieldBase<V>;
-  /** The session the save started in: an answer after the session ended is dropped. */
-  epoch: string;
-}
-
 /** The context `onMutate` hands to the other callbacks of the same save. */
-interface SaveContext<K extends TaskPatchKey> {
-  /**
-   * The field config of the time of the save. A re-render can pass a new config (the status
-   * select rebuilds it from the columns it knows); the rollback needs the one that wrote.
-   */
-  field: TaskFieldConfig<K>;
+interface SaveContext {
   /** This save among the pending edits of the card. */
   edit: PendingEdit;
 }
@@ -81,6 +67,29 @@ function isRetryable(error: unknown): boolean {
   return ![400, 403, 404].some((status) => hasApiStatus(error, status));
 }
 
+/** Failures that do not tell whether the server saved the value: no answer, or a broken one. */
+function mayHaveLanded(error: unknown): boolean {
+  return !isApiError(error) || error.status >= 500;
+}
+
+/** The user's own values that may be on the server after a save failed with `error`. */
+function unconfirmedAfter<K extends TaskPatchKey>(
+  { value, base, progress }: SaveVariables<K>,
+  error: unknown,
+): UnconfirmedValue<TaskPatchValue<K>>[] {
+  const earlier = base.unconfirmed ?? [];
+  if (!mayHaveLanded(error)) return [...earlier];
+  return [...earlier, { value, sentVersion: progress.sentVersion }];
+}
+
+/** Those of `values` that a task of `version` does not rule out. */
+function stillUnconfirmed<V>(
+  values: readonly UnconfirmedValue<V>[],
+  version: number,
+): UnconfirmedValue<V>[] {
+  return values.filter(({ sentVersion }) => sentVersion >= version);
+}
+
 export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
   workspaceSlug: string;
   projectKey: string;
@@ -94,11 +103,14 @@ export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
  * has one save at a time: a second one would start from a card that shows our unsaved value over
  * the server's, and could overwrite somebody's change the user never saw.
  *
+ * - `baseOf(task)` — the base of an edit that starts now, on the task the user sees.
  * - `save(value, base)` — puts `value` on the card at once (optimistic update of the detail
  *   cache) and sends `PATCH { version: base.version, [key]: value }`. On success the server's
  *   task replaces the cache and the project list is invalidated.
  * - A 409 whose current task still has `base.value` in this field means someone changed only
- *   other fields: the same value is re-sent at the newer version (a field-level merge). A 409
+ *   other fields, and one that has a value of `base.unconfirmed` means that the user's own earlier
+ *   save landed without an answer (UL-827): the same value is re-sent at the newer version (a
+ *   field-level merge). From then on only the value of that 409 counts as seen. A 409
  *   whose current task already has `value` is a success (another tab, or a lost answer of an
  *   earlier attempt). Any other 409 is a conflict: the card takes the server's task from the
  *   answer and the user's value waits in `state`.
@@ -108,6 +120,13 @@ export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
  *   explicit «save mine anyway»); after an error, repeats the same request with the same base, so
  *   a change made elsewhere meanwhile still surfaces as a conflict rather than being overwritten.
  * - `dismiss()` — forgets the kept value; the card keeps showing the server state.
+ * - `withKeptValue(task)` — the task as the failed save would have it, to name its value: the card
+ *   may have been opened again without the column or the person the value is an id of.
+ *
+ * A failed save stays in the mutation cache until the user retries, dismisses or edits the field
+ * again, so a card closed during the save and opened again shows it too (UL-827). It is never put
+ * on the card by itself. It also goes with the session, a refused read of the card, and a read that
+ * shows the value saved after all (`forgetFailedSaves`).
  */
 export function useTaskFieldMutation<K extends TaskPatchKey>({
   workspaceSlug,
@@ -118,10 +137,9 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   type V = TaskPatchValue<K>;
   const queryClient = useQueryClient();
   const detailKey = taskKeys.detail(workspaceSlug, projectKey, taskKey);
-  const equals = field.equals ?? Object.is;
 
   /** Whether the session the save started in is still the current one. */
-  const isCurrent = ({ epoch }: SaveVariables<V>) => epoch === pendingEditsEpoch(queryClient);
+  const isCurrent = ({ epoch }: SaveVariables<K>) => epoch === pendingEditsEpoch(queryClient);
 
   /** The task on the card; none when it is not loaded or the server refused the last read. */
   const shownTask = (): TaskResponse | undefined => {
@@ -156,28 +174,34 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     queryClient.setQueryData<TaskResponse>(detailKey, writer.restore(current, server));
   };
 
-  const send = async (variables: SaveVariables<V>): Promise<TaskResponse> => {
-    const { value, base } = variables;
+  const send = async (variables: SaveVariables<K>): Promise<TaskResponse> => {
+    const { value, base, field: writer, progress } = variables;
+    const equals = writer.equals ?? Object.is;
     // Every request takes the token of the moment it leaves. A save that waited (for the network,
     // for a cancelled read) must not leave as the account that has signed in since.
     if (!isCurrent(variables)) throw new Error('The session ended before the save was sent');
     let version = base.version;
+    let seen = base.value;
+    let unconfirmed = base.unconfirmed ?? [];
     for (let attempt = 0; ; attempt += 1) {
       // The computed key loses the field's type; `TaskPatchValue<K>` is exactly `UpdateTaskRequest[K]`.
-      const body = { version, [field.key]: value } as UpdateTaskRequest;
+      const body = { version, [writer.key]: value } as UpdateTaskRequest;
+      progress.sentVersion = version;
       try {
         return await taskUpdate(workspaceSlug, projectKey, taskKey, body);
       } catch (error) {
         const latest = conflictTask(error);
         // Nor may the repeat after a 409.
         if (!latest || !isCurrent(variables)) throw error;
-        const current = field.read(latest);
+        const current = writer.read(latest);
         if (equals(current, value)) return latest;
-        if (attempt < MAX_MERGE_ATTEMPTS && equals(current, base.value)) {
-          version = latest.version;
-          continue;
-        }
-        throw error;
+        const isKnown =
+          equals(current, seen) || unconfirmed.some((own) => equals(current, own.value));
+        if (attempt >= MAX_MERGE_ATTEMPTS || !isKnown) throw error;
+        version = latest.version;
+        // An older value that comes back later was put there by somebody else.
+        seen = current;
+        unconfirmed = stillUnconfirmed(unconfirmed, version);
       }
     }
   };
@@ -187,33 +211,30 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const inFlightRef = useRef(false);
 
   const mutationKey = [...detailKey, field.key];
-  // The saves of this field not answered yet, also when the card was dropped from the cache and
-  // loaded again meanwhile. A save of an ended session may never answer and locks nothing.
-  const pendingSaves = {
+  // The saves of this field not answered yet or failed, also when the card was dropped from the
+  // cache and loaded again meanwhile. A save of an ended session may never answer and locks nothing.
+  const saves = {
     mutationKey,
-    status: 'pending' as const,
-    predicate: (save: Mutation) => isCurrent(save.state.variables as SaveVariables<V>),
+    predicate: (save: Mutation) => isCurrent(save.state.variables as SaveVariables<K>),
   };
-  const [savingValue] = useMutationState({
-    filters: pendingSaves,
-    select: (save) => (save.state.variables as SaveVariables<V>).value,
-  });
+  const pendingSaves = { ...saves, status: 'pending' as const };
   const isFieldSaving = () => queryClient.isMutating(pendingSaves) > 0;
 
-  const mutation = useMutation({
+  const { mutate } = useMutation({
     mutationKey,
+    // A failure waits for the user however long the card is closed; a success leaves at once.
+    gcTime: Infinity,
     mutationFn: send,
-    onMutate: async (variables: SaveVariables<V>): Promise<SaveContext<K> | undefined> => {
-      const { value } = variables;
+    onMutate: async (variables: SaveVariables<K>): Promise<SaveContext | undefined> => {
+      const { value, field: writer } = variables;
       // A refetch in flight would land after the optimistic value and wipe it from the card.
       await queryClient.cancelQueries({ queryKey: detailKey });
       const task = queryClient.getQueryData<TaskResponse>(detailKey);
       if (!task || !isCurrent(variables)) return undefined;
-      const writer = field;
       const edit = { key: writer.key };
       addPendingEdit(queryClient, detailKey, task, edit, (current) => writer.apply(current, value));
       queryClient.setQueryData<TaskResponse>(detailKey, writer.apply(task, value));
-      return { field: writer, edit };
+      return { edit };
     },
     onSuccess: async (task, variables, context) => {
       // The session ended while the save was in flight: its answer belongs to nobody here now.
@@ -224,7 +245,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       await queryClient.cancelQueries({ queryKey: detailKey });
       // A newer task is already on the card: somebody changed it after our commit, and the read
       // that brought it carried our value over theirs. Show theirs.
-      if (!putServerTask(task)) takeServerField(server, context?.field ?? field);
+      if (!putServerTask(task)) takeServerField(server, variables.field);
       // Always read the task again: the cancelled read may have been the one bringing somebody's
       // newer change, and the answer may predate a checklist item or a file added meanwhile.
       void queryClient.invalidateQueries({ queryKey: detailKey });
@@ -241,9 +262,8 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     },
     onError: async (error, variables, context) => {
       if (!isCurrent(variables)) return;
-      const { value } = variables;
+      const { value, field: writer } = variables;
       const server = context && removePendingEdit(queryClient, detailKey, context.edit);
-      const writer = context?.field ?? field;
       const showsOurs = (task: TaskResponse | undefined) =>
         task !== undefined && (writer.equals ?? Object.is)(writer.read(task), value);
       const latest = conflictTask(error);
@@ -267,55 +287,99 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       }
       void queryClient.invalidateQueries({ queryKey: detailKey });
     },
-    onSettled: () => {
+    onSettled: (_task, error, variables) => {
       inFlightRef.current = false;
+      if (error && isCurrent(variables) && !variables.progress.refused) return;
+      const settled = queryClient
+        .getMutationCache()
+        .find({ predicate: (save) => save.state.variables === variables });
+      if (settled) queryClient.getMutationCache().remove(settled);
     },
   });
 
-  const { mutate, reset, variables, error } = mutation;
+  // One instance may have sent the save and another show it, so the cache is what both read.
+  const lastSave = useMutationState({
+    filters: saves,
+    select: (save) => save.state as MutationState<TaskResponse, unknown, SaveVariables<K>>,
+  }).at(-1);
 
   let state: TaskFieldMutationState<V> = { status: 'idle' };
-  if (mutation.isPending && variables) {
-    state = { status: 'saving', value: variables.value };
-  } else if (savingValue !== undefined && isFieldSaving()) {
-    state = { status: 'saving', value: savingValue };
-  } else if (mutation.isError && variables) {
-    state = conflictTask(error)
-      ? { status: 'conflict', value: variables.value }
-      : { status: 'error', value: variables.value, error, retryable: isRetryable(error) };
+  if (lastSave?.variables) {
+    const { status, error, variables } = lastSave;
+    const { value } = variables;
+    if (status === 'pending') state = { status: 'saving', value };
+    else if (status === 'error') {
+      state = conflictTask(error)
+        ? { status: 'conflict', value }
+        : { status: 'error', value, error, retryable: isRetryable(error) };
+    }
   }
 
-  const run = (next: Omit<SaveVariables<V>, 'epoch'>) => {
+  const dismiss = () => {
+    forgetFailedSaves(queryClient, mutationKey);
+  };
+
+  const run = (next: Omit<SaveVariables<K>, 'epoch' | 'progress'>) => {
     if (inFlightRef.current || isFieldSaving()) return;
     inFlightRef.current = true;
-    mutate({ value: next.value, base: next.base, epoch: pendingEditsEpoch(queryClient) });
+    // The new save answers for the field from here on.
+    dismiss();
+    mutate({
+      ...next,
+      epoch: pendingEditsEpoch(queryClient),
+      progress: { sentVersion: next.base.version, refused: false },
+    });
   };
 
   const save = (value: V, base: TaskFieldBase<V>) => {
-    run({ value, base });
+    run({ value, base, field });
+  };
+
+  const baseOf = (task: TaskResponse): TaskFieldBase<V> => {
+    const base = { version: task.version, value: field.read(task) };
+    const failed = queryClient
+      .getMutationCache()
+      .findAll({ ...saves, status: 'error' })
+      .at(-1);
+    if (!failed) return base;
+    const unconfirmed = stillUnconfirmed(
+      unconfirmedAfter(failed.state.variables as SaveVariables<K>, failed.state.error),
+      task.version,
+    );
+    return unconfirmed.length > 0 ? { ...base, unconfirmed } : base;
   };
 
   const retry = (task: TaskResponse) => {
-    if (!mutation.isError || !variables) return;
+    const failed = queryClient.getMutationCache().findAll({ mutationKey, status: 'error' }).at(-1);
+    if (!failed) return;
+    const variables = failed.state.variables as SaveVariables<K>;
     // The kept value belongs to an ended session: the next account must not send it.
     if (!isCurrent(variables)) {
-      reset();
+      dismiss();
       return;
     }
-    if (conflictTask(error)) {
-      run({ value: variables.value, base: { version: task.version, value: field.read(task) } });
-      return;
-    }
-    run(variables);
+    const { value, base, field: writer } = variables;
+    run({
+      value,
+      base: conflictTask(failed.state.error)
+        ? { version: task.version, value: writer.read(task) }
+        : { ...base, unconfirmed: unconfirmedAfter(variables, failed.state.error) },
+      field: writer,
+    });
   };
 
-  return { state, save, retry, dismiss: reset };
+  const withKeptValue = (task: TaskResponse) =>
+    lastSave?.variables ? lastSave.variables.field.apply(task, lastSave.variables.value) : task;
+
+  return { state, baseOf, save, retry, dismiss, withKeptValue };
 }
 
 export interface TaskFieldMutation<V> {
   state: TaskFieldMutationState<V>;
+  baseOf: (task: TaskResponse) => TaskFieldBase<V>;
   save: (value: V, base: TaskFieldBase<V>) => void;
   /** `task` is the one on screen at the click: a newer one may already be in the cache. */
   retry: (task: TaskResponse) => void;
   dismiss: () => void;
+  withKeptValue: (task: TaskResponse) => TaskResponse;
 }

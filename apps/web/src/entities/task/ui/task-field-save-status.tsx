@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { isApiError, RequestTimeoutError, useApiErrorText } from '@/shared/api';
 import { Alert, Typography } from '@/shared/ui';
 import type { TaskFieldMutationState } from '../api/use-task-field-mutation';
 
@@ -70,7 +70,9 @@ export function TaskFieldSaveStatus<V>({
   // No answer at all is a network failure: the api's catalog has no code for it.
   const reason = isApiError(state.error)
     ? errorText(state.error, 'server.internal')
-    : tCommon('errors.network');
+    : state.error instanceof RequestTimeoutError
+      ? t('timeout')
+      : tCommon('errors.network');
   return (
     <Alert
       palette="danger"

@@ -38,7 +38,7 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
           priority={task.priority}
           disabled={priority.state.status === 'saving'}
           onChange={(value) => {
-            priority.save(value, { version: task.version, value: task.priority });
+            priority.save(value, priority.baseOf(task));
           }}
         />
         <TaskFieldSaveStatus
@@ -56,7 +56,7 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
           task={task}
           disabled={dueAt.state.status === 'saving'}
           onChange={(value) => {
-            dueAt.save(value, { version: task.version, value: task.dueAt });
+            dueAt.save(value, dueAt.baseOf(task));
           }}
         />
         <TaskFieldSaveStatus

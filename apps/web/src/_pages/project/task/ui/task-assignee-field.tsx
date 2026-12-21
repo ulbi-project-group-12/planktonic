@@ -51,11 +51,13 @@ export function TaskAssigneeField({ task, workspaceSlug, projectKey }: TaskAssig
   const nameOf = (assigneeId: string | null) =>
     assigneeId === null
       ? t('assignee.none')
-      : (people.find(({ id }) => id === assigneeId)?.name ?? assigneeId);
+      : (people.find(({ id }) => id === assigneeId)?.name ??
+        mutation.withKeptValue(task).assignee?.name ??
+        assigneeId);
 
   const choose = (value: string) => {
     const assigneeId = value === NOBODY ? null : value;
-    const base = { version: task.version, value: field.read(task) };
+    const base = mutation.baseOf(task);
     if (assigneeId === base.value) return;
     mutation.dismiss();
     mutation.save(assigneeId, base);

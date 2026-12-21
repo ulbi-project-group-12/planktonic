@@ -15,6 +15,7 @@ import {
   useTaskList,
   useTaskListMine,
 } from '@/shared/api';
+import { forgetFailedSaves, forgetRefusedSaves } from './failed-task-saves';
 import { forgetTaskCard, withPendingEdits } from './pending-task-edits';
 import { taskMentionKeys } from './task-mentions';
 
@@ -122,15 +123,16 @@ export function useTask(slug: string, key: string, taskKey: string) {
     query: {
       queryFn: async ({ signal }) => {
         try {
-          return withPendingEdits(
-            queryClient,
-            detailKey,
-            await taskGetByKey(slug, key, taskKey, { signal }),
-          );
+          const read = await taskGetByKey(slug, key, taskKey, { signal });
+          forgetFailedSaves(queryClient, detailKey, read);
+          return withPendingEdits(queryClient, detailKey, read);
         } catch (error) {
           // A refusal: nothing of the card may stay behind, the server task kept for a rollback
-          // included.
-          if (isRefusal(error)) forgetTaskCard(queryClient, detailKey);
+          // and the values that were not saved included.
+          if (isRefusal(error)) {
+            forgetTaskCard(queryClient, detailKey);
+            forgetRefusedSaves(queryClient, detailKey);
+          }
           throw error;
         }
       },

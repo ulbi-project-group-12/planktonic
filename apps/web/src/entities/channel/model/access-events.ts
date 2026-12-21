@@ -276,8 +276,8 @@ async function recheckAccess(
  * with ADMIN rights). A request already in flight may have read before the addition committed,
  * so it is cancelled and sent again. So are the project's mounted queries without data or being read
  * now (UL-772): an open task card that a `project:removed` just emptied, or the server refused,
- * comes back, and a refusal from before the addition cannot empty a loaded one. Other workspaces,
- * and what is loaded and idle or closed, are left untouched.
+ * comes back, so does a task mention in a message (UL-827), and a refusal from before the addition
+ * cannot empty a loaded one. Other workspaces, and what is loaded and idle or closed, are left untouched.
  */
 export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectAddedEvent.safeParse(payload);
@@ -294,7 +294,8 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
     queryClient.getQueryCache().findAll({
       type: 'active',
       predicate: (query) =>
-        firstKey(query).startsWith(`${detailKey[0]}/`) &&
+        (firstKey(query).startsWith(`${detailKey[0]}/`) ||
+          isTaskMention(query, workspaceSlug, projectKey)) &&
         (query.state.data === undefined || query.state.fetchStatus !== 'idle'),
     }),
   );

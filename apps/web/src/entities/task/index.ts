@@ -13,7 +13,6 @@ export { columnLabel } from './model/column-label';
 export {
   conflictTask,
   useTaskFieldMutation,
-  type TaskFieldBase,
   type TaskFieldMutation,
   type TaskFieldMutationState,
   type UseTaskFieldMutationOptions,
@@ -29,6 +28,7 @@ export {
   type TaskPatchValue,
 } from './model/task-fields';
 export { TaskFieldSaveStatus } from './ui/task-field-save-status';
+export type { TaskFieldBase } from './api/failed-task-saves';
 export { taskAssigneeField } from './model/assignee-field';
 export { useTaskEvents } from './api/task-events';
 export { useTaskRealtimeEvents } from './api/use-task-realtime-events';
