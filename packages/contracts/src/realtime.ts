@@ -518,10 +518,13 @@ export type ScheduledMessagesChangedEvent = z.infer<typeof ScheduledMessagesChan
  * `project:added`: this user was added to a project in a workspace they share. Sent to `user:{id}`
  * after the commit (UL-570). The client refetches the project list of that workspace, so the
  * sidebar shows the new project without a reload. At most once: the list is also read on connect.
+ * `addedAt` is when the membership began (UL-772), by the same clock as `removedAt` of
+ * `project:removed`; an older server does not send it.
  */
 export const ProjectAddedEvent = z.object({
   workspaceSlug: WorkspaceSlug,
   projectKey: ProjectKey,
+  addedAt: z.iso.datetime().optional(),
 });
 
 export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
@@ -533,10 +536,17 @@ export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
  * owner or admin without a project membership, so the event means the user's own membership ended,
  * not necessarily that the project disappears entirely. At most once: the list is also read on
  * connect.
+ *
+ * `removedAt` is when that membership ended, by the database clock (UL-772). The event may arrive
+ * after the `project:added` of a newer membership: one with `removedAt` earlier than the last
+ * `addedAt` is about an ended membership. A client then asks the server what the user may read
+ * instead of clearing the project at once. Without the field (an older server) or without a known
+ * `addedAt`, the event is about the current membership.
  */
 export const ProjectRemovedEvent = z.object({
   workspaceSlug: WorkspaceSlug,
   projectKey: ProjectKey,
+  removedAt: z.iso.datetime().optional(),
 });
 
 export type ProjectRemovedEvent = z.infer<typeof ProjectRemovedEvent>;
