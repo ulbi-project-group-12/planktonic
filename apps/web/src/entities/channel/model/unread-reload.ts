@@ -163,13 +163,21 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
         (doubt) => doubtDueAt(hash, doubt) <= now,
       );
       if (due.length === 0) continue;
-      if (due.every(({ calm }) => calm)) calmChecked = true;
       settleDoubts(hash, now);
       const state = stateOf(hash);
-      if (state.failed) continue;
+      const query = cache.get(hash);
+      const status = query?.state.fetchStatus;
+      // The retry to come answers everything. One on its way may have been counted before the last
+      // event was lost, so a calm channel needs another load after it.
+      const retrying = status === 'fetching' && due.some(({ calm }) => calm);
+      if (state.failed && !retrying) continue;
       state.recount = true;
-      const status = cache.get(hash)?.state.fetchStatus;
-      if (status === 'idle') load(hash);
+      if (status === 'idle') {
+        load(hash);
+        // A hidden or offline list asks nothing now, and leaves the turn to the others.
+        const asked = query?.state.fetchStatus === 'fetching';
+        if (asked && due.every(({ calm }) => calm)) calmChecked = true;
+      }
       // A paused load has asked nothing yet: its answer will settle this doubt.
       else if (status !== 'paused') state.again = true;
     }

@@ -151,6 +151,12 @@ function open() {
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
+/** A second list on the page. */
+function observeOther(tab: ReturnType<typeof open>, queryFn: () => Promise<ListChannelsResponse>) {
+  const queryKey = getChannelListQueryKey('team', 'MOBILE');
+  return new QueryObserver(tab.queryClient, { queryKey, queryFn }).subscribe(() => undefined);
+}
+
 describe('unread lists that lost a load or an event (UL-800)', () => {
   let tab: ReturnType<typeof open>;
   beforeEach(async () => {
@@ -1227,6 +1233,47 @@ describe('a channel that has gone calm (UL-796)', () => {
     stop();
   });
 
+  it('leaves the turn to another list when its own list waits for a retry', async () => {
+    const id = '019a8f00-0000-7000-8000-0000000000e3';
+    const [listed] =
+      tab.queryClient.getQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB')) ??
+      [];
+    if (!listed) throw new Error('no channel');
+    let loads = 0;
+    const stop = observeOther(tab, () => {
+      loads += 1;
+      return Promise.resolve([{ ...listed, id }]);
+    });
+    await pass(1_000);
+    loads = 0;
+    tab.server.channels.push({ id, last: 50, read: 50, own: new Set() });
+    tab.send(0);
+    tab.server.fail = apiError(429);
+    tab.reconnect();
+    await pass(10_000);
+    tab.send(2);
+    await pass(31_000);
+    expect(loads).toBe(1);
+    stop();
+  });
+
+  it('is checked although a retry that began before the pause was over is still running', async () => {
+    tab.send();
+    await pass(20_000);
+    tab.server.fail = apiError(429);
+    tab.reconnect();
+    await pass(1_000);
+    tab.server.fail = undefined;
+    tab.server.latency = 8_000;
+    // The retry starts at 25 s, the server counts at 29 s, and the next message is lost.
+    await pass(8_500);
+    tab.miss(1);
+    await pass(4_000);
+    expect(tab.count()).toBe(1);
+    await pass(10_000);
+    expect(tab.count()).toBe(2);
+  });
+
   it('waits for a minute after the check of another list', async () => {
     const id = '019a8f00-0000-7000-8000-0000000000e3';
     const [listed] =
@@ -1360,6 +1407,47 @@ describe('the first load of a list (UL-796)', () => {
     await pass(LATENCY_MS * 2);
     expect(tab.count()).toBe(3);
     expect(tab.server.loads).toBe(2);
+  });
+});
+
+describe('two lists with the same channel (UL-796)', () => {
+  it('an answer that a newer one has overtaken hides no message', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const tab = open();
+    const other = getChannelListQueryKey('team', 'MOBILE');
+    const stop = observeOther(tab, async () => {
+      const [first] = tab.server.channels;
+      const [listed] =
+        tab.queryClient.getQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB')) ??
+        [];
+      const counted = tab.truth();
+      await new Promise((resolve) => setTimeout(resolve, LATENCY_MS));
+      return listed && first
+        ? [{ ...listed, lastReadSeq: String(first.read), unreadCount: counted }]
+        : [];
+    });
+    await pass(1_000);
+    void tab.queryClient.invalidateQueries({ queryKey: other });
+    await pass(LATENCY_MS * 2);
+    for (let sent = 0; sent < 3; sent += 1) tab.send();
+    // The server counts 51..53 for the first list. Then the own 54 and 55 come.
+    tab.server.latency = 2_000;
+    tab.reconnect();
+    await pass(1_100);
+    tab.missOwn(1);
+    tab.deliver(54, { own: true });
+    tab.send();
+    // The second list asks later and is answered first.
+    void tab.queryClient.invalidateQueries({ queryKey: other });
+    await pass(LATENCY_MS * 2);
+    expect(tab.queryClient.getQueryData<ListChannelsResponse>(other)?.[0]?.unreadCount).toBe(4);
+    await pass(1_000);
+    expect(tab.count()).toBe(4);
+    stop();
+    tab.close();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 });
 

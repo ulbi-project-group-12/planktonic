@@ -287,7 +287,8 @@ function leastOwn({ own, ownFloor }: LiveUnreadPositions, readSeq: bigint): numb
 /**
  * The server counted `unreadCount` messages of others above `read`, among them every one up to
  * `through`: the other positions there are the user's own. It keeps an event the count had included
- * from counting twice (UL-796).
+ * from counting twice (UL-796). The lists of a channel share the bound: an answer that a newer one has
+ * overtaken does not move it back, or own messages in between would be left out twice.
  */
 function noteOwnFloor(
   positions: LiveUnreadPositions,
@@ -296,14 +297,14 @@ function noteOwnFloor(
   unreadCount: number,
 ): void {
   if (through === undefined || through <= read) return;
+  const { own, ownFloor } = positions;
+  const end = ownFloor?.read === read && ownFloor.through > through ? ownFloor.through : through;
+  const ownThrough = [...own].filter((seq) => BigInt(seq) <= end);
+  const after = ownThrough.filter((seq) => BigInt(seq) > through).length;
   // What is known already can be more: the count may include messages after `through`.
-  const known = leastOwn({ ...positions, own: ownThrough(positions, through) }, read);
-  const count = Math.max(known, Number(through - read) - unreadCount);
-  positions.ownFloor = { read, through, count };
-}
-
-function ownThrough({ own }: LiveUnreadPositions, through: bigint): Set<string> {
-  return new Set([...own].filter((seq) => BigInt(seq) <= through));
+  const known = leastOwn({ ...positions, own: new Set(ownThrough) }, read);
+  const count = Math.max(known, Number(through - read) - unreadCount + after);
+  positions.ownFloor = { read, through: end, count };
 }
 
 /**
