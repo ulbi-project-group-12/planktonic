@@ -581,6 +581,102 @@ describe('applyProjectRemoved', () => {
   });
 });
 
+describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
+  const project = { workspaceSlug: 'team', projectKey: 'WEB' };
+  const ADDED = { ...project, addedAt: '2026-12-21T10:00:01.000Z' };
+  const LATE = { ...project, removedAt: '2026-12-21T10:00:00.000Z' };
+
+  /** An open task with loaded data; `seen` collects what the screen gets from then on. */
+  async function openTask(next: () => Promise<{ title: string }>) {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi
+      .fn<() => Promise<{ title: string }>>()
+      .mockResolvedValueOnce({ title: 'Old' })
+      .mockImplementation(next);
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'),
+      queryFn,
+    });
+    const seen: unknown[] = [];
+    const stop = observer.subscribe((result) => {
+      seen.push(result.data);
+    });
+    await vi.waitFor(() => {
+      expect(observer.getCurrentResult().data).toEqual({ title: 'Old' });
+    });
+    seen.length = 0;
+    return { queryClient, queryFn, observer, seen, stop };
+  }
+
+  it('asks the server without emptying the open task on a late event', async () => {
+    const open = await openTask(() => Promise.resolve({ title: 'New' }));
+    const projects = getProjectListQueryKey('team');
+    const closed = getTaskListQueryKey('team', 'WEB');
+    open.queryClient.setQueryData(projects, []);
+    open.queryClient.setQueryData(closed, []);
+
+    await applyProjectAdded(open.queryClient, ADDED);
+    await applyProjectRemoved(open.queryClient, LATE);
+
+    expect(open.queryFn).toHaveBeenCalledTimes(2);
+    expect(open.seen).not.toContain(undefined);
+    expect(open.observer.getCurrentResult().data).toEqual({ title: 'New' });
+    expect(open.queryClient.getQueryState(projects)?.isInvalidated).toBe(true);
+    expect(open.queryClient.getQueryState(closed)).toBeUndefined();
+    open.stop();
+  });
+
+  it('drops the open task when the server refuses it after a late event', async () => {
+    const open = await openTask(() =>
+      Promise.reject(new ApiError(404, { statusCode: 404, code: 'project.not_found' })),
+    );
+
+    await applyProjectAdded(open.queryClient, ADDED);
+    await applyProjectRemoved(open.queryClient, LATE);
+
+    expect(open.observer.getCurrentResult().data).toBeUndefined();
+    open.stop();
+  });
+
+  it.each([
+    ['the current membership ended', ADDED, { ...project, removedAt: '2026-12-21T10:00:02.000Z' }],
+    ['both times are equal', ADDED, { ...project, removedAt: ADDED.addedAt }],
+    ['the removal has no time (an older server)', ADDED, project],
+    ['the addition had no time (an older server)', project, LATE],
+    ['only another project was added', { ...ADDED, projectKey: 'APP' }, LATE],
+    ['only another workspace added the user', { ...ADDED, workspaceSlug: 'other-team' }, LATE],
+  ])('empties the open task at once when %s', async (_case, added, removed) => {
+    const open = await openTask(() => new Promise(() => undefined));
+
+    await applyProjectAdded(open.queryClient, added);
+    void applyProjectRemoved(open.queryClient, removed);
+
+    await vi.waitFor(() => {
+      expect(open.observer.getCurrentResult().data).toBeUndefined();
+    });
+    open.stop();
+  });
+
+  it('clears on the second of two removals, whatever order they arrive in', async () => {
+    const open = await openTask(() => new Promise(() => undefined));
+    const current = { ...project, removedAt: '2026-12-21T10:00:02.000Z' };
+
+    await applyProjectAdded(open.queryClient, ADDED);
+    void applyProjectRemoved(open.queryClient, LATE);
+    void applyProjectRemoved(open.queryClient, current);
+    await vi.waitFor(() => {
+      expect(open.observer.getCurrentResult().data).toBeUndefined();
+    });
+
+    open.seen.length = 0;
+    void applyProjectRemoved(open.queryClient, LATE);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(open.seen.every((data) => data === undefined)).toBe(true);
+    expect(open.observer.getCurrentResult().data).toBeUndefined();
+    open.stop();
+  });
+});
+
 describe('subscribeToChannelAccess', () => {
   function fakeSocket() {
     const listeners = new Map<string, Set<(payload?: unknown) => void>>();

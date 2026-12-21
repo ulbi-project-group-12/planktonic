@@ -1,0 +1,186 @@
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { io } from 'socket.io-client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROJECT_ADDED_EVENT, PROJECT_REMOVED_EVENT, TASK_UPDATED_EVENT } from '@app/contracts';
+import { useChannelAccessEvents } from '@/entities/channel';
+import { useTaskRealtimeEvents } from '@/entities/task';
+import {
+  getConnectionState,
+  getSocket,
+  resetConnectionStore,
+  resetSocket,
+  sessionStore,
+} from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { TaskView } from './task-view';
+
+vi.mock('socket.io-client', () => ({ io: vi.fn() }));
+
+const project = { workspaceSlug: 'task-access', projectKey: 'WEB' };
+const PROJECT_URL = '/api/workspaces/task-access/projects/WEB';
+const TITLE = 'Open the task card';
+const task = {
+  id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+  key: 'WEB-12',
+  number: 12,
+  title: TITLE,
+  description: '',
+  status: 'TODO',
+  column: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea1', name: 'To do', category: 'TODO' },
+  author: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2', name: 'Anna' },
+  assignee: null,
+  version: 1,
+  createdAt: '2026-11-30T14:05:00.000Z',
+  priority: 'MEDIUM',
+  dueAt: null,
+};
+
+type Handler = (...args: unknown[]) => void;
+
+function emitter() {
+  const listeners = new Map<string, Set<Handler>>();
+  return {
+    on(event: string, listener: Handler) {
+      const set = listeners.get(event) ?? new Set<Handler>();
+      set.add(listener);
+      listeners.set(event, set);
+    },
+    off(event: string, listener: Handler) {
+      listeners.get(event)?.delete(listener);
+    },
+    emit(event: string, ...args: unknown[]) {
+      for (const listener of [...(listeners.get(event) ?? [])]) listener(...args);
+    },
+  };
+}
+
+/** The app's own listeners, as `ApiProviders` attaches them. */
+function LiveEvents() {
+  useChannelAccessEvents();
+  useTaskRealtimeEvents();
+  return null;
+}
+
+/** Opens the card on a live connection. `answers` holds the task reads while `hold` is set. */
+async function openCard() {
+  const transport = {
+    ...emitter(),
+    io: emitter(),
+    connected: false,
+    active: true,
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+  };
+  vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+  const reads = { hold: false, answers: [] as (() => void)[] };
+  server.use(
+    http.get(`${PROJECT_URL}/tasks/WEB-12`, async () => {
+      if (reads.hold) await new Promise<void>((resolve) => reads.answers.push(resolve));
+      return HttpResponse.json(task);
+    }),
+    http.get(`${PROJECT_URL}/columns`, () => HttpResponse.json([task.column])),
+    http.get(`${PROJECT_URL}/assignees`, () => HttpResponse.json([])),
+    http.get(`${PROJECT_URL}/tasks/WEB-12/events`, () =>
+      HttpResponse.json({ events: [], nextCursor: null }),
+    ),
+  );
+  getSocket();
+  sessionStore.setState({ accessToken: 'token' });
+  renderWithApi(
+    <>
+      <LiveEvents />
+      <TaskView {...project} taskKey="WEB-12" />
+    </>,
+  );
+  const emit = (event: string, payload?: unknown) => {
+    act(() => {
+      transport.emit(event, payload);
+    });
+  };
+  const connect = () => {
+    transport.connected = true;
+    emit('connect');
+  };
+  connect();
+  await screen.findByRole('heading', { name: TITLE });
+  await waitFor(() => {
+    expect(getConnectionState()).toBe('connected');
+  });
+  return { reads, emit, connect };
+}
+
+beforeEach(() => {
+  sessionStore.setState({ accessToken: undefined });
+  resetConnectionStore();
+  resetSocket();
+});
+
+describe('TaskView and the end of a project membership (UL-772)', () => {
+  it('keeps unsaved text on a late event of an ended membership and clears on the current one', async () => {
+    const { reads, emit } = await openCard();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit title' }));
+    const draft = screen.getByRole('textbox', { name: 'Task title' });
+    await userEvent.type(draft, ' draft');
+
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:01.000Z' });
+    // Held, so a card emptied in between cannot come back unnoticed before the check.
+    reads.hold = true;
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
+
+    // The server is asked again, and the open field stays as it is.
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(1);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(draft).toBeInTheDocument();
+    reads.answers[0]!();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(draft).toBeInTheDocument();
+    expect(draft).toHaveValue(`${TITLE} draft`);
+
+    // The current membership ends: the card goes before the server has answered.
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:02.000Z' });
+    await waitFor(() => {
+      expect(draft).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it('stays syncing until the task is read when project:removed follows task:updated', async () => {
+    const { reads, emit, connect } = await openCard();
+    reads.hold = true;
+    emit('disconnect', 'transport close');
+    connect();
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(1);
+    });
+
+    // Its read replaces the one of the reconnect's catch-up, which then settles.
+    emit(TASK_UPDATED_EVENT, {
+      workspaceSlug: project.workspaceSlug,
+      task: { key: 'WEB-12', projectKey: 'WEB', title: TITLE, status: 'TODO' },
+      version: 2,
+    });
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(2);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(getConnectionState()).toBe('syncing');
+
+    emit(PROJECT_REMOVED_EVENT, project);
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(3);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(getConnectionState()).toBe('syncing');
+
+    reads.answers[2]!();
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+  });
+});
