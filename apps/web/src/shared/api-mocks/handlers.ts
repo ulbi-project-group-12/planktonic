@@ -839,6 +839,7 @@ function createTaskHandlers(
                 priority: task.priority,
                 assignee: task.assignee,
                 dueAt: task.dueAt,
+                version: task.version,
               })),
           })),
         };
