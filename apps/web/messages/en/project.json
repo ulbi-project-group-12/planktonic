@@ -158,6 +158,26 @@
     "answersFailed": "Couldn’t load the answers",
     "moreInThread": "More answers are in the thread",
     "openThread": "Open the thread in the channel",
-    "unknownAuthor": "Unknown member"
+    "unknownAuthor": "Unknown member",
+    "answerForm": {
+      "title": "Your answer",
+      "send": "Send",
+      "save": "Save changes",
+      "replace": "Replace the edited text",
+      "sent": "Answer sent",
+      "saved": "Answer saved",
+      "discard": "Discard my changes",
+      "notSent": "The answer was not sent",
+      "empty": "Answer at least one question.",
+      "tooLong": "Keep an answer within {max} characters.",
+      "closed": "This day takes no answer from you: only project members answer, in an open thread. Copy your unsent text if you need it.",
+      "changed": "Your saved answer changed while you were typing",
+      "deleted": "Your saved answer was deleted while you were typing",
+      "changedHint": "Nothing was overwritten. Choose which text to continue with.",
+      "savedVersion": "The saved answer",
+      "useSaved": "Use the saved answer",
+      "keepMine": "Keep my text",
+      "editedInThread": "Your message was edited in the thread. The fields show what you sent from this form; sending replaces the edited text."
+    }
   }
 }

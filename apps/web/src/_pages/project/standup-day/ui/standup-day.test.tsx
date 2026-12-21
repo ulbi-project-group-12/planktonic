@@ -24,6 +24,8 @@ const run = {
   threadRootId: rootId,
   answerCount: 1,
   createdAt: '2026-12-10T00:00:00.000Z',
+  myAnswer: null,
+  canAnswer: false,
 };
 
 function reply(id: string, authorId: string, body: string, deletedAt: string | null = null) {
@@ -134,4 +136,52 @@ it('says the project is missing when the project itself is not found', async () 
 
   expect(await screen.findByText('Проект не найден')).toBeInTheDocument();
   expect(screen.queryByText('В этот день стендапа не было')).not.toBeInTheDocument();
+});
+
+it('shows an answer as its message: questions, quotes and links to this project tasks', async () => {
+  // The body the api builds (`standup-answer-body.spec.ts` holds it to this shape).
+  const body = [
+    '**Что сделал?**',
+    '> Закрыл WEB-12, смотри [PR](https://github.com/o/r/pull/1)\n> OPS-7',
+    '**Что мешает?**',
+    '> \\-',
+    '**Что дальше?**',
+    '> - ```\n>   code\n>   ```\n> \\<script>',
+    '**Ещё?**',
+    '> нет',
+  ].join('\n\n');
+  server.use(
+    http.get(runUrl, () => HttpResponse.json(run)),
+    http.get(`/api/channels/${channelId}/messages/${rootId}/replies`, () =>
+      HttpResponse.json({
+        root: {},
+        replies: [reply('019a8f00-0000-7000-8000-000000000601', ada, body)],
+        hasMore: false,
+      }),
+    ),
+    members(),
+    // A task the reader may not see: the link stays, nothing about the task is shown.
+    http.get(`/api/workspaces/${slug}/projects/${key}/tasks/:taskKey`, () =>
+      HttpResponse.json({ statusCode: 404, code: 'task.not_found' }, { status: 404 }),
+    ),
+  );
+  renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />, {
+    locale: 'ru',
+  });
+
+  expect(await screen.findByRole('link', { name: 'WEB-12' })).toHaveAttribute(
+    'href',
+    `/workspaces/${slug}/projects/${key}/tasks/WEB-12`,
+  );
+  expect(screen.getByRole('link', { name: 'PR' })).toHaveAttribute(
+    'href',
+    'https://github.com/o/r/pull/1',
+  );
+  // Another project's key is plain text.
+  expect(screen.queryByRole('link', { name: 'OPS-7' })).not.toBeInTheDocument();
+  expect(screen.getByText('-').closest('blockquote')).not.toBeNull();
+  expect(screen.getByText('<script>').closest('blockquote')).not.toBeNull();
+  // Nothing swallowed the question after the code block.
+  expect(screen.getByText('Ещё?').closest('blockquote')).toBeNull();
+  expect(screen.getByText('нет')).toBeInTheDocument();
 });

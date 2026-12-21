@@ -3,11 +3,19 @@
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo } from 'react';
+import { MessageRow } from '@/entities/message';
 import { formatStandupDate, useStandupRun } from '@/entities/standup';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { getApiErrorCode, hasApiStatus, type StandupRun, useThreadsList } from '@/shared/api';
+import {
+  getApiErrorCode,
+  hasApiStatus,
+  type StandupRun,
+  useAuthMe,
+  useThreadsList,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
-import { Alert, Markdown, Spinner, Typography } from '@/shared/ui';
+import { Alert, type MentionDirectory, MentionsProvider, Spinner, Typography } from '@/shared/ui';
+import { AnswerStandupForm } from './answer-standup-form';
 
 /** Answers shown on the day page; the rest are read in the thread itself. */
 const ANSWERS_LIMIT = 100;
@@ -39,7 +47,9 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
     );
   }
 
-  if (run.isError) {
+  // A failed re-read (lost connection) keeps the page and what is typed in it; a day the reader
+  // may no longer see does not.
+  if (!run.data || hasApiStatus(run.error, 403) || hasApiStatus(run.error, 404)) {
     return (
       <main className={columnClass}>
         <Alert
@@ -73,17 +83,30 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
           ))}
         </ol>
       </section>
+      {/* Keyed by the day: what one day's form holds must not show up on another. */}
+      <AnswerStandupForm
+        key={run.data.id}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        run={run.data}
+      />
       <section className="flex flex-col gap-3" aria-labelledby="standup-day-answers">
         <Typography as="h2" size="h4" id="standup-day-answers">
           {t('answers')}
         </Typography>
-        <StandupAnswers workspaceSlug={workspaceSlug} run={run.data} />
+        <StandupAnswers workspaceSlug={workspaceSlug} projectKey={projectKey} run={run.data} />
       </section>
     </main>
   );
 }
 
-function StandupAnswers({ workspaceSlug, run }: { workspaceSlug: string; run: StandupRun }) {
+interface StandupAnswersProps {
+  workspaceSlug: string;
+  projectKey: string;
+  run: StandupRun;
+}
+
+function StandupAnswers({ workspaceSlug, projectKey, run }: StandupAnswersProps) {
   const t = useTranslations('project.standupDay');
   const { channelId, threadRootId } = run;
   const visible = channelId !== null && threadRootId !== null;
@@ -91,12 +114,22 @@ function StandupAnswers({ workspaceSlug, run }: { workspaceSlug: string; run: St
     channelId ?? '',
     threadRootId ?? '',
     { limit: String(ANSWERS_LIMIT) },
-    { query: { enabled: visible } },
+    // Answers are rewritten and edited: the cached page is not good enough on a return.
+    { query: { enabled: visible, refetchOnMount: 'always' } },
   );
   const members = useWorkspaceMembers(workspaceSlug, visible);
   const names = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
+  );
+
+  const me = useAuthMe();
+  const directory = useMemo<MentionDirectory>(
+    () => ({
+      currentUserId: me.data?.id,
+      nameOf: (userId) => names.get(userId.toLowerCase()),
+    }),
+    [me.data?.id, names],
   );
 
   if (!visible) return <Typography color="text-secondary">{t('answersHidden')}</Typography>;
@@ -127,16 +160,21 @@ function StandupAnswers({ workspaceSlug, run }: { workspaceSlug: string; run: St
 
   return (
     <>
-      <ul className="flex flex-col gap-4">
-        {answers.map((reply) => (
-          <li key={reply.id} className="flex flex-col gap-1">
-            <Typography as="span" weight="700">
-              {names.get(reply.authorId) ?? t('unknownAuthor')}
-            </Typography>
-            <Markdown content={reply.body} />
-          </li>
-        ))}
-      </ul>
+      {/* The rows of the thread itself, so task keys and links look as in any message. */}
+      <MentionsProvider value={directory}>
+        <ul className="flex flex-col gap-1">
+          {answers.map((reply) => (
+            <li key={reply.id}>
+              <MessageRow
+                message={reply}
+                authorName={names.get(reply.authorId) ?? t('unknownAuthor')}
+                workspaceSlug={workspaceSlug}
+                projectKey={projectKey}
+              />
+            </li>
+          ))}
+        </ul>
+      </MentionsProvider>
       {thread.data.hasMore && <Typography color="text-secondary">{t('moreInThread')}</Typography>}
       {threadLink}
     </>

@@ -4,6 +4,7 @@ export {
   useStandupHistory,
   useStandupRun,
   useStandupSettings,
+  useSubmitStandupAnswer,
   useUpdateStandupSettings,
 } from './api/standup';
 export { formatStandupDate } from './lib/format-standup-date';

@@ -1,0 +1,336 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { afterEach, expect, it } from 'vitest';
+import type { StandupAnswer, StandupRunDetail } from '@/shared/api';
+import { sessionStore } from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { resetAnswerDrafts } from '../model/drafts';
+import { StandupDay } from './standup-day';
+
+const slug = 'my-team';
+const key = 'WEB';
+const done = '019a8f00-0000-7000-8000-000000000201';
+const blocked = '019a8f00-0000-7000-8000-000000000202';
+const messageId = '019a8f00-0000-7000-8000-000000000601';
+const otherMessageId = '019a8f00-0000-7000-8000-000000000602';
+
+function runUrl(day = '2026-12-10') {
+  return `/api/workspaces/${slug}/projects/${key}/standup/runs/${day}`;
+}
+
+function answer(text: string, over: Partial<StandupAnswer> = {}): StandupAnswer {
+  return {
+    runId: '019a8f00-0000-7000-8000-000000000310',
+    messageId,
+    version: 1,
+    editedInThread: false,
+    answers: [{ questionId: done, text }],
+    createdAt: '2026-12-10T01:00:00.000Z',
+    updatedAt: '2026-12-10T01:00:00.000Z',
+    ...over,
+  };
+}
+
+function day(myAnswer: StandupAnswer | null, over: Partial<StandupRunDetail> = {}) {
+  return {
+    id: '019a8f00-0000-7000-8000-000000000310',
+    localDate: '2026-12-10',
+    questions: [
+      { id: done, text: 'What did you do?' },
+      { id: blocked, text: 'What is blocking you?' },
+    ],
+    channelId: null,
+    threadRootId: null,
+    answerCount: null,
+    createdAt: '2026-12-10T00:00:00.000Z',
+    myAnswer,
+    canAnswer: true,
+    ...over,
+  } satisfies StandupRunDetail;
+}
+
+/** The day as the server holds it now: change `state.run` to change what a new read brings. */
+function serve(initial: StandupRunDetail) {
+  const state = { run: initial, sent: [] as unknown[] };
+  server.use(http.get(runUrl(), () => HttpResponse.json(state.run)));
+  return state;
+}
+
+function accept(state: ReturnType<typeof serve>, saved: StandupAnswer) {
+  server.use(
+    http.put(`${runUrl()}/answer`, async ({ request }) => {
+      state.sent.push(await request.json());
+      state.run = { ...state.run, myAnswer: saved };
+      return HttpResponse.json(saved);
+    }),
+  );
+}
+
+function show(localDate = '2026-12-10') {
+  return renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate={localDate} />);
+}
+
+const field = (name = 'What did you do?') => screen.findByRole('textbox', { name });
+const button = (name: string) => screen.getByRole('button', { name });
+
+// The focus of the window is how another tab's change arrives.
+function comeBack() {
+  window.dispatchEvent(new Event('visibilitychange'));
+}
+
+afterEach(() => {
+  resetAnswerDrafts();
+});
+
+it('sends the filled answers, naming no earlier one', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  accept(state, answer('Closed WEB-1'));
+  show();
+
+  await user.type(await field(), '  Closed WEB-1 ');
+  await user.click(button('Send'));
+
+  expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+  expect(state.sent).toEqual([
+    { answers: [{ questionId: done, text: 'Closed WEB-1' }], base: null },
+  ]);
+  expect(await field()).toHaveValue('Closed WEB-1');
+  expect(screen.queryByRole('button', { name: 'Discard my changes' })).not.toBeInTheDocument();
+});
+
+it('keeps the typed text across another day and a remount', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  server.use(
+    http.get(runUrl('2026-12-09'), () =>
+      HttpResponse.json(
+        day(null, { id: '019a8f00-0000-7000-8000-000000000309', localDate: '2026-12-09' }),
+      ),
+    ),
+  );
+  const first = show();
+  await user.type(await field(), 'half a thought');
+  first.unmount();
+
+  const other = show('2026-12-09');
+  expect(await field()).toHaveValue('');
+  other.unmount();
+
+  show();
+  expect(await field()).toHaveValue('half a thought');
+});
+
+it('asks before the page closes only while something is unsent', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  show();
+  const leave = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  await user.type(await field(), 'a');
+  expect(leave()).toBe(true);
+  await user.clear(await field());
+  expect(leave()).toBe(false);
+});
+
+it('forgets the drafts when the session ends', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  sessionStore.setState({ accessToken: 'token' });
+  const first = show();
+  await user.type(await field(), 'mine only');
+  first.unmount();
+
+  sessionStore.setState({ accessToken: undefined });
+
+  show();
+  expect(await field()).toHaveValue('');
+});
+
+it('keeps the text of a failed send and says why', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  server.use(http.put(`${runUrl()}/answer`, () => HttpResponse.error()));
+  show();
+
+  await user.type(await field(), 'offline text');
+  await user.click(button('Send'));
+
+  expect(await screen.findByText('The answer was not sent')).toBeInTheDocument();
+  expect(await field()).toHaveValue('offline text');
+});
+
+it('sends once for two clicks', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  accept(state, answer('once'));
+  show();
+
+  await user.type(await field(), 'once');
+  await user.dblClick(button('Send'));
+
+  await screen.findByRole('button', { name: 'Save changes' });
+  expect(state.sent).toHaveLength(1);
+});
+
+it('sends nothing for an empty form', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  accept(state, answer('never'));
+  show();
+
+  await field();
+  await user.click(button('Send'));
+
+  expect(await screen.findByText('Answer at least one question.')).toBeInTheDocument();
+  expect(state.sent).toEqual([]);
+});
+
+it.each([
+  ['another tab saved a newer version', answer('from the other tab', { version: 2 })],
+  // A new message starts at version 1, like the one the text was typed over.
+  [
+    'the answer was deleted and written again',
+    answer('from the other tab', { messageId: otherMessageId }),
+  ],
+])('shows the saved answer instead of overwriting it when %s', async (_name, newer) => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  accept(state, answer('mine', { version: 3 }));
+  show();
+  await user.clear(await field());
+  await user.type(await field(), 'mine');
+
+  state.run = day(newer);
+  comeBack();
+
+  expect(
+    await screen.findByText('Your saved answer changed while you were typing'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('from the other tab')).toBeInTheDocument();
+  expect(await field()).toHaveValue('mine');
+  expect(button('Save changes')).toBeDisabled();
+
+  await user.click(button('Keep my text'));
+  await user.click(button('Save changes'));
+
+  await waitFor(() => {
+    expect(state.sent).toEqual([
+      {
+        answers: [{ questionId: done, text: 'mine' }],
+        base: { messageId: newer.messageId, version: newer.version },
+      },
+    ]);
+  });
+});
+
+it('takes the saved answer when the user says so', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  show();
+  await user.type(await field(), ' and more');
+
+  state.run = day(answer('newer', { version: 2 }));
+  comeBack();
+  await user.click(await screen.findByRole('button', { name: 'Use the saved answer' }));
+
+  expect(await field()).toHaveValue('newer');
+});
+
+it('reads the day again when the send is refused for a change, and keeps the text', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  server.use(
+    http.put(`${runUrl()}/answer`, () => {
+      state.run = day(answer('theirs', { version: 2 }));
+      return HttpResponse.json(
+        { statusCode: 409, code: 'standup.answer_changed', message: 'changed' },
+        { status: 409 },
+      );
+    }),
+  );
+  show();
+  await user.clear(await field());
+  await user.type(await field(), 'mine');
+  await user.click(button('Save changes'));
+
+  expect(await screen.findByText('theirs')).toBeInTheDocument();
+  expect(await field()).toHaveValue('mine');
+});
+
+it('warns that sending replaces a text edited in the thread', async () => {
+  serve(day(answer('typed in the form', { editedInThread: true, version: 2 })));
+  show();
+
+  expect(await field()).toHaveValue('typed in the form');
+  expect(screen.getByText(/Your message was edited in the thread/)).toBeInTheDocument();
+  expect(button('Replace the edited text')).toBeEnabled();
+});
+
+it('offers no form to a reader who may not answer', async () => {
+  serve(day(null, { canAnswer: false }));
+  show();
+
+  expect(await screen.findByRole('heading', { name: 'Answers' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Your answer' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});
+
+it('leaves unsent text readable when the day stops taking answers', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  show();
+  await user.type(await field(), 'too late');
+
+  state.run = day(null, { canAnswer: false });
+  comeBack();
+
+  expect(await screen.findByText(/This day takes no answer from you/)).toBeInTheDocument();
+  expect(await field()).toHaveAttribute('readonly');
+  expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+  await user.click(button('Discard my changes'));
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});
+
+it('keeps the form when reading the day again fails', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const { queryClient } = show();
+  await user.type(await field(), 'still here');
+
+  server.use(http.get(runUrl(), () => HttpResponse.error()));
+  comeBack();
+
+  await waitFor(() => {
+    expect(
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .some((q) => q.state.status === 'error'),
+    ).toBe(true);
+  });
+  expect(await field()).toHaveValue('still here');
+});
+
+it('points at an answer that is too long and sends nothing', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  accept(state, answer('never'));
+  show();
+
+  await user.click(await field('What is blocking you?'));
+  await user.paste('x'.repeat(2001));
+  await user.click(button('Send'));
+
+  expect(await field('What is blocking you?')).toHaveAccessibleDescription(
+    'Keep an answer within 2000 characters.',
+  );
+  expect(await field('What is blocking you?')).toHaveFocus();
+  expect(state.sent).toEqual([]);
+});
