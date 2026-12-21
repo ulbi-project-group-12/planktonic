@@ -26,7 +26,7 @@ export type ProviderGateDecision = { allowed: true } | ({ allowed: false } & Pro
 export interface ProviderGateRefusal {
   reason: ProviderGateReason;
   retryInMs: number;
-  /** For `day`: when the daily quota resets (epoch ms, by Redis' clock). */
+  /** For `day` and `cooldown`: when it ends (epoch ms, by Redis' clock). */
   resetAt?: number;
 }
 
@@ -117,12 +117,14 @@ const GATE_SCRIPT = `
   local minuteKey = prefix .. ':m:' .. slot
   local function count(key) return tonumber(redis.call('GET', key) or '0') end
 
+  local cooldown = redis.call('PTTL', KEYS[1])
   if redis.call('EXISTS', prefix .. ':out:' .. day) == 1 or count(dayKey) >= tonumber(ARGV[5])
     or (background and count(dayKey .. ':bg') >= tonumber(ARGV[7])) then
-    return { 'day', reset - now, reset }
+    -- A long provider pause may outlast the day.
+    local free = math.max(reset, now + cooldown)
+    return { 'day', free - now, free }
   end
-  local cooldown = redis.call('PTTL', KEYS[1])
-  if cooldown > 0 then return { 'cooldown', cooldown, 0 } end
+  if cooldown > 0 then return { 'cooldown', cooldown, now + cooldown } end
   if count(minuteKey) >= tonumber(ARGV[4])
     or (background and count(minuteKey .. ':bg') >= tonumber(ARGV[6])) then
     return { 'minute', (slot + 1) * window - now, 0 }
@@ -285,7 +287,7 @@ export class ProviderGate implements OnApplicationShutdown {
       allowed: false,
       reason: verdict,
       retryInMs: Math.max(1, retryInMs),
-      ...(verdict === 'day' ? { resetAt } : {}),
+      ...(resetAt > 0 ? { resetAt } : {}),
     };
   }
 

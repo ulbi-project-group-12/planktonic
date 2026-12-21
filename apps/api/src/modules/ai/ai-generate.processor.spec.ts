@@ -46,11 +46,18 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
   };
   const publish = vi.fn();
   const metrics = new MetricsService();
+  const cancel: { send: (requestId: string) => void } = { send: () => undefined };
+  const cancelBus = {
+    listen: (onCancel: (requestId: string) => void) => {
+      cancel.send = onCancel;
+      return Promise.resolve();
+    },
+  };
   const processor = new AiGenerateProcessor(
     repository as unknown as AiRequestsRepository,
     { canStillRead: () => Promise.resolve(true) } as unknown as AiScopeAccess,
     { publish } as unknown as RealtimePublisher,
-    {} as AiCancelBus,
+    cancelBus as unknown as AiCancelBus,
     [{ kind: 'CATCHUP', run }],
     gate as unknown as ProviderGate,
     metrics,
@@ -63,7 +70,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
       opts: { attempts: 2 },
       moveToDelayed,
     }) as unknown as Job<AiGenerateJob>;
-  return { processor, repository, gate, publish, moveToDelayed, job, metrics };
+  return { processor, repository, gate, publish, moveToDelayed, job, metrics, cancel };
 }
 
 beforeEach(() => {
@@ -151,5 +158,94 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
       'ai.generation_failed',
       undefined,
     );
+  });
+
+  it('ends a retried interactive request that would wait past its queue limit', async () => {
+    const day = { allowed: false, reason: 'day', retryInMs: 40_000_000 };
+    const startedAt = new Date(NOW - 50_000);
+    const early = setup(row({ createdAt: new Date(NOW - 60_000), startedAt }));
+    early.gate.peek.mockResolvedValue(day);
+    await expect(early.processor.process(early.job(1), 't')).rejects.toBeInstanceOf(DelayedError);
+    expect(early.moveToDelayed).toHaveBeenCalledWith(NOW - 60_000 + AI_QUEUE_MAX_WAIT_MS + 1, 't');
+
+    const late = setup(row({ createdAt: new Date(NOW - AI_QUEUE_MAX_WAIT_MS - 1), startedAt }));
+    late.gate.peek.mockResolvedValue(day);
+    await expect(late.processor.process(late.job(1), 't')).resolves.toBe('ERROR');
+    expect(late.repository.fail).toHaveBeenCalledWith(
+      'request-1',
+      'QUEUED',
+      'ai.queue_timeout',
+      undefined,
+    );
+    expect(late.moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  it('tells the place before the job can be taken by another slot', async () => {
+    const { processor, gate, publish, moveToDelayed, job } = setup(row());
+    gate.peek.mockResolvedValue({ allowed: false, reason: 'minute', retryInMs: 1 });
+
+    await expect(processor.process(job(), 'token')).rejects.toBeInstanceOf(DelayedError);
+
+    expect(publish.mock.invocationCallOrder[0]).toBeLessThan(
+      moveToDelayed.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('can still cancel a run that took the job over from a delayed one', async () => {
+    const signals: AbortSignal[] = [];
+    const run: AiHandler['run'] = ({ signal }) => {
+      signals.push(signal);
+      return signals.length === 1
+        ? Promise.reject(new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 }))
+        : new Promise(() => undefined);
+    };
+    const { processor, moveToDelayed, job, cancel } = setup(row(), run);
+    await processor.onApplicationBootstrap();
+    let release!: () => void;
+    moveToDelayed.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    const first = processor.process(job(), 'one');
+    await vi.waitFor(() => {
+      expect(moveToDelayed).toHaveBeenCalled();
+    });
+    void processor.process(job(), 'two');
+    await vi.waitFor(() => {
+      expect(signals).toHaveLength(2);
+    });
+    release();
+    await expect(first).rejects.toBeInstanceOf(DelayedError);
+    cancel.send('request-1');
+
+    expect(signals[1]!.aborted).toBe(true);
+  });
+
+  it('observes the queue wait once, at the run the gate lets through', async () => {
+    let calls = 0;
+    const { processor, repository, job, metrics } = setup(
+      row({ createdAt: new Date(NOW - 5_000) }),
+      () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 }))
+          : Promise.resolve({
+              result: { text: '', sufficient: true, citations: [] },
+              model: 'm',
+              tokensIn: 1,
+              tokensOut: 1,
+            });
+      },
+    );
+    Object.assign(repository, { finish: vi.fn().mockResolvedValue(true) });
+
+    await expect(processor.process(job(), 't')).rejects.toBeInstanceOf(DelayedError);
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+
+    const text = await metrics.metrics();
+    expect(text).toContain('ai_queue_wait_seconds_count{key="chat:shared"} 1');
+    expect(text).toContain('ai_queue_wait_seconds_sum{key="chat:shared"} 5');
   });
 });

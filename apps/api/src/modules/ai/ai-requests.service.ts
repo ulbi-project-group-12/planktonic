@@ -16,6 +16,7 @@ import {
   AI_GENERATE_JOB,
   AI_KIND_PRIORITY,
   AI_PRIORITY,
+  AI_QUEUE_MAX_WAIT_MS,
   type AiGenerateJob,
   aiGenerateJobOptions,
   type AiPriority,
@@ -91,8 +92,9 @@ export class AiRequestsService {
   }
 
   /**
-   * `429 ai.quota_exhausted` for a new interactive request once the shared daily quota is spent:
-   * nobody waits until tomorrow for an answer on screen. Other priorities are stored and wait, and
+   * `429 ai.quota_exhausted` for a new interactive request once the shared daily quota is spent, or
+   * the provider asked for a pause longer than such a request may wait (one that crosses midnight
+   * UTC outlasts the day's mark): nobody waits that long for an answer on screen. Other priorities are stored and wait, and
    * a retry of a stored request gets that request. Fails open without Redis (unlike the per-user
    * limit): the worker's gate still protects the provider.
    */
@@ -103,7 +105,9 @@ export class AiRequestsService {
   ): Promise<void> {
     if (priority !== AI_PRIORITY.INTERACTIVE) return;
     const gate = await this.gate.peek(AI_CHAT_GATE_KEY, priority).catch(() => null);
-    if (gate === null || gate.allowed || gate.reason !== 'day') return;
+    if (gate === null || gate.allowed) return;
+    const longPause = gate.reason === 'cooldown' && gate.retryInMs > AI_QUEUE_MAX_WAIT_MS;
+    if (gate.reason !== 'day' && !longPause) return;
     if (await this.repository.findByClientRequestId(userId, clientRequestId)) return;
     const body: AiQuotaExhaustedResponse = {
       statusCode: 429,

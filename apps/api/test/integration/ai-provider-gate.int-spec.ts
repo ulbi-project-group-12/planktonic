@@ -340,6 +340,16 @@ describe('a provider 429', () => {
 });
 
 describe('a spent day', () => {
+  it('lasts as long as a provider pause that crosses midnight', async () => {
+    const limited = gate();
+    await limited.cooldown(AI_CHAT_GATE_KEY, 48 * 3_600_000);
+
+    const refused = await limited.peek(AI_CHAT_GATE_KEY, AI_PRIORITY.INTERACTIVE);
+
+    expect(refused).toMatchObject({ allowed: false, reason: 'day' });
+    expect(refused.allowed ? 0 : refused.retryInMs).toBeGreaterThan(47 * 3_600_000);
+  });
+
   it('refuses a new interactive request and keeps a background one waiting', async () => {
     const { scope, request } = await team();
     const stored = { kind: 'CATCHUP', scope, clientRequestId: randomUUID() };

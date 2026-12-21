@@ -114,14 +114,16 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       await this.fail(request, 'QUEUED', 'ai.generation_failed');
       return 'ERROR';
     }
-    if (!gate.allowed) return this.delay(job, token, request, gate);
-    if (!(await this.repository.claim(request.id))) return 'SKIPPED';
-    if (request.startedAt === null) {
-      this.metrics.aiQueueWait.observe(
-        { key: AI_CHAT_GATE_KEY },
-        (Date.now() - request.createdAt.getTime()) / 1000,
-      );
+    if (!gate.allowed) {
+      // The queue limit for a request that has started once (a retry after a 5xx): it may still
+      // run past the limit, but it may not keep waiting for the gate.
+      if (isPastQueueLimit(request)) {
+        await this.fail(request, 'QUEUED', 'ai.queue_timeout');
+        return 'ERROR';
+      }
+      return this.delay(job, token, request, gate);
     }
+    if (!(await this.repository.claim(request.id))) return 'SKIPPED';
     publishAiStatus(this.publisher, request.userId, request.id, 'RUNNING');
     return this.generate(job, token, request, handler);
   }
@@ -139,13 +141,12 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     let waitMs = retryInMs + Math.floor(Math.random() * DELAY_JITTER_MS);
     // An interactive request wakes no later than its queue limit, to end `ai.queue_timeout` then
     // and not at the next day's reset.
-    if (request.priority === AI_PRIORITY.INTERACTIVE && request.startedAt === null) {
+    if (request.priority === AI_PRIORITY.INTERACTIVE) {
       const left = request.createdAt.getTime() + AI_QUEUE_MAX_WAIT_MS - Date.now();
       waitMs = Math.min(waitMs, Math.max(MIN_DEADLINE_WAIT_MS, left + 1));
     }
-    await job.moveToDelayed(Date.now() + waitMs, token);
-    this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
-    // The job is already delayed: nothing below may turn that into a failure.
+    // Told while this job still holds the lock: once it is delayed, another slot may run it, and
+    // its RUNNING must not be followed by this QUEUED.
     try {
       const place = await queuePlace(this.repository, this.gate, request);
       // Null: cancelled meanwhile, and the author has heard it.
@@ -156,6 +157,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const why = error instanceof Error ? error.message : String(error);
       this.logger.warn(`AI request ${request.id}: its queue place was not sent (${why})`);
     }
+    await job.moveToDelayed(Date.now() + waitMs, token);
+    this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
     throw new DelayedError();
   }
 
@@ -166,13 +169,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
   ): Promise<AiRequestErrorCode | null> {
     // The queue limit counts the wait before the first start only: a retry after a failed run has
     // already waited its turn, and its generation time is not queue time.
-    const waitedMs = Date.now() - request.createdAt.getTime();
     const firstStart = request.startedAt === null;
-    if (
-      firstStart &&
-      request.priority === AI_PRIORITY.INTERACTIVE &&
-      waitedMs > AI_QUEUE_MAX_WAIT_MS
-    ) {
+    if (firstStart && isPastQueueLimit(request)) {
       return 'ai.queue_timeout';
     }
     if (!handler) {
@@ -192,6 +190,9 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     request: AiRequestRow,
     handler: AiHandler,
   ): Promise<AiGenerateResult> {
+    // Observed once: a run the gate refuses has not started, and comes back here.
+    const waitedMs = request.startedAt === null ? Date.now() - request.createdAt.getTime() : null;
+    let refused = false;
     const controller = new AbortController();
     this.running.set(request.id, controller);
     const timer = setTimeout(() => {
@@ -227,13 +228,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     } catch (error) {
       // Another job took the last slot, or the provider said 429.
       if (error instanceof ProviderGateBusyError && !controller.signal.aborted) {
+        refused = true;
         if (!(await this.repository.putBack(request.id, request.startedAt))) return 'CANCELLED';
         return await this.delay(job, token, request, error);
       }
       return await this.failed(job, request, controller.signal, error);
     } finally {
       clearTimeout(timer);
-      this.running.delete(request.id);
+      // Another slot may already run this job again, with a controller of its own.
+      if (this.running.get(request.id) === controller) this.running.delete(request.id);
+      if (!refused && waitedMs !== null) {
+        this.metrics.aiQueueWait.observe({ key: AI_CHAT_GATE_KEY }, waitedMs / 1000);
+      }
     }
   }
 
@@ -275,6 +281,12 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     if (moved) publishAiStatus(this.publisher, request.userId, request.id, 'ERROR', code);
     return moved;
   }
+}
+
+function isPastQueueLimit({ priority, createdAt }: AiRequestRow): boolean {
+  return (
+    priority === AI_PRIORITY.INTERACTIVE && Date.now() - createdAt.getTime() > AI_QUEUE_MAX_WAIT_MS
+  );
 }
 
 function isLastAttempt(job: Job): boolean {
