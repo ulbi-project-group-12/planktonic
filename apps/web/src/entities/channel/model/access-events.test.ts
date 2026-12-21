@@ -251,6 +251,38 @@ describe('applyProjectChanged', () => {
     }
   });
 
+  it('sends again the retry of a refused channel that a role change interrupts (UL-821)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi
+      .fn<() => Promise<{ projectKey: string }>>()
+      .mockRejectedValueOnce(new ApiError(404, { statusCode: 404, code: 'channel.not_found' }))
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValue({ projectKey: 'WEB' });
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getChannelGetByIdQueryKey('team', KEPT),
+      queryFn,
+    });
+    const stop = observer.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().status).toBe('error');
+      });
+      void observer.refetch();
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().status).toBe('pending');
+      });
+
+      await applyProjectChanged(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ projectKey: 'WEB' });
+      });
+    } finally {
+      stop();
+    }
+  });
+
   it('sends again a channel of the workspace still in its first load', async () => {
     const queryClient = createQueryClient({ retry: false });
     let resolveFirst: (value: { projectKey: string }) => void = () => undefined;
