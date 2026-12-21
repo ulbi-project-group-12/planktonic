@@ -186,14 +186,16 @@ describe('AiCatalogClient', () => {
       catalogItem('a/one:free', { name: 'A second one' }),
       catalogItem('a/bad-price:free', { pricing: { prompt: '', completion: '0' } }),
       catalogItem('a/bad-date:free', { expiration_date: 'soon' }),
+      catalogItem('a/year-zero:free', { expiration_date: '0000-01-01' }),
+      catalogItem('a/year-9999:free', { expiration_date: '9999-12-31T23:59:59-14:00' }),
       catalogItem('a/bad-parameters:free', { supported_parameters: ['\ud800'] }),
       catalogItem('a/bad-name:free', { name: 'nul \u0000' }),
       catalogItem('a/no-context:free', { context_length: null, top_provider: null }),
     );
     const catalog = await fetchCatalog();
     expect(catalog?.models.map(({ displayName }) => displayName)).toEqual(['Model a/one:free']);
-    expect(catalog).toMatchObject({ skippedItems: 6, hasUnidentifiedItems: false });
-    expect(catalog?.ids.size).toBe(6);
+    expect(catalog).toMatchObject({ skippedItems: 8, hasUnidentifiedItems: false });
+    expect(catalog?.ids.size).toBe(8);
   });
 
   it('notices items without an id', async () => {

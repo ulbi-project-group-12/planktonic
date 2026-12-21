@@ -33,7 +33,12 @@ const itemSchema = z.object({
     .object({ context_length: tokens.nullish(), max_completion_tokens: tokens.nullish() })
     .nullish(),
   // Documented as a date; a full timestamp would also be clear. A date is its midnight in UTC.
-  expiration_date: z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullish(),
+  // An absurd year makes the item unreadable: Postgres refuses the year 0, which would fail the
+  // whole run.
+  expiration_date: z
+    .union([z.iso.date(), z.iso.datetime({ offset: true })])
+    .refine((value) => /^20\d\d-/.test(value))
+    .nullish(),
 });
 
 const idSchema = z.object({ id: z.string().min(1) });
