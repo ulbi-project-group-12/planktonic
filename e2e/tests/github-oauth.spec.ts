@@ -35,26 +35,47 @@ test('the return address rides the start link', async ({ page }) => {
 test('following the button leaves the login screen (or explains, with no secrets configured)', async ({
   page,
 }) => {
+  // The flow is checked up to our own boundary: github.com is never opened. Playwright does not
+  // intercept the target of a redirect, so the start route's answer is read here instead.
+  let authorize: URL | undefined;
+  await page.route(
+    (url) => url.pathname === '/api/auth/github',
+    async (route) => {
+      const response = await route.fetch({ maxRedirects: 0 });
+      const location = response.headers().location ?? '';
+      if (!location.startsWith('https://github.com/')) {
+        await route.fulfill({ response });
+        return;
+      }
+      authorize = new URL(location);
+      await route.fulfill({ contentType: 'text/html', body: '<h1>GitHub stand-in</h1>' });
+    },
+  );
   await page.goto('/login');
-  await page.getByRole('link', { name: t('auth.login.github') }).click();
+  // Fails here, by name, when the press never becomes a navigation (UL-836).
+  await Promise.all([
+    page.waitForRequest((request) => new URL(request.url()).pathname === '/api/auth/github', {
+      timeout: 10_000,
+    }),
+    page.getByRole('link', { name: t('auth.login.github') }).click(),
+  ]);
 
-  // With the OAuth app configured the browser lands on GitHub — done. Without it the api sends
-  // the flow back to the done page, which strips the error fragment as it reads it: assert the
-  // stable outcome — the page itself and its visible explanation — not the transient fragment.
-  if (
-    (
-      await page
-        .waitForURL(/github\.com\/login|\/login\/github/)
-        .then(() => page.url())
-        .catch(() => '')
-    ).includes('github.com/login')
-  ) {
+  // With the OAuth app configured the start route sends the browser to GitHub. Without it the
+  // api sends the flow back to the done page, which strips the error fragment as it reads it:
+  // assert the stable outcome — the page itself and its visible explanation.
+  const standIn = page.getByRole('heading', { name: 'GitHub stand-in' });
+  const failed = page.getByRole('heading', { name: t('auth.github.landing.failed'), level: 1 });
+  await expect(standIn.or(failed)).toBeVisible();
+  if (authorize) {
+    expect(authorize.pathname).toBe('/login/oauth/authorize');
+    expect(authorize.searchParams.get('client_id')).toBeTruthy();
+    expect(authorize.searchParams.get('redirect_uri')).toContain('/api/auth/github/');
+    expect(authorize.searchParams.get('state')).toBeTruthy();
+    expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
     return;
   }
   await expect(page).toHaveURL(/\/login\/github/);
-  await expect(
-    page.getByRole('heading', { name: t('auth.github.landing.failed'), level: 1 }),
-  ).toBeVisible();
+  await expect(failed).toBeVisible();
   await expect(
     page.getByRole('button', { name: t('auth.github.landing.backToLogin') }),
   ).toBeVisible();
