@@ -1,5 +1,5 @@
 import { createStore, useStore } from 'zustand';
-import { getSessionGeneration, sessionStore } from '@/shared/api';
+import { getSessionStamp, sessionStore } from '@/shared/api';
 
 /**
  * The saved answer as the form saw it: its message and version, `null` when there was none. The
@@ -31,14 +31,11 @@ interface DraftsState {
 const draftsStore = createStore<DraftsState>()(() => ({ drafts: {} }));
 
 // A draft belongs to the signed-in session: the next user must never see it (as composer drafts).
-let generation = getSessionGeneration();
-sessionStore.subscribe((state, previous) => {
-  const next = getSessionGeneration();
-  const ended = previous.accessToken !== undefined && state.accessToken === undefined;
-  if (ended || next !== generation) {
-    generation = next;
-    draftsStore.setState({ drafts: {} });
-  }
+let session = getSessionStamp();
+sessionStore.subscribe(() => {
+  if (getSessionStamp() === session) return;
+  session = getSessionStamp();
+  draftsStore.setState({ drafts: {} });
 });
 
 // Closing or reloading the page is the one way a draft is lost: the browser asks first.

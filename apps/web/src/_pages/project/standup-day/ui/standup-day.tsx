@@ -62,6 +62,15 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
                 : t('notFound')
           }
         />
+        {/* Access lost: the unsent text of a day read before stays readable, to copy. */}
+        {run.data ? (
+          <AnswerStandupForm
+            key={run.data.id}
+            workspaceSlug={workspaceSlug}
+            projectKey={projectKey}
+            run={{ ...run.data, myAnswer: null, canAnswer: false }}
+          />
+        ) : null}
         <Link href={back}>{t('backToStandup')}</Link>
       </main>
     );

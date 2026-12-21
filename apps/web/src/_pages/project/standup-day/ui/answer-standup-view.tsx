@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, type SyntheticEvent } from 'react';
+import { useId, useRef, type SyntheticEvent } from 'react';
 import { STANDUP_ANSWER_MAX_LENGTH } from '@app/contracts';
 import { Alert, Button, Field, Textarea, Typography } from '@/shared/ui';
 
@@ -17,7 +17,8 @@ interface AnswerStandupViewProps {
   questions: readonly { id: string; text: string }[];
   texts: Readonly<Record<string, string>>;
   onChange: (questionId: string, value: string) => void;
-  onSubmit: () => void;
+  /** Returns the id of the question whose answer keeps the form from being sent. */
+  onSubmit: () => string | undefined;
   /** The day takes no answer from this user: only typed text is shown, to copy. */
   closed?: boolean;
   onDiscard?: () => void;
@@ -49,15 +50,20 @@ export function AnswerStandupView({
   const headingId = useId();
   const formRef = useRef<HTMLFormElement>(null);
 
-  const invalidId = tooLongIds[0];
-  useEffect(() => {
-    if (invalidId === undefined) return;
-    formRef.current?.querySelector<HTMLTextAreaElement>(`[name="${invalidId}"]`)?.focus();
-  }, [invalidId]);
+  const focusField = (questionId?: string) => {
+    const selector = questionId === undefined ? 'textarea' : `textarea[name="${questionId}"]`;
+    formRef.current?.querySelector<HTMLTextAreaElement>(selector)?.focus();
+  };
+  // The buttons of a choice go away with it: the focus would fall to the page.
+  const choose = (action: () => void) => () => {
+    action();
+    focusField();
+  };
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
-    onSubmit();
+    const invalidId = onSubmit();
+    if (invalidId !== undefined) focusField(invalidId);
   };
 
   return (
@@ -70,15 +76,18 @@ export function AnswerStandupView({
         <div className="flex flex-col gap-3">
           <Alert
             palette="warning"
-            title={t(conflict.saved ? 'changed' : 'deleted')}
+            title={t(!conflict.saved ? 'deleted' : editedInThread ? 'editedUnderDraft' : 'changed')}
             description={t('changedHint')}
           />
           {conflict.saved ? (
             <div
               role="group"
               className="border-l-2 border-line pl-3"
-              aria-label={t('savedVersion')}
+              aria-label={t(editedInThread ? 'lastSent' : 'savedVersion')}
             >
+              <Typography size="caption" color="text-muted" aria-hidden>
+                {t(editedInThread ? 'lastSent' : 'savedVersion')}
+              </Typography>
               <dl className="flex flex-col gap-2">
                 {questions.map((question) =>
                   conflict.saved?.[question.id] ? (
@@ -94,10 +103,10 @@ export function AnswerStandupView({
             </div>
           ) : null}
           <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="secondary" onClick={conflict.onUseSaved}>
-              {t(conflict.saved ? 'useSaved' : 'discard')}
+            <Button type="button" variant="secondary" onClick={choose(conflict.onUseSaved)}>
+              {t(!conflict.saved ? 'discard' : editedInThread ? 'useLastSent' : 'useSaved')}
             </Button>
-            <Button type="button" variant="secondary" onClick={conflict.onKeepMine}>
+            <Button type="button" variant="secondary" onClick={choose(conflict.onKeepMine)}>
               {t('keepMine')}
             </Button>
           </div>
@@ -131,7 +140,7 @@ export function AnswerStandupView({
         {error ? <Alert palette="danger" title={t('notSent')} description={error} /> : null}
         <div className="flex flex-wrap justify-end gap-3">
           {onDiscard ? (
-            <Button type="button" variant="secondary" onClick={onDiscard}>
+            <Button type="button" variant="secondary" onClick={choose(onDiscard)}>
               {t('discard')}
             </Button>
           ) : null}

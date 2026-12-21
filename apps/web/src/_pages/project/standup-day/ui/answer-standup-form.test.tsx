@@ -1,10 +1,11 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { StandupAnswer, StandupRunDetail } from '@/shared/api';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import { toast } from '@/shared/ui/toast';
 import { renderWithApi } from '@/shared/lib/testing';
 import { resetAnswerDrafts } from '../model/drafts';
 import { StandupDay } from './standup-day';
@@ -15,6 +16,9 @@ const done = '019a8f00-0000-7000-8000-000000000201';
 const blocked = '019a8f00-0000-7000-8000-000000000202';
 const messageId = '019a8f00-0000-7000-8000-000000000601';
 const otherMessageId = '019a8f00-0000-7000-8000-000000000602';
+
+// The real toast, watched: what was said is checked at the call, not in a store tests share.
+vi.mock('@/shared/ui/toast', { spy: true });
 
 function runUrl(day = '2026-12-10') {
   return `/api/workspaces/${slug}/projects/${key}/standup/runs/${day}`;
@@ -327,10 +331,232 @@ it('points at an answer that is too long and sends nothing', async () => {
   await user.click(await field('What is blocking you?'));
   await user.paste('x'.repeat(2001));
   await user.click(button('Send'));
+  await user.click(button('Send'));
 
   expect(await field('What is blocking you?')).toHaveAccessibleDescription(
     'Keep an answer within 2000 characters.',
   );
   expect(await field('What is blocking you?')).toHaveFocus();
   expect(state.sent).toEqual([]);
+});
+
+/** Holds the PUT until `open()`, then answers with `response`. */
+function hold(response: () => Response) {
+  const gate = { sent: 0, open: () => {} };
+  const opened = new Promise<void>((resolve) => {
+    gate.open = () => {
+      resolve();
+    };
+  });
+  server.use(
+    http.put(`${runUrl()}/answer`, async () => {
+      gate.sent += 1;
+      await opened;
+      return response();
+    }),
+  );
+  return gate;
+}
+
+const settledMutations = (queryClient: ReturnType<typeof show>['queryClient']) =>
+  waitFor(() => {
+    expect(queryClient.isMutating()).toBe(0);
+  });
+
+it.each([
+  ['succeeds', () => HttpResponse.json(answer('SECRET OF A'))],
+  ['fails', () => HttpResponse.error()],
+])('gives the next account nothing of a send that %s late', async (_name, response) => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const gate = hold(response);
+  sessionStore.setState({ accessToken: 'a' });
+  const screenOfB = <StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />;
+  const view = renderWithApi(screenOfB);
+  await user.type(await field(), 'SECRET OF A');
+  await user.click(button('Send'));
+  await waitFor(() => {
+    expect(gate.sent).toBe(1);
+  });
+
+  // Signed out in another tab: only the token goes. Then B signs in and opens the same day.
+  sessionStore.setState({ accessToken: undefined });
+  view.rerender(<div />);
+  view.queryClient.clear();
+  sessionStore.setState({ accessToken: 'b' });
+  view.rerender(screenOfB);
+  await user.type(await field(), 'text of B');
+  const readOfB = view.queryClient.getQueryCache().getAll()[0]?.state.data;
+  vi.mocked(toast).mockClear();
+  gate.open();
+  // The mutation left the cache with the client, so wait for the response itself.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  expect(await field()).toHaveValue('text of B');
+  expect(view.queryClient.getQueryCache().getAll()[0]?.state.data).toEqual(readOfB);
+  expect(screen.queryByText('SECRET OF A')).not.toBeInTheDocument();
+  expect(screen.queryByText(/while you were typing/)).not.toBeInTheDocument();
+  expect(toast).not.toHaveBeenCalled();
+  sessionStore.setState({ accessToken: undefined });
+});
+
+it('takes a send through a token refresh', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  const gate = hold(() => {
+    state.run = day(answer('kept'));
+    return HttpResponse.json(answer('kept'));
+  });
+  sessionStore.setState({ accessToken: 'old' });
+  const { queryClient } = show();
+  await user.type(await field(), 'kept');
+  await user.click(button('Send'));
+  sessionStore.setState({ accessToken: 'new' });
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+  sessionStore.setState({ accessToken: undefined });
+});
+
+it('keeps what is typed while a send is on its way', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const gate = hold(() => HttpResponse.json(answer('one')));
+  const { queryClient } = show();
+  await user.type(await field(), 'one');
+  await user.click(button('Send'));
+  await user.type(await field(), ' two');
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(await field()).toHaveValue('one two');
+  expect(button('Discard my changes')).toBeInTheDocument();
+});
+
+it('keeps the old text typed back while a send is on its way', async () => {
+  const user = userEvent.setup();
+  serve(day(answer('old')));
+  const gate = hold(() => HttpResponse.json(answer('oldx', { version: 2 })));
+  const { queryClient } = show();
+  await user.type(await field(), 'x');
+  await user.click(button('Save changes'));
+  await user.type(await field(), '{Backspace}');
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(await field()).toHaveValue('old');
+});
+
+it('drops a draft typed back to the saved text when that send fails', async () => {
+  const user = userEvent.setup();
+  serve(day(answer('old')));
+  const gate = hold(() => HttpResponse.error());
+  const { queryClient } = show();
+  await user.type(await field(), 'x');
+  await user.click(button('Save changes'));
+  await user.type(await field(), '{Backspace}');
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(screen.queryByRole('button', { name: 'Discard my changes' })).not.toBeInTheDocument();
+});
+
+it('sends once when the form is submitted twice', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const gate = hold(() => HttpResponse.json(answer('once')));
+  const { queryClient } = show();
+  await user.type(await field(), 'once');
+  const form = (await field()).closest('form');
+  fireEvent.submit(form!);
+  fireEvent.submit(form!);
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(gate.sent).toBe(1);
+});
+
+it('forgets a draft that turns out to be saved already', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  server.use(
+    http.put(`${runUrl()}/answer`, () => {
+      // Stored, but the response is lost on the way back.
+      state.run = day(answer('new', { version: 2 }));
+      return HttpResponse.error();
+    }),
+  );
+  show();
+  await user.clear(await field());
+  await user.type(await field(), 'new');
+  await user.click(button('Save changes'));
+  comeBack();
+
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Discard my changes' })).not.toBeInTheDocument();
+  });
+  expect(screen.queryByText(/while you were typing/)).not.toBeInTheDocument();
+});
+
+it('names a thread edit under a draft and keeps the focus in the form', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  show();
+  await user.type(await field(), ' mine');
+  state.run = day(answer('old', { version: 2, editedInThread: true }));
+  comeBack();
+
+  expect(
+    await screen.findByText('Your message was edited in the thread while you were typing'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('The saved answer')).not.toBeInTheDocument();
+  await user.click(button('Keep my text'));
+  expect(await field()).toHaveFocus();
+  await user.click(button('Discard my changes'));
+  expect(await field()).toHaveFocus();
+  expect(await field()).toHaveValue('old');
+});
+
+it('tells about a send that fails after the day was left', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const gate = hold(() => HttpResponse.error());
+  const view = show();
+  await user.type(await field(), 'unsent');
+  await user.click(button('Send'));
+  view.unmount();
+  vi.mocked(toast).mockClear();
+  gate.open();
+
+  await waitFor(() => {
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringMatching(
+          /The standup answer for .*December 10, 2026 was not sent/,
+        ) as string,
+      }),
+    );
+  });
+});
+
+it('leaves unsent text readable when access to the day is lost', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  show();
+  await user.type(await field(), 'copy me');
+
+  server.use(
+    http.get(runUrl(), () =>
+      HttpResponse.json(
+        { statusCode: 404, code: 'project.not_found', message: 'Project not found' },
+        { status: 404 },
+      ),
+    ),
+  );
+  comeBack();
+
+  expect(await screen.findByText('Project not found')).toBeInTheDocument();
+  expect(await field()).toHaveValue('copy me');
+  expect(await field()).toHaveAttribute('readonly');
 });

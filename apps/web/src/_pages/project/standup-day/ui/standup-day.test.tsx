@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
@@ -142,7 +142,7 @@ it('shows an answer as its message: questions, quotes and links to this project 
   // The body the api builds (`standup-answer-body.spec.ts` holds it to this shape).
   const body = [
     '**Что сделал?**',
-    '> Закрыл WEB-12, смотри [PR](https://github.com/o/r/pull/1)\n> OPS-7',
+    '> Закрыл WEB-12 и WEB-13, смотри [PR](https://github.com/o/r/pull/1)\n> OPS-7',
     '**Что мешает?**',
     '> \\-',
     '**Что дальше?**',
@@ -160,16 +160,16 @@ it('shows an answer as its message: questions, quotes and links to this project 
       }),
     ),
     members(),
-    // A task the reader may not see: the link stays, nothing about the task is shown.
-    http.get(`/api/workspaces/${slug}/projects/${key}/tasks/:taskKey`, () =>
-      HttpResponse.json({ statusCode: 404, code: 'task.not_found' }, { status: 404 }),
+    // WEB-13 is a task the reader may not see: the api leaves it out, and its key stays text.
+    http.get(`/api/workspaces/${slug}/projects/${key}/tasks/mentions`, () =>
+      HttpResponse.json([{ key: 'WEB-12', title: 'Search', status: 'DONE' }]),
     ),
   );
   renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />, {
     locale: 'ru',
   });
 
-  expect(await screen.findByRole('link', { name: 'WEB-12' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: 'WEB-12 Search' })).toHaveAttribute(
     'href',
     `/workspaces/${slug}/projects/${key}/tasks/WEB-12`,
   );
@@ -177,6 +177,10 @@ it('shows an answer as its message: questions, quotes and links to this project 
     'href',
     'https://github.com/o/r/pull/1',
   );
+  await waitFor(() => {
+    expect(screen.queryByRole('link', { name: 'WEB-13' })).not.toBeInTheDocument();
+  });
+  expect(screen.getByText('WEB-13')).toBeInTheDocument();
   // Another project's key is plain text.
   expect(screen.queryByRole('link', { name: 'OPS-7' })).not.toBeInTheDocument();
   expect(screen.getByText('-').closest('blockquote')).not.toBeNull();

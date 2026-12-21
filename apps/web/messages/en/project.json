@@ -177,7 +177,11 @@
       "savedVersion": "The saved answer",
       "useSaved": "Use the saved answer",
       "keepMine": "Keep my text",
-      "editedInThread": "Your message was edited in the thread. The fields show what you sent from this form; sending replaces the edited text."
+      "editedInThread": "Your message was edited in the thread. This form does not hold that edit: sending replaces it.",
+      "editedUnderDraft": "Your message was edited in the thread while you were typing",
+      "lastSent": "The text last sent from this form (the edit is in the thread)",
+      "useLastSent": "Use the last sent text",
+      "notSentFor": "The standup answer for {date} was not sent"
     }
   }
 }

@@ -13,6 +13,7 @@ export { type ApiErrorSource, useApiErrorText } from './api-error-text';
 export { getApiErrorCode, getApiIssues, hasApiStatus, isApiError, type ApiIssue } from './errors';
 export { createQueryClient } from './query-client';
 export { getSessionGeneration } from './session-generation';
+export { getSessionStamp } from './session-stamp';
 export {
   claimStoredSend,
   clearStoredSends,

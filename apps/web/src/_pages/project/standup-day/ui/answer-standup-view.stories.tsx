@@ -15,7 +15,7 @@ const answer = {
 
 const meta = {
   component: AnswerStandupView,
-  args: { questions, texts: {}, onChange: fn(), onSubmit: fn() },
+  args: { questions, texts: {}, onChange: fn(), onSubmit: fn(() => undefined) },
   decorators: [
     (Story) => (
       <div className="w-full max-w-2xl">
@@ -56,6 +56,15 @@ export const ChangedElsewhere: Story = {
     texts: answer,
     hasAnswer: true,
     conflict: { saved: { done: 'Closed WEB-13' }, onUseSaved: fn(), onKeepMine: fn() },
+  },
+};
+
+export const EditedInThreadUnderDraft: Story = {
+  args: {
+    texts: answer,
+    hasAnswer: true,
+    editedInThread: true,
+    conflict: { saved: { done: 'Closed WEB-12' }, onUseSaved: fn(), onKeepMine: fn() },
   },
 };
 

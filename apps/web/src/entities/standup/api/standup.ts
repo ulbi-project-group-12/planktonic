@@ -4,6 +4,7 @@ import {
   getStandupGetSettingsQueryKey,
   getStandupListRunsQueryKey,
   getThreadsListQueryKey,
+  getSessionStamp,
   hasApiStatus,
   type StandupGetSettings200,
   standupListRuns,
@@ -108,16 +109,20 @@ export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRu
     ]);
   return useStandupSubmitAnswer({
     mutation: {
-      onSuccess: async (saved) => {
-        // A read that started before the send would bring the older answer back.
-        await queryClient.cancelQueries({ queryKey: runKey });
+      // The answer of a session that has ended since belongs to nobody: it must not reach the
+      // cache of whoever is signed in now.
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: (saved, _variables, sent) => {
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<StandupRunDetail>(
           runKey,
           (current) => current && { ...current, myAnswer: saved },
         );
+        // Also cancels a read that started before the send and would bring the old answer back.
         void refresh();
       },
-      onError: (error) => {
+      onError: (error, _variables, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
         if (hasApiStatus(error, 403) || hasApiStatus(error, 404) || hasApiStatus(error, 409)) {
           void refresh();
         }

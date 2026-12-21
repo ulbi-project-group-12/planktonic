@@ -1,9 +1,15 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { useSubmitStandupAnswer } from '@/entities/standup';
-import { getApiIssues, isApiError, type StandupRunDetail, useApiErrorText } from '@/shared/api';
+import { formatStandupDate, useSubmitStandupAnswer } from '@/entities/standup';
+import {
+  getApiIssues,
+  getSessionStamp,
+  isApiError,
+  type StandupRunDetail,
+  useApiErrorText,
+} from '@/shared/api';
 import { toast } from '@/shared/ui/toast';
 import { filledAnswers, sameAnswer, textsOf, tooLong } from '../model/answers';
 import {
@@ -29,6 +35,7 @@ interface AnswerStandupFormProps {
 export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStandupFormProps) {
   const t = useTranslations('project.standupDay.answerForm');
   const tCommon = useTranslations('common');
+  const locale = useLocale();
   const errorText = useApiErrorText();
   const submitAnswer = useSubmitStandupAnswer(workspaceSlug, projectKey, run);
   const draft = useAnswerDraft(run.id);
@@ -37,6 +44,14 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
   const [sending, setSending] = useState(false);
   // State lags a render behind: two clicks in one frame must send once.
   const inFlightRef = useRef(false);
+  // A failure that arrives after the person left the day has no form to be shown in.
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
 
   const { questions, myAnswer } = run;
   const saved = textsOf(myAnswer?.answers ?? []);
@@ -50,12 +65,12 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
     myAnswer !== null &&
     !myAnswer.editedInThread &&
     sameAnswer(questions, draft.texts, saved);
-  // While a send is on its way the change is our own.
+  // While a send is on its way the change is our own, and so is what looks settled.
   const stale = moved && !settled && !sending;
 
   useEffect(() => {
-    if (settled) dropAnswerDraft(run.id);
-  }, [settled, run.id]);
+    if (settled && !sending) dropAnswerDraft(run.id);
+  }, [settled, sending, run.id]);
 
   if (!run.canAnswer && draft === undefined) return null;
 
@@ -68,20 +83,13 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
     const untouched =
       sameBase(draftBase, base) &&
       questions.every(({ id }) => (next[id] ?? '') === (saved[id] ?? ''));
-    if (untouched) dropAnswerDraft(run.id);
+    // While a send is on its way, the saved text is about to change: keep what is typed.
+    if (untouched && !inFlightRef.current) dropAnswerDraft(run.id);
     else setAnswerDraft(run.id, { texts: next, base: draftBase });
   };
 
-  const send = async () => {
-    if (inFlightRef.current || stale) return;
-    const answers = filledAnswers(questions, texts);
-    const long = tooLong(questions, texts);
-    setTooLongIds(long);
-    if (long.length > 0) return;
-    if (answers.length === 0) {
-      setError(t('empty'));
-      return;
-    }
+  const send = async (answers: ReturnType<typeof filledAnswers>) => {
+    const session = getSessionStamp();
     inFlightRef.current = true;
     setSending(true);
     setError(undefined);
@@ -92,6 +100,8 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
         localDate: run.localDate,
         data: { answers, base },
       });
+      // Signed out or another account since: nothing here is the sender's any more.
+      if (getSessionStamp() !== session) return;
       // Text typed while the request was on its way was not sent: it stays a draft.
       const current = getAnswerDraft(run.id);
       if (current) {
@@ -105,16 +115,40 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
       }
       toast({ title: t(myAnswer ? 'saved' : 'sent') });
     } catch (failure) {
+      if (getSessionStamp() !== session) return;
+      // The fields may have been typed back to the saved answer while the request was out.
+      const current = getAnswerDraft(run.id);
+      if (current && sameBase(current.base, base) && sameAnswer(questions, current.texts, saved)) {
+        dropAnswerDraft(run.id);
+      }
       const issue = getApiIssues(failure).find((entry) => entry.code !== undefined);
-      setError(
-        isApiError(failure)
-          ? errorText(issue?.code ? { code: issue.code, params: issue.params } : failure)
-          : tCommon('errors.network'),
-      );
+      const reason = isApiError(failure)
+        ? errorText(issue?.code ? { code: issue.code, params: issue.params } : failure)
+        : tCommon('errors.network');
+      setError(reason);
+      if (!shownRef.current) {
+        toast({
+          palette: 'danger',
+          title: t('notSentFor', { date: formatStandupDate(run.localDate, locale) }),
+          description: reason,
+        });
+      }
     } finally {
       inFlightRef.current = false;
       setSending(false);
     }
+  };
+
+  /** Returns the field to point at when nothing is sent because of it. */
+  const submit = (): string | undefined => {
+    if (inFlightRef.current || stale) return undefined;
+    const answers = filledAnswers(questions, texts);
+    const long = tooLong(questions, texts);
+    setTooLongIds(long);
+    if (long.length > 0) return long[0];
+    if (answers.length === 0) setError(t('empty'));
+    else void send(answers);
+    return undefined;
   };
 
   return (
@@ -122,7 +156,7 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
       questions={questions}
       texts={texts}
       onChange={change}
-      onSubmit={() => void send()}
+      onSubmit={submit}
       closed={!run.canAnswer}
       onDiscard={
         draft && (!stale || !run.canAnswer)
