@@ -100,7 +100,7 @@ async function postChannel(name: string): Promise<{ id: string }> {
 
 /**
  * A channel of `count` foreign messages. The live page answers the rows from `liveFrom` on. The
- * unread window fails until `window.fails` is unset, and the sidebar list, which decides whether
+ * unread window answers `window.status`, once `window.held` settles, and the sidebar list, which decides whether
  * there is a window at all, can be held back with `listHeld`.
  */
 async function serveChannel({
@@ -122,7 +122,7 @@ async function serveChannel({
   const channels = (await listResponse.json()) as Record<string, unknown>[];
   const entry = channels.find((item) => item.id === channel.id);
   if (!entry) throw new Error('channel missing from the mock list');
-  const window = { fails: true, requests: 0 };
+  const window = { status: 500, requests: 0, held: Promise.resolve(undefined) };
   server.use(
     http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, async () => {
       await listHeld;
@@ -135,13 +135,15 @@ async function serveChannel({
         },
       ]);
     }),
-    http.get(`*/api/channels/${channel.id}/messages`, ({ request }) => {
+    http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
       const params = new URL(request.url).searchParams;
       const aroundSeq = params.get('aroundSeq');
       if (aroundSeq !== null) {
         window.requests += 1;
-        if (window.fails) {
-          return HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 });
+        await window.held;
+        if (window.status !== 200) {
+          const { status } = window;
+          return HttpResponse.json({ statusCode: status, message: 'boom' }, { status });
         }
         const around = Number(aroundSeq);
         return HttpResponse.json({
@@ -166,9 +168,14 @@ describe('ChannelMessages scroll (UL-830)', () => {
     await postProject();
   });
 
-  const subject = (channelId: string) => (
+  const subject = (channelId: string, jumpToSeq: string | null = null) => (
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
-      <ChannelMessages workspaceSlug={SLUG} channelId={channelId} channelProjectKey={KEY} />
+      <ChannelMessages
+        workspaceSlug={SLUG}
+        channelId={channelId}
+        channelProjectKey={KEY}
+        jumpToSeq={jumpToSeq}
+      />
     </VirtuosoMockContext>
   );
 
@@ -180,7 +187,7 @@ describe('ChannelMessages scroll (UL-830)', () => {
       vi.spyOn(performance, 'now').mockImplementation(() => now),
     ];
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
-    const { queryClient } = renderWithApi(subject(channelId), {
+    const { queryClient, rerender } = renderWithApi(subject(channelId), {
       queryClient: createQueryClient({ retry: false }),
     });
     const feed = await screen.findByRole('log', { name: 'Channel messages' });
@@ -201,10 +208,13 @@ describe('ChannelMessages scroll (UL-830)', () => {
       growTo: (value: number) => {
         height.mockReturnValue(value);
       },
-      arrive: (seq: number) => {
+      switchTo: (nextId: string) => {
+        rerender(subject(nextId));
+      },
+      arrive: (seq: number, into = channelId) => {
         act(() => {
-          const arrived = message(seq, channelId);
-          applyMessageNewEvent(queryClient, channelId, { message: arrived }, 'someone-else');
+          const arrived = message(seq, into);
+          applyMessageNewEvent(queryClient, into, { message: arrived }, 'someone-else');
         });
       },
       pill: () => screen.queryByRole('button', { name: /new message/ }),
@@ -252,6 +262,53 @@ describe('ChannelMessages scroll (UL-830)', () => {
       expect(view.feed.scrollTop).toBe(762);
       view.arrive(22);
       await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('follows on when the browser cut the offset before the next tall message', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      // The page is full: a new row takes the place of a taller old one, and the browser moves the
+      // offset up to the new end by itself, after the list has reported its height (here the mocked
+      // list does it, unreported as well). The scroll event comes a frame later.
+      view.growTo(900);
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      expect(view.feed.scrollTop).toBe(600);
+      // By then the next, tall row already stands below.
+      view.growTo(1100);
+      fireEvent.scroll(view.feed);
+      expect(view.feed.scrollTop).toBe(800);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('follows in a channel opened right after scrolling up in another one', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    // The mock list knows the second channel only without the answers of the first one.
+    server.resetHandlers();
+    const { channel: next } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    try {
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.scrollTo(300);
+      view.switchTo(next.id);
+      await waitFor(() => {
+        expect(document.querySelector(`[data-message-id="${message(20, next.id).id}"]`)).not.toBe(
+          null,
+        );
+        expect(screen.getByRole('log', { name: 'Channel messages' })).not.toBe(view.feed);
+      });
+      view.arrive(21, next.id);
+      await screen.findByText('foreign 21');
       expect(view.pill()).not.toBeInTheDocument();
     } finally {
       view.restore();
@@ -370,11 +427,123 @@ describe('ChannelMessages scroll (UL-830)', () => {
     });
     expect(screen.getByText('foreign 100')).toBeInTheDocument();
 
-    window.fails = false;
+    window.status = 200;
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
     // The window takes over once its page is there, with the first unread message in it.
     expect(await screen.findByText('foreign 21')).toBeInTheDocument();
     expect(screen.queryByText('foreign 100')).not.toBeInTheDocument();
+  });
+
+  it('keeps a busy Retry in focus while the window loads again, and announces the outcome', async () => {
+    const { window, retry } = await openWindowOverLiveRows();
+    const status = screen.getByRole('status', { name: 'Message feed status' });
+    expect(status).toHaveTextContent("Couldn't load messages.");
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    window.held = held;
+
+    await userEvent.setup().click(retry);
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Loading messages');
+    });
+    expect(retry).toBeInTheDocument();
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(retry).toHaveFocus();
+
+    answer(undefined);
+    await waitFor(() => {
+      expect(status).toHaveTextContent("Couldn't load messages.");
+    });
+    expect(retry).toHaveFocus();
+  });
+
+  it.each([403, 404])('hides the cached rows when the window is refused with %i', async (code) => {
+    const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
+    const { channel, window } = await serveChannel({
+      count: 100,
+      lastReadSeq: 20,
+      liveFrom: 51,
+      listHeld,
+    });
+    window.status = code;
+    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    expect(await screen.findByText('foreign 100')).toBeInTheDocument();
+    releaseList(undefined);
+    await waitFor(() => {
+      expect(screen.queryByText('foreign 100')).not.toBeInTheDocument();
+    });
+    expect(
+      await screen.findByText("Couldn't load messages.", { selector: ':not([role])' }),
+    ).toBeInTheDocument();
+  });
+
+  it('marks nothing read while a window loads over live rows or has failed', async () => {
+    // Every observed row counts as on screen from the start.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private readonly callback: (entries: unknown[]) => void;
+        constructor(callback: (entries: unknown[]) => void) {
+          this.callback = callback;
+        }
+        observe(target: Element) {
+          this.callback([
+            {
+              target,
+              isIntersecting: true,
+              intersectionRatio: 1,
+              intersectionRect: { height: 60 },
+              rootBounds: { height: 300 },
+            },
+          ]);
+        }
+        unobserve() {
+          return undefined;
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
+    const { channel, window } = await serveChannel({
+      count: 100,
+      lastReadSeq: 99,
+      liveFrom: 51,
+      listHeld,
+    });
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    window.held = held;
+    const marked: unknown[] = [];
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+        marked.push(await request.json());
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const readingTime = () => act(() => new Promise((resolve) => setTimeout(resolve, 1_200)));
+    try {
+      const { rerender } = renderWithApi(subject(channel.id), {
+        queryClient: createQueryClient({ retry: false }),
+      });
+      expect(await screen.findByText('foreign 100')).toBeInTheDocument();
+      // A search hit far above opens a window; the last, unread message is still on screen.
+      rerender(subject(channel.id, '10'));
+      releaseList(undefined);
+      await waitFor(() => {
+        expect(window.requests).toBe(1);
+      });
+      await readingTime();
+      expect(screen.getByText('foreign 100')).toBeInTheDocument();
+      expect(marked).toEqual([]);
+      answer(undefined);
+      await screen.findByRole('button', { name: 'Retry' });
+      await readingTime();
+      expect(marked).toEqual([]);
+    } finally {
+      focus.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('gives up a failed unread window for the live rows', async () => {
