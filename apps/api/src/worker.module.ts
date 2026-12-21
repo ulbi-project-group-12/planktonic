@@ -19,6 +19,9 @@ import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
+import { AiCatalogClient } from './modules/ai/catalog/ai-catalog.client.js';
+import { AiCatalogRepository } from './modules/ai/catalog/ai-catalog.repository.js';
+import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
 import { ExpiredLinksRepository } from './modules/auth/expired-links/expired-links.repository.js';
 import { ExpiredLinksSweepProcessor } from './modules/auth/expired-links/expired-links-sweep.processor.js';
 import { TwoFactorRecoveryWorkerModule } from './modules/auth/two-factor/two-factor-recovery.worker-module.js';
@@ -90,6 +93,10 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     // The hourly sweep of long-expired password reset and sign-in links (UL-811).
     ExpiredLinksRepository,
     ExpiredLinksSweepProcessor,
+    // The sync of the provider's model catalog into `ai_models` (UL-547).
+    AiCatalogClient,
+    AiCatalogRepository,
+    AiCatalogSyncProcessor,
     QueueMetrics,
     StandupRemindProcessor,
     StandupRunRepository,
