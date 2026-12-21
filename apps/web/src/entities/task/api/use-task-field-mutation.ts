@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import {
   type TaskResponse,
   TaskVersionConflictResponseSchema,
@@ -9,8 +9,8 @@ import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
 import {
   addPendingEdit,
-  applyPendingEdits,
-  lastServerTask,
+  hasPendingEdit,
+  type PendingEdit,
   pendingEditsEpoch,
   removePendingEdit,
   withPendingEdits,
@@ -30,7 +30,8 @@ export interface TaskFieldBase<V> {
 /**
  * The save state of one field, for the card to render next to it:
  * - `idle` — nothing pending, the card shows the cached task;
- * - `saving` — `value` is on the card optimistically and the request is in flight;
+ * - `saving` — `value` is on the card optimistically and the request is in flight, whichever
+ *   instance of the hook sent it (the card may have been closed and opened again meanwhile);
  * - `conflict` — someone else changed this field: the card already shows their state (the 409
  *   carries it), `value` is the user's text kept for Retry (save over it) or editing again;
  * - `error` — network failure or another error: the field was rolled back and the task is read
@@ -57,8 +58,8 @@ interface SaveContext<K extends TaskPatchKey> {
    * select rebuilds it from the columns it knows); the rollback needs the one that wrote.
    */
   field: TaskFieldConfig<K>;
-  /** The identity of this save's entry among the pending edits. */
-  token: object;
+  /** This save among the pending edits of the card. */
+  edit: PendingEdit;
 }
 
 /** How many times a 409 caused only by other fields is re-sent at the newer version. */
@@ -85,7 +86,9 @@ export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
 
 /**
  * The shared mutation of one task card field (UL-277; reused by UL-278–UL-281). One instance per
- * field; the field's editor stays disabled while `state.status === 'saving'`.
+ * field; the field's editor stays disabled while `state.status === 'saving'`. One field of a card
+ * has one save at a time: a second one would start from a card that shows our unsaved value over
+ * the server's, and could overwrite somebody's change the user never saw.
  *
  * - `save(value, base)` — puts `value` on the card at once (optimistic update of the detail
  *   cache) and sends `PATCH { version: base.version, [key]: value }`. On success the server's
@@ -139,13 +142,6 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   };
 
   /**
-   * The card with this field taken over from `source`. A newer edit of the same field (the card
-   * was closed and opened again during the save) stays over it.
-   */
-  const restoreField = (card: TaskResponse, source: TaskResponse, writer: TaskFieldConfig<K>) =>
-    applyPendingEdits(queryClient, detailKey, writer.restore(card, source));
-
-  /**
    * Shows a field as the server sent it in the read that brought the card's version. Only the
    * field: checklist and file changes reach the card without a new version, so `server` may lack
    * them.
@@ -153,7 +149,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const takeServerField = (server: TaskResponse | undefined, writer: TaskFieldConfig<K>) => {
     const current = shownTask();
     if (!server || current?.version !== server.version) return;
-    queryClient.setQueryData<TaskResponse>(detailKey, restoreField(current, server, writer));
+    queryClient.setQueryData<TaskResponse>(detailKey, writer.restore(current, server));
   };
 
   const send = async ({ value, base }: SaveVariables<V>): Promise<TaskResponse> => {
@@ -181,7 +177,17 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   // render-time `isPending` is stale until React re-renders.
   const inFlightRef = useRef(false);
 
+  const mutationKey = [...detailKey, field.key];
+  const [savingValue] = useMutationState({
+    filters: { mutationKey, status: 'pending' },
+    select: (save) => (save.state.variables as SaveVariables<V>).value,
+  });
+  // A pending request alone does not lock the field: one that never answers may outlive the
+  // session or the card it was made on.
+  const isFieldSaving = () => hasPendingEdit(queryClient, detailKey, field.key);
+
   const mutation = useMutation({
+    mutationKey,
     mutationFn: send,
     onMutate: async (variables: SaveVariables<V>): Promise<SaveContext<K> | undefined> => {
       const { value } = variables;
@@ -190,19 +196,15 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       const task = queryClient.getQueryData<TaskResponse>(detailKey);
       if (!task || !isCurrent(variables)) return undefined;
       const writer = field;
-      const token = {};
-      addPendingEdit(queryClient, detailKey, task, token, (current) =>
-        writer.apply(current, value),
-      );
+      const edit = { key: writer.key };
+      addPendingEdit(queryClient, detailKey, task, edit, (current) => writer.apply(current, value));
       queryClient.setQueryData<TaskResponse>(detailKey, writer.apply(task, value));
-      return { field: writer, token };
+      return { field: writer, edit };
     },
     onSuccess: async (task, variables, context) => {
       // The session ended while the save was in flight: its answer belongs to nobody here now.
       if (!isCurrent(variables)) return;
-      // Read before the save leaves the card, like in `onError`.
-      const server = lastServerTask(queryClient, detailKey);
-      if (context) removePendingEdit(queryClient, detailKey, context.token);
+      const server = context && removePendingEdit(queryClient, detailKey, context.edit);
       // A detail GET started during the save can carry the pre-PATCH task: it must not land
       // after the answer and put the old value back as fresh data.
       await queryClient.cancelQueries({ queryKey: detailKey });
@@ -226,10 +228,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     onError: async (error, variables, context) => {
       if (!isCurrent(variables)) return;
       const { value } = variables;
-      // Read before the save leaves the card: the last save of the card takes the server task
-      // kept for it along.
-      const server = lastServerTask(queryClient, detailKey);
-      if (context) removePendingEdit(queryClient, detailKey, context.token);
+      const server = context && removePendingEdit(queryClient, detailKey, context.edit);
       const writer = context?.field ?? field;
       const showsOurs = (task: TaskResponse | undefined) =>
         task !== undefined && (writer.equals ?? Object.is)(writer.read(task), value);
@@ -249,13 +248,12 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
         return;
       }
       // Roll back only our own optimistic value: another field's edit may share the cache. The
-      // target is the newest server value, not what the card showed before the save: a read may
-      // have brought a newer one since, and an earlier edit of this field may have been unsaved.
+      // target is the newest server value: a read may have brought a newer one during the save.
       // The field is taken over whole (the column, the person), not set by its id: the config of
       // the save may not know a column or a person the server sent meanwhile.
-      if (context && server && shownTask()) {
+      if (server && shownTask()) {
         queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
-          task && showsOurs(task) ? restoreField(task, server, writer) : task,
+          task && showsOurs(task) ? writer.restore(task, server) : task,
         );
       }
       void queryClient.invalidateQueries({ queryKey: detailKey });
@@ -270,6 +268,8 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   let state: TaskFieldMutationState<V> = { status: 'idle' };
   if (mutation.isPending && variables) {
     state = { status: 'saving', value: variables.value };
+  } else if (savingValue !== undefined && isFieldSaving()) {
+    state = { status: 'saving', value: savingValue };
   } else if (mutation.isError && variables) {
     state = conflictTask(error)
       ? { status: 'conflict', value: variables.value }
@@ -277,7 +277,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   }
 
   const run = (next: Omit<SaveVariables<V>, 'epoch'>) => {
-    if (inFlightRef.current) return;
+    if (inFlightRef.current || isFieldSaving()) return;
     inFlightRef.current = true;
     mutate({ value: next.value, base: next.base, epoch: pendingEditsEpoch(queryClient) });
   };

@@ -9,7 +9,6 @@ import { server } from '@/shared/api-mocks-node';
 import {
   addPendingEdit,
   clearPendingTaskEdits,
-  lastServerTask,
   removePendingEdit,
   withPendingEdits,
 } from './pending-task-edits';
@@ -40,9 +39,9 @@ const task: TaskResponse = {
 function savingClient() {
   const queryClient = createQueryClient({ retry: false });
   vi.spyOn(queryClient, 'isMutating').mockReturnValue(1);
-  const token = {};
-  addPendingEdit(queryClient, detailKey, task, token, (current) => ({ ...current, title: 'Mine' }));
-  return { queryClient, token };
+  const edit = { key: 'title' } as const;
+  addPendingEdit(queryClient, detailKey, task, edit, (current) => ({ ...current, title: 'Mine' }));
+  return { queryClient, edit };
 }
 
 describe('pending task edits (UL-817)', () => {
@@ -51,59 +50,51 @@ describe('pending task edits (UL-817)', () => {
   });
 
   it('keeps the newest server task only, a later read of an older one does not move it back', () => {
-    const { queryClient } = savingClient();
+    const { queryClient, edit } = savingClient();
 
     expect(withPendingEdits(queryClient, detailKey, { ...task, version: 6 }).title).toBe('Mine');
     withPendingEdits(queryClient, detailKey, { ...task, title: 'Old', version: 5 });
 
-    expect(lastServerTask(queryClient, detailKey)).toMatchObject({ title: 'Ship it', version: 6 });
+    expect(removePendingEdit(queryClient, detailKey, edit)).toMatchObject({
+      title: 'Ship it',
+      version: 6,
+    });
   });
 
-  it('puts two edits of one field over a server task in the order they were made', () => {
-    const { queryClient } = savingClient();
-    addPendingEdit(queryClient, detailKey, task, {}, (current) => ({
-      ...current,
-      title: 'Second',
-    }));
-
-    expect(withPendingEdits(queryClient, detailKey, { ...task, version: 5 }).title).toBe('Second');
-  });
-
-  it('keeps no server task of a card nobody is saving', () => {
+  it('leaves a task as it is when nobody saves the card', () => {
     const queryClient = createQueryClient({ retry: false });
     vi.spyOn(queryClient, 'isMutating').mockReturnValue(1);
 
     expect(withPendingEdits(queryClient, detailKey, task)).toBe(task);
-    expect(lastServerTask(queryClient, detailKey)).toBeUndefined();
   });
 
   it('drops the server task once the last save of the card answered', () => {
-    const { queryClient, token } = savingClient();
+    const { queryClient, edit } = savingClient();
     withPendingEdits(queryClient, detailKey, { ...task, version: 5 });
 
-    removePendingEdit(queryClient, detailKey, token);
+    expect(removePendingEdit(queryClient, detailKey, edit)).toMatchObject({ version: 5 });
 
-    expect(lastServerTask(queryClient, detailKey)).toBeUndefined();
+    expect(removePendingEdit(queryClient, detailKey, edit)).toBeUndefined();
   });
 
   it('drops the edits and the server task when the session ends', () => {
-    const { queryClient } = savingClient();
+    const { queryClient, edit } = savingClient();
     withPendingEdits(queryClient, detailKey, { ...task, version: 5 });
 
     clearPendingTaskEdits(queryClient);
 
-    expect(lastServerTask(queryClient, detailKey)).toBeUndefined();
+    expect(removePendingEdit(queryClient, detailKey, edit)).toBeUndefined();
     expect(withPendingEdits(queryClient, detailKey, task).title).toBe('Ship it');
   });
 
   it('drops the server task when the card query is removed (a revoked project)', () => {
-    const { queryClient } = savingClient();
+    const { queryClient, edit } = savingClient();
     queryClient.setQueryData(detailKey, task);
     withPendingEdits(queryClient, detailKey, { ...task, version: 5 });
 
     queryClient.removeQueries({ queryKey: detailKey });
 
-    expect(lastServerTask(queryClient, detailKey)).toBeUndefined();
+    expect(removePendingEdit(queryClient, detailKey, edit)).toBeUndefined();
   });
 
   it('drops the server task when a read of the card is refused', async () => {
@@ -115,7 +106,7 @@ describe('pending task edits (UL-817)', () => {
         ),
       ),
     );
-    const { queryClient } = savingClient();
+    const { queryClient, edit } = savingClient();
     withPendingEdits(queryClient, detailKey, { ...task, version: 5 });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -126,7 +117,7 @@ describe('pending task edits (UL-817)', () => {
     await waitFor(() => {
       expect(card.result.current.isError).toBe(true);
     });
-    expect(lastServerTask(queryClient, detailKey)).toBeUndefined();
+    expect(removePendingEdit(queryClient, detailKey, edit)).toBeUndefined();
   });
 
   it('keeps a task loaded between the render of a refusal and its cleanup', async () => {

@@ -1,13 +1,18 @@
 import { hashKey, type QueryClient, type QueryKey } from '@tanstack/react-query';
-import type { TaskResponse } from '@app/contracts';
+import type { TaskResponse, UpdateTaskRequest } from '@app/contracts';
 import { getSessionGeneration } from '@/shared/api';
 
 /** An optimistic value still waiting for its answer, re-applied over every server task. */
 type PendingOverlay = (task: TaskResponse) => TaskResponse;
 
+/** One save among the pending edits of a card: its identity, and the field it saves. */
+export interface PendingEdit {
+  key: keyof UpdateTaskRequest;
+}
+
 /** The pending edits of one task card, and the newest task the server sent while they wait. */
 interface CardEdits {
-  overlays: Map<object, PendingOverlay>;
+  overlays: Map<PendingEdit, PendingOverlay>;
   /**
    * The newest server task of the card as the server sent it, before any overlay, kept only while
    * a save of the card is in flight: at first the task the card showed before the first save.
@@ -75,39 +80,43 @@ export function addPendingEdit(
   queryClient: QueryClient,
   detailKey: QueryKey,
   card: TaskResponse,
-  token: object,
+  edit: PendingEdit,
   overlay: PendingOverlay,
 ): void {
   const { cards } = clientEditsOf(queryClient);
   const id = hashKey(detailKey);
   const edits = cards.get(id) ?? { overlays: new Map(), server: card };
-  edits.overlays.set(token, overlay);
+  edits.overlays.set(edit, overlay);
   cards.set(id, edits);
 }
 
+/** Whether a save of this field is on the card and not answered yet, whoever started it. */
+export function hasPendingEdit(
+  queryClient: QueryClient,
+  detailKey: QueryKey,
+  key: PendingEdit['key'],
+): boolean {
+  const edits = clientEditsOf(queryClient).cards.get(hashKey(detailKey));
+  return [...(edits?.overlays.keys() ?? [])].some((edit) => edit.key === key);
+}
+
 /**
- * Takes a save's value off the card. The last save of the card to answer drops the card's entry,
- * and the server task kept for the rollbacks with it.
+ * Takes a save's value off the card and returns the newest server task of the card, without the
+ * values being saved. Nothing is returned for a save that is no longer on the card (its query was
+ * removed meanwhile): the card is not its to change. The last save of the card to answer drops
+ * the card's entry, and the server task with it.
  */
 export function removePendingEdit(
   queryClient: QueryClient,
   detailKey: QueryKey,
-  token: object,
-): void {
+  edit: PendingEdit,
+): TaskResponse | undefined {
   const { cards } = clientEditsOf(queryClient);
   const id = hashKey(detailKey);
   const edits = cards.get(id);
-  if (!edits) return;
-  edits.overlays.delete(token);
+  if (!edits?.overlays.delete(edit)) return undefined;
   if (edits.overlays.size === 0) cards.delete(id);
-}
-
-/** The newest server task of a card with a save in flight, without the values being saved. */
-export function lastServerTask(
-  queryClient: QueryClient,
-  detailKey: QueryKey,
-): TaskResponse | undefined {
-  return clientEditsOf(queryClient).cards.get(hashKey(detailKey))?.server;
+  return edits.server;
 }
 
 /** Drops what is kept of a card the server refused to show (403, 404). */
@@ -126,18 +135,6 @@ export function clearPendingTaskEdits(queryClient: QueryClient): void {
   edits.cards.clear();
 }
 
-/** A task with the card's pending values put over it, in the order they were made. */
-export function applyPendingEdits(
-  queryClient: QueryClient,
-  detailKey: QueryKey,
-  task: TaskResponse,
-): TaskResponse {
-  let next = task;
-  const edits = clientEditsOf(queryClient).cards.get(hashKey(detailKey));
-  for (const overlay of edits?.overlays.values() ?? []) next = overlay(next);
-  return next;
-}
-
 /**
  * A task as the server sent it, with the values the user is still saving put over it. A save
  * that will never settle leaves its value behind: `queryClient.clear()` drops a paused save with
@@ -154,5 +151,7 @@ export function withPendingEdits(
   const edits = cards.get(hashKey(detailKey));
   if (!edits) return task;
   if (edits.server.version <= task.version) edits.server = task;
-  return applyPendingEdits(queryClient, detailKey, task);
+  let next = task;
+  for (const overlay of edits.overlays.values()) next = overlay(next);
+  return next;
 }

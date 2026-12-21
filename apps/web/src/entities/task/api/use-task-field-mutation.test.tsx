@@ -453,130 +453,139 @@ describe('useTaskFieldMutation and what reached the card after the newer read (U
 
     expect(cached(queryClient)).toMatchObject({ title: 'Newest', version: 7 });
   });
-
-  it.each([
-    ['success', 'Second', titleSaved],
-    ['conflict', 'Mine', titleConflict],
-    ['failure', 'Mine', down],
-  ] as const)(
-    'keeps a second edit of the field, made in a reopened card, on a late %s of the first',
-    async (_case, second, answer) => {
-      const answerHeld = deferred();
-      let patches = 0;
-      let served: TaskResponse | undefined = task;
-      server.use(
-        http.get(URL, () => (served ? HttpResponse.json(served) : down())),
-        http.patch(URL, async () => {
-          patches += 1;
-          if (patches > 1) return new Promise<never>(() => undefined);
-          await answerHeld.promise;
-          return answer();
-        }),
-      );
-      const { queryClient, wrapper, options } = setup();
-      renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
-      const open = () =>
-        renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), { wrapper });
-      const first = open();
-      act(() => {
-        first.result.current.save('Mine', { version: 4, value: 'Ship it' });
-      });
-      await waitFor(() => {
-        expect(patches).toBe(1);
-      });
-      first.unmount();
-      served = { ...task, title: 'Theirs', version: 6 };
-      await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
-
-      const reopened = open();
-      act(() => {
-        reopened.result.current.save(second, { version: 6, value: 'Mine' });
-      });
-      await waitFor(() => {
-        expect(patches).toBe(2);
-      });
-      expect(cached(queryClient)).toMatchObject({ title: second, version: 6 });
-      const titles = new Set<string | undefined>();
-      const stop = queryClient.getQueryCache().subscribe(() => {
-        titles.add(cached(queryClient)?.title);
-      });
-      served = undefined;
-
-      answerHeld.resolve();
-      await waitFor(() => {
-        expect(queryClient.isMutating()).toBe(1);
-      });
-      stop();
-
-      expect([...titles]).toEqual([second]);
-    },
-  );
 });
 
-describe('useTaskFieldMutation with two failed edits of one field (UL-817)', () => {
+describe('useTaskFieldMutation in a card opened again during a save (UL-817)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
   });
 
-  it.each([
-    ['no read', undefined, 'Ship it'],
-    ['a read of a newer task', { ...task, title: 'Theirs', version: 6 }, 'Theirs'],
-  ] as const)(
-    'rolls back to the server value, not to the first unsaved edit, with %s between them',
-    async (_case, between, expected) => {
-      const held = [deferred(), deferred()] as const;
-      let patches = 0;
-      let served: TaskResponse | undefined = task;
-      server.use(
-        http.get(URL, () => (served ? HttpResponse.json(served) : down())),
-        http.patch(URL, async () => {
-          const answer = held[patches === 0 ? 0 : 1];
-          patches += 1;
-          await answer.promise;
-          return down();
+  /** A card closed while its title is being saved, and opened again by `open`. */
+  async function closedDuringSave(answer: () => Response) {
+    const answerHeld = deferred();
+    const patches: unknown[] = [];
+    const api: { served: TaskResponse } = { served: task };
+    server.use(
+      http.get(URL, () => HttpResponse.json(api.served)),
+      http.patch(URL, async ({ request }) => {
+        patches.push(await request.json());
+        if (patches.length > 1) return new Promise<never>(() => undefined);
+        await answerHeld.promise;
+        return answer();
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const open = () =>
+      renderHook(
+        () => ({
+          title: useTaskFieldMutation({ ...options, field: taskTitleField }),
+          priority: useTaskFieldMutation({ ...options, field: taskPriorityField }),
         }),
+        { wrapper },
       );
-      const { queryClient, wrapper, options } = setup();
-      const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
-      const open = () =>
-        renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), { wrapper });
-      const first = open();
-      act(() => {
-        first.result.current.save('Mine', { version: 4, value: 'Ship it' });
-      });
-      await waitFor(() => {
-        expect(patches).toBe(1);
-      });
-      first.unmount();
-      if (between) {
-        served = between;
-        await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
-      }
-      const reopened = open();
-      act(() => {
-        reopened.result.current.save('Second', { version: between?.version ?? 4, value: 'Mine' });
-      });
-      await waitFor(() => {
-        expect(patches).toBe(2);
-      });
-      // Every read from here on fails, so only the rollback can restore the card.
-      served = undefined;
+    const first = open();
+    act(() => {
+      first.result.current.title.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+    first.unmount();
+    return { queryClient, wrapper, open, api, patches, answerHeld };
+  }
 
-      held[0].resolve();
-      await waitFor(() => {
-        expect(queryClient.isMutating()).toBe(1);
-      });
-      expect(cached(queryClient)?.title).toBe('Second');
-      held[1].resolve();
-      await waitFor(() => {
-        expect(reopened.result.current.state.status).toBe('error');
-      });
+  it.each([
+    ['success', titleSaved],
+    ['conflict', titleConflict],
+    ['failure', down],
+  ] as const)(
+    'saves the field again only after the first save, a %s, let the newer value be seen',
+    async (_case, answer) => {
+      const card = await closedDuringSave(answer);
+      renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper: card.wrapper });
+      card.api.served = { ...task, title: 'Theirs', version: 6 };
+      await act(() => card.queryClient.refetchQueries({ queryKey: detailKey }));
 
+      const { result } = card.open();
+      expect(result.current.title.state).toEqual({ status: 'saving', value: 'Mine' });
+      expect(result.current.priority.state.status).toBe('idle');
+      act(() => {
+        result.current.title.save('Second', { version: 6, value: 'Mine' });
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(cached(card.queryClient)).toMatchObject({ title: 'Mine', version: 6 });
+      expect(card.patches).toEqual([{ version: 4, title: 'Mine' }]);
+
+      card.answerHeld.resolve();
       await waitFor(() => {
-        expect(card.result.current).toMatchObject({ isError: true, data: { title: expected } });
+        expect(result.current.title.state.status).toBe('idle');
+      });
+      expect(cached(card.queryClient)).toMatchObject({ title: 'Theirs', version: 6 });
+      act(() => {
+        result.current.title.save('Second', { version: 6, value: 'Theirs' });
+      });
+      await waitFor(() => {
+        expect(card.patches).toHaveLength(2);
       });
     },
   );
+
+  it.each([
+    ['success', titleSaved],
+    ['failure', down],
+  ] as const)(
+    'does not stay locked by a save whose card was dropped, nor lose to its late %s',
+    async (_case, answer) => {
+      const card = await closedDuringSave(answer);
+      card.queryClient.removeQueries({ queryKey: detailKey });
+      card.queryClient.setQueryData(detailKey, { ...task, title: 'Theirs', version: 6 });
+
+      const { result } = card.open();
+      expect(result.current.title.state.status).toBe('idle');
+      act(() => {
+        result.current.title.save('Mine', { version: 6, value: 'Theirs' });
+      });
+      await waitFor(() => {
+        expect(card.patches).toHaveLength(2);
+      });
+
+      card.answerHeld.resolve();
+      await waitFor(() => {
+        expect(card.queryClient.isMutating()).toBe(1);
+      });
+      expect(cached(card.queryClient)).toMatchObject({ title: 'Mine', version: 6 });
+      expect(result.current.title.state.status).toBe('saving');
+    },
+  );
+
+  it('is not locked by a save of an ended session', async () => {
+    const card = await closedDuringSave(titleSaved);
+    clearPendingTaskEdits(card.queryClient);
+
+    expect(card.queryClient.isMutating()).toBe(1);
+    expect(card.open().result.current.title.state.status).toBe('idle');
+  });
+
+  it('stays locked while the save waits for the network, and opens after it', async () => {
+    onlineManager.setOnline(false);
+    try {
+      const card = await closedDuringSave(titleSaved);
+      const { result } = card.open();
+      expect(result.current.title.state.status).toBe('saving');
+      expect(card.patches).toEqual([]);
+
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+      card.answerHeld.resolve();
+      await waitFor(() => {
+        expect(result.current.title.state.status).toBe('idle');
+      });
+      expect(cached(card.queryClient)).toMatchObject({ title: 'Mine', version: 5 });
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
 });
 
 describe('useTaskFieldMutation answered after a refused read (UL-817)', () => {
