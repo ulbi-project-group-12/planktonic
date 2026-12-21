@@ -10,11 +10,11 @@ interface CardEdits {
   overlays: Map<object, PendingOverlay>;
   /**
    * The newest server task of the card as the server sent it, before any overlay, kept only while
-   * a save of the card is in flight. A read that lands during a save shows the value being saved,
-   * so the cache no longer holds the server's value of that field: a failed save rolls back to
-   * this one.
+   * a save of the card is in flight: at first the task the card showed before the first save.
+   * During a save the card shows the value being saved, so the cache does not hold the server's
+   * value of that field: a failed save rolls back to this one.
    */
-  server?: TaskResponse;
+  server: TaskResponse;
 }
 
 /** The pending edits of one client, bound to the session they were made in. */
@@ -58,17 +58,6 @@ function clientEditsOf(queryClient: QueryClient): ClientEdits {
   return edits;
 }
 
-function cardEditsOf(queryClient: QueryClient, detailKey: QueryKey): CardEdits {
-  const { cards } = clientEditsOf(queryClient);
-  const id = hashKey(detailKey);
-  let edits = cards.get(id);
-  if (!edits) {
-    edits = { overlays: new Map() };
-    cards.set(id, edits);
-  }
-  return edits;
-}
-
 /**
  * The session a save starts in. A save whose session has ended since (sign-out, another account)
  * must not write its answer into the cache or the pending edits of the next one.
@@ -78,14 +67,22 @@ export function pendingEditsEpoch(queryClient: QueryClient): string {
   return `${String(generation)}:${String(clears)}`;
 }
 
-/** Puts a save's optimistic value over every server task of the card until it answers. */
+/**
+ * Puts a save's optimistic value over every server task of the card until it answers. `card` is
+ * the task the card shows before that: with no other save in flight, it is the server's.
+ */
 export function addPendingEdit(
   queryClient: QueryClient,
   detailKey: QueryKey,
+  card: TaskResponse,
   token: object,
   overlay: PendingOverlay,
 ): void {
-  cardEditsOf(queryClient, detailKey).overlays.set(token, overlay);
+  const { cards } = clientEditsOf(queryClient);
+  const id = hashKey(detailKey);
+  const edits = cards.get(id) ?? { overlays: new Map(), server: card };
+  edits.overlays.set(token, overlay);
+  cards.set(id, edits);
 }
 
 /**
@@ -105,7 +102,7 @@ export function removePendingEdit(
   if (edits.overlays.size === 0) cards.delete(id);
 }
 
-/** The newest task of the card the server sent during its saves, without the values being saved. */
+/** The newest server task of a card with a save in flight, without the values being saved. */
 export function lastServerTask(
   queryClient: QueryClient,
   detailKey: QueryKey,
@@ -156,6 +153,6 @@ export function withPendingEdits(
   if (queryClient.isMutating() === 0) cards.clear();
   const edits = cards.get(hashKey(detailKey));
   if (!edits) return task;
-  if (!edits.server || edits.server.version <= task.version) edits.server = task;
+  if (edits.server.version <= task.version) edits.server = task;
   return applyPendingEdits(queryClient, detailKey, task);
 }

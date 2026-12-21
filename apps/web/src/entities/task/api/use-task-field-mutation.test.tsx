@@ -513,6 +513,72 @@ describe('useTaskFieldMutation and what reached the card after the newer read (U
   );
 });
 
+describe('useTaskFieldMutation with two failed edits of one field (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it.each([
+    ['no read', undefined, 'Ship it'],
+    ['a read of a newer task', { ...task, title: 'Theirs', version: 6 }, 'Theirs'],
+  ] as const)(
+    'rolls back to the server value, not to the first unsaved edit, with %s between them',
+    async (_case, between, expected) => {
+      const held = [deferred(), deferred()] as const;
+      let patches = 0;
+      let served: TaskResponse | undefined = task;
+      server.use(
+        http.get(URL, () => (served ? HttpResponse.json(served) : down())),
+        http.patch(URL, async () => {
+          const answer = held[patches === 0 ? 0 : 1];
+          patches += 1;
+          await answer.promise;
+          return down();
+        }),
+      );
+      const { queryClient, wrapper, options } = setup();
+      const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+      const open = () =>
+        renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), { wrapper });
+      const first = open();
+      act(() => {
+        first.result.current.save('Mine', { version: 4, value: 'Ship it' });
+      });
+      await waitFor(() => {
+        expect(patches).toBe(1);
+      });
+      first.unmount();
+      if (between) {
+        served = between;
+        await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+      }
+      const reopened = open();
+      act(() => {
+        reopened.result.current.save('Second', { version: between?.version ?? 4, value: 'Mine' });
+      });
+      await waitFor(() => {
+        expect(patches).toBe(2);
+      });
+      // Every read from here on fails, so only the rollback can restore the card.
+      served = undefined;
+
+      held[0].resolve();
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(1);
+      });
+      expect(cached(queryClient)?.title).toBe('Second');
+      held[1].resolve();
+      await waitFor(() => {
+        expect(reopened.result.current.state.status).toBe('error');
+      });
+
+      await waitFor(() => {
+        expect(card.result.current).toMatchObject({ isError: true, data: { title: expected } });
+      });
+    },
+  );
+});
+
 describe('useTaskFieldMutation answered after a refused read (UL-817)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });

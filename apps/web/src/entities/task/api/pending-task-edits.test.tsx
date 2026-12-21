@@ -41,7 +41,7 @@ function savingClient() {
   const queryClient = createQueryClient({ retry: false });
   vi.spyOn(queryClient, 'isMutating').mockReturnValue(1);
   const token = {};
-  addPendingEdit(queryClient, detailKey, token, (current) => ({ ...current, title: 'Mine' }));
+  addPendingEdit(queryClient, detailKey, task, token, (current) => ({ ...current, title: 'Mine' }));
   return { queryClient, token };
 }
 
@@ -57,6 +57,16 @@ describe('pending task edits (UL-817)', () => {
     withPendingEdits(queryClient, detailKey, { ...task, title: 'Old', version: 5 });
 
     expect(lastServerTask(queryClient, detailKey)).toMatchObject({ title: 'Ship it', version: 6 });
+  });
+
+  it('puts two edits of one field over a server task in the order they were made', () => {
+    const { queryClient } = savingClient();
+    addPendingEdit(queryClient, detailKey, task, {}, (current) => ({
+      ...current,
+      title: 'Second',
+    }));
+
+    expect(withPendingEdits(queryClient, detailKey, { ...task, version: 5 }).title).toBe('Second');
   });
 
   it('keeps no server task of a card nobody is saving', () => {

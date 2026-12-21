@@ -53,11 +53,6 @@ interface SaveVariables<V> {
 /** The context `onMutate` hands to the other callbacks of the same save. */
 interface SaveContext<K extends TaskPatchKey> {
   /**
-   * What the card showed right before the optimistic write: the rollback source, unless the
-   * server sent a newer task meanwhile.
-   */
-  previous: TaskResponse;
-  /**
    * The field config of the time of the save. A re-render can pass a new config (the status
    * select rebuilds it from the columns it knows); the rollback needs the one that wrote.
    */
@@ -196,11 +191,11 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       if (!task || !isCurrent(variables)) return undefined;
       const writer = field;
       const token = {};
-      addPendingEdit(queryClient, detailKey, token, (current) => writer.apply(current, value));
+      addPendingEdit(queryClient, detailKey, task, token, (current) =>
+        writer.apply(current, value),
+      );
       queryClient.setQueryData<TaskResponse>(detailKey, writer.apply(task, value));
-      // The rollback target can be newer than `base.value` when a refetch landed while the user
-      // was typing.
-      return { previous: task, field: writer, token };
+      return { field: writer, token };
     },
     onSuccess: async (task, variables, context) => {
       // The session ended while the save was in flight: its answer belongs to nobody here now.
@@ -253,16 +248,14 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
         }
         return;
       }
-      // Roll back only our own optimistic value: another field's edit may share the cache. A read
-      // that landed during the save carried our value over the server's newer one: roll back to
-      // that newer server value, not to the older one the card showed before the save.
+      // Roll back only our own optimistic value: another field's edit may share the cache. The
+      // target is the newest server value, not what the card showed before the save: a read may
+      // have brought a newer one since, and an earlier edit of this field may have been unsaved.
       // The field is taken over whole (the column, the person), not set by its id: the config of
       // the save may not know a column or a person the server sent meanwhile.
-      if (context && shownTask()) {
-        const source =
-          server && server.version > context.previous.version ? server : context.previous;
+      if (context && server && shownTask()) {
         queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
-          task && showsOurs(task) ? restoreField(task, source, writer) : task,
+          task && showsOurs(task) ? restoreField(task, server, writer) : task,
         );
       }
       void queryClient.invalidateQueries({ queryKey: detailKey });
