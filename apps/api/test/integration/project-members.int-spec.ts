@@ -36,7 +36,7 @@ import {
 } from '@app/contracts';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChannelType, ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
@@ -59,11 +59,27 @@ async function createUser(name: string) {
   });
 }
 
-async function api(
-  userId: string | null,
-  path: string,
-  init: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
-): Promise<Response> {
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+}
+
+/** Every request a test started through `api`. */
+const started: Promise<Response>[] = [];
+
+// Some tests start a request inside a transaction and await it after the commit. When the
+// transaction fails they never get there, and the request must not run on into the next test.
+afterEach(async () => {
+  await Promise.allSettled(started.splice(0));
+});
+
+function api(userId: string | null, path: string, init: RequestOptions = {}): Promise<Response> {
+  const response = send(userId, path, init);
+  started.push(response);
+  return response;
+}
+
+async function send(userId: string | null, path: string, init: RequestOptions): Promise<Response> {
   const app = stand.apps[0]!;
   const method = init.method ?? ('body' in init ? 'POST' : 'GET');
   return fetch(`${await app.getUrl()}/api${path}`, {

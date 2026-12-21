@@ -48,6 +48,7 @@ describe('integration stand', () => {
       await createChannel(stand.prisma);
       const tables = await resetTables(stand.prisma);
       const first = tables.at(0)!;
+      const second = tables.at(1)!;
       const last = tables.at(-1)!;
 
       // The client resetData gets, with the outcome of each TRUNCATE it runs written down.
@@ -71,25 +72,51 @@ describe('integration stand', () => {
       let reset: Promise<void> = Promise.resolve();
       const deadlock = stand.prisma.$transaction(
         async (tx) => {
-          // The reader is patient, so Postgres picks the truncate as the deadlock victim.
-          await tx.$executeRaw`SET LOCAL deadlock_timeout = '10s'`;
-          const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          // Postgres looks for a deadlock once per lock wait, deadlock_timeout after the wait
+          // began, and cancels the backend that finds it. The reader never looks (the timeout
+          // outlasts the test), so the truncate has to start its wait last, on a closed cycle.
+          await tx.$executeRaw`SET LOCAL deadlock_timeout = '60s'`;
+          const [reader] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
           await tx.$executeRawUnsafe(`LOCK TABLE "${last}" IN ACCESS SHARE MODE`);
-          reset = resetData(watched, stand.redis);
-          // Awaited below; until then its failure must not count as an unhandled rejection.
-          reset.catch(() => undefined);
-          await waitFor(async () => {
-            const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
-              SELECT EXISTS (
-                SELECT 1 FROM pg_stat_activity
-                WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
-              ) AS waiting
-            `;
-            expect(blocked?.waiting).toBe(true);
-          });
-          await tx.$executeRawUnsafe(`LOCK TABLE "${first}" IN ACCESS SHARE MODE`);
+
+          let read: Promise<number> = Promise.resolve(0);
+          // The gate stops the truncate between the first and the last table until the reader
+          // waits for the first one.
+          await stand.prisma.$transaction(
+            async (gate) => {
+              const [holder] = await gate.$queryRaw<{ pid: number }[]>`
+                SELECT pg_backend_pid() AS pid
+              `;
+              await gate.$executeRawUnsafe(`LOCK TABLE "${second}" IN ACCESS SHARE MODE`);
+              reset = resetData(watched, stand.redis);
+              // Awaited below; until then its failure must not count as an unhandled rejection.
+              reset.catch(() => undefined);
+              await waitFor(async () => {
+                const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+                  SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity
+                    WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+                  ) AS waiting
+                `;
+                expect(blocked?.waiting).toBe(true);
+              });
+              // `then` sends the query now: a Prisma promise is lazy.
+              read = tx
+                .$executeRawUnsafe(`LOCK TABLE "${first}" IN ACCESS SHARE MODE`)
+                .then((count) => count);
+              read.catch(() => undefined);
+              await waitFor(async () => {
+                const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+                  SELECT cardinality(pg_blocking_pids(${reader!.pid}::int)) > 0 AS waiting
+                `;
+                expect(blocked?.waiting).toBe(true);
+              });
+            },
+            { timeout: 2 * LOCK_HOLD_TIMEOUT_MS },
+          );
+          await read;
         },
-        { timeout: LOCK_HOLD_TIMEOUT_MS },
+        { timeout: 2 * LOCK_HOLD_TIMEOUT_MS },
       );
 
       try {
@@ -103,7 +130,7 @@ describe('integration stand', () => {
       expect(await stand.prisma.channel.count()).toBe(0);
       expect(await stand.prisma.user.count()).toBe(1);
     },
-    caseTimeout(1),
+    caseTimeout(2),
   );
 
   it('closes clients a test opened once that test ends (part 1: open)', async () => {
