@@ -433,14 +433,12 @@ export class TasksService {
         }),
       );
     }
-    if (
-      result.status === 'updated' &&
-      (input.title !== undefined || input.columnId !== undefined)
-    ) {
+    if (result.status === 'updated' && result.announced) {
       // After the commit (the repository transaction has returned): the plaques of this task in
-      // open feeds show the new title or status without a reload (UL-285). An unchanged PATCH
-      // committed nothing, so it sends nothing, and neither does a description edit: a plaque
-      // does not show the description.
+      // open feeds show the new title or status without a reload (UL-285), and the open lists,
+      // boards and "My work" read the task again (UL-817). An unchanged PATCH committed nothing,
+      // so it sends nothing, and neither does a change of the description alone, even when the
+      // PATCH also carried other fields at their current values.
       await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
         task: toPlaque({

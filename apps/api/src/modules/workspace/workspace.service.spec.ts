@@ -929,7 +929,11 @@ describe('WorkspaceService.addProjectMember', () => {
     findBySlug.mockResolvedValue(workspace);
     findProjectByKey.mockResolvedValue(project);
     can.mockResolvedValue(true);
-    addProjectMember.mockResolvedValue({ userId: targetId, name: 'Ada' });
+    addProjectMember.mockResolvedValue({
+      userId: targetId,
+      name: 'Ada',
+      addedAt: new Date('2026-12-21T10:00:01.000Z'),
+    });
 
     await expect(
       service.addProjectMember(input.slug, project.key, userId, targetId),
@@ -955,7 +959,7 @@ describe('WorkspaceService.addProjectMember', () => {
     expect(publish).toHaveBeenCalledExactlyOnceWith(
       `user:${targetId.toLowerCase()}`,
       PROJECT_ADDED_EVENT,
-      { workspaceSlug: input.slug, projectKey: project.key },
+      { workspaceSlug: input.slug, projectKey: project.key, addedAt: '2026-12-21T10:00:01.000Z' },
     );
   });
 
@@ -995,7 +999,11 @@ describe('WorkspaceService.addProjectMember', () => {
     findBySlug.mockResolvedValue(workspace);
     findProjectByKey.mockResolvedValue(project);
     can.mockResolvedValue(true);
-    addProjectMember.mockResolvedValue({ userId: targetId, name: 'Ada' });
+    addProjectMember.mockResolvedValue({
+      userId: targetId,
+      name: 'Ada',
+      addedAt: new Date('2026-12-21T10:00:01.000Z'),
+    });
 
     await expect(
       service.addProjectMember(input.slug, 'bad key', userId, targetId),
@@ -1203,6 +1211,7 @@ describe('WorkspaceService.removeProjectMember', () => {
       readableChannelIds: ['channel-a', 'channel-b'],
       handedOver: [{ channelId: 'channel-x', userId: 'successor' }],
       affectedTasks: [unassignedTask],
+      removedAt: new Date('2026-12-21T10:00:00.000Z'),
     });
     setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b', 'channel-c']);
     setupResult.listAllReadableChannelIds
@@ -1241,7 +1250,11 @@ describe('WorkspaceService.removeProjectMember', () => {
       [
         `user:${targetId.toLowerCase()}`,
         PROJECT_REMOVED_EVENT,
-        { workspaceSlug: input.slug, projectKey: project.key },
+        {
+          workspaceSlug: input.slug,
+          projectKey: project.key,
+          removedAt: '2026-12-21T10:00:00.000Z',
+        },
       ],
     ]);
     await vi.waitFor(() => {
@@ -1274,6 +1287,7 @@ describe('WorkspaceService.removeProjectMember', () => {
       readableChannelIds: ['channel-a', 'channel-new'],
       handedOver: [],
       affectedTasks: [],
+      removedAt: new Date('2026-12-21T10:00:00.000Z'),
     });
     setupResult.listChannelIds.mockResolvedValue([]);
     setupResult.listAllReadableChannelIds
@@ -1300,6 +1314,7 @@ describe('WorkspaceService.removeProjectMember', () => {
       readableChannelIds: ['channel-a', 'channel-b'],
       handedOver: [],
       affectedTasks: [unassignedTask],
+      removedAt: new Date('2026-12-21T10:00:00.000Z'),
     });
     setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
     setupResult.listAllReadableChannelIds
@@ -1334,6 +1349,7 @@ describe('WorkspaceService.removeProjectMember', () => {
       readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [],
+      removedAt: new Date('2026-12-21T10:00:00.000Z'),
     });
 
     await expect(
@@ -1404,6 +1420,7 @@ describe('WorkspaceService.leaveProject', () => {
       readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [unassignedTask],
+      removedAt: new Date('2026-12-21T10:00:00.000Z'),
     });
     setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b']);
     setupResult.listAllReadableChannelIds
@@ -1433,7 +1450,7 @@ describe('WorkspaceService.leaveProject', () => {
     expect(publish).toHaveBeenLastCalledWith(
       `user:${userId.toLowerCase()}`,
       PROJECT_REMOVED_EVENT,
-      { workspaceSlug: input.slug, projectKey: project.key },
+      { workspaceSlug: input.slug, projectKey: project.key, removedAt: '2026-12-21T10:00:00.000Z' },
     );
     await vi.waitFor(() => {
       expect(publishToTaskReaders).toHaveBeenCalledExactlyOnceWith(
@@ -1465,6 +1482,7 @@ describe('WorkspaceService.leaveProject', () => {
       readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [unassignedTask],
+      removedAt: new Date('2026-12-21T10:00:00.000Z'),
     });
     setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
     setupResult.listAllReadableChannelIds
@@ -1499,6 +1517,7 @@ describe('WorkspaceService.leaveProject', () => {
       readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [],
+      removedAt: new Date('2026-12-21T10:00:00.000Z'),
     });
 
     await expect(service.leaveProject(input.slug, project.key, userId)).resolves.toBeUndefined();

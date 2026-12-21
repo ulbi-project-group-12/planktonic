@@ -1,6 +1,6 @@
 import { QueryObserver } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch } from './http-client';
+import { ApiError, apiFetch, RequestTimeoutError } from './http-client';
 import { createQueryClient, shouldRetryQuery } from './query-client';
 
 afterEach(() => vi.restoreAllMocks());
@@ -11,8 +11,12 @@ it('does not retry a client error', () => {
   }
 });
 
-it('retries server and network errors twice', () => {
-  for (const error of [new ApiError(500, undefined), new TypeError('Failed to fetch')]) {
+it('retries server and network errors and a missing answer twice', () => {
+  for (const error of [
+    new ApiError(500, undefined),
+    new TypeError('Failed to fetch'),
+    new RequestTimeoutError(),
+  ]) {
     expect(shouldRetryQuery(0, error)).toBe(true);
     expect(shouldRetryQuery(1, error)).toBe(true);
     expect(shouldRetryQuery(2, error)).toBe(false);

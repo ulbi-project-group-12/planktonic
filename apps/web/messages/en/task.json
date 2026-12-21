@@ -111,6 +111,7 @@
     "saveDescriptionHint": "Ctrl+Enter to save, Esc to cancel",
     "saving": "Saving…",
     "failed": "Couldn't save the {field}",
+    "timeout": "The server took too long to answer. The change may have been saved.",
     "failedHint": "Showing the saved value. Your version: “{value}”.",
     "conflict": "Someone else changed the task",
     "conflictHint": "Showing the current value. Your version: “{value}”. Retry saves it over.",

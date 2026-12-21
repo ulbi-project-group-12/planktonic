@@ -12,6 +12,7 @@ import { DndSwitcher } from '@/features/dnd-switch';
 import { LocaleSwitcher } from '@/features/locale-switch';
 import { HeaderSearchField } from '@/features/search-messages';
 import { ThemeSwitcher } from '@/features/theme-switch';
+import { clearPendingTaskEdits } from '@/entities/task';
 import { signOut, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
 import {
@@ -177,6 +178,7 @@ export function AppHeader({ onOpenMobileSidebar, notificationCenter }: AppHeader
               danger
               onClick={() => {
                 void signOut();
+                clearPendingTaskEdits(queryClient);
                 queryClient.clear();
               }}
             >

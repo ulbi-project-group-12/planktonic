@@ -483,8 +483,10 @@ export const TaskCreatedEvent = z.object({
 export type TaskCreatedEvent = z.infer<typeof TaskCreatedEvent>;
 
 /**
- * `task:updated`: what a plaque shows of a task — its title or status — changed and committed
- * (UL-285); an edit of the description alone sends nothing. Sent after the commit to the live
+ * `task:updated`: the title, status, assignee, priority or deadline of a task changed and
+ * committed (UL-285, UL-817); an edit of the description alone sends nothing. The payload carries
+ * only what a plaque shows, so `task` may equal the one already shown: a client that shows more
+ * (a list, a board, the card) reads the task again. Sent after the commit to the live
  * sessions of the users who may read the tasks of the project at that moment (ADR-0006), never to
  * a former member. It names no channel or message: the client updates the plaques of `task.key`
  * in the feed it has loaded for the channel it shows, in `workspaceSlug` (task keys are unique per
@@ -516,10 +518,13 @@ export type ScheduledMessagesChangedEvent = z.infer<typeof ScheduledMessagesChan
  * `project:added`: this user was added to a project in a workspace they share. Sent to `user:{id}`
  * after the commit (UL-570). The client refetches the project list of that workspace, so the
  * sidebar shows the new project without a reload. At most once: the list is also read on connect.
+ * `addedAt` is when the membership began (UL-772), by the same clock as `removedAt` of
+ * `project:removed`; an older server does not send it.
  */
 export const ProjectAddedEvent = z.object({
   workspaceSlug: WorkspaceSlug,
   projectKey: ProjectKey,
+  addedAt: z.iso.datetime().optional(),
 });
 
 export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
@@ -531,10 +536,17 @@ export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
  * owner or admin without a project membership, so the event means the user's own membership ended,
  * not necessarily that the project disappears entirely. At most once: the list is also read on
  * connect.
+ *
+ * `removedAt` is when that membership ended, by the database clock (UL-772). The event may arrive
+ * after the `project:added` of a newer membership: one with `removedAt` earlier than the last
+ * `addedAt` is about an ended membership. A client then asks the server what the user may read
+ * instead of clearing the project at once. Without the field (an older server) or without a known
+ * `addedAt`, the event is about the current membership.
  */
 export const ProjectRemovedEvent = z.object({
   workspaceSlug: WorkspaceSlug,
   projectKey: ProjectKey,
+  removedAt: z.iso.datetime().optional(),
 });
 
 export type ProjectRemovedEvent = z.infer<typeof ProjectRemovedEvent>;

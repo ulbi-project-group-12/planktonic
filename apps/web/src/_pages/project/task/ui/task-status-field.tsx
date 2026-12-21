@@ -57,7 +57,9 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
   }, [staleColumns, refetch]);
   const translate = (key: StatusKey) => t(`status.${key}`);
   const label = (columnId: string) => {
-    const column = known.find((item) => item.id === columnId);
+    const column = [...known, mutation.withKeptValue(task).column].find(
+      (item) => item.id === columnId,
+    );
     return column ? columnLabel(column, translate) : columnId;
   };
 
@@ -81,7 +83,7 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
         disabled={columns.data === undefined || mutation.state.status === 'saving'}
         onValueChange={([columnId]) => {
           if (columnId === undefined || columnId === task.column.id) return;
-          mutation.save(columnId, { version: task.version, value: task.column.id });
+          mutation.save(columnId, mutation.baseOf(task));
         }}
       />
       {columns.isError && columns.data === undefined ? (
@@ -106,7 +108,9 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
         fieldName={t('edit.fieldNames.status')}
         state={mutation.state}
         format={label}
-        onRetry={mutation.retry}
+        onRetry={() => {
+          mutation.retry(task);
+        }}
         onDismiss={mutation.dismiss}
       />
     </div>

@@ -28,21 +28,31 @@ const taskBody = {
   sourceMessage: null,
 };
 
+/** What a later GET shows after this PATCH answer: the saved task, or the current one of a 409. */
+async function storedAfter(answer: Response, before: object): Promise<object> {
+  if (answer.ok) return (await answer.clone().json()) as object;
+  if (answer.status !== 409) return before;
+  return ((await answer.clone().json()) as { task: object }).task;
+}
+
 function useTaskApi(
   body: typeof taskBody,
   onPatch: (patch: Record<string, unknown>) => Response | Promise<Response>,
 ) {
+  let stored: object = body;
   server.use(
-    http.get(URL, () => HttpResponse.json(body)),
+    http.get(URL, () => HttpResponse.json(stored)),
     // The card's status field (UL-280) lists the project columns next to these pickers.
     // The history tab (UL-282) next to the card stays empty here.
     http.get(`${URL}/events`, () => HttpResponse.json({ events: [], nextCursor: null })),
     http.get(`/api/workspaces/${SLUG}/projects/${KEY}/columns`, () =>
       HttpResponse.json([body.column]),
     ),
-    http.patch(URL, async ({ request }) =>
-      onPatch((await request.json()) as Record<string, unknown>),
-    ),
+    http.patch(URL, async ({ request }) => {
+      const answer = await onPatch((await request.json()) as Record<string, unknown>);
+      stored = await storedAfter(answer, stored);
+      return answer;
+    }),
   );
 }
 

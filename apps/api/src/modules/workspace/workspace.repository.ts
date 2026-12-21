@@ -47,6 +47,15 @@ async function lockUserWithoutPlatformRole(
   if (user?.platform_role != null) throw apiError(403, 'platform.admin_has_no_workspace_roles');
 }
 
+/**
+ * UL-772: the database clock, one for every api replica. Read right after a project membership is
+ * written, under its row lock, so an end is never later than the start of the next membership.
+ */
+async function databaseNow(tx: Prisma.TransactionClient): Promise<Date> {
+  const [row] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS now`;
+  return row.now;
+}
+
 @Injectable()
 export class WorkspaceRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -347,7 +356,7 @@ export class WorkspaceRepository {
     targetUserId: string,
     canAdd: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
   ): Promise<
-    | { userId: string; name: string }
+    | { userId: string; name: string; addedAt: Date }
     | 'not_found'
     | 'forbidden'
     | 'target_not_member'
@@ -415,6 +424,7 @@ export class WorkspaceRepository {
       return {
         userId: targetUserIdLower,
         name: targetUser?.name ?? '',
+        addedAt: await databaseNow(tx),
       };
     });
   }
@@ -527,6 +537,7 @@ export class WorkspaceRepository {
         readableChannelIds: string[];
         handedOver: { channelId: string; userId: string }[];
         affectedTasks: UnassignedTask[];
+        removedAt: Date;
       }
     | 'not_found'
     | 'forbidden'
@@ -625,6 +636,7 @@ export class WorkspaceRepository {
         where: { projectId, userId: targetUserIdLower },
       });
       if (deletedProjectMember.count === 0) return 'member_not_found';
+      const removedAt = await databaseNow(tx);
 
       // createChannel share-locks the creator's workspace membership, then project_members. With
       // project_members locked above, a channel created by the target after the first read waits
@@ -686,6 +698,7 @@ export class WorkspaceRepository {
         readableChannelIds: readableChannels.map(({ id }) => id),
         handedOver,
         affectedTasks,
+        removedAt,
       };
     });
   }

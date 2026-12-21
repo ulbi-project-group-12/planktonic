@@ -63,7 +63,7 @@ function setup() {
     moveTask,
     can,
     publish,
-    update: () => service.updateTask(slug, 'WEB', 'WEB-1', edit, userId),
+    update: (input = edit) => service.updateTask(slug, 'WEB', 'WEB-1', input, userId),
     move: () => service.moveTask(slug, 'WEB', 'WEB-1', move, userId),
   };
 }
@@ -75,7 +75,7 @@ describe('TasksService and a deadlock (UL-807)', () => {
       const context = setup();
       context.updateTask
         .mockRejectedValueOnce(deadlockError())
-        .mockResolvedValueOnce({ status: 'updated', task });
+        .mockResolvedValueOnce({ status: 'updated', task, announced: true });
       context.moveTask
         .mockRejectedValueOnce(deadlockError())
         .mockResolvedValueOnce({ status: 'moved', task, columnChanged: true });
@@ -106,4 +106,59 @@ describe('TasksService and a deadlock (UL-807)', () => {
       expect(context.publish).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('TasksService and task:updated of an edit (UL-817)', () => {
+  it.each([
+    { title: 'Edited' },
+    { columnId },
+    { assigneeId: userId },
+    { assigneeId: null },
+    { priority: 'HIGH' },
+    { dueAt: '2099-12-20T15:00:00.000Z' },
+    { dueAt: null },
+  ] as const)(
+    'publishes once for a real change of %j, with nothing beyond the plaque',
+    async (change) => {
+      const context = setup();
+      context.updateTask.mockResolvedValueOnce({ status: 'updated', task, announced: true });
+
+      await context.update({ version: 1, ...change });
+
+      expect(context.publish).toHaveBeenCalledExactlyOnceWith(
+        { projectId: 'project' },
+        TASK_UPDATED_EVENT,
+        {
+          workspaceSlug: slug,
+          task: { key: 'WEB-1', projectKey: 'WEB', title: 'Edited', status: 'DONE' },
+          version: 2,
+        },
+      );
+    },
+  );
+
+  it.each([
+    { description: 'Steps' },
+    // The other fields are sent at the values the task already has: only the description changed.
+    { description: 'Steps', priority: 'MEDIUM', assigneeId: null, dueAt: null },
+  ] as const)(
+    'publishes nothing when the repository changed only the description: %j',
+    async (change) => {
+      const context = setup();
+      context.updateTask.mockResolvedValueOnce({ status: 'updated', task, announced: false });
+
+      await context.update({ version: 1, ...change });
+
+      expect(context.publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it('publishes nothing for an edit that changed nothing', async () => {
+    const context = setup();
+    context.updateTask.mockResolvedValueOnce({ status: 'unchanged', task });
+
+    await context.update({ version: 2, assigneeId: null, priority: 'MEDIUM', dueAt: null });
+
+    expect(context.publish).not.toHaveBeenCalled();
+  });
 });

@@ -38,14 +38,16 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
           priority={task.priority}
           disabled={priority.state.status === 'saving'}
           onChange={(value) => {
-            priority.save(value, { version: task.version, value: task.priority });
+            priority.save(value, priority.baseOf(task));
           }}
         />
         <TaskFieldSaveStatus
           fieldName={t('edit.fieldNames.priority')}
           state={priority.state}
           format={(value) => t(`priority.${priorityTranslationKey[value]}`)}
-          onRetry={priority.retry}
+          onRetry={() => {
+            priority.retry(task);
+          }}
           onDismiss={priority.dismiss}
         />
       </div>
@@ -54,7 +56,7 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
           task={task}
           disabled={dueAt.state.status === 'saving'}
           onChange={(value) => {
-            dueAt.save(value, { version: task.version, value: task.dueAt });
+            dueAt.save(value, dueAt.baseOf(task));
           }}
         />
         <TaskFieldSaveStatus
@@ -65,7 +67,9 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
               ? t('due.none')
               : format.dateTime(new Date(value), 'dateTime', { timeZone: dueAtTimeZone() })
           }
-          onRetry={dueAt.retry}
+          onRetry={() => {
+            dueAt.retry(task);
+          }}
           onDismiss={dueAt.dismiss}
         />
       </div>

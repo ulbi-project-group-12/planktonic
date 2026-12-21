@@ -205,11 +205,79 @@ export function applyChannelUpdated(queryClient: QueryClient, payload: unknown):
 }
 
 /**
+ * When the user's last known membership in a project began, by `project:added` (UL-772). Kept per
+ * query client, outside the query cache: a cancelled refetch would revert it there.
+ */
+const lastAddedAt = new WeakMap<QueryClient, Map<string, number>>();
+
+function rememberProjectAdded(queryClient: QueryClient, event: ProjectAddedEvent): void {
+  if (event.addedAt === undefined) return;
+  const known = lastAddedAt.get(queryClient) ?? new Map<string, number>();
+  lastAddedAt.set(queryClient, known);
+  const key = `${event.workspaceSlug}/${event.projectKey}`;
+  known.set(key, Math.max(known.get(key) ?? 0, Date.parse(event.addedAt)));
+}
+
+/** Whether a newer membership is known to have begun after the one this event ended. */
+function isEndedMembership(queryClient: QueryClient, event: ProjectRemovedEvent): boolean {
+  if (event.removedAt === undefined) return false;
+  const addedAt = lastAddedAt.get(queryClient)?.get(`${event.workspaceSlug}/${event.projectKey}`);
+  return addedAt !== undefined && Date.parse(event.removedAt) < addedAt;
+}
+
+/** Data of a project that only its members may read, of any project, and "My work". */
+function isProjectScopedProtected(query: Query): boolean {
+  const key = firstKey(query);
+  return (
+    (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) ||
+    isTaskMention(query) ||
+    isMyTasks(query)
+  );
+}
+
+/**
+ * Drops the data of a protected query as soon as the server refuses it (403, 404), whichever read
+ * was refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
+ * another query must not keep refused data on screen (UL-772). Any other failure keeps the data.
+ */
+function dropRefusedData(queryClient: QueryClient): () => void {
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'error') return;
+    const query = event.query as Query;
+    const { data, error } = query.state;
+    if (data === undefined || !isProjectScopedProtected(query)) return;
+    if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) query.setState({ data: undefined });
+  });
+}
+
+/**
+ * Asks the server again about cached data the user may have lost. Closed protected queries are
+ * removed; mounted ones refetch and lose their data only when the server now refuses it
+ * (`dropRefusedData`). They are not reset up front: an emptied query unmounts the open card
+ * together with the text the user is typing there. Everything else that is stale is only
+ * invalidated.
+ */
+async function recheckAccess(
+  queryClient: QueryClient,
+  isStale: (query: Query) => boolean,
+  isProtected: (query: Query) => boolean,
+): Promise<void> {
+  await queryClient.cancelQueries({ predicate: isStale });
+  queryClient.removeQueries({
+    predicate: (query) => isProtected(query) && query.getObserversCount() === 0,
+  });
+  await queryClient.invalidateQueries({ predicate: isStale });
+}
+
+/**
  * `project:added` (UL-570): this user was added to a project. The workspace's project list
  * refetches, so the sidebar shows the new project without a reload; the project detail refetches
  * too, so an open project overview updates its capabilities (e.g. the user may now be a MEMBER
  * with ADMIN rights). A request already in flight may have read before the addition committed,
- * so it is cancelled and sent again. Other workspaces and channel lists are left untouched.
+ * so it is cancelled and sent again. So are the project's mounted queries without data or being read
+ * now (UL-772): an open task card that a `project:removed` just emptied, or the server refused,
+ * comes back, so does a task mention in a message (UL-827), and a refusal from before the addition
+ * cannot empty a loaded one. Other workspaces, and what is loaded and idle or closed, are left untouched.
  */
 export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectAddedEvent.safeParse(payload);
@@ -218,16 +286,30 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
     return Promise.resolve();
   }
   const { workspaceSlug, projectKey } = parsed.data;
+  rememberProjectAdded(queryClient, parsed.data);
   const listKey = getProjectListQueryKey(workspaceSlug);
   const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
+  // Chosen once, before the cancel, which may put a query back into another state.
+  const unsettled = new Set(
+    queryClient.getQueryCache().findAll({
+      type: 'active',
+      predicate: (query) =>
+        (firstKey(query).startsWith(`${detailKey[0]}/`) ||
+          isTaskMention(query, workspaceSlug, projectKey)) &&
+        (query.state.data === undefined || query.state.fetchStatus !== 'idle'),
+    }),
+  );
+  const isUnsettled = (query: Query) => unsettled.has(query);
   return Promise.all([
     queryClient.cancelQueries({ queryKey: listKey }),
     queryClient.cancelQueries({ queryKey: detailKey }),
+    queryClient.cancelQueries({ predicate: isUnsettled }),
   ])
     .then(() =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: listKey }),
         queryClient.invalidateQueries({ queryKey: detailKey }),
+        queryClient.invalidateQueries({ predicate: isUnsettled }),
       ]),
     )
     .then(() => undefined);
@@ -300,6 +382,10 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  * mounted QueryObserver still holds — and refetched at once, so the screen gets the server's fresh
  * 403/404 (or still-allowed data) instead of keeping the old protected data. Other workspaces,
  * other projects and channel lists are left untouched.
+ *
+ * A late event of a membership that ended before the current one began (UL-772) clears nothing up
+ * front, so an open task card keeps its unsaved text; the server is still asked, and a refusal
+ * drops the data. Whenever the order is not known, the event clears everything at once.
  */
 export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -319,6 +405,14 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
     isProtected(firstKey(query)) ||
     isTaskMention(query, workspaceSlug, projectKey) ||
     isMyTasks(query, workspaceSlug);
+  if (isEndedMembership(queryClient, parsed.data)) {
+    const accessKeys = new Set<string>([listKey[0], detailKey[0], channelListKey[0]]);
+    return recheckAccess(
+      queryClient,
+      (query) => accessKeys.has(firstKey(query)) || isProtectedQuery(query),
+      isProtectedQuery,
+    );
+  }
   const isActiveProtected = (query: Query) =>
     isProtectedQuery(query) && query.getObserversCount() > 0;
   const isInactiveProtected = (query: Query) =>
@@ -386,18 +480,8 @@ function invalidateChannelAccessQueries(
   // `project:added`/`project:removed` may have been missed too, so project lists/details are
   // refreshed. The specific missed `project:removed` is unknown, so cached data of every protected
   // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.) and of
-  // "My work" is checked again: closed queries are removed, mounted ones refetch and lose their data only when the
-  // server now refuses it. They are not reset up front: a reconnect is frequent, and an emptied
-  // query unmounts the open card together with the text the user is typing there.
-  // Lists, details and channel data are only invalidated.
-  const isProjectScopedProtected = (query: Query) => {
-    const key = firstKey(query);
-    return (
-      (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) ||
-      isTaskMention(query) ||
-      isMyTasks(query)
-    );
-  };
+  // "My work" is checked again (`recheckAccess`). Lists, details and channel data are only
+  // invalidated.
   const isStale = (query: Query) => {
     const key = firstKey(query);
     return (
@@ -407,22 +491,7 @@ function invalidateChannelAccessQueries(
       isProjectScopedProtected(query)
     );
   };
-  const isInactiveProtected = (query: Query) =>
-    isProjectScopedProtected(query) && query.getObserversCount() === 0;
-  const isRefusedProtected = (query: Query) =>
-    isProjectScopedProtected(query) &&
-    (hasApiStatus(query.state.error, 403) || hasApiStatus(query.state.error, 404));
-  return queryClient
-    .cancelQueries({ predicate: isStale })
-    .then(() => {
-      queryClient.removeQueries({ predicate: isInactiveProtected });
-      return queryClient.invalidateQueries({ predicate: isStale });
-    })
-    .then(() => {
-      for (const query of queryClient.getQueryCache().findAll({ predicate: isRefusedProtected })) {
-        query.setState({ data: undefined });
-      }
-    });
+  return recheckAccess(queryClient, isStale, isProjectScopedProtected);
 }
 
 /**
@@ -435,7 +504,11 @@ function invalidateChannelAccessQueries(
  * An event that arrives while a catch-up runs cancels the catch-up's in-flight refetch of the
  * same query (it may have read before the change) and starts its own. The catch-up's promise then
  * settles before the replacement has: so the replacement joins the catch-up bookkeeping
- * (`runCatchUp`), and `syncing` lasts until the refreshed data is in.
+ * (`runCatchUp`), and `syncing` lasts until the refreshed data is in. `project:added` and
+ * `project:removed` always join it: they also cancel task reads that `task:updated` is counted for
+ * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
+ *
+ * While subscribed, a protected query the server refuses loses its data (`dropRefusedData`).
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
@@ -461,13 +534,18 @@ export function subscribeToChannelAccess(
       const refetch = () => apply(queryClient, payload);
       void (catchingUp > 0 ? runCatchUp(() => counted(refetch)) : refetch());
     };
+  const handleCounted =
+    (apply: (queryClient: QueryClient, payload: unknown) => Promise<void>) =>
+    (payload: unknown) => {
+      void runCatchUp(() => counted(() => apply(queryClient, payload)));
+    };
   const onRemoved = handle(applyChannelRemoved);
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);
   const onChannelUpdated = handle(applyChannelUpdated);
-  const onProjectAdded = handle(applyProjectAdded);
+  const onProjectAdded = handleCounted(applyProjectAdded);
   const onProjectChanged = handle(applyProjectChanged);
-  const onProjectRemoved = handle(applyProjectRemoved);
+  const onProjectRemoved = handleCounted(applyProjectRemoved);
   const onDisconnect = () => {
     missedEvents = true;
   };
@@ -478,6 +556,7 @@ export function subscribeToChannelAccess(
       return invalidateChannelAccessQueries(queryClient, refetchProjects);
     });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
+  const stopDropping = dropRefusedData(queryClient);
 
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
@@ -491,6 +570,7 @@ export function subscribeToChannelAccess(
 
   return () => {
     unregisterCatchUp();
+    stopDropping();
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);

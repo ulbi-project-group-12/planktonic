@@ -17,5 +17,6 @@ export function taskAssigneeField(people: readonly TaskPerson[]): TaskFieldConfi
       const person = people.find(({ id }) => id === assigneeId);
       return person ? { ...task, assignee: { id: person.id, name: person.name } } : task;
     },
+    restore: (task, { assignee }) => ({ ...task, assignee }),
   };
 }
