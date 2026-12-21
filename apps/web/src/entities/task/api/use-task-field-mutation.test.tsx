@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { ApiError, createQueryClient, sessionStore, signIn } from '@/shared/api';
@@ -404,6 +404,111 @@ describe('useTaskFieldMutation answered after a read of a newer task (UL-817)', 
       stop();
 
       expect(checklists.filter((seen) => seen === undefined)).toEqual([]);
+    },
+  );
+});
+
+describe('useTaskFieldMutation and what reached the card after the newer read (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('does not take the field from a server task older than the card', async () => {
+    const answerHeld = deferred();
+    let served: TaskResponse | undefined = task;
+    server.use(
+      http.get(URL, () => (served ? HttpResponse.json(served) : down())),
+      http.patch(URL, async () => {
+        await answerHeld.promise;
+        return titleSaved();
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+    served = { ...task, title: 'Theirs', version: 6 };
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    expect(cached(queryClient)).toMatchObject({ title: 'Mine', version: 6 });
+    served = undefined;
+    // While the answer cancels the reads, the answer of another field brings version 7.
+    const cancel = queryClient.cancelQueries.bind(queryClient);
+    vi.spyOn(queryClient, 'cancelQueries').mockImplementationOnce(async (filters) => {
+      await cancel(filters);
+      queryClient.setQueryData(detailKey, { ...task, title: 'Newest', version: 7 });
+    });
+
+    answerHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('idle');
+    });
+
+    expect(cached(queryClient)).toMatchObject({ title: 'Newest', version: 7 });
+  });
+
+  it.each([
+    ['success', 'Second', titleSaved],
+    ['conflict', 'Mine', titleConflict],
+    ['failure', 'Mine', down],
+  ] as const)(
+    'keeps a second edit of the field, made in a reopened card, on a late %s of the first',
+    async (_case, second, answer) => {
+      const answerHeld = deferred();
+      let patches = 0;
+      let served: TaskResponse | undefined = task;
+      server.use(
+        http.get(URL, () => (served ? HttpResponse.json(served) : down())),
+        http.patch(URL, async () => {
+          patches += 1;
+          if (patches > 1) return new Promise<never>(() => undefined);
+          await answerHeld.promise;
+          return answer();
+        }),
+      );
+      const { queryClient, wrapper, options } = setup();
+      renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+      const open = () =>
+        renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), { wrapper });
+      const first = open();
+      act(() => {
+        first.result.current.save('Mine', { version: 4, value: 'Ship it' });
+      });
+      await waitFor(() => {
+        expect(patches).toBe(1);
+      });
+      first.unmount();
+      served = { ...task, title: 'Theirs', version: 6 };
+      await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+
+      const reopened = open();
+      act(() => {
+        reopened.result.current.save(second, { version: 6, value: 'Mine' });
+      });
+      await waitFor(() => {
+        expect(patches).toBe(2);
+      });
+      expect(cached(queryClient)).toMatchObject({ title: second, version: 6 });
+      const titles = new Set<string | undefined>();
+      const stop = queryClient.getQueryCache().subscribe(() => {
+        titles.add(cached(queryClient)?.title);
+      });
+      served = undefined;
+
+      answerHeld.resolve();
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(1);
+      });
+      stop();
+
+      expect([...titles]).toEqual([second]);
     },
   );
 });

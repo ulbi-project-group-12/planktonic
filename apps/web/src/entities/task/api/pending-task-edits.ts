@@ -129,6 +129,18 @@ export function clearPendingTaskEdits(queryClient: QueryClient): void {
   edits.cards.clear();
 }
 
+/** A task with the card's pending values put over it, in the order they were made. */
+export function applyPendingEdits(
+  queryClient: QueryClient,
+  detailKey: QueryKey,
+  task: TaskResponse,
+): TaskResponse {
+  let next = task;
+  const edits = clientEditsOf(queryClient).cards.get(hashKey(detailKey));
+  for (const overlay of edits?.overlays.values() ?? []) next = overlay(next);
+  return next;
+}
+
 /**
  * A task as the server sent it, with the values the user is still saving put over it. A save
  * that will never settle leaves its value behind: `queryClient.clear()` drops a paused save with
@@ -145,7 +157,5 @@ export function withPendingEdits(
   const edits = cards.get(hashKey(detailKey));
   if (!edits) return task;
   if (!edits.server || edits.server.version <= task.version) edits.server = task;
-  let next = task;
-  for (const overlay of edits.overlays.values()) next = overlay(next);
-  return next;
+  return applyPendingEdits(queryClient, detailKey, task);
 }

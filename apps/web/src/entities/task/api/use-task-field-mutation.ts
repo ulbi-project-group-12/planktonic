@@ -9,6 +9,7 @@ import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
 import {
   addPendingEdit,
+  applyPendingEdits,
   lastServerTask,
   pendingEditsEpoch,
   removePendingEdit,
@@ -143,6 +144,13 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   };
 
   /**
+   * The card with this field taken over from `source`. A newer edit of the same field (the card
+   * was closed and opened again during the save) stays over it.
+   */
+  const restoreField = (card: TaskResponse, source: TaskResponse, writer: TaskFieldConfig<K>) =>
+    applyPendingEdits(queryClient, detailKey, writer.restore(card, source));
+
+  /**
    * Shows a field as the server sent it in the read that brought the card's version. Only the
    * field: checklist and file changes reach the card without a new version, so `server` may lack
    * them.
@@ -150,7 +158,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const takeServerField = (server: TaskResponse | undefined, writer: TaskFieldConfig<K>) => {
     const current = shownTask();
     if (!server || current?.version !== server.version) return;
-    queryClient.setQueryData<TaskResponse>(detailKey, writer.restore(current, server));
+    queryClient.setQueryData<TaskResponse>(detailKey, restoreField(current, server, writer));
   };
 
   const send = async ({ value, base }: SaveVariables<V>): Promise<TaskResponse> => {
@@ -254,7 +262,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
         const source =
           server && server.version > context.previous.version ? server : context.previous;
         queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
-          task && showsOurs(task) ? writer.restore(task, source) : task,
+          task && showsOurs(task) ? restoreField(task, source, writer) : task,
         );
       }
       void queryClient.invalidateQueries({ queryKey: detailKey });
