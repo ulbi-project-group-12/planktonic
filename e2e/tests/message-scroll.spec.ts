@@ -166,24 +166,29 @@ test('does not pull back a scroll without input in the settle after a new messag
   const feed = page.getByRole('log', { name: t('chat.feed.label') });
   await expect(feed.getByText('Scroll test message 40', { exact: true })).toBeInViewport();
 
-  // A new message arrives and the feed follows it to the end: the settle window opens.
+  // A find in the page or a screen reader cursor moves the feed with no input event at all. It
+  // does so here as soon as the feed has followed the new message, while the list still settles.
+  const scrolled = feed.evaluate(
+    (list: {
+      textContent: string | null;
+      scrollHeight: number;
+      clientHeight: number;
+      scrollTop: number;
+    }) =>
+      new Promise<void>((done) => {
+        const look = () => {
+          const gap = list.scrollHeight - list.clientHeight - list.scrollTop;
+          if (gap <= 1 && list.textContent?.includes('Scroll test message 41')) {
+            list.scrollTop -= 300;
+            done();
+          } else setTimeout(look, 4);
+        };
+        look();
+      }),
+  );
   published = 41;
   await syncFeed(page);
-  await expect(feed.getByText('Scroll test message 41', { exact: true })).toBeInViewport();
-
-  // A find in the page or a screen reader cursor moves the feed with no input event at all,
-  // while the feed is still settling: the scroll is the reader's, not a correction of the list.
-  await feed.evaluate((list: { scrollTop: number }) => {
-    list.scrollTop -= 300;
-  });
-  await expect
-    .poll(() =>
-      feed.evaluate(
-        (list: { scrollHeight: number; clientHeight: number; scrollTop: number }) =>
-          list.scrollHeight - list.clientHeight - list.scrollTop,
-      ),
-    )
-    .toBeGreaterThan(100);
+  await scrolled;
 
   // The proof that the feed kept the reader's place: the next arrival counts on the pill,
   // which only a reader away from the end can ever see. A feed pulled back to the end would
@@ -191,4 +196,30 @@ test('does not pull back a scroll without input in the settle after a new messag
   published = 42;
   await syncFeed(page);
   await expect(page.getByRole('button', { name: /^1 new message$/ })).toBeVisible();
+});
+
+test('stays at the end when the last message grows', async ({ page }) => {
+  const messages = scrollTestMessages(40, randomUUID());
+  await serveMessages(page, messages, () => messages.length);
+
+  await page.goto(`/workspaces/${seedWorkspace.slug}/channels/${CHANNEL_ID}`);
+  const feed = page.getByRole('log', { name: t('chat.feed.label') });
+  await expect(feed.getByText('Scroll test message 40', { exact: true })).toBeInViewport();
+
+  // The row gets taller below the reader and nothing scrolls: the feed has to notice by itself.
+  const last = messages.at(-1)!;
+  last.body = Array.from({ length: 12 }, (_, line) => `Grown line ${String(line + 1)}`).join(
+    '\n\n',
+  );
+  last.version = 2;
+  await syncFeed(page);
+  await expect(feed.getByText('Grown line 12', { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() =>
+      feed.evaluate(
+        (list: { scrollHeight: number; clientHeight: number; scrollTop: number }) =>
+          list.scrollHeight - list.clientHeight - list.scrollTop,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
 });
