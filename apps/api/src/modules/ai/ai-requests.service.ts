@@ -1,21 +1,29 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import type { AiRequest, CreateAiRequest } from '@app/contracts';
-import { apiError } from '../../core/errors/api-error.js';
+import {
+  AI_QUOTA_EXHAUSTED_CODE,
+  type AiQuotaExhaustedResponse,
+  type AiRequest,
+  type CreateAiRequest,
+  errorMessage,
+} from '@app/contracts';
+import { apiError, statusText } from '../../core/errors/api-error.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import {
   AI_GENERATE_JOB,
   AI_KIND_PRIORITY,
+  AI_PRIORITY,
   type AiGenerateJob,
   aiGenerateJobOptions,
   type AiPriority,
 } from './ai-priority.js';
-import { publishAiStatus, toAiRequest } from './ai-request-view.js';
+import { publishAiStatus, queuePlace, toAiRequest } from './ai-request-view.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiScopeAccess } from './ai-scope-access.js';
+import { AI_CHAT_GATE_KEY, ProviderGate } from './provider-gate.js';
 
 /**
  * The api side of the AI pipeline (UL-384): check the scope, store the request QUEUED, enqueue
@@ -31,11 +39,13 @@ export class AiRequestsService {
     private readonly publisher: RealtimePublisher,
     private readonly cancelBus: AiCancelBus,
     @InjectQueue(QUEUES.aiGenerate) private readonly queue: Queue<AiGenerateJob>,
+    private readonly gate: ProviderGate,
   ) {}
 
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
     const scope = await this.scopeAccess.resolve(userId, body.scope);
     const priority = AI_KIND_PRIORITY[body.kind];
+    await this.refuseSpentDay(userId, body.clientRequestId, priority);
     const { row, created } = await this.repository.insertOrFind({
       userId,
       ...scope,
@@ -58,7 +68,8 @@ export class AiRequestsService {
   async getRequest(requestId: string, userId: string): Promise<AiRequest> {
     const row = await this.repository.findOwn(requestId, userId);
     if (!row) throw apiError(404, 'ai.request_not_found');
-    return toAiRequest(row);
+    if (row.status !== 'QUEUED') return toAiRequest(row);
+    return toAiRequest(row, await queuePlace(this.repository, this.gate, row));
   }
 
   async cancelRequest(requestId: string, userId: string): Promise<AiRequest> {
@@ -77,6 +88,32 @@ export class AiRequestsService {
     }
     publishAiStatus(this.publisher, userId, requestId, 'CANCELLED');
     return toAiRequest(row);
+  }
+
+  /**
+   * `429 ai.quota_exhausted` for a new interactive request once the shared daily quota is spent:
+   * nobody waits until tomorrow for an answer on screen. Other priorities are stored and wait, and
+   * a retry of a stored request gets that request. Fails open without Redis (unlike the per-user
+   * limit): the worker's gate still protects the provider.
+   */
+  private async refuseSpentDay(
+    userId: string,
+    clientRequestId: string,
+    priority: AiPriority,
+  ): Promise<void> {
+    if (priority !== AI_PRIORITY.INTERACTIVE) return;
+    const gate = await this.gate.peek(AI_CHAT_GATE_KEY, priority).catch(() => null);
+    if (gate === null || gate.allowed || gate.reason !== 'day') return;
+    if (await this.repository.findByClientRequestId(userId, clientRequestId)) return;
+    const body: AiQuotaExhaustedResponse = {
+      statusCode: 429,
+      code: AI_QUOTA_EXHAUSTED_CODE,
+      message: errorMessage(AI_QUOTA_EXHAUSTED_CODE),
+      error: statusText(429),
+      retryAfterMs: Math.ceil(gate.retryInMs),
+      resetAt: new Date(gate.resetAt ?? Date.now() + gate.retryInMs).toISOString(),
+    };
+    throw new HttpException(body, 429);
   }
 
   /** A job that failed keeps its id in Redis for 14 days and would block the repair. */
