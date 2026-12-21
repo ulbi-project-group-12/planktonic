@@ -53,6 +53,7 @@ model Message {
   kind        MessageKind @default(USER)
   /// The standup run whose thread this message opens (UL-371).
   standupRun  StandupRun? @relation("StandupRunThread")
+  standupAnswer StandupAnswer? @relation("StandupAnswerMessage")
 
   /// Forwarding (UL-200): the copy's own `body` is the forwarder's note (may be empty); these are an
   /// immutable snapshot of the original, taken once. Edits or deletion of the original never reach

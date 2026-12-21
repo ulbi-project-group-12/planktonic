@@ -5,8 +5,8 @@ import {
   type ListStandupRunsResponse,
   ListStandupRunsResponseSchema,
   StandupQuestionSchema,
-  type StandupRun,
-  StandupRunSchema,
+  type StandupRunDetail,
+  StandupRunDetailSchema,
   type StandupSettingsResponse,
   StandupSettingsResponseSchema,
   type UpdateStandupConfigRequest,
@@ -14,6 +14,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { StandupAnswersRepository, toStandupAnswer } from './standup-answers.repository.js';
 import { StandupSchedulerService } from './standup-scheduler.service.js';
 import {
   StandupsRepository,
@@ -42,10 +43,11 @@ export class StandupsService {
     private readonly repository: StandupsRepository,
     private readonly access: AccessService,
     private readonly scheduler: StandupSchedulerService,
+    private readonly answers: StandupAnswersRepository,
   ) {}
 
   /** The project of the route, or 404 — an invisible project is "not found" (ADR-0002 §0). */
-  private async requireReadableProject(slug: string, key: string, userId: string) {
+  async requireReadableProject(slug: string, key: string, userId: string) {
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
     const user = { id: userId };
@@ -132,12 +134,30 @@ export class StandupsService {
   }
 
   /** One standup day of the project, or 404 `standup.run_not_found`. */
-  async getRun(slug: string, key: string, localDate: string, userId: string): Promise<StandupRun> {
+  async getRun(
+    slug: string,
+    key: string,
+    localDate: string,
+    userId: string,
+  ): Promise<StandupRunDetail> {
     const { user, scope } = await this.requireReadableProject(slug, key, userId);
     const row = await this.repository.findRun(scope.projectId, localDate);
     if (!row) throw apiError(404, 'standup.run_not_found');
     const [run] = await this.toRuns(user, [row]);
-    return StandupRunSchema.parse(run);
+    // `threadRootId` is null for a channel the caller cannot read: nothing of it leaves then.
+    const readable = run?.threadRootId != null;
+    const [answer, mayAnswer] = readable
+      ? await Promise.all([
+          this.answers.findAnswer(row.id, userId),
+          this.access.can(user, 'project.standup.answer', scope),
+        ])
+      : [null, false];
+    return StandupRunDetailSchema.parse({
+      ...run,
+      // A deleted message is gone for its author too: the next submit writes a new one.
+      myAnswer: answer?.message.deletedAt === null ? toStandupAnswer(answer) : null,
+      canAnswer: mayAnswer && row.threadRoot?.channel.archivedAt === null,
+    });
   }
 
   /**

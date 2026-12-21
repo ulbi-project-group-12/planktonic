@@ -215,6 +215,7 @@ describe('pnpm openapi:export', () => {
       'put /api/users/me/dnd Dnd_set',
       'put /api/users/me/work-hours WorkHours_set',
       'put /api/workspaces/{slug}/projects/{key}/standup Standup_updateSettings',
+      'put /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/answer Standup_submitAnswer',
       'put /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_link',
     ]);
   });
