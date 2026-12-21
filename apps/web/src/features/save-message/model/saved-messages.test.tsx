@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient, getSavedMessageListInChannelQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { useSavedMessageIds, useToggleSavedMessage } from './saved-messages';
@@ -159,4 +159,28 @@ describe('a save that fails after the session ended', () => {
 
     expect(queryClient.getQueryData(getSavedMessageListInChannelQueryKey(CHANNEL))).toBeUndefined();
   });
+});
+
+it('does not send a queued request after the session ended', async () => {
+  startTestSession();
+  const held = holdAnswer(() => new HttpResponse(null, { status: 204 }));
+  const removed = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(
+    http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, held.handler),
+    http.delete(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, removed),
+  );
+  const { wrapper } = wrapperWith();
+  const { result } = renderHook(() => useToggleSavedMessage(), { wrapper });
+  const toggle = { channelId: CHANNEL, messageId: OTHER };
+  const first = result.current.mutateAsync({ ...toggle, saved: true });
+  const queued = result.current.mutateAsync({ ...toggle, saved: false });
+  const refused = expect(queued).rejects.toThrow();
+  await held.asked;
+
+  await leaveFromAnotherTab({ nextUserSignsIn: true });
+  held.answer();
+  await first;
+  await refused;
+
+  expect(removed).not.toHaveBeenCalled();
 });

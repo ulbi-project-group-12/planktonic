@@ -39,6 +39,7 @@ export function AdminModeTimer() {
     mutation: {
       onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: async (result, _variables, sent) => {
+        if (sent.session !== getSessionStamp()) return;
         await queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
         if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData(getAdminModeQueryKey(), result);

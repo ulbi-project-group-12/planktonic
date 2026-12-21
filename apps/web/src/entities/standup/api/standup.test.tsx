@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient, getStandupGetSettingsQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
@@ -23,6 +23,7 @@ describe('useUpdateStandupSettings after the session ended', () => {
       ),
     });
 
+    const cancel = vi.spyOn(queryClient, 'cancelQueries');
     const saved = result.current.mutateAsync({ slug: 'team', key: 'WEB', data: {} as never });
     await held.asked;
     await leaveFromAnotherTab({ queryClient, nextUserSignsIn });
@@ -30,5 +31,7 @@ describe('useUpdateStandupSettings after the session ended', () => {
     await saved;
 
     expect(queryClient.getQueryData(getStandupGetSettingsQueryKey('team', 'WEB'))).toBeUndefined();
+    // Nor did it cancel a load, which may be the next person's.
+    expect(cancel).not.toHaveBeenCalled();
   });
 });

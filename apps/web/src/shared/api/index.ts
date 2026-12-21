@@ -40,6 +40,7 @@ export {
   completeTwoFactorSignIn,
   ensurePushBinding,
   ensureSessionHandlers,
+  assertSessionStamp,
   getSessionStamp,
   refreshAccessToken,
   restoreSession,

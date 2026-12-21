@@ -88,35 +88,41 @@ function reactionsMutationKey(channelId: string) {
 }
 
 /**
- * Messages that got a `reaction:changed` while this reader's toggle of them was in flight, per
- * client. The toggle's answer may have been read before that change committed, so writing it
- * would put an older count over a newer one: the feed is read again instead.
+ * Notes about the toggles under way, per client and session: what an ended session left behind (a
+ * toggle answered late, or never sent) says nothing about the next reader's chips.
  */
-const changedWhileToggling = new WeakMap<QueryClient, Set<string>>();
+type SessionNotes<T> = WeakMap<QueryClient, { session: string; notes: T }>;
 
-function changedWhileTogglingOf(queryClient: QueryClient): Set<string> {
-  let messages = changedWhileToggling.get(queryClient);
-  if (!messages) {
-    messages = new Set();
-    changedWhileToggling.set(queryClient, messages);
+function notesOf<T>(store: SessionNotes<T>, queryClient: QueryClient, create: () => T): T {
+  const session = getSessionStamp();
+  let entry = store.get(queryClient);
+  if (entry?.session !== session) {
+    entry = { session, notes: create() };
+    store.set(queryClient, entry);
   }
-  return messages;
+  return entry.notes;
 }
 
 /**
- * Whether the reader had an emoji on a message before a run of toggles of it that failed, per
- * client: a failed toggle with a later toggle of the same emoji still pending leaves its starting
- * point here, and the last one to fail puts the chip back to it.
+ * Messages that got a `reaction:changed` while this reader's toggle of them was in flight. The
+ * toggle's answer may have been read before that change committed, so writing it would put an
+ * older count over a newer one: the feed is read again instead.
  */
-const failedBase = new WeakMap<QueryClient, Map<string, boolean>>();
+const changedWhileToggling: SessionNotes<Set<string>> = new WeakMap();
+
+function changedWhileTogglingOf(queryClient: QueryClient): Set<string> {
+  return notesOf(changedWhileToggling, queryClient, () => new Set<string>());
+}
+
+/**
+ * Whether the reader had an emoji on a message before a run of toggles of it that failed: a
+ * failed toggle with a later toggle of the same emoji still pending leaves its starting point
+ * here, and the last one to fail puts the chip back to it.
+ */
+const failedBase: SessionNotes<Map<string, boolean>> = new WeakMap();
 
 function failedBaseOf(queryClient: QueryClient): Map<string, boolean> {
-  let bases = failedBase.get(queryClient);
-  if (!bases) {
-    bases = new Map();
-    failedBase.set(queryClient, bases);
-  }
-  return bases;
+  return notesOf(failedBase, queryClient, () => new Map<string, boolean>());
 }
 
 /**

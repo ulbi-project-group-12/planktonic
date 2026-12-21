@@ -4,6 +4,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { useMemo } from 'react';
 import type { ChannelSavedMessageIdsResponse } from '@app/contracts';
 import {
+  assertSessionStamp,
   getSessionStamp,
   getSavedMessageListInChannelQueryKey,
   savedMessageListInChannel,
@@ -63,8 +64,13 @@ function inOrder<T>(queryClient: QueryClient, key: string, request: () => Promis
     inFlight.set(queryClient, queue);
   }
   const previous = queue.get(key) ?? Promise.resolve();
+  const session = getSessionStamp();
+  const send = () => {
+    assertSessionStamp(session);
+    return request();
+  };
   // The previous request's outcome is its own mutation's business: this one runs either way.
-  const next = previous.then(request, request);
+  const next = previous.then(send, send);
   queue.set(key, next);
   const forget = () => {
     if (queue.get(key) === next) queue.delete(key);

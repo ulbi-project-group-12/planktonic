@@ -33,6 +33,8 @@ export function useUpdateStandupSettings(slug: string, key: string) {
     mutation: {
       onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: async (saved, _variables, sent) => {
+        // Before the cancel too: it would stop the next person's first load.
+        if (sent.session !== getSessionStamp()) return;
         // A GET that started before the save would land afterwards with the older settings and
         // remount the form from them; cancelled first, it cannot overwrite the saved answer.
         await queryClient.cancelQueries({ queryKey });

@@ -31,6 +31,7 @@ export function AdminModePage() {
     mutation: {
       onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: async (result, _variables, sent) => {
+        if (sent.session !== getSessionStamp()) return;
         // A probe that read `active:false` before the POST must not land after it.
         await queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
         if (sent.session !== getSessionStamp()) return;

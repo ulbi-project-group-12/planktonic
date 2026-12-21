@@ -71,6 +71,14 @@ export function getSessionStamp(): string {
   return `${String(getSessionGeneration())}:${String(sessionsLost)}`;
 }
 
+/**
+ * For a request that waited (in a queue, before a retry): refuses it once its session has ended,
+ * or it would go out with the next one's token. Thrown as a 401, which nothing retries.
+ */
+export function assertSessionStamp(stamp: string): void {
+  if (stamp !== getSessionStamp()) throw new ApiError(401, undefined);
+}
+
 let refreshPromise: Promise<RefreshResult> | undefined;
 let refreshPromiseGeneration: number | undefined;
 let sessionQueue: Promise<void> | undefined;

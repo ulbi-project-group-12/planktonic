@@ -612,3 +612,42 @@ describe('a toggle answered after the session ended', () => {
     expect(chipsOf(queryClient, message.id)).toBeUndefined();
   });
 });
+
+describe('the next reader after a failed toggle of an ended session', () => {
+  it('rolls back to their own chips', async () => {
+    startTestSession();
+    const first = holdAnswer(() => new HttpResponse(null, { status: 500 }));
+    const second = holdAnswer(() => new HttpResponse(null, { status: 500 }));
+    server.use(http.put(ROUTE, first.handler), http.delete(ROUTE, second.handler));
+    const message = msg(1);
+    const queryClient = seed([message]);
+    const { result } = renderToggle(queryClient);
+    const toggle = { messageId: message.id, emoji: '👍' };
+    // The first toggle fails while the second one waits for it: it leaves "not mine" behind.
+    const put = result.current.mutateAsync({ ...toggle, on: true }).catch(() => undefined);
+    await first.asked;
+    act(() => {
+      result.current.mutate({ ...toggle, on: false });
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(2);
+    });
+    first.answer();
+    await put;
+
+    // The second one is never answered before the next reader, whose chip is their own.
+    await leaveFromAnotherTab({ queryClient, nextUserSignsIn: true });
+    const mine = [{ emoji: '👍', count: 1, mine: true }];
+    queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [msg(1, mine)], hasMore: false }],
+      pageParams: [null],
+    });
+    server.use(http.delete(ROUTE, () => new HttpResponse(null, { status: 500 })));
+    await act(async () => {
+      await result.current.mutateAsync({ ...toggle, on: false }).catch(() => undefined);
+    });
+
+    expect(chipsOf(queryClient, message.id)).toEqual(mine);
+    second.answer();
+  });
+});
