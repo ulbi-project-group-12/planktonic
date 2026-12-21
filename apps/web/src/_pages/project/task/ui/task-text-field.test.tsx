@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -118,6 +118,76 @@ describe('TaskTextField', () => {
       expect(patches).toEqual([{ version: 3, title: 'Новое название' }]);
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the title being saved on the card when the task is read again meanwhile', async () => {
+    const answer = Promise.withResolvers<undefined>();
+    server.use(
+      http.patch(URL, async () => {
+        await answer.promise;
+        stored = { ...stored, title: 'Новое название', version: stored.version + 1 };
+        return HttpResponse.json(stored);
+      }),
+    );
+    const { queryClient } = renderCard();
+    await editTitle('Новое название');
+
+    // Somebody else changed the priority: `task:updated` makes the open card read the task, and
+    // the answer still has the old title.
+    stored = { ...stored, priority: 'HIGH', version: 4 };
+    const detailKey = taskKeys.detail(SLUG, KEY, 'WEB-12');
+    await act(() => queryClient.invalidateQueries({ queryKey: detailKey }));
+
+    expect(queryClient.getQueryData(detailKey)).toMatchObject({
+      title: 'Новое название',
+      priority: 'HIGH',
+      version: 4,
+    });
+    expect(screen.getByRole('heading', { name: 'Новое название' })).toBeInTheDocument();
+
+    answer.resolve(undefined);
+    await waitFor(() => {
+      expect(queryClient.getQueryData(detailKey)).toMatchObject({ version: 5 });
+    });
+    expect(screen.getByRole('heading', { name: 'Новое название' })).toBeInTheDocument();
+  });
+
+  it('shows a newer edit by someone else once the slower answer of the save comes', async () => {
+    const answer = Promise.withResolvers<undefined>();
+    server.use(
+      http.patch(URL, async () => {
+        await answer.promise;
+        return HttpResponse.json({ ...baseTask, title: 'Моё', version: 4 });
+      }),
+    );
+    const { queryClient } = renderCard();
+    await editTitle('Моё');
+
+    // Our save committed v4, then somebody renamed the task again (v5) and `task:updated` made
+    // the card read it before our answer arrived.
+    stored = { ...baseTask, title: 'Их', version: 5 };
+    const detailKey = taskKeys.detail(SLUG, KEY, 'WEB-12');
+    await act(() => queryClient.invalidateQueries({ queryKey: detailKey }));
+    answer.resolve(undefined);
+
+    expect(await screen.findByRole('heading', { name: 'Их' })).toBeInTheDocument();
+    expect(queryClient.getQueryData(detailKey)).toMatchObject({ title: 'Их', version: 5 });
+  });
+
+  it('keeps the text being typed when the task is read again meanwhile', async () => {
+    const { queryClient } = renderCard();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Изменить описание' }));
+    const input = screen.getByRole('textbox', { name: 'Описание задачи' });
+    await user.type(input, ' и черновик');
+
+    stored = { ...stored, priority: 'HIGH', version: 4 };
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(SLUG, KEY, 'WEB-12') }),
+    );
+
+    expect(input).toHaveValue('Старое описание и черновик');
+    expect(input).toHaveFocus();
   });
 
   it('trims the title and sends nothing when it did not change', async () => {
@@ -270,6 +340,36 @@ describe('TaskTextField', () => {
         { version: 4, title: 'Моё название' },
       ]);
     });
+  });
+
+  it('on «Повторить» saves over the title on screen, not over a newer one only in the cache', async () => {
+    stored = { ...baseTask, title: 'Их название', version: 4 };
+    server.use(realPatch());
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(taskKeys.detail(SLUG, KEY, 'WEB-12'), baseTask);
+    // The field keeps the task it was last rendered with, as before a render that is still due.
+    const field = (task: TaskResponse) => (
+      <TaskTextField field="title" task={task} workspaceSlug={SLUG} projectKey={KEY}>
+        <h1>{task.title}</h1>
+      </TaskTextField>
+    );
+    const { rerender } = renderWithApi(field(baseTask), { locale: 'ru', queryClient });
+    const user = await editTitle('Моё название');
+    await screen.findByRole('alert');
+    rerender(field(stored));
+
+    stored = { ...stored, title: 'Ещё новее', version: 5 };
+    act(() => {
+      queryClient.setQueryData(taskKeys.detail(SLUG, KEY, 'WEB-12'), stored);
+    });
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+
+    await waitFor(() => {
+      expect(patches).toHaveLength(2);
+    });
+    expect(patches[1]).toEqual({ version: 4, title: 'Моё название' });
+    expect(await screen.findByText('Задачу успели изменить')).toBeInTheDocument();
+    expect(stored.title).toBe('Ещё новее');
   });
 
   it('reopens the editor on the kept text after a conflict', async () => {

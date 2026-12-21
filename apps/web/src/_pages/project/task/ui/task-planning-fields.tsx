@@ -45,7 +45,9 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
           fieldName={t('edit.fieldNames.priority')}
           state={priority.state}
           format={(value) => t(`priority.${priorityTranslationKey[value]}`)}
-          onRetry={priority.retry}
+          onRetry={() => {
+            priority.retry(task);
+          }}
           onDismiss={priority.dismiss}
         />
       </div>
@@ -65,7 +67,9 @@ export function TaskPlanningFields({ task, workspaceSlug, projectKey }: TaskPlan
               ? t('due.none')
               : format.dateTime(new Date(value), 'dateTime', { timeZone: dueAtTimeZone() })
           }
-          onRetry={dueAt.retry}
+          onRetry={() => {
+            dueAt.retry(task);
+          }}
           onDismiss={dueAt.dismiss}
         />
       </div>

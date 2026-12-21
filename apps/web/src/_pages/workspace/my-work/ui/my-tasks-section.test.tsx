@@ -1,4 +1,5 @@
 import { act, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import type { MyTask } from '@app/contracts';
@@ -23,6 +24,22 @@ function task(key: string, title: string, projectName: string): MyTask {
     project: { key: projectKey, name: projectName },
   };
 }
+
+function refuse(status: number) {
+  server.use(
+    http.get(`*/api/workspaces/${SLUG}/my-tasks`, () =>
+      HttpResponse.json(
+        { statusCode: status, code: 'workspace.not_found', message: 'Workspace not found' },
+        { status },
+      ),
+    ),
+  );
+}
+
+const failures = [
+  ['a server error', () => HttpResponse.json(null, { status: 500 })],
+  ['a network error', () => HttpResponse.error()],
+] as const;
 
 function serve(tasks: MyTask[]) {
   server.use(http.get(`*/api/workspaces/${SLUG}/my-tasks`, () => HttpResponse.json(tasks)));
@@ -69,19 +86,54 @@ describe('MyTasksSection (UL-310)', () => {
     const { queryClient } = renderWithApi(<MyTasksSection workspaceSlug={SLUG} />);
     expect(await screen.findByText('Secret task')).toBeInTheDocument();
 
-    server.use(
-      http.get(`*/api/workspaces/${SLUG}/my-tasks`, () =>
-        HttpResponse.json(
-          { statusCode: status, code: 'workspace.not_found', message: 'Workspace not found' },
-          { status },
-        ),
-      ),
-    );
+    refuse(status);
     await act(() => queryClient.invalidateQueries({ queryKey: taskKeys.mine(SLUG) }));
 
     expect(await screen.findByText('Workspace not found')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All workspaces' })).toHaveAttribute(
+      'href',
+      '/workspaces',
+    );
     expect(screen.queryByText('Secret task')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it.each(
+    [404, 403].flatMap((status) =>
+      failures.map(([name, answer]) => [status, name, answer] as const),
+    ),
+  )(
+    'keeps the tasks hidden when %i is followed by %s, until a read succeeds',
+    async (status, _, answer) => {
+      serve([task('WEB-1', 'Secret task', 'Website')]);
+      const { queryClient } = renderWithApi(<MyTasksSection workspaceSlug={SLUG} />);
+      expect(await screen.findByText('Secret task')).toBeInTheDocument();
+      refuse(status);
+      await act(() => queryClient.invalidateQueries({ queryKey: taskKeys.mine(SLUG) }));
+      expect(await screen.findByText('Workspace not found')).toBeInTheDocument();
+
+      server.use(http.get(`*/api/workspaces/${SLUG}/my-tasks`, answer));
+      await act(() => queryClient.invalidateQueries({ queryKey: taskKeys.mine(SLUG) }));
+
+      expect(await screen.findByText('Couldn’t load your tasks.')).toBeInTheDocument();
+      expect(screen.queryByText('Secret task')).not.toBeInTheDocument();
+
+      serve([task('WEB-1', 'Secret task', 'Website')]);
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('Secret task')).toBeInTheDocument();
+    },
+  );
+
+  it.each(failures)('keeps the loaded tasks under a warning after %s alone', async (_, answer) => {
+    serve([task('WEB-1', 'My task', 'Website')]);
+    const { queryClient } = renderWithApi(<MyTasksSection workspaceSlug={SLUG} />);
+    expect(await screen.findByText('My task')).toBeInTheDocument();
+
+    server.use(http.get(`*/api/workspaces/${SLUG}/my-tasks`, answer));
+    await act(() => queryClient.invalidateQueries({ queryKey: taskKeys.mine(SLUG) }));
+
+    expect(await screen.findByText('Couldn’t refresh your tasks')).toBeInTheDocument();
+    expect(screen.getByText('My task')).toBeInTheDocument();
   });
 
   it('says so when nothing is assigned', async () => {

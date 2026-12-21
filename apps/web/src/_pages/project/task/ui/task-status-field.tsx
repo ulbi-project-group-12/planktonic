@@ -106,7 +106,9 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
         fieldName={t('edit.fieldNames.status')}
         state={mutation.state}
         format={label}
-        onRetry={mutation.retry}
+        onRetry={() => {
+          mutation.retry(task);
+        }}
         onDismiss={mutation.dismiss}
       />
     </div>

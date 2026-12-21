@@ -190,6 +190,56 @@ describe('GET /workspaces/:slug/my-tasks (UL-310)', () => {
     expect(ListMyTasksResponseSchema.parse(await response.json())).toEqual([]);
   });
 
+  it('leaves out the tasks assigned to the caller in another workspace', async () => {
+    const here = await fixture({ projects: { WEB: [DEFAULT_AUTHOR_ID] } });
+    const elsewhere = await fixture({ projects: { WEB: [DEFAULT_AUTHOR_ID] } });
+    await createTask({
+      projectId: here.projectIds.WEB!,
+      number: 1,
+      assigneeId: DEFAULT_AUTHOR_ID,
+      title: 'Here',
+    });
+    await createTask({
+      projectId: elsewhere.projectIds.WEB!,
+      number: 1,
+      assigneeId: DEFAULT_AUTHOR_ID,
+      title: 'Elsewhere',
+    });
+
+    for (const [slug, title] of [
+      [here.slug, 'Here'],
+      [elsewhere.slug, 'Elsewhere'],
+    ] as const) {
+      const response = await listMyTasks(slug, DEFAULT_AUTHOR_ID);
+      const tasks = ListMyTasksResponseSchema.parse(await response.json());
+      expect(tasks.map((task) => task.title)).toEqual([title]);
+    }
+  });
+
+  it('refuses a deactivated member, even with a token from before', async () => {
+    const member = await createUser('Leaver');
+    const { slug, projectIds } = await fixture({
+      memberIds: [member],
+      projects: { WEB: [member] },
+    });
+    await createTask({ projectId: projectIds.WEB!, number: 1, assigneeId: member });
+    const app = stand.apps[0]!;
+    const url = `${await app.getUrl()}/api/workspaces/${slug}/my-tasks`;
+    const headers = { authorization: await authorization(app, member) };
+    const before = await fetch(url, { headers });
+    expect(ListMyTasksResponseSchema.parse(await before.json())).toHaveLength(1);
+
+    // The memberships and the assignment stay: only the account is closed.
+    await stand.prisma.user.update({
+      where: { id: member },
+      data: { deactivatedAt: new Date() },
+    });
+
+    const response = await fetch(url, { headers });
+    expect(response.status).toBe(401);
+    expect(((await response.json()) as { code: string }).code).toBe('auth.unauthorized');
+  });
+
   it('answers 404 for a user outside the workspace', async () => {
     const outsider = await createUser('Outsider');
     const { slug } = await fixture({ projects: { WEB: [] } });
