@@ -16,10 +16,18 @@ const answerSelect = {
   messageVersion: true,
   createdAt: true,
   updatedAt: true,
-  message: { select: { version: true, body: true } },
+  message: { select: { version: true, body: true, deletedAt: true } },
 } as const;
 
 export type StandupAnswerRow = Prisma.StandupAnswerGetPayload<{ select: typeof answerSelect }>;
+
+/**
+ * A row whose message is deleted is no answer. Deleting a message removes its row, but an api
+ * replica from before UL-373 (during a deploy, or after a rollback) deletes the message only.
+ */
+function live(row: StandupAnswerRow | null): StandupAnswerRow | null {
+  return row?.message.deletedAt === null ? row : null;
+}
 
 /** The answer as the api returns it: the row and the version of its message now. */
 export function toStandupAnswer(row: StandupAnswerRow): StandupAnswer {
@@ -55,6 +63,11 @@ export interface SubmitAnswerInput {
   /** The message text built from `answers`. */
   body: string;
   judge: (facts: MessageSendFacts) => StandupAnswerRefusal | null;
+  /**
+   * Called under the lock, once it is known that something will be written: the place to count
+   * the send. Its throw writes nothing.
+   */
+  beforeWrite: () => Promise<void>;
 }
 
 function sameAnswers(stored: StandupAnswer['answers'], sent: StandupAnswer['answers']): boolean {
@@ -87,11 +100,12 @@ export class StandupAnswersRepository {
     private readonly threads: ThreadsRepository,
   ) {}
 
-  findAnswer(runId: string, userId: string): Promise<StandupAnswerRow | null> {
-    return this.prisma.standupAnswer.findUnique({
+  async findAnswer(runId: string, userId: string): Promise<StandupAnswerRow | null> {
+    const row = await this.prisma.standupAnswer.findUnique({
       where: { runId_userId: { runId, userId } },
       select: answerSelect,
     });
+    return live(row);
   }
 
   /**
@@ -111,11 +125,11 @@ export class StandupAnswersRepository {
       const refusal = input.judge(facts);
       if (refusal !== null) return { status: refusal };
 
-      // A row means a live message: deleting the message deletes the row.
-      const existing = await tx.standupAnswer.findUnique({
+      const row = await tx.standupAnswer.findUnique({
         where: { runId_userId: { runId, userId } },
         select: answerSelect,
       });
+      const existing = live(row);
       // The same answer once more (a double click, a lost response): whatever it was based on,
       // there is nothing to write.
       if (existing !== null && existing.message.body === body) {
@@ -126,6 +140,7 @@ export class StandupAnswersRepository {
         }
       }
       if (!seen(base, existing)) return { status: 'answer_changed' };
+      await input.beforeWrite();
 
       if (existing !== null) {
         const reply = await tx.message.update({
@@ -140,7 +155,9 @@ export class StandupAnswersRepository {
         return { status: 'edited', answer: toStandupAnswer(saved), reply };
       }
 
-      // No answer yet: a new reply.
+      // No answer yet: a new reply. A row left by a deleted message gives way to it.
+      if (row !== null)
+        await tx.standupAnswer.delete({ where: { runId_userId: { runId, userId } } });
       const inserted = await this.threads.insertReplyIn(tx, {
         channelId,
         rootId,

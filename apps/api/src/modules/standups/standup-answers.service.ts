@@ -103,11 +103,9 @@ export class StandupAnswersService {
       const text = texts.get(id);
       return text === undefined ? [] : [{ questionId: id, text }];
     });
-    // Before the body is built: building it parses every answer.
+    // Before the body is built, so that building it stays cheap: it parses the short answers.
     const length = answers.reduce((sum, answer) => sum + answer.text.length, 0);
     if (length > MESSAGE_BODY_MAX_LENGTH) throw invalid('answers', 'standup.answer_too_long');
-    // Every send counts against the limit of a message, a rewrite too: it costs the same.
-    await this.limits.enforce('message.send', userId);
     const body = standupAnswerBody(questions, answers);
     if (body.length > MESSAGE_BODY_MAX_LENGTH) {
       throw invalid('answers', 'standup.answer_too_long');
@@ -122,6 +120,8 @@ export class StandupAnswersService {
       body,
       base: input.base,
       judge: (facts) => this.judge(facts, scope.projectId),
+      // A write counts as a message sent, a rewrite too; a refused or identical send does not.
+      beforeWrite: () => this.limits.enforce('message.send', userId),
     });
     if (!('answer' in result)) throw refused(result.status);
     // After the commit. An unchanged answer tells nobody anything.
