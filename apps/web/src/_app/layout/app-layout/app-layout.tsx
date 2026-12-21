@@ -1,10 +1,12 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { WorkspaceSlug } from '@app/contracts';
 import { ConnectionBanner } from '@/features/connection-status';
 import { IosInstallHint } from '@/features/install-hint';
 import { routes } from '@/shared/config';
+import { AiPanel } from '@/widgets/ai-panel';
 import { AppHeader } from '@/widgets/app-header';
 import { AppSidebar, MobileNavDrawer } from '@/widgets/app-sidebar';
 import { NotificationCenter } from '@/widgets/notification-center';
@@ -39,10 +41,16 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
 
   const showSidebar = variant === 'full';
 
+  // The one condition that decides whether the AI button is shown: inside a workspace.
+  const params = useParams<{ workspaceSlug?: string }>();
+  const aiWorkspace = WorkspaceSlug.safeParse(params.workspaceSlug).data;
+
   return (
     <div className="flex h-svh flex-col overflow-hidden">
       <AppHeader
         notificationCenter={<NotificationCenter />}
+        // Keyed by workspace: an open panel never carries over to another one.
+        aiPanel={aiWorkspace ? <AiPanel key={aiWorkspace} workspaceSlug={aiWorkspace} /> : null}
         onOpenMobileSidebar={
           showSidebar
             ? () => {

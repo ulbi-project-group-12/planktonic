@@ -10,16 +10,32 @@ const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
   renderWithApi(ui, { locale: 'ru', ...options });
 
 let pathname = '/workspaces';
+let params: { workspaceSlug?: string } = {};
 const push = vi.fn();
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => pathname,
   useRouter: () => ({ push }),
-  useParams: () => ({}),
+  useParams: () => params,
 }));
 
 describe('AppShell', () => {
+  it.each([
+    ['inside a workspace', { workspaceSlug: 'my-team' }, 1],
+    ['outside a workspace', {}, 0],
+  ])('shows the AI button %s only', (_name, current, count) => {
+    pathname = '/workspaces';
+    params = current;
+    renderRu(
+      <AppShell>
+        <main>content</main>
+      </AppShell>,
+    );
+    expect(screen.queryAllByRole('button', { name: 'ИИ-помощник' })).toHaveLength(count);
+    params = {};
+  });
+
   it('renders the full shell with header, sidebar and main content', () => {
     pathname = '/workspaces/my-team';
     renderRu(
