@@ -116,11 +116,18 @@ describe('settings registry', () => {
     });
   });
 
-  it('refuses two rate-limit windows of one length', () => {
+  it('refuses two AI request windows of one length, and still accepts them for an older key', () => {
     const { schema } = SETTINGS['rate_limits.ai_request'];
     const short = { limit: 10, windowMs: 60_000 };
 
     expect(schema.safeParse([short, { limit: 50, windowMs: 3_600_000 }]).success).toBe(true);
     expect(schema.safeParse([short, { limit: 50, windowMs: 60_000 }]).success).toBe(false);
+    // Stored values of the older keys stay valid (a rejected one would fall back to defaults).
+    expect(
+      SETTINGS['rate_limits.github_oauth'].schema.safeParse({
+        startPerIp: [short, short],
+        completePerIp: [short],
+      }).success,
+    ).toBe(true);
   });
 });
