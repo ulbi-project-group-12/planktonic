@@ -74,7 +74,7 @@ export function subscribeToUnread(
     // next list load rather than count the user's own message as unread.
     if (me === undefined) return;
     if (me.toLowerCase() === authorId.toLowerCase()) {
-      const effect = applyChannelOwnMessage(queryClient, { channelId, seq });
+      const effect = applyChannelOwnMessage(queryClient, { channelId, seq }, reload.failed);
       if (effect === 'uncertain') {
         // Events may be overtaken. When the rows before this own send are not all known, only the
         // server can say whether its transaction moved the pointer; reload the unread lists.
