@@ -142,8 +142,11 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   config's time zone, so a rerun of the scheduler job or a second worker gives one.
 - No actor: the scheduler sends it.
 - `entityType = STANDUP_RUN`, `entityId = runId`. `payload`: `configId`, `runId`, `projectId`,
-  `localDate`, the thread root to answer in (`channelId`, `threadRootId`), and `workspaceSlug`
-  and `projectKey` for the link (they are not updated if the workspace slug changes later).
+  `localDate`, and `workspaceSlug` and `projectKey` for the link (they are not updated if the
+  workspace slug changes later). No channel or message id: the thread's channel may become private
+  later, so a client opens the day, which shows the thread only to who may read it.
+- A job that runs after the day has ended in the standup's time zone (a long worker outage) still
+  opens the day but reminds nobody.
 - Members are the project's members when the job runs, without deactivated accounts; workspace
   admins outside the project get none. Someone added after the day's job ran gets their first
   reminder with the next run (a second job of the same day, a retry or a later start time, would

@@ -9,7 +9,12 @@ import {
   type OpenedRun,
   type OpenRunResult,
 } from './standup-run.repository.js';
-import { scheduledAt, type StandupRemindJob, standupSchedulerId } from './standup-schedule.js';
+import {
+  scheduledAt,
+  type StandupRemindJob,
+  standupLocalDate,
+  standupSchedulerId,
+} from './standup-schedule.js';
 
 /**
  * Worker side of `standup.remind` (UL-371): opens the standup day of a configuration at its
@@ -61,13 +66,17 @@ export class StandupRemindProcessor extends QueueProcessor {
   /** One `standup_reminder` per member; one failure does not cost the others theirs. */
   private async remind(configId: string, run: OpenedRun): Promise<void> {
     const { runId, localDate, projectId, workspaceId } = run;
+    // A job overdue after a long worker outage still opens its day, but nobody is asked to fill
+    // in a day that has already ended in the standup's time zone.
+    if (standupLocalDate(new Date(), run.tz) > localDate) {
+      this.logger.log(`Standup ${configId}: ${localDate} is over, no reminders`);
+      return;
+    }
     const payload: StandupReminderNotificationPayloadInput = {
       configId,
       runId,
       projectId,
       localDate,
-      channelId: run.channelId,
-      threadRootId: run.messageId,
       workspaceSlug: run.workspaceSlug,
       projectKey: run.projectKey,
     };

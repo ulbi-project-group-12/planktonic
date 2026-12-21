@@ -220,7 +220,10 @@ describe('standup runs (UL-371)', () => {
 
   it('reminds each project member once a day, and nobody who left or with the standup off', async () => {
     const { slug, admin, project, channel } = await fixture();
-    const join = async (name: string, options: { inProject?: boolean; left?: Date } = {}) => {
+    const join = async (
+      name: string,
+      options: { inProject?: boolean; inWorkspace?: boolean; left?: Date } = {},
+    ) => {
       const user = await stand.prisma.user.create({
         data: {
           emailVerifiedAt: new Date(),
@@ -228,7 +231,9 @@ describe('standup runs (UL-371)', () => {
           name,
           email: `${name}-${randomUUID()}@example.test`,
           passwordHash: '!',
-          workspaceMemberships: { create: { workspaceId: project.workspaceId, role: 'MEMBER' } },
+          ...(options.inWorkspace !== false && {
+            workspaceMemberships: { create: { workspaceId: project.workspaceId, role: 'MEMBER' } },
+          }),
         },
         select: { id: true },
       });
@@ -243,6 +248,8 @@ describe('standup runs (UL-371)', () => {
     const carl = await join('carl');
     await join('gone', { left: new Date() });
     await join('outsider', { inProject: false });
+    // A project row left behind by somebody no longer in the workspace.
+    await join('departed', { inWorkspace: false });
     await save(slug, admin.id, settings(channel.id, { days: [1, 2, 3, 4, 5, 6, 7] }));
     const config = await stand.prisma.standupConfig.findUniqueOrThrow({
       where: { projectId: project.id },
@@ -261,7 +268,8 @@ describe('standup runs (UL-371)', () => {
         where: { type: 'standup_reminder' },
         orderBy: { userId: 'asc' },
       });
-    const due = Date.parse('2026-12-09T23:00:00.000Z');
+    // Far ahead, so the day is never already over when the test runs.
+    const due = Date.parse('2099-12-09T23:00:00.000Z');
 
     await Promise.all([remind(due), remind(due)]);
     await remind(due);
@@ -274,8 +282,7 @@ describe('standup runs (UL-371)', () => {
     const [item] = ListNotificationsResponseSchema.parse(await list.json()).items;
     expect(StandupReminderNotificationPayload.parse(item?.payload)).toMatchObject({
       configId: config.id,
-      localDate: '2026-12-10',
-      channelId: channel.id,
+      localDate: '2099-12-10',
       workspaceSlug: slug,
       projectKey: 'WEB',
     });

@@ -83,8 +83,6 @@ describe('NotificationCenter (UL-341)', () => {
           runId: ANN,
           projectId: ANN,
           localDate: '2026-12-10',
-          channelId: CHANNEL,
-          threadRootId: MESSAGE,
           workspaceSlug: 'team',
           projectKey: 'WEB',
         }),

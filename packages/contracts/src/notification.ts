@@ -68,8 +68,9 @@ export const MentionNotificationPayload = z.object({
 export type MentionNotificationPayload = z.infer<typeof MentionNotificationPayload>;
 
 /**
- * `payload` of a `standup_reminder` (docs/notifications.md, "standup_reminder"): the day to open
- * and the thread to answer in. The slug and key are as they were when the row was written.
+ * `payload` of a `standup_reminder` (docs/notifications.md, "standup_reminder"): the day to open.
+ * No channel or message id: the thread's channel may become private later, and the day's own
+ * endpoint decides who sees them. The slug and key are as they were when the row was written.
  */
 export const StandupReminderNotificationPayload = z.object({
   configId: z.uuid(),
@@ -77,9 +78,6 @@ export const StandupReminderNotificationPayload = z.object({
   projectId: z.uuid(),
   /** The day in the standup's time zone. */
   localDate: StandupLocalDate,
-  /** The channel of the thread root, which may no longer be the standup channel of the config. */
-  channelId: z.uuid(),
-  threadRootId: z.uuid(),
   workspaceSlug: WorkspaceSlug,
   projectKey: ProjectKey,
 });

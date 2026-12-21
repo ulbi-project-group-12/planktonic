@@ -7,10 +7,9 @@ import { standupLocalDate, standupLocalWeekday } from './standup-schedule.js';
 /** A standup day that is open: what its reminders are made of (UL-372). */
 export interface OpenedRun {
   runId: string;
-  /** The thread root and the channel it is in. */
-  messageId: string;
-  channelId: string;
   localDate: string;
+  /** The time zone `localDate` is a day of. */
+  tz: string;
   projectId: string;
   projectKey: string;
   workspaceId: string;
@@ -18,7 +17,7 @@ export interface OpenedRun {
 }
 
 export type OpenRunResult =
-  | (OpenedRun & { status: 'created' })
+  | (OpenedRun & { status: 'created'; messageId: string; channelId: string })
   /** A run of this configuration already exists for the day: a repeated or duplicated job. */
   | (OpenedRun & { status: 'exists' })
   /** The configuration was deleted (its project or channel went): the scheduler is stale. */
@@ -139,6 +138,7 @@ export class StandupRunRepository {
       if (!project) throw new Error(`Project ${config.project_id} vanished under its config`);
       const opened = {
         localDate,
+        tz: config.tz,
         projectId: config.project_id,
         projectKey: project.key,
         workspaceId: project.workspace_id,
@@ -154,25 +154,12 @@ export class StandupRunRepository {
         RETURNING id
       `;
       if (!run) {
-        // The thread of the existing run, wherever the configuration points now.
-        const [existing] = await tx.$queryRaw<
-          { id: string; message_id: string; channel_id: string }[]
-        >`
-          SELECT standup_runs.id, messages.id AS message_id, messages.channel_id
-          FROM standup_runs
-          JOIN messages ON messages.id = standup_runs.thread_root_id
-          WHERE standup_runs.config_id = ${configId}::uuid
-            AND standup_runs.local_date = ${localDate}
+        const [existing] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM standup_runs
+          WHERE config_id = ${configId}::uuid AND local_date = ${localDate}
         `;
-        if (!existing)
-          throw new Error(`Standup ${configId}: no thread for the run of ${localDate}`);
-        return {
-          status: 'exists',
-          runId: existing.id,
-          messageId: existing.message_id,
-          channelId: existing.channel_id,
-          ...opened,
-        };
+        if (!existing) throw new Error(`Standup ${configId}: the run of ${localDate} vanished`);
+        return { status: 'exists', runId: existing.id, ...opened };
       }
 
       const [sequence] = await tx.$queryRaw<{ last_seq: bigint }[]>`

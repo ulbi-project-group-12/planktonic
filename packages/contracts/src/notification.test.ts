@@ -44,17 +44,19 @@ describe('notifications (UL-341)', () => {
       runId: ID,
       projectId: ID,
       localDate: '2026-12-10',
-      channelId: ID,
-      threadRootId: ID,
       workspaceSlug: 'team',
       projectKey: 'WEB',
     };
     expect(StandupReminderNotificationPayload.parse(payload)).toEqual(payload);
+    // Ids of the thread and its channel are not part of it, so they are never passed on.
+    expect(
+      StandupReminderNotificationPayload.parse({ ...payload, channelId: ID, threadRootId: ID }),
+    ).toEqual(payload);
     for (const broken of [
       { localDate: '2026-02-30' },
       { workspaceSlug: '../admin' },
       { projectKey: 'web/x' },
-      { threadRootId: undefined },
+      { runId: undefined },
     ]) {
       expect(StandupReminderNotificationPayload.safeParse({ ...payload, ...broken }).success).toBe(
         false,
