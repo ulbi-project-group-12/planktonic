@@ -24,6 +24,18 @@ describe('AiPanel', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('keeps the typed question through Escape and reopening', async () => {
+    const user = userEvent.setup();
+    renderWithApi(<AiPanel workspaceSlug="drafts" />);
+    await user.click(screen.getByRole('button', { name: 'AI assistant' }));
+    await user.type(screen.getByRole('textbox'), 'Half a question');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'AI assistant' }));
+    expect(screen.getByRole('textbox')).toHaveValue('Half a question');
+  });
+
   it('speaks Russian', async () => {
     renderWithApi(<AiPanel workspaceSlug="team" />, { locale: 'ru' });
     await userEvent.click(screen.getByRole('button'));

@@ -15,6 +15,7 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
       <AiRequestView
         requestId={ai.requestId}
         request={ai.request}
+        unreachable={ai.unreachable}
         cancelling={ai.cancelling}
         cancelError={ai.cancelError}
         onCancel={ai.cancel}
@@ -23,7 +24,13 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
       {ai.requestId === null ? (
         <>
           <p>{t('hint')}</p>
-          <AskAiForm sending={ai.sending} error={ai.sendError} onSend={ai.send} />
+          <AskAiForm
+            value={ai.draft}
+            onChange={ai.setDraft}
+            sending={ai.sending}
+            error={ai.sendError}
+            onSend={ai.send}
+          />
         </>
       ) : null}
     </div>

@@ -6,6 +6,7 @@ import { AI_REQUEST_MOCK_ID, aiRequestHandlers, aiRequestMock } from '@/shared/a
 import { server } from '@/shared/api-mocks-node';
 import { getAiRequestGetQueryKey, sessionStore, signOut } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
+import { resetAskDrafts } from '../model/ask-drafts';
 import { AskAi } from './ask-ai';
 
 const SLUG = 'team';
@@ -48,6 +49,7 @@ async function ask(user = userEvent.setup()) {
 describe('AskAi', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    resetAskDrafts();
     sessionStore.setState({ accessToken: undefined });
   });
 
@@ -256,9 +258,13 @@ describe('AskAi', () => {
       ),
     );
     window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    const calls = watchCalls();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     render();
     expect(await screen.findByRole('textbox')).toBeInTheDocument();
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(calls.gets()).toHaveLength(1);
   });
 
   it('reopens on the stored question without asking it again', async () => {
@@ -294,7 +300,8 @@ describe('AskAi', () => {
     expect(reads).toBe(2);
     expect(screen.getByText('Preparing the answer')).toBeInTheDocument();
 
-    await act(() => vi.advanceTimersByTimeAsync(1500));
+    // One failure doubles the pause.
+    await act(() => vi.advanceTimersByTimeAsync(3000));
     expect(await screen.findByText('The answer is ready')).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(reads).toBe(3);
@@ -328,5 +335,197 @@ describe('AskAi', () => {
     await userEvent.click(cancel);
     expect(await screen.findByText('The answer is ready')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the draft through a closed panel, apart for each workspace', async () => {
+    const first = render();
+    await userEvent.type(screen.getByRole('textbox'), 'Half a question');
+    first.unmount();
+
+    const other = renderWithApi(<AskAi workspaceSlug="other" />);
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    other.unmount();
+
+    render();
+    expect(screen.getByRole('textbox')).toHaveValue('Half a question');
+  });
+
+  it('shows a send that failed while closed and repeats it under the same id', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post('*/api/ai/requests', async () => {
+        await held;
+        return HttpResponse.error();
+      }),
+    );
+    const calls = watchCalls();
+    const first = render();
+    await ask();
+    first.unmount();
+    act(() => {
+      answer();
+    });
+    await waitFor(() => {
+      expect(first.queryClient.isMutating()).toBe(0);
+    });
+
+    renderWithApi(<AskAi workspaceSlug={SLUG} />, { queryClient: first.queryClient });
+    expect(screen.getByRole('textbox')).toHaveValue(QUESTION);
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t send the question');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(calls.posts()[1]?.body).toBeDefined();
+    });
+    expect(calls.posts()[1]?.body).toEqual(calls.posts()[0]?.body);
+  });
+
+  it('forgets the draft and the error on sign-out', async () => {
+    server.use(
+      http.post('*/api/ai/requests', () => HttpResponse.error()),
+      http.post('*/api/auth/logout', () => new HttpResponse(null, { status: 204 })),
+    );
+    sessionStore.setState({ accessToken: 'token' });
+    const first = render();
+    await ask();
+    await screen.findByRole('alert');
+    first.unmount();
+
+    await act(() => signOut());
+    render();
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not send on the Enter of an input method', async () => {
+    server.use(...aiRequestHandlers('queued'));
+    const calls = watchCalls();
+    render();
+    const field = screen.getByRole('textbox');
+    await userEvent.type(field, QUESTION);
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, isComposing: true });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, keyCode: 229 });
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(calls.posts()).toHaveLength(0);
+  });
+
+  it('drops a cancellation that answers after sign-out', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('running'))),
+      http.post('*/api/ai/requests/:requestId/cancel', async () => {
+        await held;
+        return HttpResponse.json(aiRequestMock('cancelled'));
+      }),
+      http.post('*/api/auth/logout', () => new HttpResponse(null, { status: 204 })),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    const { queryClient } = render();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    await act(async () => {
+      await signOut();
+      queryClient.clear();
+      answer();
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(
+      queryClient.getQueryData<{ status: string }>(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))
+        ?.status,
+    ).not.toBe('CANCELLED');
+  });
+
+  it('is not undone by a read that was on its way when the question was cancelled', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let reads = 0;
+    server.use(
+      http.get('*/api/ai/requests/:requestId', async () => {
+        reads += 1;
+        if (reads > 1) await held;
+        return HttpResponse.json(aiRequestMock('running'));
+      }),
+      http.post('*/api/ai/requests/:requestId/cancel', () =>
+        HttpResponse.json(aiRequestMock('cancelled')),
+      ),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+    await screen.findByText('Preparing the answer');
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(reads).toBe(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('The question was cancelled')).toBeInTheDocument();
+    await act(async () => {
+      answer();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByText('The question was cancelled')).toBeInTheDocument();
+  });
+
+  it('slows down while reads fail, says so, and speeds up after a success', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    let failing = true;
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => {
+        reads += 1;
+        return failing
+          ? new HttpResponse(null, { status: 503 })
+          : HttpResponse.json(aiRequestMock('running'));
+      }),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    // At once, then after 3, 6, 12 and 15 s: not one every 1.5 s.
+    expect(reads).toBeGreaterThanOrEqual(5);
+    expect(reads).toBeLessThanOrEqual(7);
+    expect(screen.getByRole('status')).toHaveTextContent('Can’t load the answer right now');
+    expect(screen.queryByText('Loading your question')).not.toBeInTheDocument();
+
+    failing = false;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.queryByText(/Can’t load the answer/)).not.toBeInTheDocument();
+    const before = reads;
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(reads - before).toBeGreaterThanOrEqual(3);
+  });
+
+  it('waits as long as a 429 asks', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => {
+        reads += 1;
+        return HttpResponse.json(
+          {
+            statusCode: 429,
+            code: 'request.rate_limited',
+            message: 'Too fast',
+            error: 'Too Many Requests',
+            retryAfterMs: 30_000,
+          },
+          { status: 429 },
+        );
+      }),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+    await act(() => vi.advanceTimersByTimeAsync(28_000));
+    expect(reads).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(reads).toBe(2);
   });
 });

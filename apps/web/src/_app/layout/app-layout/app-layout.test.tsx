@@ -36,6 +36,28 @@ describe('AppShell', () => {
     params = {};
   });
 
+  it('closes the AI panel when the workspace changes', async () => {
+    pathname = '/workspaces/my-team';
+    params = { workspaceSlug: 'my-team' };
+    const shell = (
+      <AppShell>
+        <main>content</main>
+      </AppShell>
+    );
+    const { rerender } = renderRu(shell);
+    await userEvent.click(screen.getByRole('button', { name: 'ИИ-помощник' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    params = { workspaceSlug: 'other-team' };
+    rerender(
+      <AppShell>
+        <main>content</main>
+      </AppShell>,
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    params = {};
+  });
+
   it('renders the full shell with header, sidebar and main content', () => {
     pathname = '/workspaces/my-team';
     renderRu(

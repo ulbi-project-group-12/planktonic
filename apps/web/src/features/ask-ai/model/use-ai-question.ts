@@ -1,19 +1,20 @@
 'use client';
 
-import { useIsMutating, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isAiTerminalStatus } from '@app/contracts';
 import {
-  getAiRequestCreateMutationKey,
+  aiRequestGet,
   getAiRequestGetQueryKey,
   getSessionGeneration,
   hasApiStatus,
+  isApiError,
   useAiRequestCancel,
   useAiRequestCreate,
   useAiRequestGet,
   type AiRequest,
-  type AiRequestCreateMutationVariables,
 } from '@/shared/api';
+import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
 import {
   clearStoredRequestId,
   readStoredRequestId,
@@ -22,10 +23,20 @@ import {
 } from './stored-request';
 
 export const AI_POLL_INTERVAL_MS = 1500;
+const AI_POLL_MAX_INTERVAL_MS = 15_000;
+/** Failed reads in a row after which the panel says so. */
+const AI_POLL_FAILURES_SHOWN = 3;
 
 /** The id is gone, or was never ours: another account, or a value the api cannot read. */
 function isLost(error: unknown): boolean {
   return hasApiStatus(error, 404) || hasApiStatus(error, 400);
+}
+
+/** How long a `429` asks to wait; `0` for any other failure. */
+function retryAfterMs(error: unknown): number {
+  if (!isApiError(error) || error.status !== 429) return 0;
+  const wait = (error.body as { retryAfterMs?: unknown } | null | undefined)?.retryAfterMs;
+  return typeof wait === 'number' && wait > 0 ? wait : 0;
 }
 
 /**
@@ -39,49 +50,71 @@ export function useAiQuestion(workspaceSlug: string) {
     () => readStoredRequestId(workspaceSlug),
     () => null,
   );
-  // A repeat of the same question keeps its id, so a lost answer to the POST costs nothing.
-  const attemptRef = useRef<{ question: string; clientRequestId: string } | null>(null);
-  const inFlightRef = useRef(false);
+  const draft = useAskDraft(workspaceSlug);
 
   const put = (request: AiRequest) => {
     queryClient.setQueryData(getAiRequestGetQueryKey(request.id), request);
   };
 
+  // Callbacks here and not in `mutate()`: they must run even if the panel was closed meanwhile.
+  // The answer of a session that has ended since belongs to nobody, so each one checks.
   const create = useAiRequestCreate({
     mutation: {
       onMutate: () => ({ generation: getSessionGeneration() }),
-      // Here and not in `mutate()`: it must run even if the panel was closed meanwhile.
-      onSuccess: (created, _variables, sent) => {
-        // The answer of a session that has ended since belongs to nobody now.
+      onSuccess: (created, { data }, sent) => {
         if (sent.generation !== getSessionGeneration()) return;
-        attemptRef.current = null;
+        const { text } = getAskDraft(workspaceSlug);
+        updateAskDraft(workspaceSlug, {
+          // Text typed while the request was on its way was not sent: it stays.
+          text: text.trim() === data.question ? '' : text,
+          attempt: null,
+          sending: false,
+        });
         put(created);
         storeRequestId(workspaceSlug, created.id);
       },
-      onSettled: () => {
-        inFlightRef.current = false;
+      onError: (error, _variables, sent) => {
+        if (sent?.generation !== getSessionGeneration()) return;
+        updateAskDraft(workspaceSlug, { error, sending: false });
       },
     },
   });
 
-  // Also counts a question sent before the panel was closed and reopened.
-  const sending =
-    useIsMutating({
-      mutationKey: getAiRequestCreateMutationKey(),
-      predicate: (mutation) => {
-        const variables = mutation.state.variables as AiRequestCreateMutationVariables | undefined;
-        return variables?.data.scope.workspaceSlug === workspaceSlug;
-      },
-    }) > 0;
+  // Failed reads in a row. The query does not count them across polls itself.
+  const failuresRef = useRef({ requestId, count: 0 });
+  const [failures, setFailures] = useState({ requestId, count: 0 });
+  const countRead = (count: number) => {
+    failuresRef.current = { requestId, count };
+    setFailures(failuresRef.current);
+  };
+  const failedInARow = () =>
+    failuresRef.current.requestId === requestId ? failuresRef.current.count : 0;
 
   const request = useAiRequestGet(requestId ?? '', {
     query: {
       enabled: requestId !== null,
-      // A failed read keeps the last state and goes on; only a finished or lost request stops.
+      // The next poll is the retry, so the pauses below are the only ones.
+      retry: false,
+      queryFn: async ({ signal }) => {
+        try {
+          const read = await aiRequestGet(requestId ?? '', { signal });
+          countRead(0);
+          return read;
+        } catch (error) {
+          if (!signal.aborted) countRead(failedInARow() + 1);
+          throw error;
+        }
+      },
+      // A failed read keeps the last state and goes on, ever more slowly; a finished request
+      // stops, and a lost one is forgotten below.
       refetchInterval: (query) => {
         const status = query.state.data?.status;
         if (status && isAiTerminalStatus(status)) return false;
-        return isLost(query.state.error) ? false : AI_POLL_INTERVAL_MS;
+        const backoff = Math.min(
+          AI_POLL_INTERVAL_MS * 2 ** failedInARow(),
+          AI_POLL_MAX_INTERVAL_MS,
+        );
+        return Math.max(backoff, retryAfterMs(query.state.error));
       },
     },
   });
@@ -110,21 +143,28 @@ export function useAiQuestion(workspaceSlug: string) {
   return {
     requestId,
     request: requestId === null ? undefined : request.data,
-    sending,
-    sendError: create.error,
+    unreachable: failures.requestId === requestId && failures.count >= AI_POLL_FAILURES_SHOWN,
+    draft: draft.text,
+    setDraft: (text: string) => {
+      updateAskDraft(workspaceSlug, { text });
+    },
+    sending: draft.sending,
+    sendError: draft.error,
     send: (question: string) => {
-      // Two key presses can arrive before `sending` reaches the form.
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
-      if (attemptRef.current?.question !== question) {
-        attemptRef.current = { question, clientRequestId: crypto.randomUUID() };
-      }
+      // Read from the store: two key presses can arrive before the form reacts.
+      const current = getAskDraft(workspaceSlug);
+      if (current.sending) return;
+      const attempt =
+        current.attempt?.question === question
+          ? current.attempt
+          : { question, clientRequestId: crypto.randomUUID() };
+      updateAskDraft(workspaceSlug, { attempt, sending: true, error: null });
       create.mutate({
         data: {
           kind: 'QA',
           scope: { type: 'WORKSPACE', workspaceSlug },
           question,
-          clientRequestId: attemptRef.current.clientRequestId,
+          clientRequestId: attempt.clientRequestId,
         },
       });
     },
@@ -138,7 +178,6 @@ export function useAiQuestion(workspaceSlug: string) {
     },
     startNew: () => {
       cancel.reset();
-      create.reset();
       clearStoredRequestId(workspaceSlug);
     },
   };

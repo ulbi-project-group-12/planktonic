@@ -1,22 +1,23 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type SyntheticEvent } from 'react';
 import { AI_QUESTION_MAX_LENGTH, AiQuestionSchema } from '@app/contracts';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { Button, Textarea } from '@/shared/ui';
 
 interface AskAiFormProps {
+  value: string;
+  onChange: (value: string) => void;
   sending: boolean;
   /** Why the last attempt was refused; the question stays in the field. */
   error: unknown;
   onSend: (question: string) => void;
 }
 
-export function AskAiForm({ sending, error, onSend }: AskAiFormProps) {
+export function AskAiForm({ value, onChange, sending, error, onSend }: AskAiFormProps) {
   const t = useTranslations('ai.form');
   const errorText = useApiErrorText();
-  const [value, setValue] = useState('');
   const fieldRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -34,14 +35,19 @@ export function AskAiForm({ sending, error, onSend }: AskAiFormProps) {
       : undefined;
 
   const submit = () => {
-    if (question.success && !sending) onSend(question.data);
+    // `onSend` itself refuses a second send.
+    if (question.success) onSend(question.data);
   };
   const onSubmit = (event: SyntheticEvent) => {
     event.preventDefault();
     submit();
   };
-  const onKeyDown = (event: KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    // The Enter that confirms an IME candidate sends nothing. Safari reports it after
+    // compositionend, with isComposing already false and keyCode 229.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the only signal Safari gives
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     submit();
   };
@@ -54,7 +60,7 @@ export function AskAiForm({ sending, error, onSend }: AskAiFormProps) {
         placeholder={t('placeholder')}
         value={value}
         onChange={(event) => {
-          setValue(event.target.value);
+          onChange(event.target.value);
         }}
         onKeyDown={onKeyDown}
         status={problem ? 'error' : 'default'}

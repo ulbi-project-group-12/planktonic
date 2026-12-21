@@ -9,6 +9,8 @@ interface AiRequestViewProps {
   requestId: string | null;
   /** Not there until the first read of a reopened panel answers. */
   request: AiRequest | undefined;
+  /** Several reads in a row have failed; the polling goes on. */
+  unreachable: boolean;
   cancelling: boolean;
   cancelError: unknown;
   onCancel: () => void;
@@ -18,6 +20,7 @@ interface AiRequestViewProps {
 export function AiRequestView({
   requestId,
   request,
+  unreachable,
   cancelling,
   cancelError,
   onCancel,
@@ -37,12 +40,13 @@ export function AiRequestView({
       ) : null}
       {/* Always mounted, so that a screen reader hears each change. */}
       <div role="status" aria-live="polite" className="empty:hidden">
-        {requestId !== null && !request ? (
+        {requestId !== null && !request && !unreachable ? (
           <p className="flex items-center gap-2">
             <Spinner size="s" aria-hidden />
             {t('loading')}
           </p>
         ) : null}
+        {unreachable ? <p>{t('unreachable')}</p> : null}
         {status === 'QUEUED' ? (
           <>
             <p>{t('queued')}</p>
