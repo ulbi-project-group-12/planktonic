@@ -5,7 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TaskResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
-import { createQueryClient, sessionStore, signIn } from '@/shared/api';
+import { ApiError, createQueryClient, sessionStore, signIn } from '@/shared/api';
 import { taskAssigneeField } from '../model/assignee-field';
 import {
   type TaskFieldConfig,
@@ -307,40 +307,41 @@ describe('useTaskFieldMutation rollback after a read during the save (UL-817)', 
   });
 });
 
+const titleSaved = () => HttpResponse.json({ ...task, title: 'Mine', version: 5 });
+const titleConflict = () =>
+  HttpResponse.json(
+    {
+      statusCode: 409,
+      code: 'task.version_conflict',
+      message: 'The task has been changed by someone else',
+      error: 'Conflict',
+      task: { ...task, title: 'Between', version: 5 },
+    },
+    { status: 409 },
+  );
+const down = () => HttpResponse.json({ message: 'down' }, { status: 503 });
+
 describe('useTaskFieldMutation answered after a read of a newer task (UL-817)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
   });
 
   it.each([
-    ['success', 'idle', () => HttpResponse.json({ ...task, title: 'Mine', version: 5 })],
-    [
-      'conflict',
-      'conflict',
-      () =>
-        HttpResponse.json(
-          {
-            statusCode: 409,
-            code: 'task.version_conflict',
-            message: 'The task has been changed by someone else',
-            error: 'Conflict',
-            task: { ...task, title: 'Between', version: 5 },
-          },
-          { status: 409 },
-        ),
-    ],
+    ['success', 'fails', 'idle', titleSaved],
+    ['success', 'works', 'idle', titleSaved],
+    ['conflict', 'fails', 'conflict', titleConflict],
+    ['conflict', 'works', 'conflict', titleConflict],
   ] as const)(
-    'shows the newer server value after a %s, with the other pending edits over it',
-    async (_case, status, answer) => {
+    'after a %s shows the newer server value and keeps the rest of the card when the re-read %s',
+    async (_case, reread, status, answer) => {
       const answerHeld = deferred();
+      let reads = 0;
       let served: TaskResponse | undefined = task;
       server.use(
-        // After the answer every read fails, so only the task read during the save can help.
-        http.get(URL, () =>
-          served
-            ? HttpResponse.json(served)
-            : HttpResponse.json({ message: 'down' }, { status: 503 }),
-        ),
+        http.get(URL, () => {
+          reads += 1;
+          return served ? HttpResponse.json(served) : down();
+        }),
         http.patch(URL, async ({ request }) => {
           const patch = (await request.json()) as Record<string, unknown>;
           if ('dueAt' in patch) return new Promise<never>(() => undefined);
@@ -364,21 +365,152 @@ describe('useTaskFieldMutation answered after a read of a newer task (UL-817)', 
       await waitFor(() => {
         expect(cached(queryClient)).toMatchObject({ title: 'Mine', dueAt: DUE });
       });
-      served = { ...task, title: 'Theirs', version: 6 };
+      const theirs = { ...task, title: 'Theirs', version: 6 };
+      served = theirs;
       await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
       expect(cached(queryClient)).toMatchObject({ title: 'Mine', dueAt: DUE, version: 6 });
-      served = undefined;
+      // A checklist item is saved meanwhile: it is on the card, at the same version.
+      const checklist = [
+        {
+          id: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+          text: 'Write tests',
+          done: false,
+          position: 'a0',
+        },
+      ];
+      act(() => {
+        queryClient.setQueryData<TaskResponse>(detailKey, (old) => old && { ...old, checklist });
+      });
+      const checklists: unknown[] = [];
+      const stop = queryClient.getQueryCache().subscribe(() => {
+        checklists.push(cached(queryClient)?.checklist);
+      });
+      served = reread === 'works' ? { ...theirs, checklist } : undefined;
+      reads = 0;
 
       answerHeld.resolve();
       await waitFor(() => {
         expect(result.current.title.state.status).toBe(status);
       });
-      await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
-
       await waitFor(() => {
-        expect(card.result.current.isError).toBe(true);
+        expect(reads).toBe(1);
+        expect(queryClient.getQueryState(detailKey)?.fetchStatus).toBe('idle');
+        // The card itself, once it has rendered the outcome of the re-read.
+        expect(card.result.current).toMatchObject({
+          isError: reread === 'fails',
+          data: { title: 'Theirs', dueAt: DUE, checklist, version: 6 },
+        });
       });
-      expect(card.result.current.data).toMatchObject({ title: 'Theirs', dueAt: DUE, version: 6 });
+      stop();
+
+      expect(checklists.filter((seen) => seen === undefined)).toEqual([]);
+    },
+  );
+});
+
+describe('useTaskFieldMutation answered after a refused read (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it.each([
+    ['success', 'idle', titleSaved],
+    ['conflict', 'conflict', titleConflict],
+    ['failure', 'error', down],
+  ] as const)('does not bring the card back on a %s', async (_case, status, answer) => {
+    const answerHeld = deferred();
+    let reads = 0;
+    let refused = false;
+    server.use(
+      http.get(URL, () => {
+        reads += 1;
+        return refused
+          ? HttpResponse.json({ message: 'Not found' }, { status: 404 })
+          : HttpResponse.json(task);
+      }),
+      http.patch(URL, async () => {
+        await answerHeld.promise;
+        return answer();
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+    refused = true;
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    await waitFor(() => {
+      expect(cached(queryClient)).toBeUndefined();
+    });
+    const shown: unknown[] = [];
+    const stop = queryClient.getQueryCache().subscribe(() => {
+      shown.push(cached(queryClient));
+    });
+    reads = 0;
+
+    answerHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe(status);
+    });
+    // Whether the user may see the task again is asked from the server.
+    await waitFor(() => {
+      expect(reads).toBe(1);
+      expect(card.result.current.isError).toBe(true);
+    });
+    stop();
+
+    expect(shown.filter((seen) => seen !== undefined)).toEqual([]);
+  });
+
+  it.each([
+    ['success', 'idle', titleSaved],
+    ['conflict', 'conflict', titleConflict],
+    ['failure', 'error', down],
+  ] as const)(
+    'keeps the refusal on a %s that comes before the card dropped its task',
+    async (_case, status, answer) => {
+      const answerHeld = deferred();
+      server.use(
+        http.patch(URL, async () => {
+          await answerHeld.promise;
+          return answer();
+        }),
+      );
+      const { queryClient, wrapper, options } = setup();
+      const { result } = renderHook(
+        () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+        { wrapper },
+      );
+      act(() => {
+        result.current.save('Mine', { version: 4, value: 'Ship it' });
+      });
+      await waitFor(() => {
+        expect(cached(queryClient)?.title).toBe('Mine');
+      });
+      // The state right after a refused read: no observer here, so nothing drops the task.
+      const refusal = new ApiError(404, { message: 'Not found' });
+      queryClient
+        .getQueryCache()
+        .find({ queryKey: detailKey })
+        ?.setState({ status: 'error', error: refusal });
+
+      answerHeld.resolve();
+      await waitFor(() => {
+        expect(result.current.state.status).toBe(status);
+      });
+
+      expect(queryClient.getQueryState(detailKey)).toMatchObject({
+        status: 'error',
+        error: refusal,
+      });
     },
   );
 });

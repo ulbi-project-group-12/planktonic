@@ -35,6 +35,11 @@ export function useTasks(slug: string, key: string) {
   return useTaskList(slug, key);
 }
 
+/** Whether the server refused to show what was asked for: no access, or no such thing. */
+export function isRefusal(error: unknown): boolean {
+  return hasApiStatus(error, 403) || hasApiStatus(error, 404);
+}
+
 /**
  * Drops the loaded data of a query the server now refuses (403, 404): otherwise a later failure of
  * another kind would replace the refusal and bring the data back on screen, although no answer
@@ -46,11 +51,12 @@ function useDropRefusedData(
   { data, error }: { data: unknown; error: unknown },
 ) {
   const queryClient = useQueryClient();
-  const holdsRefusedData =
-    data !== undefined && (hasApiStatus(error, 403) || hasApiStatus(error, 404));
+  const holdsRefusedData = data !== undefined && isRefusal(error);
   useEffect(() => {
     if (!holdsRefusedData) return;
-    queryClient.getQueryCache().find({ queryKey })?.setState({ data: undefined });
+    const query = queryClient.getQueryCache().find({ queryKey });
+    // The render can be older than the query: data read since then stays.
+    if (query && isRefusal(query.state.error)) query.setState({ data: undefined });
   }, [holdsRefusedData, queryClient, queryKey]);
 }
 
@@ -124,9 +130,7 @@ export function useTask(slug: string, key: string, taskKey: string) {
         } catch (error) {
           // A refusal: nothing of the card may stay behind, the server task kept for a rollback
           // included.
-          if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
-            forgetTaskCard(queryClient, detailKey);
-          }
+          if (isRefusal(error)) forgetTaskCard(queryClient, detailKey);
           throw error;
         }
       },

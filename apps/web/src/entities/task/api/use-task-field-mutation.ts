@@ -14,7 +14,7 @@ import {
   removePendingEdit,
   withPendingEdits,
 } from './pending-task-edits';
-import { refreshMyTasks, taskKeys } from './tasks';
+import { isRefusal, refreshMyTasks, taskKeys } from './tasks';
 
 /**
  * What the user's edit was based on: the task version and the field's value they saw when they
@@ -120,19 +120,37 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   /** Whether the session the save started in is still the current one. */
   const isCurrent = ({ epoch }: SaveVariables<V>) => epoch === pendingEditsEpoch(queryClient);
 
+  /** The task on the card; none when it is not loaded or the server refused the last read. */
+  const shownTask = (): TaskResponse | undefined => {
+    const query = queryClient.getQueryState<TaskResponse>(detailKey);
+    return isRefusal(query?.error) ? undefined : query?.data;
+  };
+
   /**
    * Writes a server task into the cache unless a newer one is already there, with the pending
    * optimistic values of the card's other fields put back over it. Returns whether it was
-   * written.
+   * written. A card without a task stays so: the answer of a save sent before a refused read does
+   * not say that the user may still see the task, only a new read does.
    */
   const putServerTask = (task: TaskResponse): boolean => {
-    const current = queryClient.getQueryData<TaskResponse>(detailKey);
-    if (current && current.version > task.version) return false;
+    const current = shownTask();
+    if (!current || current.version > task.version) return false;
     queryClient.setQueryData<TaskResponse>(
       detailKey,
       withPendingEdits(queryClient, detailKey, task),
     );
     return true;
+  };
+
+  /**
+   * Shows a field as the server sent it in the read that brought the card's version. Only the
+   * field: checklist and file changes reach the card without a new version, so `server` may lack
+   * them.
+   */
+  const takeServerField = (server: TaskResponse | undefined, writer: TaskFieldConfig<K>) => {
+    const current = shownTask();
+    if (!server || current?.version !== server.version) return;
+    queryClient.setQueryData<TaskResponse>(detailKey, writer.restore(current, server));
   };
 
   const send = async ({ value, base }: SaveVariables<V>): Promise<TaskResponse> => {
@@ -186,10 +204,9 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       // after the answer and put the old value back as fresh data.
       await queryClient.cancelQueries({ queryKey: detailKey });
       // A newer task is already on the card: somebody changed it after our commit, and the read
-      // that brought it carried our value over theirs. Show it as the server sent it, and read
-      // the task again.
+      // that brought it carried our value over theirs. Show theirs, and read the task again.
       if (!putServerTask(task)) {
-        if (server) putServerTask(server);
+        takeServerField(server, context?.field ?? field);
         void queryClient.invalidateQueries({ queryKey: detailKey });
       }
       // The title is in the project's task list; other fields land there with their own slices.
@@ -217,11 +234,13 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       if (latest) {
         await queryClient.cancelQueries({ queryKey: detailKey });
         if (putServerTask(latest)) return;
-        if (server) putServerTask(server);
         // The cache already holds a newer server task than this 409's. Its value of this field
         // is not ours to replace with an older one: if it may still be our optimistic value
-        // (another field's answer put it back), read the task again instead.
-        if (showsOurs(queryClient.getQueryData<TaskResponse>(detailKey))) {
+        // (a read or another field's answer put it back), show the server's and read the task
+        // again. A card without a task is only read again.
+        const current = shownTask();
+        if (!current || showsOurs(current)) {
+          takeServerField(server, writer);
           void queryClient.invalidateQueries({ queryKey: detailKey });
         }
         return;
@@ -231,7 +250,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       // that newer server value, not to the older one the card showed before the save.
       // The field is taken over whole (the column, the person), not set by its id: the config of
       // the save may not know a column or a person the server sent meanwhile.
-      if (context) {
+      if (context && shownTask()) {
         const source =
           server && server.version > context.previous.version ? server : context.previous;
         queryClient.setQueryData<TaskResponse>(detailKey, (task) =>

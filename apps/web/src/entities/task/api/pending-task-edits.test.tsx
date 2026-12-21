@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { type ReactNode, useEffect } from 'react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -117,5 +117,38 @@ describe('pending task edits (UL-817)', () => {
       expect(card.result.current.isError).toBe(true);
     });
     expect(lastServerTask(queryClient, detailKey)).toBeUndefined();
+  });
+
+  it('keeps a task loaded between the render of a refusal and its cleanup', async () => {
+    server.use(
+      http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-3`, () =>
+        HttpResponse.json({ message: 'Not found' }, { status: 404 }),
+      ),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(detailKey, task);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const loaded = { ...task, version: 5 };
+    const card = renderHook(
+      () => {
+        // Runs before the effect of `useTask` in the same commit.
+        useEffect(() => {
+          if (queryClient.getQueryState(detailKey)?.error) {
+            queryClient.setQueryData(detailKey, loaded);
+          }
+        });
+        return useTask(SLUG, KEY, 'WEB-3');
+      },
+      { wrapper },
+    );
+
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+
+    await waitFor(() => {
+      expect(card.result.current.data).toEqual(loaded);
+    });
+    expect(queryClient.getQueryData(detailKey)).toEqual(loaded);
   });
 });
