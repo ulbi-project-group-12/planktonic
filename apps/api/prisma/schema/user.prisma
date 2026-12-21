@@ -97,6 +97,7 @@ model User {
   passkeys                  Passkey[]
   reactions                 Reaction[]
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
+  standupAnswers            StandupAnswer[]
   pushSubscriptions         PushSubscription[]
 
   @@map("users")

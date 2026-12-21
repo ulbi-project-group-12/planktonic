@@ -70,6 +70,11 @@ describe('UnreadAboveBar (UL-788)', () => {
     expect(screen.queryByText('Channel marked as read.')).not.toBeInTheDocument();
   });
 
+  it('says only that the mark was made when the server did not say what is left', async () => {
+    renderWithIntl(<UnreadAboveBar {...props({ marked: 'unknown' })} />);
+    expect(await screen.findByText('Marked as read.')).toBeInTheDocument();
+  });
+
   it('uses the Russian few and many plural forms', () => {
     const { rerender } = renderWithIntl(<UnreadAboveBar {...props({ count: 2 })} />, {
       locale: 'ru',

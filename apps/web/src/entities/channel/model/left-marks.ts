@@ -8,14 +8,12 @@ const LONGEST_RETRY_MS = 30_000;
 /** An attempt without an answer for this long has failed: the others do not wait for it. */
 const ATTEMPT_MS = 20_000;
 
-/** A refusal stays one: no access, no channel, a bad request. A full queue or a timeout passes. */
+/**
+ * A refusal stays one: no access, no channel, a bad request. A full queue or a timeout passes, and
+ * so does a 401 with the session still there: a token refresh that did not get through.
+ */
 export function canRetryMark(error: unknown): boolean {
-  return !isApiError(error) || error.status >= 500 || error.status === 408 || error.status === 429;
-}
-
-/** A 401 with the session still there is a token refresh that did not get through. */
-function canStillArrive(error: unknown): boolean {
-  return canRetryMark(error) || (isApiError(error) && error.status === 401);
+  return !isApiError(error) || error.status >= 500 || [401, 408, 429].includes(error.status);
 }
 
 export interface LeftMarks {
@@ -81,7 +79,7 @@ export function createLeftMarks(
         );
         // Another session has marks of its own by now: this answer says nothing about them.
         if (generation !== mine) return;
-        if (error !== undefined && canStillArrive(error)) {
+        if (error !== undefined && canRetryMark(error)) {
           // Last in the next round: a channel that always fails does not hold up the others.
           const kept = marks.get(channelId);
           marks.delete(channelId);
@@ -116,7 +114,7 @@ export function createLeftMarks(
 
   return {
     keep: (channelId, seq, error) => {
-      if (!canStillArrive(error)) return;
+      if (!canRetryMark(error)) return;
       if (getSessionGeneration() !== generation) {
         marks.clear();
         failures = 0;
