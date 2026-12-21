@@ -194,7 +194,11 @@ export function ChannelView({
                     channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
                   }
                 />
-                <NotificationLevelMenu key={`level-${channelId}`} channelId={channelId} />
+                <NotificationLevelMenu
+                  key={`level-${channelId}`}
+                  channelId={channelId}
+                  channelName={title}
+                />
                 {isPrivate ? (
                   <ChannelLeaveDialog
                     key={`leave-${channelId}`}

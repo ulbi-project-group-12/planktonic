@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
+import { onlineManager } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -11,7 +12,14 @@ import { NotificationLevelMenu } from './notification-level-menu';
 const CHANNEL = '0193b3a0-7c1e-7000-8000-000000000011';
 const URL = '*/api/channels/:channelId/notification-level';
 
-const render = (ui: ReactElement = <NotificationLevelMenu channelId={CHANNEL} />) =>
+const menu = (channelName = 'general') => (
+  <NotificationLevelMenu channelId={CHANNEL} channelName={channelName} />
+);
+// A toast outlives its test, so every failing one names its own channel.
+const failure = (channelName: string) =>
+  `Не удалось сохранить настройку уведомлений канала «${channelName}»`;
+
+const render = (ui: ReactElement = menu()) =>
   renderWithApi(
     <>
       {ui}
@@ -49,7 +57,9 @@ describe('NotificationLevelMenu (UL-348)', () => {
 
     await user.click(await trigger('Только упоминания'));
     expect(screen.getByRole('menuitemradio', { name: 'Только упоминания' })).toBeChecked();
-    expect(screen.getByRole('menuitemradio', { name: 'Все уведомления' })).not.toBeChecked();
+    expect(
+      screen.getByRole('menuitemradio', { name: 'Все (пока только упоминания)' }),
+    ).not.toBeChecked();
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
 
     expect(await trigger('Ничего')).toBeInTheDocument();
@@ -61,10 +71,12 @@ describe('NotificationLevelMenu (UL-348)', () => {
   it('works from the keyboard and sends nothing for the level already chosen', async () => {
     const user = userEvent.setup();
     render();
-    (await trigger('Все уведомления')).focus();
+    (await trigger('Все (пока только упоминания)')).focus();
 
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('menuitemradio', { name: 'Все уведомления' })).toHaveFocus();
+    expect(
+      screen.getByRole('menuitemradio', { name: 'Все (пока только упоминания)' }),
+    ).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
@@ -85,7 +97,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     const user = userEvent.setup();
     render();
 
-    await user.click(await trigger('Все уведомления'));
+    await user.click(await trigger('Все (пока только упоминания)'));
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
     await user.click(await trigger('Ничего'));
 
@@ -95,17 +107,66 @@ describe('NotificationLevelMenu (UL-348)', () => {
   });
 
   it('takes the choice back and says so when saving fails', async () => {
-    server.use(http.put(URL, () => HttpResponse.json({}, { status: 500 })));
+    let failed = false;
+    server.use(
+      // The GET fails too once the PUT has: only the rollback can bring the old level back.
+      http.get(URL, () =>
+        failed ? HttpResponse.json({}, { status: 500 }) : HttpResponse.json({ level: stored }),
+      ),
+      http.put(URL, () => {
+        failed = true;
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
     const user = userEvent.setup();
-    render();
+    render(menu('general'));
 
-    await user.click(await trigger('Все уведомления'));
+    await user.click(await trigger('Все (пока только упоминания)'));
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
 
-    expect(
-      await screen.findByText('Не удалось сохранить настройку уведомлений'),
-    ).toBeInTheDocument();
-    expect(await trigger('Все уведомления')).toBeInTheDocument();
+    expect(await screen.findByText(failure('general'))).toBeInTheDocument();
+    expect(await trigger('Все (пока только упоминания)')).toBeInTheDocument();
+  });
+
+  it('fails at once while offline instead of showing the choice as saved', async () => {
+    server.use(http.put(URL, () => HttpResponse.error()));
+    const user = userEvent.setup();
+    render(menu('offline'));
+    await user.click(await trigger('Все (пока только упоминания)'));
+
+    onlineManager.setOnline(false);
+    try {
+      await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
+
+      expect(await screen.findByText(failure('offline'))).toBeInTheDocument();
+      expect(await trigger('Все (пока только упоминания)')).toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('says so even when the menu is gone before the save fails', async () => {
+    let fail: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    server.use(
+      http.put(URL, async () => {
+        await held;
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const user = userEvent.setup();
+    const view = render(menu('gone'));
+    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
+    await trigger('Ничего');
+
+    // Another channel was opened.
+    view.rerender(<Toaster />);
+    fail();
+
+    expect(await screen.findByText(failure('gone'))).toBeInTheDocument();
   });
 
   it('offers a retry when the level cannot be loaded', async () => {

@@ -22,11 +22,24 @@ const LEVEL_KEYS = { ALL: 'all', MENTIONS: 'mentions', NONE: 'none' } as const;
  * Which notifications this channel sends the current user (UL-348): all, mentions only or
  * nothing. Key it by `channelId`, so a save of one channel never disables another's menu.
  */
-export function NotificationLevelMenu({ channelId }: { channelId: string }) {
+export function NotificationLevelMenu({
+  channelId,
+  channelName,
+}: {
+  channelId: string;
+  /** Names the channel in the error, which may arrive after another one was opened. */
+  channelName: string;
+}) {
   const t = useTranslations('channel.notificationLevel');
   const errorText = useApiErrorText();
   const query = useChannelNotificationLevel(channelId);
-  const save = useSetChannelNotificationLevel(channelId);
+  const save = useSetChannelNotificationLevel(channelId, (error) => {
+    toast({
+      palette: 'danger',
+      title: t('saveFailed', { channel: channelName }),
+      description: errorText(error),
+    });
+  });
   const level = query.data?.level;
 
   // Not the user's to see (an impersonation session) or gone: there is nothing to offer.
@@ -34,14 +47,7 @@ export function NotificationLevelMenu({ channelId }: { channelId: string }) {
 
   const choose = (next: NotificationLevel) => {
     if (next === level || save.isPending) return;
-    save.mutate(
-      { channelId, data: { level: next } },
-      {
-        onError: (error) => {
-          toast({ palette: 'danger', title: t('saveFailed'), description: errorText(error) });
-        },
-      },
-    );
+    save.mutate({ channelId, data: { level: next } });
   };
 
   const Icon = level === 'NONE' ? BellOff : Bell;
@@ -62,22 +68,27 @@ export function NotificationLevelMenu({ channelId }: { channelId: string }) {
       <DropdownContent align="end" className="w-56">
         <DropdownLabel>{t('title')}</DropdownLabel>
         {level ? (
-          NOTIFICATION_LEVELS.map((option) => (
-            <DropdownItem
-              key={option}
-              role="menuitemradio"
-              aria-checked={option === level}
-              disabled={save.isPending}
-              onSelect={() => {
-                choose(option);
-              }}
-            >
-              <span className="flex size-3.5 items-center justify-center" aria-hidden>
-                {option === level ? <Check className="size-3.5" /> : null}
-              </span>
-              {t(LEVEL_KEYS[option])}
-            </DropdownItem>
-          ))
+          <>
+            {NOTIFICATION_LEVELS.map((option) => (
+              <DropdownItem
+                key={option}
+                role="menuitemradio"
+                aria-checked={option === level}
+                disabled={save.isPending}
+                onSelect={() => {
+                  choose(option);
+                }}
+              >
+                <span className="flex size-3.5 items-center justify-center" aria-hidden>
+                  {option === level ? <Check className="size-3.5" /> : null}
+                </span>
+                {t(LEVEL_KEYS[option])}
+              </DropdownItem>
+            ))}
+            <Typography as="p" size="caption" color="text-muted" className="px-2 py-1.5">
+              {t('hint')}
+            </Typography>
+          </>
         ) : (
           <>
             <Typography as="p" size="caption" color="text-muted" className="px-2 py-1.5">

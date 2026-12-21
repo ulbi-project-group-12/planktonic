@@ -16,12 +16,19 @@ export function useChannelNotificationLevel(channelId: string) {
 /**
  * PUT of the level, shown at once and taken back if the server refuses. An answer that arrives
  * after sign-out (or a sign-in as someone else) is the previous account's and touches nothing.
+ * `onFailed` runs even when the menu is gone by then (another channel was opened).
  */
-export function useSetChannelNotificationLevel(channelId: string) {
+export function useSetChannelNotificationLevel(
+  channelId: string,
+  onFailed: (error: unknown) => void,
+) {
   const queryClient = useQueryClient();
   const queryKey = getNotificationLevelGetQueryKey(channelId);
   return useNotificationLevelSet({
     mutation: {
+      // Offline it fails at once and rolls back, instead of waiting, shown as saved, until a
+      // reload loses it.
+      networkMode: 'always',
       onMutate: async ({ data }) => {
         const generation = getSessionGeneration();
         // A GET in flight would land after this and show the old level.
@@ -32,9 +39,10 @@ export function useSetChannelNotificationLevel(channelId: string) {
         }
         return { generation, previous };
       },
-      onError: (_error, _variables, sent) => {
+      onError: (error, _variables, sent) => {
         if (sent?.generation !== getSessionGeneration()) return;
         queryClient.setQueryData(queryKey, sent.previous);
+        onFailed(error);
       },
       onSettled: async (_data, _error, _variables, sent) => {
         if (sent?.generation !== getSessionGeneration()) return;

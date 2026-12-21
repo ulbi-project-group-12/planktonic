@@ -7,7 +7,7 @@ import { NotificationLevelMenu } from './notification-level-menu';
 const meta = {
   title: 'features/NotificationLevelMenu',
   component: NotificationLevelMenu,
-  args: { channelId: '0193b3a0-7c1e-7000-8000-000000000011' },
+  args: { channelId: '0193b3a0-7c1e-7000-8000-000000000011', channelName: 'general' },
 } satisfies Meta<typeof NotificationLevelMenu>;
 
 export default meta;
