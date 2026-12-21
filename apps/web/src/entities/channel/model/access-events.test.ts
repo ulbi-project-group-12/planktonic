@@ -638,6 +638,16 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
     open.stop();
   });
 
+  it('drops the open task when the read after a late event fails for good', async () => {
+    const open = await openTask(() => Promise.reject(new ApiError(500, undefined)));
+
+    await applyProjectAdded(open.queryClient, ADDED);
+    await applyProjectRemoved(open.queryClient, LATE);
+
+    expect(open.observer.getCurrentResult()).toMatchObject({ status: 'error', data: undefined });
+    open.stop();
+  });
+
   it.each([
     ['the current membership ended', ADDED, { ...project, removedAt: '2026-12-21T10:00:02.000Z' }],
     ['both times are equal', ADDED, { ...project, removedAt: ADDED.addedAt }],
@@ -1504,6 +1514,47 @@ describe('subscribeToChannelAccess', () => {
       expect(queryClient.getQueryState(keys.lostFeed)).toBeUndefined();
     });
     unsubscribe();
+  });
+
+  it('drops refused data on a reconnect while another read still hangs (UL-772)', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const observe = async (queryKey: readonly unknown[], next: () => Promise<unknown>) => {
+      const queryFn = vi.fn(next).mockResolvedValueOnce({ title: 'Loaded' });
+      const observer = new QueryObserver(queryClient, { queryKey, queryFn });
+      const stop = observer.subscribe(() => undefined);
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ title: 'Loaded' });
+      });
+      return { observer, stop };
+    };
+    const refused = await observe(getBoardGetQueryKey('team', 'WEB'), () =>
+      Promise.reject(new ApiError(404, { statusCode: 404, code: 'project.not_found' })),
+    );
+    const failed = await observe(getDecisionListQueryKey('team', 'WEB'), () =>
+      Promise.reject(new ApiError(500, undefined)),
+    );
+    const hanging = await observe(
+      getTaskListQueryKey('team', 'WEB'),
+      () => new Promise(() => undefined),
+    );
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    emit('disconnect');
+    void runRegisteredCatchUp();
+
+    await vi.waitFor(() => {
+      expect(refused.observer.getCurrentResult()).toMatchObject({
+        status: 'error',
+        data: undefined,
+      });
+      expect(failed.observer.getCurrentResult().status).toBe('error');
+    });
+    // A server failure on a reconnect is no refusal: what is loaded stays.
+    expect(failed.observer.getCurrentResult().data).toEqual({ title: 'Loaded' });
+    expect(hanging.observer.getCurrentResult().fetchStatus).toBe('fetching');
+    unsubscribe();
+    for (const { stop } of [refused, failed, hanging]) stop();
   });
 
   it('runs the catch-up quietly when it subscribes on a live connection', async () => {

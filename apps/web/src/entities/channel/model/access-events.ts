@@ -227,25 +227,34 @@ function isEndedMembership(queryClient: QueryClient, event: ProjectRemovedEvent)
 
 /**
  * Asks the server again about cached data the user may have lost. Closed protected queries are
- * removed; mounted ones refetch and lose their data only when the server now refuses it. They are
- * not reset up front: an emptied query unmounts the open card together with the text the user is
- * typing there. Everything else that is stale is only invalidated.
+ * removed; mounted ones refetch and lose their data only when the server now refuses it, each with
+ * its own answer: a slow read of another query does not keep refused data on screen. They are not
+ * reset up front: an emptied query unmounts the open card together with the text the user is typing
+ * there. Everything else that is stale is only invalidated. With `dropOnFailure` a read that failed
+ * for good drops the data too, whatever the error.
  */
 async function recheckAccess(
   queryClient: QueryClient,
   isStale: (query: Query) => boolean,
   isProtected: (query: Query) => boolean,
+  { dropOnFailure = false } = {},
 ): Promise<void> {
   await queryClient.cancelQueries({ predicate: isStale });
   queryClient.removeQueries({
     predicate: (query) => isProtected(query) && query.getObserversCount() === 0,
   });
-  await queryClient.invalidateQueries({ predicate: isStale });
-  const isRefused = (query: Query) =>
-    isProtected(query) &&
-    (hasApiStatus(query.state.error, 403) || hasApiStatus(query.state.error, 404));
-  for (const query of queryClient.getQueryCache().findAll({ predicate: isRefused })) {
-    query.setState({ data: undefined });
+  // The cache reports the end of each read, also of one that replaced a read started here.
+  const stopDropping = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'error') return;
+    const query = event.query as Query;
+    if (query.state.data === undefined || !isProtected(query)) return;
+    const refused = hasApiStatus(query.state.error, 403) || hasApiStatus(query.state.error, 404);
+    if (refused || dropOnFailure) query.setState({ data: undefined });
+  });
+  try {
+    await queryClient.invalidateQueries({ predicate: isStale });
+  } finally {
+    stopDropping();
   }
 }
 
@@ -254,9 +263,10 @@ async function recheckAccess(
  * refetches, so the sidebar shows the new project without a reload; the project detail refetches
  * too, so an open project overview updates its capabilities (e.g. the user may now be a MEMBER
  * with ADMIN rights). A request already in flight may have read before the addition committed,
- * so it is cancelled and sent again. So are the project's mounted queries without data: an open task
- * card that a `project:removed` just emptied, or the server refused, comes back (UL-772). Other
- * workspaces, and what is loaded or closed, are left untouched.
+ * so it is cancelled and sent again. So are the project's mounted queries without data or being read
+ * now (UL-772): an open task card that a `project:removed` just emptied, or the server refused,
+ * comes back, and a refusal from before the addition cannot empty a loaded one. Other workspaces,
+ * and what is loaded and idle or closed, are left untouched.
  */
 export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectAddedEvent.safeParse(payload);
@@ -269,24 +279,25 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
   const listKey = getProjectListQueryKey(workspaceSlug);
   const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
   // Chosen once, before the cancel, which may put a query back into another state.
-  const emptyOnScreen = new Set(
+  const unsettled = new Set(
     queryClient.getQueryCache().findAll({
       type: 'active',
       predicate: (query) =>
-        firstKey(query).startsWith(`${detailKey[0]}/`) && query.state.data === undefined,
+        firstKey(query).startsWith(`${detailKey[0]}/`) &&
+        (query.state.data === undefined || query.state.fetchStatus !== 'idle'),
     }),
   );
-  const isEmptyOnScreen = (query: Query) => emptyOnScreen.has(query);
+  const isUnsettled = (query: Query) => unsettled.has(query);
   return Promise.all([
     queryClient.cancelQueries({ queryKey: listKey }),
     queryClient.cancelQueries({ queryKey: detailKey }),
-    queryClient.cancelQueries({ predicate: isEmptyOnScreen }),
+    queryClient.cancelQueries({ predicate: isUnsettled }),
   ])
     .then(() =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: listKey }),
         queryClient.invalidateQueries({ queryKey: detailKey }),
-        queryClient.invalidateQueries({ predicate: isEmptyOnScreen }),
+        queryClient.invalidateQueries({ predicate: isUnsettled }),
       ]),
     )
     .then(() => undefined);
@@ -362,7 +373,9 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  *
  * A late event of a membership that ended before the current one began (UL-772) clears nothing up
  * front, so an open task card keeps its unsaved text; the server is still asked, and a refusal
- * drops the data. Whenever that is not certain, the event clears everything at once.
+ * drops the data. So does a read that fails for good: the order of the events rests on a clock, so
+ * without an answer they do not prove the access. Whenever the order is not known, the event clears
+ * everything at once.
  */
 export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -388,6 +401,7 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
       queryClient,
       (query) => accessKeys.has(firstKey(query)) || isProtectedQuery(query),
       isProtectedQuery,
+      { dropOnFailure: true },
     );
   }
   const isActiveProtected = (query: Query) =>

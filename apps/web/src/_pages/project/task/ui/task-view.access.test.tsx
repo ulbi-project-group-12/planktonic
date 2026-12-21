@@ -38,6 +38,17 @@ const task = {
   dueAt: null,
 };
 
+const renamed = {
+  id: '1',
+  kind: 'TITLE',
+  actorType: 'USER',
+  actor: task.author,
+  deliveryId: null,
+  before: 'Secret old title',
+  after: TITLE,
+  createdAt: '2026-12-03T09:00:00.000Z',
+};
+
 type Handler = (...args: unknown[]) => void;
 
 function emitter() {
@@ -75,7 +86,7 @@ async function openCard() {
     disconnect: vi.fn(),
   };
   vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
-  const reads = { hold: false, refuse: false, answers: [] as (() => void)[] };
+  const reads = { hold: false, refuse: false, refuseHistory: false, answers: [] as (() => void)[] };
   server.use(
     http.get(`${PROJECT_URL}/tasks/WEB-12`, async () => {
       const { refuse } = reads;
@@ -90,7 +101,12 @@ async function openCard() {
     http.get(`${PROJECT_URL}/columns`, () => HttpResponse.json([task.column])),
     http.get(`${PROJECT_URL}/assignees`, () => HttpResponse.json([])),
     http.get(`${PROJECT_URL}/tasks/WEB-12/events`, () =>
-      HttpResponse.json({ events: [], nextCursor: null }),
+      reads.refuseHistory
+        ? HttpResponse.json(
+            { statusCode: 404, code: 'project.not_found', message: 'error' },
+            { status: 404 },
+          )
+        : HttpResponse.json({ events: [renamed], nextCursor: null }),
     ),
   );
   getSocket();
@@ -177,6 +193,47 @@ describe('TaskView and the end of a project membership (UL-772)', () => {
     reads.answers[0]?.();
 
     expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument();
+  });
+
+  it('drops refused history at once while the read of the task still hangs', async () => {
+    const { reads, emit } = await openCard();
+    expect(await screen.findByText('Secret old title')).toBeInTheDocument();
+
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:01.000Z' });
+    reads.hold = true;
+    reads.refuseHistory = true;
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Secret old title')).not.toBeInTheDocument();
+    });
+    expect(reads.answers).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+  });
+
+  it('keeps unsaved text when a refusal from before project:added is still on its way', async () => {
+    const { reads, emit } = await openCard();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit title' }));
+    const draft = screen.getByRole('textbox', { name: 'Task title' });
+    await userEvent.type(draft, ' draft');
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:01.000Z' });
+
+    // Removed once more: the late event's recheck is refused, and its answer is slow.
+    reads.hold = true;
+    reads.refuse = true;
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(1);
+    });
+
+    reads.hold = false;
+    reads.refuse = false;
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:03.000Z' });
+    reads.answers[0]!();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(draft).toBeInTheDocument();
+    expect(draft).toHaveValue(`${TITLE} draft`);
   });
 
   it('stays syncing until the task is read when project:removed follows task:updated', async () => {
