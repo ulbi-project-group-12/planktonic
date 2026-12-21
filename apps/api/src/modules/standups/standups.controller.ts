@@ -8,10 +8,14 @@ import {
   ListStandupRunsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
-  type StandupRun,
   type StandupRunParams,
   StandupRunParamsSchema,
-  StandupRunSchema,
+  type StandupAnswer,
+  StandupAnswerSchema,
+  type StandupRunDetail,
+  StandupRunDetailSchema,
+  type SubmitStandupAnswerRequest,
+  SubmitStandupAnswerRequestSchema,
   type StandupSettingsResponse,
   StandupSettingsResponseSchema,
   type UpdateStandupConfigRequest,
@@ -22,6 +26,7 @@ import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { StandupAnswersService } from './standup-answers.service.js';
 import { StandupsService } from './standups.service.js';
 
 const unauthorized = HttpErrorResponse.pick({ statusCode: true, code: true, message: true });
@@ -30,7 +35,10 @@ const unauthorized = HttpErrorResponse.pick({ statusCode: true, code: true, mess
 @Controller('workspaces/:slug')
 @ApiBearerAuth()
 export class StandupsController {
-  constructor(private readonly standupsService: StandupsService) {}
+  constructor(
+    private readonly standupsService: StandupsService,
+    private readonly answersService: StandupAnswersService,
+  ) {}
 
   @Get('projects/:key/standup')
   @RequireAccess({ kind: 'authenticated' })
@@ -97,14 +105,47 @@ export class StandupsController {
   @Get('projects/:key/standup/runs/:localDate')
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({ summary: 'Get one standup day of a project', operationId: 'Standup_getRun' })
-  @ApiZodResponse(200, 'The standup day', StandupRunSchema)
+  @ApiZodResponse(200, 'The standup day and the answer of the caller', StandupRunDetailSchema)
   @ApiZodResponse(400, 'Invalid workspace slug, project key or date', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(404, 'Project or standup day not found', HttpErrorResponse)
   getRun(
     @Param({ schema: StandupRunParamsSchema }) { slug, key, localDate }: StandupRunParams,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<StandupRun> {
+  ): Promise<StandupRunDetail> {
     return this.standupsService.getRun(slug, key, localDate, user.id);
+  }
+
+  @Put('projects/:key/standup/runs/:localDate/answer')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Answer a standup day, or rewrite the own answer',
+    operationId: 'Standup_submitAnswer',
+  })
+  @ApiZodResponse(200, 'The stored answer', StandupAnswerSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid answers or path, a question that was not asked that day, or answers too long for one message',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(401, 'Authentication required', unauthorized)
+  @ApiZodResponse(
+    403,
+    'Not a project member, or may not send to the standup channel',
+    HttpErrorResponse,
+  )
+  @ApiZodResponse(404, 'Project or standup day not found', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'The day takes no answers, or the own answer changed since `base`',
+    HttpErrorResponse,
+  )
+  @ApiZodResponse(429, 'Too many messages', HttpErrorResponse)
+  submitAnswer(
+    @Param({ schema: StandupRunParamsSchema }) { slug, key, localDate }: StandupRunParams,
+    @Body({ schema: SubmitStandupAnswerRequestSchema }) body: SubmitStandupAnswerRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<StandupAnswer> {
+    return this.answersService.submit(slug, key, localDate, body, user.id);
   }
 }

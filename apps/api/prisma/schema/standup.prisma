@@ -48,6 +48,33 @@ model StandupRun {
   config     StandupConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
   threadRoot Message?      @relation("StandupRunThread", fields: [threadRootId], references: [id], onDelete: Restrict)
 
+  answers StandupAnswer[]
+
   @@unique([configId, localDate])
   @@map("standup_runs")
+}
+
+/// A member's answer to one standup day (UL-373): the structure behind their reply in the thread.
+/// One per member and day; sending again rewrites both the answers and the message.
+model StandupAnswer {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  runId     String   @map("run_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// The reply that shows the answers. Deleting the message deletes this row with it
+  /// (`MessagesRepository.delete`, ADR-0003): no copy of the text outlives the message.
+  messageId String   @unique @map("message_id") @db.Uuid
+  /// `[{ questionId, text }]`, in the order of the run's questions.
+  answers   Json
+  /// The message's version as the form last wrote it: a higher one means it was edited since.
+  messageVersion Int @map("message_version")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  run     StandupRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message    @relation("StandupAnswerMessage", fields: [messageId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, userId])
+  @@index([userId])
+  @@map("standup_answers")
 }

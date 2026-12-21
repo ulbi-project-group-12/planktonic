@@ -326,6 +326,25 @@ describe('AccessService', () => {
     [MEMBER, 'ADMIN', true],
     [MEMBER, 'MEMBER', true],
     [MEMBER, null, false],
+    [null, 'MEMBER', false],
+  ] as const)(
+    'project.standup.answer for workspace role %s and project role %s: allowed %s',
+    async (role, projectRole, allowed) => {
+      repository.findWorkspaceRole.mockResolvedValue(role);
+      repository.findProjectRole.mockResolvedValue(projectRole);
+      const projectScope = { ...scope, projectId: 'project' };
+      await expect(service.can(user, 'project.standup.answer', projectScope)).resolves.toBe(
+        allowed,
+      );
+    },
+  );
+
+  it.each([
+    [OWNER, null, false],
+    [ADMIN, null, false],
+    [MEMBER, 'ADMIN', true],
+    [MEMBER, 'MEMBER', true],
+    [MEMBER, null, false],
     [null, 'ADMIN', false],
   ] as const)(
     'project.task.read/write for workspace role %s and project role %s: allowed %s',

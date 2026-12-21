@@ -15,5 +15,7 @@ import { ThreadsService } from './threads.service.js';
   imports: [AccessModule, MessagesModule, RateLimitModule, RealtimeModule],
   controllers: [ThreadsController],
   providers: [ThreadsService, ThreadsRepository],
+  // A standup answer is a thread reply written in its own transaction (UL-373).
+  exports: [ThreadsService, ThreadsRepository],
 })
 export class ThreadsModule {}

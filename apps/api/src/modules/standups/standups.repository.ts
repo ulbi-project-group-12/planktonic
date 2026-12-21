@@ -23,7 +23,7 @@ const runSelect = {
   questions: true,
   threadRootId: true,
   createdAt: true,
-  threadRoot: { select: { channelId: true } },
+  threadRoot: { select: { channelId: true, channel: { select: { archivedAt: true } } } },
 } as const;
 
 export type StandupRunRow = Prisma.StandupRunGetPayload<{ select: typeof runSelect }>;

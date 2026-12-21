@@ -217,6 +217,39 @@ describe('unread cache arithmetic (UL-788)', () => {
     expect(unread()).toMatchObject({ lastReadSeq: '16', unreadCount: 1, mentionCount: 1 });
   });
 
+  it('adds to the count of a mark only what came after it was sent', () => {
+    // 11..16 with an own 14 this tab does not know, then 17 before the mark and 18 after it.
+    const { queryClient, unread } = setup('10', 5);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '17' });
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '18' });
+    applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '11', unreadCount: 5 }, 17n);
+    expect(unread()).toMatchObject({ lastReadSeq: '11', unreadCount: 6 });
+  });
+
+  it('asks for no load when live events prove what the server had not counted yet', () => {
+    const { queryClient, unread } = setup('10', 5);
+    const read = (lastReadSeq: string, unreadCount: number) =>
+      applyChannelRead(queryClient, {
+        channelId: CHANNEL,
+        lastReadSeq,
+        unreadCount,
+        mentionCount: 0,
+      });
+    for (const seq of ['16', '17']) applyChannelMessage(queryClient, { channelId: CHANNEL, seq });
+    // 13..15 came with the list: whose they are is not known here.
+    expect(read('12', 4)).toHaveLength(1);
+    expect(unread()?.unreadCount).toBe(5);
+    expect(read('15', 1)).toEqual([]);
+    expect(unread()).toMatchObject({ lastReadSeq: '15', unreadCount: 2 });
+  });
+
+  it('is not held down by a count here that was lower than the one of the server', () => {
+    const { queryClient, unread } = setup('10', 2);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '20' });
+    applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '12', unreadCount: 4 });
+    expect(unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 5 });
+  });
+
   it('without server counts, a legacy read subtracts only known foreign positions', () => {
     const { queryClient, unread } = setup('10', 5);
     applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '11' });
