@@ -337,6 +337,16 @@ describe('ProjectAddedEvent', () => {
     );
     expect(ProjectAddedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
   });
+
+  it('may say when the membership began; an older server does not (UL-772)', () => {
+    const event = {
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+      addedAt: '2026-12-21T10:00:00.000Z',
+    };
+    expect(ProjectAddedEvent.parse(event)).toEqual(event);
+    expect(ProjectAddedEvent.safeParse({ ...event, addedAt: 'yesterday' }).success).toBe(false);
+  });
 });
 
 describe('ProjectRemovedEvent', () => {
@@ -353,6 +363,16 @@ describe('ProjectRemovedEvent', () => {
       ProjectRemovedEvent.safeParse({ workspaceSlug: 'team', projectKey: 'web' }).success,
     ).toBe(false);
     expect(ProjectRemovedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
+  });
+
+  it('may say when the membership ended; an older server does not (UL-772)', () => {
+    const event = {
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+      removedAt: '2026-12-21T10:00:00.000Z',
+    };
+    expect(ProjectRemovedEvent.parse(event)).toEqual(event);
+    expect(ProjectRemovedEvent.safeParse({ ...event, removedAt: 'yesterday' }).success).toBe(false);
   });
 });
 

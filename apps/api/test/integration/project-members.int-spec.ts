@@ -418,7 +418,11 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     expect(add.status).toBe(201);
 
     const event = await received.waitForCount(1);
-    expect(event[0]).toEqual({ workspaceSlug: 'team', projectKey: 'WEB' });
+    expect(event[0]).toEqual({
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+      addedAt: expect.any(String) as string,
+    });
   });
 
   it('lets a workspace OWNER/ADMIN add themselves as MEMBER when they are not a project member', async () => {
@@ -438,7 +442,11 @@ describe('POST /workspaces/:slug/projects/:key/members (UL-570)', () => {
     expect(typeof member.name).toBe('string');
 
     const event = await received.waitForCount(1);
-    expect(event[0]).toEqual({ workspaceSlug: 'team', projectKey: 'WEB' });
+    expect(event[0]).toEqual({
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+      addedAt: expect.any(String) as string,
+    });
   });
 
   it('returns 409 when a project ADMIN tries to add themselves again', async () => {
@@ -984,7 +992,30 @@ describe('DELETE /workspaces/:slug/projects/:key/members/:userId (UL-571)', () =
     expect(removed.status).toBe(204);
 
     const event = (await removedEvents.waitForCount(1))[0]!;
-    expect(event).toEqual({ workspaceSlug: 'team', projectKey: project.key });
+    expect(event).toEqual({
+      workspaceSlug: 'team',
+      projectKey: project.key,
+      removedAt: expect.any(String) as string,
+    });
+  });
+
+  it('orders the end of a membership before the start of the next one (UL-772)', async () => {
+    const { wsMember } = await setup();
+    const project = await createProject(DEFAULT_AUTHOR_ID, 'WEB', 'Website');
+    const socket = await stand.connect(two(), 'target@2', { as: wsMember.id });
+    const addedEvents = recordEvents(socket, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse);
+    const removedEvents = recordEvents(socket, PROJECT_REMOVED_EVENT, ProjectRemovedEvent.parse);
+
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    const removed = await removeProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+    expect(removed.status).toBe(204);
+    await addProjectMember(DEFAULT_AUTHOR_ID, project.key, wsMember.id);
+
+    const [first, second] = await addedEvents.waitForCount(2);
+    const [end] = await removedEvents.waitForCount(1);
+    const ended = Date.parse(end!.removedAt!);
+    expect(Date.parse(first!.addedAt!)).toBeLessThan(ended);
+    expect(ended).toBeLessThan(Date.parse(second!.addedAt!));
   });
 
   it('handles concurrent removes as one 204, one 404, with a single event series and no duplicate TaskEvent', async () => {
@@ -1635,7 +1666,11 @@ describe('POST /workspaces/:slug/projects/:key/leave (UL-571)', () => {
     expect(left.status).toBe(204);
 
     const event = (await removedEvents.waitForCount(1))[0]!;
-    expect(event).toEqual({ workspaceSlug: 'team', projectKey: project.key });
+    expect(event).toEqual({
+      workspaceSlug: 'team',
+      projectKey: project.key,
+      removedAt: expect.any(String) as string,
+    });
   });
 
   it('lets the last project admin leave and leaves workspace-level management intact', async () => {

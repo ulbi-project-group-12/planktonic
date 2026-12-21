@@ -488,6 +488,7 @@ export class WorkspaceService {
     this.realtime.publish(userRoom(normalizedTargetId), PROJECT_ADDED_EVENT, {
       workspaceSlug,
       projectKey,
+      addedAt: outcome.addedAt.toISOString(),
     });
     return ProjectMemberSchema.parse({ ...outcome, avatarUrl: null, role: 'MEMBER' });
   }
@@ -677,7 +678,7 @@ export class WorkspaceService {
     void this.leaveVoiceRoomsOfProject(workspaceId, projectId, userId, outcome.channelIds);
     this.announceHandedOverChannels(slug, outcome.handedOver);
     void this.announceTaskUpdates(slug, outcome.affectedTasks);
-    this.announceProjectRemoved(slug, key, userId);
+    this.announceProjectRemoved(slug, key, userId, outcome.removedAt);
   }
 
   /**
@@ -746,7 +747,12 @@ export class WorkspaceService {
    * still be visible to a workspace owner or admin without a project membership, so the client
    * refetches both the list and the detail and lets the fresh access decide what stays on screen.
    */
-  private announceProjectRemoved(workspaceSlug: string, projectKey: string, userId: string): void {
+  private announceProjectRemoved(
+    workspaceSlug: string,
+    projectKey: string,
+    userId: string,
+    removedAt: Date,
+  ): void {
     let slug: WorkspaceSlug;
     let key: ProjectKey;
     try {
@@ -762,6 +768,7 @@ export class WorkspaceService {
     this.realtime.publish(userRoom(userId), PROJECT_REMOVED_EVENT, {
       workspaceSlug: slug,
       projectKey: key,
+      removedAt: removedAt.toISOString(),
     });
   }
 
