@@ -126,6 +126,7 @@ function open() {
     },
     count: (index = 0) =>
       queryClient.getQueryData<ListChannelsResponse>(queryKey)?.[index]?.unreadCount,
+    lastRead: () => queryClient.getQueryData<ListChannelsResponse>(queryKey)?.[0]?.lastReadSeq,
     mentions: () => queryClient.getQueryData<ListChannelsResponse>(queryKey)?.[0]?.mentionCount,
     state: () => queryClient.getQueryState(queryKey),
     hide: () => {
@@ -721,7 +722,7 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.server.loads).toBe(0);
   });
 
-  it('keeps a channel read while the list loads, and checks it later', async () => {
+  it('keeps a channel read while the list loads, without another load for it', async () => {
     tab.miss(3);
     tab.reconnect();
     await pass(LATENCY_MS);
@@ -735,8 +736,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     tab.emit(READ_UPDATED_EVENT, read);
     await pass(LATENCY_MS);
     expect(tab.count()).toBe(0);
-    await pass(6_000);
-    expect(tab.server.loads).toBe(3);
+    await pass(70_000);
+    expect(tab.server.loads).toBe(2);
     expect(tab.count()).toBe(0);
   });
 
@@ -1048,4 +1049,106 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
       tab.queryClient.unmount();
     },
   );
+});
+
+describe('the first load of a list (UL-796)', () => {
+  let tab: ReturnType<typeof open>;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    tab = open();
+    // The server has counted, its answer is on the way.
+    await pass(LATENCY_MS * 0.75);
+    expect(tab.count()).toBeUndefined();
+  });
+  afterEach(() => {
+    tab.close();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('counts a message that arrives meanwhile', async () => {
+    tab.send();
+    await pass(LATENCY_MS);
+    expect(tab.count()).toBe(1);
+    await pass(60_000);
+    expect(tab.server.loads).toBe(1);
+  });
+
+  it('checks the list after a message that came before the user was known', async () => {
+    tab.queryClient.removeQueries({ queryKey: getAuthMeQueryKey() });
+    tab.send();
+    await pass(LATENCY_MS);
+    tab.queryClient.setQueryData(getAuthMeQueryKey(), { id: ME });
+    await pass(6_000);
+    expect(tab.count()).toBe(1);
+    expect(tab.server.loads).toBe(2);
+  });
+
+  it('keeps a read of another tab that comes meanwhile', async () => {
+    const [channel] = tab.server.channels;
+    if (!channel) throw new Error('no channel');
+    tab.miss(4);
+    tab.deliver(54);
+    channel.read = 53;
+    tab.emit(READ_UPDATED_EVENT, {
+      channelId: channel.id,
+      lastReadSeq: '53',
+      unreadCount: 1,
+      mentionCount: 0,
+    });
+    await pass(LATENCY_MS);
+    expect(tab.lastRead()).toBe('53');
+    expect(tab.count()).toBe(1);
+  });
+
+  it('finds messages lost before an own one that comes meanwhile', async () => {
+    tab.miss(3);
+    tab.missOwn(1);
+    tab.deliver(54, { own: true });
+    await pass(LATENCY_MS * 2);
+    expect(tab.count()).toBe(3);
+    expect(tab.server.loads).toBe(2);
+  });
+});
+
+describe('own messages of another device among the unread ones (UL-796)', () => {
+  let tab: ReturnType<typeof open>;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    tab = open();
+    await pass(1_000);
+    // 51 and 52 are foreign, 53..55 own and unknown here; 56 comes, and the list is checked.
+    tab.miss(2);
+    tab.missOwn(3);
+    tab.send();
+    tab.reconnect();
+    await pass(70_000);
+    expect(tab.count()).toBe(3);
+  });
+  afterEach(() => {
+    tab.close();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('a message the running load has counted is not counted twice', async () => {
+    tab.reconnect();
+    await pass(LATENCY_MS * 0.25);
+    tab.send();
+    await pass(LATENCY_MS);
+    expect(tab.count()).toBe(4);
+  });
+
+  it('an event that is more than half a minute late is not counted twice', async () => {
+    tab.miss(1);
+    tab.reconnect();
+    await pass(40_000);
+    expect(tab.count()).toBe(4);
+    tab.deliver(57);
+    expect(tab.count()).toBe(4);
+    tab.send();
+    expect(tab.count()).toBe(5);
+  });
 });

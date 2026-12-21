@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand';
 import type { ChannelUnread } from '@app/contracts';
-import { useMarkChannelEndRead } from '@/entities/channel';
-import { createUnreadAboveCounter, useFirstVisibleSeq } from '../model/unread-above';
+import { useDoubtUnreadCount, useMarkChannelEndRead } from '@/entities/channel';
+import { createUnreadAboveCounter, isCountBehind, useFirstVisibleSeq } from '../model/unread-above';
 import type { SeqAndAuthor } from '../model/unread-window';
 import type { ReadThrough } from '../model/use-mark-read';
 import { UnreadAboveBar } from './unread-above-bar';
+
+/** A row can come a moment before its event has raised the count. */
+const BEHIND_MS = 2_000;
 
 interface ChannelUnreadAboveProps {
   channelId: string;
@@ -36,7 +39,26 @@ export function ChannelUnreadAbove({
 }: ChannelUnreadAboveProps) {
   const lastReadSeq = unread?.lastReadSeq;
   const unreadCount = unread?.unreadCount ?? 0;
-  const firstVisibleSeq = useFirstVisibleSeq(channelId, scroller, unreadCount > 0);
+  const behind = useMemo(
+    () =>
+      isCountBehind(
+        lastReadSeq === undefined ? undefined : { lastReadSeq, unreadCount },
+        messages,
+        currentUserId,
+      ),
+    [lastReadSeq, unreadCount, messages, currentUserId],
+  );
+  const doubtUnreadCount = useDoubtUnreadCount();
+  useEffect(() => {
+    if (!behind) return undefined;
+    const timer = setTimeout(() => {
+      doubtUnreadCount(channelId);
+    }, BEHIND_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [behind, channelId, doubtUnreadCount]);
+  const firstVisibleSeq = useFirstVisibleSeq(channelId, scroller, unreadCount > 0 || behind);
   const readThroughSeq = useStore(readThrough, (state) =>
     state?.channelId === channelId ? state.seq : undefined,
   );

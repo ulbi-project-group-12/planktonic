@@ -4,6 +4,7 @@ import {
   beginListLoad,
   endListLoad,
   isUnreadList,
+  listsWith,
   noteListEdit,
   settleLoadedList,
   type UnreadDoubt,
@@ -79,8 +80,8 @@ const ANY_CHANNEL = '';
 export interface UnreadReload {
   /** A foreign message was counted; `doubt` names the lists that only a load can confirm. */
   messageCounted: (channelId: string, doubt: UnreadDoubt) => void;
-  /** The count of this channel is in doubt in every list. */
-  suspectAll: (channelId: string) => void;
+  /** The count of this channel is in doubt in these lists, by default in all that may have it. */
+  suspect: (channelId: string, hashes?: readonly string[]) => void;
   /** Loads these lists now, all of them by default; not a list that waits for its retry. */
   now: (hashes?: readonly string[]) => void;
   /** The last load of this list failed, and no later one has been answered yet. */
@@ -329,8 +330,8 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       }
       wait();
     },
-    suspectAll: (channelId) => {
-      for (const hash of all()) suspect(hash, channelId.toLowerCase());
+    suspect: (channelId, hashes = listsWith(queryClient, channelId)) => {
+      for (const hash of hashes) suspect(hash, channelId.toLowerCase());
       wait();
     },
     now: (hashes = all()) => {
@@ -356,4 +357,18 @@ export function reloadUnreadLists(queryClient: QueryClient): void {
   const reload = reloads.get(queryClient);
   if (reload) reload.now();
   else void queryClient.invalidateQueries({ predicate: isUnreadList });
+}
+
+/**
+ * Loads the lists again once the channel has paused, or after a minute: its count may be wrong.
+ * Without the live events there is nothing to wait for.
+ */
+export function doubtUnreadCount(
+  queryClient: QueryClient,
+  channelId: string,
+  hashes?: readonly string[],
+): void {
+  const reload = reloads.get(queryClient);
+  if (reload) reload.suspect(channelId, hashes);
+  else reloadUnreadLists(queryClient);
 }

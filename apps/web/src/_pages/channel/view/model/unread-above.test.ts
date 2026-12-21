@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { createUnreadAboveCounter, firstUnreadPosition } from './unread-above';
+import { createUnreadAboveCounter, firstUnreadPosition, isCountBehind } from './unread-above';
 
 const FOREIGN = '00000000-0000-7000-8000-0000000000a2';
 const ME = '00000000-0000-7000-8000-0000000000a3';
@@ -152,6 +152,31 @@ describe('createUnreadAboveCounter (UL-788)', () => {
     expect(countUnreadAbove({ ...input, messages: holed, firstVisibleSeq: '104' })).toBe(2);
   });
 
+  it('does not count what this visit has read already when rows above are not loaded', () => {
+    // 11..13 were read here, 14..16 are not loaded: one of them is own. 17 and 18 are on screen.
+    expect(
+      countUnreadAbove({
+        unread: { lastReadSeq: '10', unreadCount: 7 },
+        firstVisibleSeq: '17',
+        readThroughSeq: '13',
+        messages: [msg(11), msg(12), msg(13), msg(17), msg(18)],
+        currentUserId: ME,
+        liveReachesEnd: true,
+      }),
+    ).toBe(2);
+  });
+
+  it('counts loaded messages above although the list still says that nothing is unread', () => {
+    const input = {
+      unread: { lastReadSeq: '10', unreadCount: 0 },
+      messages: [msg(10), msg(11), msg(12, ME), msg(13), msg(14)],
+      currentUserId: ME,
+      liveReachesEnd: true,
+    };
+    expect(countUnreadAbove({ ...input, firstVisibleSeq: '14' })).toBe(2);
+    expect(countUnreadAbove({ ...input, firstVisibleSeq: '11' })).toBe(0);
+  });
+
   it('is never more than the positions above that can be unread', () => {
     // 11..13 were read in this visit, 14 is not loaded, and the total still counts 11..15.
     expect(
@@ -189,6 +214,29 @@ describe('firstUnreadPosition', () => {
   });
 
   it('is null when nothing is unread', () => {
-    expect(firstUnreadPosition({ lastReadSeq: '10', unreadCount: 0 }, [], ME)).toBeNull();
+    const unread = { lastReadSeq: '10', unreadCount: 0 };
+    expect(firstUnreadPosition(unread, [], ME)).toBeNull();
+    expect(firstUnreadPosition(unread, [msg(10), msg(11, ME)], ME)).toBeNull();
+  });
+
+  it('is there when a loaded message proves that a count of zero is old', () => {
+    const unread = { lastReadSeq: '10', unreadCount: 0 };
+    expect(firstUnreadPosition(unread, [msg(11, ME), msg(12)], ME)).toBe('12');
+    expect(firstUnreadPosition(unread, [msg(15)], ME)).toBe('11');
+  });
+});
+
+describe('isCountBehind (UL-796)', () => {
+  const unread = { lastReadSeq: '10', unreadCount: 2 };
+  it('is false while the count explains the loaded rows', () => {
+    expect(isCountBehind(unread, [msg(10), msg(11), msg(12, ME), msg(13)], ME)).toBe(false);
+    expect(isCountBehind(unread, [msg(9)], ME)).toBe(false);
+    expect(isCountBehind(unread, [msg(20)], undefined)).toBe(false);
+    expect(isCountBehind(undefined, [msg(20)], ME)).toBe(false);
+  });
+
+  it('is true once they reach further, also behind a page that is not loaded', () => {
+    expect(isCountBehind(unread, [msg(11), msg(12), msg(13)], ME)).toBe(true);
+    expect(isCountBehind(unread, [msg(14)], ME)).toBe(true);
   });
 });

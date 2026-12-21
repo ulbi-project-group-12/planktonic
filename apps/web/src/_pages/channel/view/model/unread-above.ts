@@ -111,6 +111,33 @@ function countBefore(seqs: readonly bigint[], seq: bigint): number {
   return low;
 }
 
+/** The loaded positions above the pointer: how many are foreign and own, and the newest of any. */
+function loadedAbove(
+  unread: Pick<ChannelUnread, 'lastReadSeq'>,
+  messages: readonly SeqAndAuthor[],
+  currentUserId: string,
+): { foreign: number; own: number; newest: bigint } {
+  const pointer = BigInt(unread.lastReadSeq);
+  const me = currentUserId.toLowerCase();
+  const above = uniqueBySeq(messages, currentUserId).filter(({ seq }) => BigInt(seq) > pointer);
+  const own = above.filter(({ authorId }) => authorId.toLowerCase() === me).length;
+  return { foreign: above.length - own, own, newest: BigInt(above.at(-1)?.seq ?? pointer) };
+}
+
+/**
+ * Whether the loaded rows reach further than the count explains: the list is older than the feed,
+ * or a page not loaded holds messages of the user's own. Only a list load can tell (UL-796).
+ */
+export function isCountBehind(
+  unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'> | undefined,
+  messages: readonly SeqAndAuthor[],
+  currentUserId: string | undefined,
+): boolean {
+  if (!unread || currentUserId === undefined) return false;
+  const { own, newest } = loadedAbove(unread, messages, currentUserId);
+  return Number(newest - BigInt(unread.lastReadSeq)) - own > unread.unreadCount;
+}
+
 /** See `createUnreadAboveCounter`. */
 type UnreadAboveCounter = (
   firstVisibleSeq: string | undefined,
@@ -133,7 +160,7 @@ type UnreadAboveCounter = (
  * positions above that are not loaded count as unread: rather too many than too few.
  *
  * `readThroughSeq` is how far this visit has read: the server confirms it a moment later, and
- * messages just read must not show up as skipped meanwhile.
+ * messages just read must not show up as skipped meanwhile, nor stay in the total.
  */
 export function createUnreadAboveCounter({
   unread,
@@ -194,7 +221,9 @@ export function createUnreadAboveCounter({
     // More is loaded than the total counts, so it is old: any position not loaded may be unread.
     const most = provenAbove + unloadedAbove;
     if (loadedForeign.length > unreadCount) return most;
-    return Math.min(most, Math.max(provenAbove, unreadCount - (foreignFrom(visible) ?? 0)));
+    const readHere = countBetween(loadedForeign, pointer + 1n, next);
+    const left = unreadCount - readHere - (foreignFrom(visible) ?? 0);
+    return Math.min(most, Math.max(provenAbove, left));
   };
 }
 
@@ -202,14 +231,19 @@ export function createUnreadAboveCounter({
  * Where “go to the first unread” jumps. Loaded contiguous rows may prove a later foreign position
  * when own rows immediately follow the pointer; otherwise `lastReadSeq + 1` is the earliest
  * possible unread position. If that position turns out to be the reader's own, the window simply
- * starts immediately before the first foreign one.
+ * starts immediately before the first foreign one. A count of zero is wrong when a foreign message
+ * above the pointer is loaded: the list is older than the feed (UL-796).
  */
 export function firstUnreadPosition(
   unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'> | undefined,
   messages: readonly SeqAndAuthor[],
   currentUserId: string | undefined,
 ): string | null {
-  if (!unread || unread.unreadCount === 0) return null;
+  if (!unread) return null;
+  if (unread.unreadCount === 0) {
+    if (currentUserId === undefined) return null;
+    if (loadedAbove(unread, messages, currentUserId).foreign === 0) return null;
+  }
   return (
     firstUnreadInLoaded(messages, unread.lastReadSeq, currentUserId) ??
     (BigInt(unread.lastReadSeq) + 1n).toString()

@@ -19,9 +19,7 @@ import {
   applyChannelMessage,
   applyChannelOwnMessage,
   applyChannelRead,
-  findChannelUnread,
   forgetMention,
-  newestLiveForeign,
   noteDeletedMessage,
 } from './unread-cache';
 import { createUnreadReload } from './unread-reload';
@@ -53,26 +51,22 @@ export function subscribeToUnread(
   const onReadUpdated = (payload: unknown) => {
     const parsed = ReadUpdatedEvent.safeParse(payload);
     if (!parsed.success) return;
-    const { channelId, lastReadSeq } = parsed.data;
-    const read = BigInt(lastReadSeq);
-    const before = findChannelUnread(queryClient, channelId);
-    const moved = before !== undefined && read > BigInt(before.lastReadSeq);
-    // The server may have counted before a newer message: only a fresh list knows.
-    const uncertain = moved && newestLiveForeign(queryClient, channelId) > read;
-    applyChannelRead(queryClient, parsed.data, uncertain);
-    // An older api sends no counts: what this tab cannot subtract itself would stay for ever.
-    const uncounted =
-      moved && (parsed.data.unreadCount === undefined || parsed.data.mentionCount === undefined);
-    if (uncertain || uncounted) reload.suspectAll(channelId);
+    // The server may have counted before a newer message: then only a fresh list knows.
+    const open = applyChannelRead(queryClient, parsed.data);
+    if (open.length > 0) reload.suspect(parsed.data.channelId, open);
   };
   const onMessageNew = (payload: unknown) => {
     const parsed = MessageNewEvent.safeParse(payload);
     if (!parsed.success) return;
     const { channelId, seq, authorId } = parsed.data.message;
     const me = queryClient.getQueryData<{ id: string }>(getAuthMeQueryKey())?.id;
-    // Until the user is known, a message cannot be told apart from their own: leave it to the
-    // next list load rather than count the user's own message as unread.
-    if (me === undefined) return;
+    // Until the user is known, a message cannot be told apart from their own: leave it to a later
+    // list load rather than count the user's own message as unread. The answer of a load under way
+    // may be older than the message (UL-796).
+    if (me === undefined) {
+      reload.suspect(channelId);
+      return;
+    }
     if (me.toLowerCase() === authorId.toLowerCase()) {
       const effect = applyChannelOwnMessage(queryClient, { channelId, seq }, reload.failed);
       if (effect === 'uncertain') {

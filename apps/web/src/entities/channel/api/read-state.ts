@@ -1,5 +1,6 @@
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
+import type { ChannelUnread } from '@app/contracts';
 import { channelMarkRead, getSessionGeneration, messagesList } from '@/shared/api';
 import {
   applyChannelRead,
@@ -10,11 +11,12 @@ import {
   signedInUserId,
 } from '../model/unread-cache';
 import { createLeftMarks, type LeftMarks } from '../model/left-marks';
-import { reloadUnreadLists } from '../model/unread-reload';
+import { doubtUnreadCount, reloadUnreadLists } from '../model/unread-reload';
 
 /**
  * Sends a mark and writes the stored state into the cached lists. A message that arrived while the
- * mark was under way may or may not be in the reply's count, so the lists are loaded again then. The
+ * mark was under way may or may not be in the reply's count: where the live events do not settle
+ * that, the lists are loaded again, but not for each mark of a chat without a pause (UL-796). The
  * reply to a user who has signed out meanwhile says nothing about the next one's lists.
  */
 async function markRead(
@@ -30,11 +32,8 @@ async function markRead(
     reloadUnreadLists(queryClient);
     return state;
   }
-  const newest = newestLiveForeign(queryClient, channelId);
-  applyChannelRead(queryClient, state);
-  if (newest > before && newest > BigInt(state.lastReadSeq)) {
-    reloadUnreadLists(queryClient);
-  }
+  const open = applyChannelRead(queryClient, state, before);
+  if (open.length > 0) doubtUnreadCount(queryClient, channelId, open);
   return state;
 }
 
@@ -49,6 +48,21 @@ export function useSendChannelRead(): (channelId: string, seq: string) => Promis
   return useCallback(
     async (channelId: string, seq: string) => {
       await markRead(queryClient, channelId, seq);
+    },
+    [queryClient],
+  );
+}
+
+/**
+ * For a feed whose rows show that the unread count of its channel is old: has the count checked
+ * with the server, not at once and not for each call (`doubtUnreadCount`). The returned function is
+ * stable.
+ */
+export function useDoubtUnreadCount(): (channelId: string) => void {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (channelId) => {
+      doubtUnreadCount(queryClient, channelId);
     },
     [queryClient],
   );
@@ -83,8 +97,8 @@ export function useKeepLeftMark(): LeftMarks['keep'] {
  * the requests are under way stays unread. The mark never passes the newest position proven to exist
  * at the press: `loadedEnd`, the newest loaded row, a live event, or what the server had shown
  * (`provenChannelEnd`). The newest message is read fresh, but that answer comes after the press, so
- * it can only lower the mark. It is remembered as proof for the next press: `complete` is false while
- * something is left unread. The two requests are one user action and belong to one session: nothing
+ * it can only lower the mark. Once the mark's reply has counted it, it is proof for the next press:
+ * `complete` is false while something is left unread. The two requests are one user action and belong to one session: nothing
  * is marked for whoever signed in between them.
  */
 export function useMarkChannelEndRead() {
@@ -105,15 +119,23 @@ export function useMarkChannelEndRead() {
       const last = page.messages.at(-1);
       if (!last) throw new Error('Cannot mark an empty channel read');
       const newest = BigInt(last.seq);
-      noteChannelEnd(queryClient, channelId, newest);
       const end = newest < bound ? newest : bound;
       const read = BigInt(findChannelUnread(queryClient, channelId)?.lastReadSeq ?? 0);
       if (newest <= read) return { complete: true };
       // Nothing was proven beyond the pointer: the next press knows the end.
-      if (end <= read) return { complete: false };
-      const { unreadCount } = await markRead(queryClient, channelId, end.toString());
+      if (end <= read) {
+        noteChannelEnd(queryClient, channelId, newest);
+        return { complete: false };
+      }
+      const state: Partial<ChannelUnread> = await markRead(queryClient, channelId, end.toString());
+      // Not before the reply: until then the count on screen may not include it, and a press after
+      // a failed mark must not read what the person was not told of (UL-796).
+      noteChannelEnd(queryClient, channelId, newest);
       // The count also knows what arrived after the lookup, and leaves out the user's own messages.
-      return { complete: unreadCount === 0 };
+      // An older api sends none.
+      const counted = state.unreadCount === undefined ? newest <= end : state.unreadCount === 0;
+      // What arrived after the server had counted is unread as well.
+      return { complete: counted && newestLiveForeign(queryClient, channelId) <= end };
     },
   });
 }

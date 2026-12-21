@@ -36,6 +36,11 @@ interface LiveUnreadPositions {
    * answered, or the newest message it returned. Never a count this tab has changed or guessed.
    */
   shownEnd?: bigint;
+  /**
+   * What a list load has shown about the user's own messages this tab got no event of: at least
+   * `count` of the positions above `read`, up to `through`, are own (UL-796).
+   */
+  ownFloor?: { read: bigint; through: bigint; count: number };
 }
 
 /** A longer gap (a night offline) is not remembered one by one: the next list load settles it. */
@@ -143,7 +148,18 @@ function countAbove([first, last]: PositionRange, readSeq: bigint): number {
  * it, so a load does not have to start again for each message.
  */
 interface LoadNotes {
-  byChannel: Map<string, { foreign: PositionRange[]; mentions: bigint[]; newest: bigint }>;
+  byChannel: Map<
+    string,
+    {
+      foreign: PositionRange[];
+      mentions: bigint[];
+      newest: bigint;
+      /** The newest position known before the first of them: the answer has counted up to it. */
+      before?: bigint;
+    }
+  >;
+  /** Reads that came meanwhile: a list loading for the first time has no entry to write them to. */
+  reads: Map<string, ReadState>;
   /** The list as the last edit during the load left it, with the read pointers moved meanwhile. */
   edited?: ListEntry[];
 }
@@ -154,7 +170,7 @@ const loadingLists = new WeakMap<QueryClient, Map<string, LoadNotes>>();
 export function beginListLoad(queryClient: QueryClient, queryHash: string): void {
   let loads = loadingLists.get(queryClient);
   if (!loads) loadingLists.set(queryClient, (loads = new Map<string, LoadNotes>()));
-  loads.set(queryHash, { byChannel: new Map() });
+  loads.set(queryHash, { byChannel: new Map(), reads: new Map() });
 }
 
 /** The cached list was edited while it was loading. */
@@ -222,7 +238,7 @@ function sight(
   }
   for (const { byChannel } of loadingLists.get(queryClient)?.values() ?? []) {
     const id = message.channelId.toLowerCase();
-    const notes = byChannel.get(id) ?? { foreign: [], mentions: [], newest: 0n };
+    const notes = byChannel.get(id) ?? { foreign: [], mentions: [], newest: 0n, before: newest };
     if (first && !own) notes.foreign.push([seq, seq]);
     if (unseen && !own) notes.foreign.push(unseen);
     if (seq > notes.newest) notes.newest = seq;
@@ -247,9 +263,52 @@ function sight(
 function mostUnread(positions: LiveUnreadPositions, readSeq: bigint): number {
   const { newest } = positions;
   if (newest === undefined || newest <= readSeq) return 0;
-  let own = 0;
-  for (const seq of positions.own) if (BigInt(seq) > readSeq) own += 1;
-  return Number(newest - readSeq) - own;
+  return Number(newest - readSeq) - leastOwn(positions, readSeq);
+}
+
+/** The own messages above `readSeq` this tab knows of, by their events or from a list load. */
+function leastOwn({ own, ownFloor }: LiveUnreadPositions, readSeq: bigint): number {
+  const floor = ownFloor?.read === readSeq ? ownFloor : { through: readSeq, count: 0 };
+  let within = 0;
+  let after = 0;
+  for (const seq of own) {
+    if (BigInt(seq) > floor.through) after += 1;
+    else if (BigInt(seq) > readSeq) within += 1;
+  }
+  return Math.max(floor.count, within) + after;
+}
+
+/**
+ * The server counted `unreadCount` messages of others above `read`, among them every one up to
+ * `through`: the other positions there are the user's own. It keeps an event the count had included
+ * from counting twice (UL-796).
+ */
+function noteOwnFloor(
+  positions: LiveUnreadPositions,
+  read: bigint,
+  through: bigint | undefined,
+  unreadCount: number,
+): void {
+  if (through === undefined || through <= read) return;
+  // What is known already can be more: the count may include messages after `through`.
+  const known = leastOwn({ ...positions, own: ownThrough(positions, through) }, read);
+  const count = Math.max(known, Number(through - read) - unreadCount);
+  positions.ownFloor = { read, through, count };
+}
+
+function ownThrough({ own }: LiveUnreadPositions, through: bigint): Set<string> {
+  return new Set([...own].filter((seq) => BigInt(seq) <= through));
+}
+
+/**
+ * Whether live events alone prove the count: every position above `readSeq` that is not known to be
+ * the user's own is a foreign message this tab got. No load can say more (UL-796).
+ */
+function isProven(positions: LiveUnreadPositions, readSeq: bigint, unreadCount: number): boolean {
+  return (
+    unreadCount === mostUnread(positions, readSeq) &&
+    unreadCount === liveAbove(positions, 'foreign', readSeq).length
+  );
 }
 
 /** A list that is not known to be good: a load of it failed, or is still owed. */
@@ -364,6 +423,19 @@ export function findChannelUnread(
   return undefined;
 }
 
+/** The lists that show the channel, and those that have not answered yet, by query hash. */
+export function listsWith(queryClient: QueryClient, channelId: string): string[] {
+  const id = channelId.toLowerCase();
+  return queryClient
+    .getQueryCache()
+    .findAll({ predicate: isUnreadList })
+    .filter(({ state }) => {
+      const entries = state.data as ListEntry[] | undefined;
+      return entries?.some((entry) => idOf(entry) === id) ?? true;
+    })
+    .map((query) => query.queryHash);
+}
+
 /** The pointer and the messages of others above it: the channel has at least this many. */
 function endOf(unread: Pick<ChannelUnread, 'lastReadSeq' | 'unreadCount'>): bigint {
   return BigInt(unread.lastReadSeq) + BigInt(unread.unreadCount);
@@ -416,75 +488,106 @@ function updateEntries(
   }
 }
 
+/** A mark's reply or `read:updated`; an older api sends no counts. */
+interface ReadState {
+  lastReadSeq: string;
+  unreadCount?: number;
+  mentionCount?: number;
+}
+
+/**
+ * The entry after a read, and whether its count is still in doubt. Live messages above the pointer
+ * may be missing from the server's count when they are newer than `countedThrough`, the newest one
+ * known when the server was asked. The entry then gets the most that can be unread; it is in doubt
+ * unless the live events prove the number.
+ */
+function readEntry(
+  entry: ListEntry,
+  state: ReadState,
+  positions: LiveUnreadPositions | undefined,
+  /** The positions are the signed-in user's: until that is known they never lower a count. */
+  ownPositions: boolean,
+  countedThrough: bigint,
+): { entry: ListEntry; open: boolean } {
+  const previous = BigInt(entry.lastReadSeq);
+  const next = BigInt(state.lastReadSeq);
+  const readHere = (kind: 'foreign' | 'mentions') =>
+    ownPositions
+      ? liveAbove(positions, kind, previous).length - liveAbove(positions, kind, next).length
+      : 0;
+  const settle = (counted: number | undefined, live: string[], kept: number, most: number) => {
+    // During a rolling deploy an older api may omit the counts. Do not reintroduce seq-distance
+    // arithmetic there either: subtract only foreign positions this tab knows were read, and
+    // otherwise keep the conservative server/list count until the next list load.
+    if (counted === undefined) return Math.max(0, kept);
+    const uncounted = live.filter((seq) => BigInt(seq) > countedThrough).length;
+    // A count here below the server's was too low, so it limits nothing.
+    const limit = kept < counted ? most : Math.min(kept, most);
+    return Math.max(counted, live.length, Math.min(counted + uncounted, limit));
+  };
+  const most = positions && ownPositions ? mostUnread(positions, next) : Number.POSITIVE_INFINITY;
+  const unreadCount = settle(
+    state.unreadCount,
+    [...liveAbove(positions, 'foreign', next), ...liveAbove(positions, 'guessed', next)],
+    entry.unreadCount - readHere('foreign'),
+    most,
+  );
+  const mentionCount = settle(
+    state.mentionCount,
+    liveAbove(positions, 'mentions', next),
+    entry.mentionCount - readHere('mentions'),
+    most,
+  );
+  const proven = positions !== undefined && ownPositions && isProven(positions, next, unreadCount);
+  return {
+    entry: {
+      ...entry,
+      lastReadSeq: canonicalSeq(state.lastReadSeq),
+      unreadCount,
+      mentionCount: Math.min(mentionCount, unreadCount),
+    },
+    open:
+      state.unreadCount === undefined ||
+      state.mentionCount === undefined ||
+      (unreadCount > state.unreadCount && !proven),
+  };
+}
+
 /**
  * The channel was read up to `lastReadSeq`: a mark's reply, or `read:updated` from another tab
  * (UL-230, UL-788). Only forward: an older pointer — a reply that lost a race, an event that
  * arrived after a fresher list load — changes nothing. The server's counts are exact for the
  * snapshot they were computed in and replace every distance-based local estimate. They are only
- * raised by foreign positions this tab already knows from live events and the server snapshot cannot have
- * counted (a message or mention that arrived while the mark was in flight); never by
- * `seq − lastReadSeq`, because own positions are not unread (UL-787).
+ * raised by foreign positions this tab knows from live events and that snapshot may not have
+ * counted (`readEntry`); never by `seq − lastReadSeq`, because own positions are not unread
+ * (UL-787). A list that is loading for the first time takes the read with its answer.
  *
- * `uncertain`: nobody knows whether the counts include the live positions above. The entry then gets
- * the most that can be unread, and the caller loads the lists again.
+ * `countedThrough`: the newest live message known when the mark was sent. Without it nobody knows
+ * which of the live messages above the pointer the server had counted.
+ * Returns the lists whose count only a load can confirm.
  */
 export function applyChannelRead(
   queryClient: QueryClient,
-  state: { channelId: string; lastReadSeq: string; unreadCount?: number; mentionCount?: number },
-  uncertain = false,
-): void {
+  state: ReadState & { channelId: string },
+  countedThrough = 0n,
+): string[] {
+  const id = state.channelId.toLowerCase();
   const next = BigInt(state.lastReadSeq);
-  const positions = positionsFor(queryClient, state.channelId);
-  // Until the user is known the positions may be the previous user's: they never lower a count then.
-  const ownPositions =
-    currentPositions(queryClient)?.userId === signedInUserId(queryClient) ? positions : undefined;
-  updateEntries(queryClient, state.channelId, (entry) => {
-    const previous = BigInt(entry.lastReadSeq);
-    if (next <= previous) return entry;
-
-    const foreignAbove =
-      liveAbove(positions, 'foreign', next).length + liveAbove(positions, 'guessed', next).length;
-    const mentionsAbove = liveAbove(positions, 'mentions', next).length;
-    // During a rolling deploy an older api may omit the counts. Do not reintroduce seq-distance
-    // arithmetic there either: subtract only foreign positions this tab knows were read, and
-    // otherwise keep the conservative server/list count until the next list load.
-    const knownReadForeign = ownPositions
-      ? [...ownPositions.foreign].filter((seq) => {
-          const value = BigInt(seq);
-          return value > previous && value <= next;
-        }).length
-      : 0;
-    const knownReadMentions = ownPositions
-      ? [...ownPositions.mentions].filter((seq) => {
-          const value = BigInt(seq);
-          return value > previous && value <= next;
-        }).length
-      : 0;
-    const settle = (counted: number | undefined, liveAboveRead: number, kept: number) => {
-      if (counted === undefined) return Math.max(0, kept);
-      const least = Math.max(counted, liveAboveRead);
-      return uncertain ? Math.max(least, Math.min(kept, counted + liveAboveRead)) : least;
-    };
-    const unreadCount = settle(
-      state.unreadCount,
-      foreignAbove,
-      entry.unreadCount - knownReadForeign,
-    );
-    const mentions = settle(
-      state.mentionCount,
-      mentionsAbove,
-      entry.mentionCount - knownReadMentions,
-    );
-    const mentionCount = Math.min(mentions, unreadCount);
-    return {
-      ...entry,
-      lastReadSeq: canonicalSeq(state.lastReadSeq),
-      unreadCount,
-      mentionCount,
-    };
+  const positions = positionsFor(queryClient, id);
+  const ownPositions = currentPositions(queryClient)?.userId === signedInUserId(queryClient);
+  const open: string[] = [];
+  updateEntries(queryClient, id, (entry, query) => {
+    if (next <= BigInt(entry.lastReadSeq)) return entry;
+    const read = readEntry(entry, state, positions, ownPositions, countedThrough);
+    if (read.open) open.push(query.queryHash);
+    return read.entry;
   });
+  for (const { reads } of loadingLists.get(queryClient)?.values() ?? []) {
+    if (next > BigInt(reads.get(id)?.lastReadSeq ?? 0)) reads.set(id, state);
+  }
   pruneThrough(positions, next);
-  noteChannelEnd(queryClient, state.channelId, next + BigInt(state.unreadCount ?? 0));
+  noteChannelEnd(queryClient, id, next + BigInt(state.unreadCount ?? 0));
+  return open;
 }
 
 /**
@@ -508,11 +611,22 @@ export function settleLoadedList(queryClient: QueryClient, query: Query): boolea
       positions.newestSinceLoad = arrived?.newest;
     }
     const read = BigInt(entry.lastReadSeq);
+    if (positions) {
+      const countedAtLeast = arrived ? arrived.before : positions.newest;
+      noteOwnFloor(positions, read, countedAtLeast, entry.unreadCount);
+    }
     const edited = notes?.edited?.find((item) => idOf(item) === id);
     if (edited && BigInt(edited.lastReadSeq) > read) {
-      open = true;
       const { lastReadSeq, unreadCount, mentionCount } = edited;
+      if (!positions || !isProven(positions, BigInt(lastReadSeq), unreadCount)) open = true;
       return { ...entry, lastReadSeq, unreadCount, mentionCount };
+    }
+    const readMeanwhile = notes?.reads.get(id);
+    if (readMeanwhile && BigInt(readMeanwhile.lastReadSeq) > read) {
+      const ownPositions = currentPositions(queryClient)?.userId === signedInUserId(queryClient);
+      const later = readEntry(entry, readMeanwhile, positions, ownPositions, 0n);
+      if (later.open) open = true;
+      return later.entry;
     }
     if (!positions || !arrived) return entry;
     const more = arrived.foreign.reduce((sum, range) => sum + countAbove(range, read), 0);
@@ -522,7 +636,7 @@ export function settleLoadedList(queryClient: QueryClient, query: Query): boolea
       (seq) => seq > read && positions.mentions.has(seq.toString()),
     ).length;
     const mentionCount = Math.min(entry.mentionCount + mentions, unreadCount);
-    if (unreadCount > entry.unreadCount) open = true;
+    if (unreadCount > entry.unreadCount && !isProven(positions, read, unreadCount)) open = true;
     if (unreadCount === entry.unreadCount && mentionCount === entry.mentionCount) return entry;
     return { ...entry, unreadCount, mentionCount };
   });
@@ -564,7 +678,10 @@ export function applyChannelMention(
 export interface UnreadDoubt {
   /** The event skipped positions: the count holds guesses until the list is loaded. */
   skipped: string[];
-  /** The count went up. A list loaded shortly before may have counted the message already. */
+  /**
+   * The count went up, and live events alone do not prove it. A list loaded shortly before may have
+   * counted the message already.
+   */
   raised: string[];
 }
 
@@ -589,10 +706,20 @@ export function applyChannelMessage(
     const unexplained = unreadCount < mostUnread(sighting.positions, read);
     const guessed = unreadCount > entry.unreadCount + 1;
     if (guessed || (sighting.skipped && unexplained)) doubt.skipped.push(query.queryHash);
-    else if (unreadCount > entry.unreadCount) doubt.raised.push(query.queryHash);
+    else if (unreadCount > entry.unreadCount && !isProven(sighting.positions, read, unreadCount)) {
+      doubt.raised.push(query.queryHash);
+    }
     return unreadCount === entry.unreadCount ? entry : { ...entry, unreadCount };
   });
   return doubt;
+}
+
+/** A list has been asked for and never answered yet. */
+function isLoadingFirst(queryClient: QueryClient): boolean {
+  return queryClient
+    .getQueryCache()
+    .findAll({ predicate: isUnreadList })
+    .some(({ state }) => state.data === undefined && state.fetchStatus !== 'idle');
 }
 
 /** What the cache could prove about the sender's own live message. */
@@ -664,7 +791,10 @@ export function applyChannelOwnMessage(
     effects.push({ effect: 'moved', target });
     return { ...entry, lastReadSeq: target.toString() };
   });
-  if (!hadEntry) return 'absent';
+  if (!hadEntry) {
+    // The answer of the first load may be older than the messages lost before this one (UL-796).
+    return sighting?.skipped && isLoadingFirst(queryClient) ? 'uncertain' : 'absent';
+  }
   const movedTo = effects.reduce<bigint | undefined>(
     (furthest, effect) =>
       effect.effect === 'moved' && (furthest === undefined || effect.target > furthest)
