@@ -168,8 +168,15 @@ function measureFeed(list: HTMLElement) {
  * only through these two methods; a wheel, a scrollbar, a find in the page or a screen reader never
  * calls them. The restoring of a reading position sets `scrollTop`, but away from the end, where a
  * scroll of the reader's changes nothing.
+ *
+ * `scrollTo` is what `scrollToIndex` ends in. Virtuoso calls it again when rows are measured within
+ * 150 ms and has no way to cancel that, so `isTakenOver` drops it once the reader has moved the feed.
  */
-function watchListScrolls(list: HTMLElement, onListScroll: () => void): void {
+function watchListScrolls(
+  list: HTMLElement,
+  isTakenOver: () => boolean,
+  onListScroll: () => void,
+): void {
   for (const method of ['scrollTo', 'scrollBy'] as const) {
     if (!(method in list)) continue; // jsdom
     const scroll = list[method].bind(list) as (...args: unknown[]) => void;
@@ -177,6 +184,7 @@ function watchListScrolls(list: HTMLElement, onListScroll: () => void): void {
       configurable: true,
       writable: true,
       value: (...args: unknown[]) => {
+        if (method === 'scrollTo' && isTakenOver()) return;
         scroll(...args);
         onListScroll();
       },
@@ -381,15 +389,25 @@ export function ChannelMessages({
   const [scrollerElement, setScrollerElement] = useState<HTMLElement | null>(null);
   /** The offset the reader was last seen at, or the list last moved to. */
   const knownTopRef = useRef(0);
+  /** The size of the feed at that moment. */
+  const knownSizeRef = useRef<ReturnType<typeof measureFeed> | null>(null);
+  /** Whether the reader has scrolled up since the feed last sent the list somewhere. */
+  const takenOverRef = useRef(false);
+  const scrollListTo = useCallback((location: FlatIndexLocationWithAlign) => {
+    takenOverRef.current = false;
+    listRef.current?.scrollToIndex(location);
+  }, []);
   const setScroller = useCallback((element: HTMLElement | Window | null) => {
     const list = element instanceof HTMLElement ? element : null;
     scrollerRef.current = list;
     if (list) {
       const noteTop = () => {
         knownTopRef.current = list.scrollTop;
+        knownSizeRef.current = measureFeed(list);
       };
       noteTop();
-      watchListScrolls(list, noteTop);
+      takenOverRef.current = false;
+      watchListScrolls(list, () => takenOverRef.current, noteTop);
     }
     setScrollerElement(scrollerRef.current);
   }, []);
@@ -820,8 +838,7 @@ export function ChannelMessages({
         const index = rows.findIndex(
           (feedRow) => feedRow.status === 'confirmed' && feedRow.message.seq === anchor.seq,
         );
-        if (index >= 0)
-          listRef.current?.scrollToIndex({ index, align: 'start', offset: -anchor.top });
+        if (index >= 0) scrollListTo({ index, align: 'start', offset: -anchor.top });
       }
       attempts += 1;
       if (attempts < RESTORE_FRAMES) {
@@ -832,7 +849,7 @@ export function ChannelMessages({
     };
     frame = requestAnimationFrame(restore);
     return stop;
-  }, [channelId, messages.isFetchingNextPage, oldestSeq, rows]);
+  }, [channelId, messages.isFetchingNextPage, oldestSeq, rows, scrollListTo]);
 
   // An own send lands in the live feed: the unread window gives way to it.
   const windowSendCountRef = useRef(sendCount);
@@ -891,10 +908,20 @@ export function ChannelMessages({
   const noteReaderScroll = (list: HTMLElement) => {
     const known = knownTopRef.current;
     knownTopRef.current = list.scrollTop;
+    const size = knownSizeRef.current;
+    knownSizeRef.current = measureFeed(list);
     // Content that got shorter moves the offset up too: the old one lies beyond the end then.
     const cutOff = known > list.scrollHeight - list.clientHeight + 1;
     if (list.scrollTop < known && !cutOff && !isAtBottom(list)) {
       atBottomRef.current = false;
+      // Content that got shorter and grew again can look the same. The list may put that right, so
+      // only a scroll in a feed of the same size is surely the reader's.
+      if (
+        size?.content === knownSizeRef.current.content &&
+        size.viewport === knownSizeRef.current.viewport
+      ) {
+        takenOverRef.current = true;
+      }
       pendingFollowRef.current?.();
     } else if (list.scrollTop > known && isAtBottom(list)) {
       readerLeavingAtRef.current = Number.NEGATIVE_INFINITY;
@@ -931,7 +958,7 @@ export function ChannelMessages({
     // would undo any other scroll in every frame.
     if (list.scrollHeight - list.scrollTop - list.clientHeight > 1) {
       followedAtRef.current = now;
-      listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+      scrollListTo({ index: 'LAST', align: 'end' });
     }
     return true;
   };
@@ -963,11 +990,14 @@ export function ChannelMessages({
   // A jump the reader asked for ends a follow still pending from an arrival. It moves the feed at
   // once, so where the feed stands then says whether it left the end: a jump to the last message, or
   // in a short feed, does not, and no scroll event would tell.
-  const jumpInFeed = useCallback((location: FlatIndexLocationWithAlign) => {
-    pendingFollowRef.current?.();
-    listRef.current?.scrollToIndex(location);
-    if (scrollerRef.current) atBottomRef.current = isAtBottom(scrollerRef.current);
-  }, []);
+  const jumpInFeed = useCallback(
+    (location: FlatIndexLocationWithAlign) => {
+      pendingFollowRef.current?.();
+      scrollListTo(location);
+      if (scrollerRef.current) atBottomRef.current = isAtBottom(scrollerRef.current);
+    },
+    [scrollListTo],
+  );
 
   const goToFirstUnread = () => {
     const { unread } = unreadTarget;
@@ -1045,7 +1075,7 @@ export function ChannelMessages({
   }, [messages.data?.isViewingHistory, unseenStore]);
 
   const scrollToNewest = useCallback(() => {
-    listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
+    scrollListTo({ index: 'LAST', align: 'end' });
     atBottomRef.current = true;
     const list = scrollerRef.current;
     feedSizeRef.current = list && measureFeed(list);
@@ -1055,7 +1085,7 @@ export function ChannelMessages({
     followedAtRef.current = performance.now();
     unseenStore.setState({ isReadingHistory: false });
     unseenStore.getState().clear();
-  }, [unseenStore]);
+  }, [scrollListTo, unseenStore]);
 
   const followNewest = useCallback(() => {
     scrollToNewest();
@@ -1108,6 +1138,7 @@ export function ChannelMessages({
         readerLeavingAtRef.current = Number.NEGATIVE_INFINITY;
       } else if (up && scrollerElement.scrollHeight > scrollerElement.clientHeight) {
         readerLeavingAtRef.current = performance.now();
+        takenOverRef.current = true;
       }
     };
     // A finger that moves slowly is still the reader's long after it touched the feed.

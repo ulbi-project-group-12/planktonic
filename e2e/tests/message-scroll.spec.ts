@@ -159,6 +159,14 @@ test('does not pull back a scroll without input in the settle after a new messag
 }) => {
   const authorId = randomUUID();
   const messages = scrollTestMessages(42, authorId);
+  // Rows of different heights: the ones the scroll up brings in are measured then, and that makes
+  // the list repeat its last scroll to the end unless it knows that the reader has left.
+  for (const [index, message] of messages.entries()) {
+    const lines = (index * 7) % 5;
+    message.body += Array.from({ length: lines }, (_, line) => `\n\nline ${String(line + 1)}`).join(
+      '',
+    );
+  }
   let published = 40;
   await serveMessages(page, messages, () => published);
 
@@ -176,12 +184,15 @@ test('does not pull back a scroll without input in the settle after a new messag
       scrollTop: number;
     }) =>
       new Promise<void>((done) => {
+        // The end held over five looks: the follow is done, the list's own 150 ms are not.
+        let held = 0;
         const look = () => {
           const gap = list.scrollHeight - list.clientHeight - list.scrollTop;
-          if (gap <= 1 && list.textContent?.includes('Scroll test message 41')) {
-            list.scrollTop -= 300;
+          held = gap <= 1 && list.textContent?.includes('Scroll test message 41') ? held + 1 : 0;
+          if (held === 5) {
+            list.scrollTop -= 900;
             done();
-          } else setTimeout(look, 4);
+          } else setTimeout(look, 16);
         };
         look();
       }),

@@ -48,6 +48,14 @@ vi.mock('react-virtuoso', async (importOriginal) => {
   this.scrollTop += top;
 };
 
+// Nor scrollTo, which `scrollToIndex` of the real list ends in.
+(Element.prototype as { scrollTo?: (options: ScrollToOptions) => void }).scrollTo ??= function (
+  this: Element,
+  { top = 0 },
+) {
+  this.scrollTop = top;
+};
+
 const SLUG = 'feed-scroll';
 const KEY = 'WEB';
 const FOREIGN_ID = '019a8f00-0000-7000-8000-000000000099';
@@ -315,6 +323,83 @@ describe('ChannelMessages scroll (UL-830)', () => {
     }
   });
 
+  it('does not let the list repeat its scroll to the end once the reader has left it', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1062);
+      view.feed.scrollTo({ top: 762 });
+      view.scrollTo(300);
+      // Rows measured on the way up make the list scroll once more to where it was sent.
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(300);
+
+      // The reader asks for the end: from here the list may correct itself again.
+      view.arrive(22);
+      await userEvent.setup().click(await screen.findByRole('button', { name: '1 new message' }));
+      view.growTo(1124);
+      view.feed.scrollTo({ top: 824 });
+      expect(view.feed.scrollTop).toBe(824);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('lets the list repeat its scroll when content may have moved the feed, not the reader', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1000);
+      view.feed.scrollTo({ top: 700 });
+      // Cut to an end at 500, and past the old one again by the time the event comes.
+      view.growTo(1062);
+      view.scrollTo(500);
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(762);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('does not let the list repeat its scroll while a wheel step up is on its way', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1062);
+      const before = view.feed.scrollTop;
+      // The wheel is known a frame before its scroll event.
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(before);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('follows on when content got shorter and grew again before the scroll event', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      // Cut to an end at 600, which is at 660 again by the time the event comes.
+      view.growTo(960);
+      view.scrollTo(600);
+      expect(view.feed.scrollTop).toBe(660);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
   /** Keeps animation frames back until the test runs them; a cancelled one never runs. */
   function holdFrames() {
     const held = new Map<number, FrameRequestCallback>();
@@ -474,6 +559,19 @@ describe('ChannelMessages scroll (UL-830)', () => {
     expect(
       await screen.findByText("Couldn't load messages.", { selector: ':not([role])' }),
     ).toBeInTheDocument();
+  });
+
+  it('asks for the window again from the Retry of a refused channel', async () => {
+    const { channel, window } = await serveChannel({ count: 100, lastReadSeq: 20, liveFrom: 51 });
+    window.status = 403;
+    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(
+      screen.queryByRole('button', { name: 'Back to latest messages' }),
+    ).not.toBeInTheDocument();
+    window.status = 200;
+    await userEvent.setup().click(retry);
+    expect(await screen.findByText('foreign 21')).toBeInTheDocument();
   });
 
   it('marks nothing read while a window loads over live rows or has failed', async () => {
