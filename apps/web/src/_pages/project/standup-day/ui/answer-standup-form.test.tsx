@@ -514,6 +514,57 @@ it.each([
   expect(await field()).toHaveValue('one two');
 });
 
+// The read can answer before React Query has told the page about the send's own update.
+it.each([0, 5])('keeps no sent answer over a re-read that answers %i ms later', async (ms) => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  const gate = hold(() => {
+    // Stored and deleted again before the page read the day.
+    state.run = day(null);
+    return HttpResponse.json(answer('sent'));
+  });
+  const { queryClient } = show();
+  await user.type(await field(), 'sent');
+  await user.click(button('Send'));
+  server.use(
+    http.get(runUrl(), async () => {
+      await delay(ms);
+      return HttpResponse.json(state.run);
+    }),
+  );
+  gate.open();
+  await settledMutations(queryClient);
+
+  await waitFor(() => {
+    expect(screen.getByRole('textbox', { name: 'What did you do?' })).toHaveValue('');
+  });
+  expect(button('Send')).toBeInTheDocument();
+});
+
+it('keeps the old text typed back after leaving the day and coming back mid-send', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  const gate = hold(() => {
+    state.run = day(answer('oldx', { version: 2 }));
+    return HttpResponse.json(answer('oldx', { version: 2 }));
+  });
+  const first = show();
+  const { queryClient } = first;
+  await user.type(await field(), 'x');
+  await user.click(button('Save changes'));
+  first.unmount();
+
+  renderWithApi(<StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />, {
+    queryClient,
+  });
+  await user.type(await field(), '{Backspace}');
+  gate.open();
+  await settledMutations(queryClient);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(await field()).toHaveValue('old');
+});
+
 it('does not bring back an answer that was sent here and then deleted', async () => {
   const user = userEvent.setup();
   const state = serve(day(null));
@@ -688,4 +739,6 @@ it('leaves unsent text readable when access to the day is lost', async () => {
   expect(await screen.findByText('Project not found')).toBeInTheDocument();
   expect(await field()).toHaveValue('copy me');
   expect(await field()).toHaveAttribute('readonly');
+  await user.click(button('Discard my changes'));
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
 });

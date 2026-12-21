@@ -12,9 +12,16 @@ import {
   finishSend,
   forgetSent,
   getAnswerDraft,
+  hideRun,
+  isSending,
   sameBase,
   setAnswerDraft,
+  showRun,
+  shownRun,
+  startSending,
+  stopSending,
   useAnswerDraft,
+  useSending,
   useSentAnswer,
 } from '../model/drafts';
 import { AnswerStandupView } from './answer-standup-view';
@@ -46,9 +53,8 @@ export function AnswerStandupForm({
   const draft = useAnswerDraft(run.id);
   const [error, setError] = useState<string>();
   const [tooLongIds, setTooLongIds] = useState<readonly string[]>([]);
-  const [sending, setSending] = useState(false);
-  // State lags a render behind: two clicks in one frame must send once.
-  const inFlightRef = useRef(false);
+  // Kept by run, and read from the store itself where a render behind would matter.
+  const sending = useSending(run.id);
   // A failure that arrives after the person left the day has no form to be shown in.
   const shownRef = useRef(true);
   useEffect(() => {
@@ -61,20 +67,18 @@ export function AnswerStandupForm({
   const { questions } = run;
   // Until the day on screen catches up with a send, what that send stored is the saved answer.
   const sent = useSentAnswer(run.id);
-  const readBase = run.myAnswer && {
-    messageId: run.myAnswer.messageId,
-    version: run.myAnswer.version,
-  };
-  const behind = sent !== undefined && sameBase(readBase, sent.from);
+  const behind = sent?.run === run;
   const myAnswer = behind ? sent.answer : run.myAnswer;
   const caughtUp = sent !== undefined && !behind;
   useEffect(() => {
     if (caughtUp) forgetSent(run.id);
   }, [caughtUp, run.id]);
-  // Once the page is left, the next visit reads the cache, which has the stored answer.
+  useEffect(() => {
+    showRun(run);
+  }, [run]);
   useEffect(
     () => () => {
-      forgetSent(run.id);
+      hideRun(run.id);
     },
     [run.id],
   );
@@ -108,14 +112,13 @@ export function AnswerStandupForm({
       sameBase(draftBase, base) &&
       questions.every(({ id }) => (next[id] ?? '') === (saved[id] ?? ''));
     // While a send is on its way, the saved text is about to change: keep what is typed.
-    if (untouched && !inFlightRef.current) dropAnswerDraft(run.id);
+    if (untouched && !isSending(run.id)) dropAnswerDraft(run.id);
     else setAnswerDraft(run.id, { texts: next, base: draftBase });
   };
 
   const send = async (answers: ReturnType<typeof filledAnswers>) => {
     const session = answerSessionStamp();
-    inFlightRef.current = true;
-    setSending(true);
+    startSending(run.id);
     setError(undefined);
     try {
       const stored = await submitAnswer.mutateAsync({
@@ -135,7 +138,9 @@ export function AnswerStandupForm({
               base: { messageId: stored.messageId, version: stored.version },
             }
           : undefined;
-      if (shownRef.current) finishSend(run.id, { from: base, answer: stored }, left);
+      // The form on screen now, which may be a later one than the one that sent.
+      const onScreen = shownRun(run.id);
+      if (onScreen) finishSend(run.id, { run: onScreen, answer: stored }, left);
       else if (left) setAnswerDraft(run.id, left);
       else dropAnswerDraft(run.id);
       toast({ title: t(myAnswer ? 'saved' : 'sent') });
@@ -154,14 +159,14 @@ export function AnswerStandupForm({
         });
       }
     } finally {
-      inFlightRef.current = false;
-      setSending(false);
+      // A session that ended has cleared the store, and the next one may be sending.
+      if (answerSessionStamp() === session) stopSending(run.id);
     }
   };
 
   /** Returns the field to point at when nothing is sent because of it. */
   const submit = (): string | undefined => {
-    if (inFlightRef.current || stale) return undefined;
+    if (isSending(run.id) || stale) return undefined;
     const answers = filledAnswers(questions, texts);
     const long = tooLong(questions, texts);
     setTooLongIds(long);

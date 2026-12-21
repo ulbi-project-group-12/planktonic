@@ -1,6 +1,6 @@
 import { createStore, useStore } from 'zustand';
 import type { StandupAnswer } from '@app/contracts';
-import { getSessionGeneration, sessionStore } from '@/shared/api';
+import { getSessionGeneration, sessionStore, type StandupRunDetail } from '@/shared/api';
 
 /**
  * The saved answer as the form saw it: its message and version, `null` when there was none. The
@@ -22,8 +22,8 @@ export interface AnswerDraft {
 
 /** What a send has just stored, while the day on screen may still show what it replaced. */
 export interface SentAnswer {
-  /** The saved answer the send was made over. */
-  from: AnswerBase;
+  /** The day as it was on screen at the success: anything read since is newer than this answer. */
+  run: StandupRunDetail;
   answer: StandupAnswer;
 }
 
@@ -32,13 +32,17 @@ interface DraftsState {
   drafts: Readonly<Record<string, AnswerDraft>>;
   /** By run id. */
   sent: Readonly<Record<string, SentAnswer>>;
+  /** Runs with a send on its way: a form opened meanwhile must know too. */
+  sending: Readonly<Record<string, boolean>>;
 }
+
+const empty: DraftsState = { drafts: {}, sent: {}, sending: {} };
 
 /**
  * Drafts live outside the form, so a click away, another day, a failed send or a new read of the
  * day does not lose them. They are not stored on disk.
  */
-const draftsStore = createStore<DraftsState>()(() => ({ drafts: {}, sent: {} }));
+const draftsStore = createStore<DraftsState>()(() => empty);
 
 // A draft belongs to the signed-in session: the next user must never see it (as composer drafts).
 let endedSessions = 0;
@@ -48,7 +52,7 @@ sessionStore.subscribe((state, previous) => {
   if (ended || generation !== getSessionGeneration()) {
     generation = getSessionGeneration();
     endedSessions += 1;
-    draftsStore.setState({ drafts: {}, sent: {} });
+    draftsStore.setState(empty);
   }
 });
 
@@ -76,6 +80,39 @@ draftsStore.subscribe(({ drafts }) => {
 const without = <T>(record: Readonly<Record<string, T>>, key: string) =>
   Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
 
+/** The day each mounted form shows, by run id. */
+const shownRuns = new Map<string, StandupRunDetail>();
+
+export function showRun(run: StandupRunDetail): void {
+  shownRuns.set(run.id, run);
+}
+
+/** The form is gone: the next visit reads the cache, which has whatever a send stored. */
+export function hideRun(runId: string): void {
+  shownRuns.delete(runId);
+  draftsStore.setState((state) => ({ sent: without(state.sent, runId) }));
+}
+
+export function shownRun(runId: string): StandupRunDetail | undefined {
+  return shownRuns.get(runId);
+}
+
+export function startSending(runId: string): void {
+  draftsStore.setState((state) => ({ sending: { ...state.sending, [runId]: true } }));
+}
+
+export function stopSending(runId: string): void {
+  draftsStore.setState((state) => ({ sending: without(state.sending, runId) }));
+}
+
+export function isSending(runId: string): boolean {
+  return draftsStore.getState().sending[runId] === true;
+}
+
+export function useSending(runId: string): boolean {
+  return useStore(draftsStore, (state) => state.sending[runId] === true);
+}
+
 export function useSentAnswer(runId: string): SentAnswer | undefined {
   return useStore(draftsStore, (state) => state.sent[runId]);
 }
@@ -100,6 +137,10 @@ export function useAnswerDraft(runId: string): AnswerDraft | undefined {
   return useStore(draftsStore, (state) => state.drafts[runId]);
 }
 
+export function getSentAnswer(runId: string): SentAnswer | undefined {
+  return draftsStore.getState().sent[runId];
+}
+
 export function getAnswerDraft(runId: string): AnswerDraft | undefined {
   return draftsStore.getState().drafts[runId];
 }
@@ -114,5 +155,5 @@ export function dropAnswerDraft(runId: string): void {
 
 /** Test-only. Not re-exported from the slice. */
 export function resetAnswerDrafts(): void {
-  draftsStore.setState({ drafts: {}, sent: {} });
+  draftsStore.setState(empty);
 }
