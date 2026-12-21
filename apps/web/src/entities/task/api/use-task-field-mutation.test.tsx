@@ -1595,8 +1595,9 @@ describe('useTaskFieldMutation after a failure nobody saw (UL-827)', () => {
   });
 
   /** The server that has `title` at version 5, whatever version 4 of the card says. */
-  const titleOnServer = (title: string, patches: unknown[]) => (): Response =>
-    (patches.at(-1) as { version: number }).version === 4
+  const titleOnServer = (title: string, patches: unknown[]) => (): Response => {
+    const patch = patches.at(-1) as { version: number; title: string };
+    return patch.version === 4
       ? HttpResponse.json(
           {
             statusCode: 409,
@@ -1607,7 +1608,8 @@ describe('useTaskFieldMutation after a failure nobody saw (UL-827)', () => {
           },
           { status: 409 },
         )
-      : HttpResponse.json({ ...task, title: 'Second', version: 6 });
+      : HttpResponse.json({ ...task, title: patch.title, version: 6 });
+  };
 
   it.each([
     ['the own value that landed', down, 'Mine', 'idle'],
@@ -1651,6 +1653,44 @@ describe('useTaskFieldMutation after a failure nobody saw (UL-827)', () => {
       );
     },
   );
+
+  it.each([
+    ['the first of them', 'Mine', 'idle'],
+    ['the second of them', 'Second', 'idle'],
+    ['a value of somebody else', 'Theirs', 'conflict'],
+  ] as const)(
+    'edits the field after two saves without an answer, over %s',
+    async (_case, onServer, status) => {
+      const card = await failedWhileClosed();
+      const { result } = card.open();
+      act(() => {
+        result.current.title.save('Second', result.current.title.baseOf(task));
+      });
+      await waitFor(() => {
+        expect(result.current.title.state).toMatchObject({ status: 'error', value: 'Second' });
+      });
+      card.patches.length = 0;
+
+      card.api.answer = titleOnServer(onServer, card.patches);
+      act(() => {
+        result.current.title.save('Third', result.current.title.baseOf(task));
+      });
+      await waitFor(() => {
+        expect(result.current.title.state.status).toBe(status);
+      });
+      const first = { version: 4, title: 'Third' };
+      expect(card.patches).toEqual(status === 'idle' ? [first, { ...first, version: 5 }] : [first]);
+    },
+  );
+
+  it('takes no value of an ended session for its own', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    expect(result.current.title.baseOf(task).unconfirmed).toEqual(['Mine']);
+
+    clearPendingTaskEdits(card.queryClient);
+    expect(result.current.title.baseOf(task)).toEqual({ version: 4, value: 'Ship it' });
+  });
 
   it('does not take a value for its own once the card showed a newer task without it', async () => {
     const card = await failedWhileClosed();

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -550,6 +550,115 @@ describe('TaskView', () => {
       vi.useRealTimers();
     }
   });
+
+  const pick = (field: string) => async (option: string) => {
+    await userEvent.click(screen.getByRole('button', { name: field }));
+    await userEvent.click(screen.getByRole('option', { name: option }));
+  };
+  const retype = (field: 'title' | 'description') => async (text: string) => {
+    await userEvent.click(screen.getByRole('button', { name: `Edit ${field}` }));
+    const editor = screen.getByRole('textbox', { name: `Task ${field}` });
+    await userEvent.clear(editor);
+    await userEvent.type(editor, text);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  };
+  const DAY_ONE = '2099-12-20T18:30';
+  const DAY_TWO = '2099-12-21T18:30';
+  const iso = (local: string) => new Date(local).toISOString();
+
+  // One row per field: how to edit it, the two values entered, their PATCH bodies and the task
+  // that has the first one.
+  it.each([
+    {
+      name: 'title',
+      edit: retype('title'),
+      enter: ['First', 'Second'],
+      patches: [{ title: 'First' }, { title: 'Second' }],
+      landed: { title: 'First' },
+    },
+    {
+      name: 'description',
+      edit: retype('description'),
+      enter: ['First', 'Second'],
+      patches: [{ description: 'First' }, { description: 'Second' }],
+      landed: { description: 'First' },
+    },
+    {
+      name: 'assignee',
+      edit: pick('Assignee'),
+      enter: [BORIS.name, 'Анна'],
+      patches: [{ assigneeId: BORIS.id }, { assigneeId: AUTHOR_ID }],
+      landed: { assignee: BORIS },
+    },
+    {
+      name: 'status',
+      edit: pick('Status'),
+      enter: ['QA', 'Done'],
+      patches: [{ columnId: COLUMNS[2].id }, { columnId: COLUMNS[3].id }],
+      landed: { status: 'REVIEW', column: COLUMNS[2] },
+    },
+    {
+      name: 'priority',
+      edit: pick('Priority'),
+      enter: ['High', 'Urgent'],
+      patches: [{ priority: 'HIGH' }, { priority: 'URGENT' }],
+      landed: { priority: 'HIGH' },
+    },
+    {
+      name: 'deadline',
+      edit: (value: string) => {
+        const input = screen.getByLabelText('Due');
+        fireEvent.change(input, { target: { value } });
+        fireEvent.blur(input);
+        return Promise.resolve();
+      },
+      enter: [DAY_ONE, DAY_TWO],
+      patches: [{ dueAt: iso(DAY_ONE) }, { dueAt: iso(DAY_TWO) }],
+      landed: { dueAt: iso(DAY_ONE) },
+    },
+  ])(
+    'edits the $name again over the own value a lost save left on the server (UL-827)',
+    async ({ edit, enter, patches, landed }) => {
+      useTaskApi();
+      // The first save lands, but its answer is lost, and the card is read before it lands.
+      const received = usePatchApi(({ version }) => {
+        if (received.length === 1) return HttpResponse.json({ message: 'down' }, { status: 503 });
+        const current = { ...taskBody, ...landed, version: 2 };
+        return version === 1
+          ? HttpResponse.json(
+              {
+                statusCode: 409,
+                code: 'task.version_conflict',
+                message: 'The task has been changed by someone else',
+                error: 'Conflict',
+                task: current,
+              },
+              { status: 409 },
+            )
+          : HttpResponse.json({ ...current, version: 3 });
+      });
+      const { queryClient } = renderWithApi(view());
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Assignee' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Status' })).toBeEnabled();
+      });
+
+      await edit(enter[0] ?? '');
+      await screen.findByRole('alert');
+      await edit(enter[1] ?? '');
+      await waitFor(() => {
+        expect(received.length).toBeGreaterThan(1);
+        expect(queryClient.isMutating()).toBe(0);
+      });
+
+      expect(received).toEqual([
+        { version: 1, ...patches[0] },
+        { version: 1, ...patches[1] },
+        { version: 2, ...patches[1] },
+      ]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
 
   it('re-sends at the newer version when a 409 changed only other fields', async () => {
     useTaskApi();
