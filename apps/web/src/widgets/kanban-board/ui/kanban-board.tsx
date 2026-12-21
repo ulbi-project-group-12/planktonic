@@ -1,10 +1,12 @@
 'use client';
 
-import { useId } from 'react';
+import { type ComponentProps, useId } from 'react';
 import { useTranslations } from 'next-intl';
 import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
-import { columnLabel, TaskBoardCard } from '@/entities/task';
-import { Typography } from '@/shared/ui';
+import { columnLabel } from '@/entities/task';
+import { DraggableTask, TaskDropColumn, useMoveTask } from '@/features/move-task';
+import { useApiErrorText } from '@/shared/api';
+import { Alert, Typography } from '@/shared/ui';
 
 interface KanbanBoardProps {
   board: BoardResponse;
@@ -14,27 +16,51 @@ interface KanbanBoardProps {
 
 /**
  * The kanban board of a project (UL-293): the columns side by side, each with its task cards.
- * The api answers both in board order (`position`), so nothing is sorted here. Moving cards
- * comes with UL-296–UL-298; until then a card is a link to the task.
+ * The api answers both in board order (`position`), so nothing is sorted here. A card is a link to
+ * the task, and can be dragged to the end of another column (UL-296).
  */
 export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardProps) {
   const t = useTranslations('task');
+  const errorText = useApiErrorText();
+  const { move, isBusy, pendingTaskKey, error, dismiss } = useMoveTask(workspaceSlug, projectKey);
+  const boardId = `${workspaceSlug}/${projectKey}`;
   return (
-    <div
-      role="region"
-      aria-label={t('board.label')}
-      // A board is wider than a phone: the columns scroll sideways and snap one by one.
-      className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2"
-      tabIndex={0}
-    >
-      {board.columns.map((column) => (
-        <KanbanColumn
-          key={column.id}
-          column={column}
-          workspaceSlug={workspaceSlug}
-          projectKey={projectKey}
+    <div className="flex min-w-0 flex-col gap-3">
+      {error ? (
+        <Alert
+          palette="danger"
+          title={t('board.move.failed', { key: error.taskKey })}
+          description={error.source ? errorText(error.source) : t('board.move.noAnswer')}
+          closable
+          onClose={dismiss}
         />
-      ))}
+      ) : null}
+      {/* Mounted all the time, so a screen reader announces the text when it appears. */}
+      <p role="status" className="sr-only">
+        {pendingTaskKey ? t('board.move.moving', { key: pendingTaskKey }) : ''}
+      </p>
+      <div
+        role="region"
+        aria-label={t('board.label')}
+        // A board is wider than a phone: the columns scroll sideways and snap one by one.
+        className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2"
+        tabIndex={0}
+      >
+        {board.columns.map((column) => (
+          <KanbanColumn
+            key={column.id}
+            column={column}
+            workspaceSlug={workspaceSlug}
+            projectKey={projectKey}
+            boardId={boardId}
+            pendingTaskKey={pendingTaskKey}
+            canDrag={() => !isBusy()}
+            onDropTask={(drag) => {
+              move(board, drag, column.id);
+            }}
+          />
+        ))}
+      </div>
     </div>
   );
 }
@@ -43,14 +69,28 @@ interface KanbanColumnProps {
   column: BoardColumnWithTasks;
   workspaceSlug: string;
   projectKey: string;
+  boardId: string;
+  pendingTaskKey: string | undefined;
+  canDrag: () => boolean;
+  onDropTask: ComponentProps<typeof TaskDropColumn>['onDropTask'];
 }
 
-function KanbanColumn({ column, workspaceSlug, projectKey }: KanbanColumnProps) {
+function KanbanColumn({
+  column,
+  workspaceSlug,
+  projectKey,
+  boardId,
+  pendingTaskKey,
+  canDrag,
+  onDropTask,
+}: KanbanColumnProps) {
   const t = useTranslations('task');
   const headingId = useId();
   const name = columnLabel(column, (key) => t(`status.${key}`));
   return (
-    <section
+    <TaskDropColumn
+      boardId={boardId}
+      onDropTask={onDropTask}
       aria-labelledby={headingId}
       className="flex w-72 shrink-0 snap-start flex-col gap-3 rounded-xl bg-sunken p-3"
     >
@@ -70,7 +110,11 @@ function KanbanColumn({ column, workspaceSlug, projectKey }: KanbanColumnProps) 
         <ol className="flex flex-col gap-2">
           {column.tasks.map((task) => (
             <li key={task.id}>
-              <TaskBoardCard
+              <DraggableTask
+                boardId={boardId}
+                columnId={column.id}
+                pending={task.key === pendingTaskKey}
+                canDrag={canDrag}
                 task={task}
                 columnCategory={column.category}
                 workspaceSlug={workspaceSlug}
@@ -80,6 +124,6 @@ function KanbanColumn({ column, workspaceSlug, projectKey }: KanbanColumnProps) 
           ))}
         </ol>
       )}
-    </section>
+    </TaskDropColumn>
   );
 }

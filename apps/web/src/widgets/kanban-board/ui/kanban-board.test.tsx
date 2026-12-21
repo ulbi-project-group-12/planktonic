@@ -1,7 +1,11 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { BoardResponse, BoardTask, TaskStatus } from '@app/contracts';
-import { renderWithIntl } from '@/shared/lib/testing';
+import type { BoardResponse, BoardTask, MoveTaskRequest, TaskStatus } from '@app/contracts';
+import { useBoard } from '@/entities/task';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
 import { KanbanBoard } from './kanban-board';
 
 const PAST = '2020-01-01T00:00:00.000Z';
@@ -16,6 +20,7 @@ function task(number: number, extra: Partial<BoardTask> = {}): BoardTask {
     priority: 'MEDIUM',
     assignee: null,
     dueAt: null,
+    version: 1,
     ...extra,
   };
 }
@@ -53,7 +58,7 @@ afterEach(() => {
 
 describe('KanbanBoard', () => {
   it('gives each card the category of its own column: overdue in To do, not in Done', () => {
-    renderWithIntl(
+    renderWithApi(
       <Board
         data={board({ TODO: [task(1, { dueAt: PAST })], DONE: [task(2, { dueAt: PAST })] })}
       />,
@@ -71,7 +76,7 @@ describe('KanbanBoard', () => {
     const tasks = Array.from({ length: 50 }, (_, index) => task(index + 1, { dueAt: soon }));
     const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
     const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
-    const { unmount } = renderWithIntl(<Board data={board({ TODO: tasks })} />, { locale: 'ru' });
+    const { unmount } = renderWithApi(<Board data={board({ TODO: tasks })} />, { locale: 'ru' });
 
     expect(setIntervalSpy).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Просрочено')).not.toBeInTheDocument();
@@ -91,7 +96,7 @@ describe('KanbanBoard', () => {
     const addSpy = vi.spyOn(document, 'addEventListener');
     const removeSpy = vi.spyOn(document, 'removeEventListener');
     const tasks = [1, 2, 3].map((n) => task(n, { dueAt: '2030-01-01T00:00:30.000Z' }));
-    const { unmount } = renderWithIntl(<Board data={board({ TODO: tasks })} />, { locale: 'ru' });
+    const { unmount } = renderWithApi(<Board data={board({ TODO: tasks })} />, { locale: 'ru' });
     const visibilityListeners = () =>
       addSpy.mock.calls.filter(([type]) => type === 'visibilitychange');
     expect(visibilityListeners()).toHaveLength(1);
@@ -106,5 +111,257 @@ describe('KanbanBoard', () => {
 
     unmount();
     expect(removeSpy).toHaveBeenCalledWith('visibilitychange', visibilityListeners()[0]?.[1]);
+  });
+});
+
+const boardUrl = '/api/workspaces/alpha-team/projects/WEB/board';
+const moveUrl = '/api/workspaces/alpha-team/projects/WEB/tasks/:taskKey/move';
+
+const first = task(1, { version: 3 });
+const second = task(2);
+const third = task(3);
+const start = board({ TODO: [first, second], IN_PROGRESS: [third] });
+const moved = board({ TODO: [second], IN_PROGRESS: [third, { ...first, version: 4 }] });
+const progressId = start.columns[1]?.id;
+
+/** The board as the page shows it: read from the api, so a re-read changes the screen. */
+function LiveBoard() {
+  const { data } = useBoard('alpha-team', 'WEB');
+  return data ? <Board data={data} /> : null;
+}
+
+/**
+ * The api of one board: `current` is what a read answers, `answer` what a move does. Every move
+ * and read is recorded.
+ */
+function serve(answer: () => Response | Promise<Response>) {
+  const api = { current: start, reads: 0, moves: [] as { taskKey: string; body: unknown }[] };
+  server.use(
+    http.get(boardUrl, () => {
+      api.reads += 1;
+      return HttpResponse.json(api.current);
+    }),
+    http.post<{ taskKey: string }, MoveTaskRequest>(moveUrl, async ({ params, request }) => {
+      api.moves.push({ taskKey: params.taskKey, body: await request.json() });
+      return answer();
+    }),
+  );
+  return api;
+}
+
+const accepted = () => HttpResponse.json({});
+
+function refusal(status: number, code: string) {
+  return () =>
+    HttpResponse.json({ statusCode: status, code, message: code, error: code }, { status });
+}
+
+/**
+ * jsdom has no `DragEvent` and no `DataTransfer`. The library reads mouse coordinates and
+ * `dataTransfer`, so a `MouseEvent` that carries a stand-in for the latter is enough.
+ */
+function drag(type: string, target: Element | Document, dataTransfer = transfer()) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
+function transfer() {
+  const data = new Map<string, string>();
+  return {
+    types: [] as string[],
+    setData: (type: string, value: string) => data.set(type, value),
+    getData: (type: string) => data.get(type) ?? '',
+    setDragImage: () => undefined,
+    dropEffect: 'none',
+  };
+}
+
+const cardLink = (name: RegExp) => screen.getByRole('link', { name });
+const region = (name: string) => screen.getByRole('region', { name });
+
+/** Picks the card up, brings it over the column and drops it there. */
+function dragTo(card: Element, target: Element) {
+  drag('dragstart', card);
+  drag('dragenter', target);
+  drag('dragover', target);
+  drag('drop', target);
+}
+
+async function renderLive() {
+  const view = renderWithApi(<LiveBoard />);
+  await screen.findByRole('link', { name: /Task 1/ });
+  return view;
+}
+
+describe('moving a card by dragging (UL-296)', () => {
+  // A drag that a failed test left open would block every later one: the library runs one at a time.
+  afterEach(() => {
+    fireEvent(window, new MouseEvent('dragend'));
+  });
+
+  it('highlights the column under the card and moves the card to its end', async () => {
+    const api = serve(accepted);
+    await renderLive();
+    const target = region('In progress');
+
+    drag('dragstart', cardLink(/Task 1/));
+    expect(target).not.toHaveAttribute('data-drag-over');
+    // Over a card of the column is still over the column.
+    drag('dragenter', cardLink(/Task 3/));
+    drag('dragover', cardLink(/Task 3/));
+    expect(target).toHaveAttribute('data-drag-over', 'true');
+    expect(region('To do')).not.toHaveAttribute('data-drag-over');
+
+    api.current = moved;
+    drag('drop', cardLink(/Task 3/));
+    expect(target).not.toHaveAttribute('data-drag-over');
+
+    await waitFor(() => {
+      expect(within(target).getByRole('link', { name: /Task 1/ })).toBeInTheDocument();
+    });
+    expect(api.moves).toEqual([
+      {
+        taskKey: 'WEB-1',
+        body: { toColumnId: progressId, beforeId: third.id, afterId: null, version: 3 },
+      },
+    ]);
+    expect(api.reads).toBe(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('changes nothing for a drop outside the columns, a cancelled drag or its own column', async () => {
+    const api = serve(accepted);
+    await renderLive();
+
+    drag('dragstart', cardLink(/Task 1/));
+    drag('dragenter', region('In progress'));
+    drag('dragenter', document.body);
+    expect(region('In progress')).not.toHaveAttribute('data-drag-over');
+    // The browser must not handle the dropped link itself (it may open it).
+    expect(drag('drop', document.body).defaultPrevented).toBe(true);
+
+    drag('dragstart', cardLink(/Task 1/));
+    drag('dragenter', region('In progress'));
+    drag('dragend', cardLink(/Task 1/));
+    expect(region('In progress')).not.toHaveAttribute('data-drag-over');
+
+    dragTo(cardLink(/Task 1/), region('To do'));
+
+    // A move after all of these is the first request the api sees.
+    dragTo(cardLink(/Task 2/), region('Done'));
+    await waitFor(() => {
+      expect(api.moves.map(({ taskKey }) => taskKey)).toEqual(['WEB-2']);
+    });
+  });
+
+  it('keeps the card busy and refuses another drag until the server answers', async () => {
+    let release: (response: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const api = serve(() => held);
+    await renderLive();
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+    // At once, before any re-render could tell the cards about the move.
+    expect(drag('dragstart', cardLink(/Task 2/)).defaultPrevented).toBe(true);
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).toHaveAttribute('aria-busy', 'true');
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Moving WEB-1');
+    // The card waits where it is.
+    expect(within(region('To do')).getByRole('link', { name: /Task 1/ })).toBeInTheDocument();
+    expect(drag('dragstart', cardLink(/Task 1/)).defaultPrevented).toBe(true);
+
+    release(HttpResponse.json({}));
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+    expect(drag('dragstart', cardLink(/Task 2/)).defaultPrevented).toBe(false);
+    expect(api.moves).toHaveLength(1);
+  });
+
+  it.each([
+    ['a version conflict', refusal(409, 'task.version_conflict'), 'changed elsewhere'],
+    ['a lost right', refusal(403, 'task.write_forbidden'), 'cannot create or edit tasks'],
+    ['a neighbour that left', refusal(400, 'task.move_neighbor_invalid'), 'should land changed'],
+    ['no connection', () => HttpResponse.error(), 'No answer from the server'],
+  ])('says why after %s and reads the board again', async (_name, answer, text) => {
+    const api = serve(answer);
+    await renderLive();
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t move WEB-1');
+    expect(alert).toHaveTextContent(text);
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+    expect(api.reads).toBe(2);
+    expect(within(region('To do')).getByRole('link', { name: /Task 1/ })).toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole('button'));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  it('fails at once when the browser is offline, instead of sending the move later', async () => {
+    const api = serve(() => HttpResponse.error());
+    await renderLive();
+    onlineManager.setOnline(false);
+    try {
+      dragTo(cardLink(/Task 1/), region('Done'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('No answer from the server');
+      expect(api.moves).toHaveLength(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('does not override somebody who moved the card while it was dragged', async () => {
+    const api = serve(accepted);
+    const { queryClient } = await renderLive();
+
+    drag('dragstart', cardLink(/Task 1/));
+    api.current = moved;
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(
+        within(region('In progress')).getByRole('link', { name: /Task 1/ }),
+      ).toBeInTheDocument();
+    });
+    drag('dragenter', region('Done'));
+    drag('drop', region('Done'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    await waitFor(() => {
+      expect(api.reads).toBe(3);
+    });
+    expect(api.moves).toEqual([]);
+  });
+
+  it('sends the newest version when only other fields changed during the drag', async () => {
+    const api = serve(accepted);
+    const { queryClient } = await renderLive();
+
+    drag('dragstart', cardLink(/Task 1/));
+    api.current = board({
+      TODO: [{ ...first, title: 'Task 1 renamed', version: 9 }, second],
+      IN_PROGRESS: [third],
+    });
+    await act(() => queryClient.invalidateQueries());
+    await screen.findByRole('link', { name: /renamed/ });
+    drag('dragenter', region('Done'));
+    drag('drop', region('Done'));
+
+    await waitFor(() => {
+      expect(api.moves.map(({ body }) => (body as MoveTaskRequest).version)).toEqual([9]);
+    });
   });
 });

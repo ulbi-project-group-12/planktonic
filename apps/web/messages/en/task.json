@@ -46,7 +46,12 @@
     "loadFailed": "Couldn’t load the board",
     "refreshFailed": "Couldn’t refresh the board",
     "refreshFailedHint": "Showing the last loaded board. Check your connection and try again.",
-    "backToProject": "Back to project"
+    "backToProject": "Back to project",
+    "move": {
+      "failed": "Couldn’t move {key}",
+      "noAnswer": "No answer from the server. Check your connection: the move may not have been saved.",
+      "moving": "Moving {key}…"
+    }
   },
   "view": {
     "loading": "Loading the task",

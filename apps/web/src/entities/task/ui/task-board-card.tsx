@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { Ref } from 'react';
 import type { BoardTask, TaskStatus } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
@@ -14,12 +15,16 @@ interface TaskBoardCardProps {
   columnCategory: TaskStatus;
   workspaceSlug: string;
   projectKey: string;
+  /** The link element, for the feature that makes the card draggable. */
+  ref?: Ref<HTMLAnchorElement>;
+  /** Set while a change of the card waits for the server: the card is dimmed. */
+  'aria-busy'?: boolean;
 }
 
 /**
  * A task on the kanban board (UL-294): the key, the title, the assignee, the priority and the
  * deadline. The card is a link, not a `div` with `onClick`: Enter and «open in a new tab» work
- * by themselves, and dragging (UL-295) hangs its attributes on the same element. A deadline is
+ * by themselves, and dragging (UL-296) is registered on the same element. A deadline is
  * shown only when the task has one — a muted «no deadline» on every card is noise.
  */
 export function TaskBoardCard({
@@ -27,12 +32,17 @@ export function TaskBoardCard({
   columnCategory,
   workspaceSlug,
   projectKey,
+  ref,
+  'aria-busy': busy,
 }: TaskBoardCardProps) {
   return (
     <Link
+      ref={ref}
+      aria-busy={busy}
       href={routes.task(workspaceSlug, projectKey, task.key)}
       className={cn(
         'flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 outline-none',
+        'aria-busy:opacity-60',
         'hover:border-line-strong focus-visible:ring-3 focus-visible:ring-brand-ring',
       )}
     >
