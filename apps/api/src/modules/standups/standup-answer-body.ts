@@ -11,7 +11,7 @@ const FENCE_OPEN = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})[^`]*$/;
  * and `<https://…>` stay.
  */
 const HIDING_START =
-  /^( {0,3}(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*)(<(?!@|!here>|https?:|mailto:)|\[(?=[^\]\n]{0,500}\]:))/i;
+  /^( {0,3}[\u00a0\u200b\u2060\ufeff]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*)(<(?!@|!here>|https?:|mailto:)|\[(?=[^\]\n]{0,500}\]:))/i;
 
 interface Node {
   type: string;
@@ -29,10 +29,18 @@ function shownText(node: Node): string {
 }
 
 /**
- * Whether a reader would see any text. Parsed as the renderer parses it: the callers keep the
- * input within one message's length, where the parser is fast enough for a request.
+ * The longest answer parsed to see what it shows. The parser is superlinear on crafted input (see
+ * `message-plain-text.ts`) and runs on the event loop: at this length a request costs a few
+ * milliseconds at worst, at a whole message's length hundreds.
+ */
+const PARSED_MAX_LENGTH = 200;
+
+/**
+ * Whether a reader would see any text. A short answer is parsed as the renderer parses it; a long
+ * one counts as visible if it has a letter or a digit.
  */
 function showsText(markdown: string): boolean {
+  if (markdown.length > PARSED_MAX_LENGTH) return /[\p{L}\p{N}]/u.test(markdown);
   const tree = fromMarkdown(markdown, {
     extensions: [gfm()],
     mdastExtensions: [gfmFromMarkdown()],

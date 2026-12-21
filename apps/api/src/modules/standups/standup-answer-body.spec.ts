@@ -1,7 +1,7 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { standupAnswerBody } from './standup-answer-body.js';
 
 const questions = [
@@ -9,6 +9,9 @@ const questions = [
   { id: 'b', text: 'What is next?' },
   { id: 'c', text: 'What is *blocking*\nyou?' },
 ];
+
+// The real parser, watched: a long answer must not reach it.
+vi.mock('mdast-util-from-markdown', { spy: true });
 
 interface Node {
   type: string;
@@ -124,6 +127,25 @@ describe('standupAnswerBody (UL-373)', () => {
       );
     },
   );
+
+  it.each(['-\t', '- ', '> ', '1. ', '*a', '[', '<a '])(
+    'does not parse a long answer of %j, and keeps it inside its own quote',
+    (unit) => {
+      const text = unit.repeat(2000 / unit.length).trim();
+      vi.mocked(fromMarkdown).mockClear();
+
+      const body = standupAnswerBody(questions, [{ questionId: 'a', text }]);
+
+      expect(fromMarkdown).not.toHaveBeenCalled();
+      expect(parse(body).map((block) => block.type)).toEqual(['paragraph', 'blockquote']);
+    },
+  );
+
+  it.each(['\u00a0', '\u200b', '\ufeff'])('escapes HTML behind the invisible %j', (space) => {
+    const body = standupAnswerBody(questions, [{ questionId: 'a', text: `x\n${space}<script>` }]);
+
+    expect(body).toContain(`> ${space}\\<script>`);
+  });
 
   it('leaves code as written', () => {
     const text = '```html\n<div>\n```';
