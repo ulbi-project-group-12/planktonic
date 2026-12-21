@@ -17,7 +17,9 @@ import { toReplyResponse } from '../messages/messages.service.js';
 import { ThreadsService } from '../threads/threads.service.js';
 import { standupAnswerBody } from './standup-answer-body.js';
 import {
+  sameAnswers,
   StandupAnswersRepository,
+  toStandupAnswer,
   type StandupAnswerRefusal,
 } from './standup-answers.repository.js';
 import { StandupsRepository } from './standups.repository.js';
@@ -106,6 +108,16 @@ export class StandupAnswersService {
     // Before the body is built, so that building it stays cheap: it parses the short answers.
     const length = answers.reduce((sum, answer) => sum + answer.text.length, 0);
     if (length > MESSAGE_BODY_MAX_LENGTH) throw invalid('answers', 'standup.answer_too_long');
+    // The stored answer sent again (a double click, a lost response) is answered from the row:
+    // it writes nothing, so it costs no limit and takes no lock.
+    const stored = await this.repository.findAnswer(run.id, userId);
+    if (stored !== null) {
+      const answer = toStandupAnswer(stored);
+      if (!answer.editedInThread && sameAnswers(answer.answers, answers)) return answer;
+    }
+    // Counted like a message, a rewrite too, and before the body is built and the channel is
+    // locked: the counters live in Redis, which must not be waited for under a row lock.
+    await this.limits.enforce('message.send', userId);
     const body = standupAnswerBody(questions, answers);
     if (body.length > MESSAGE_BODY_MAX_LENGTH) {
       throw invalid('answers', 'standup.answer_too_long');
@@ -120,8 +132,6 @@ export class StandupAnswersService {
       body,
       base: input.base,
       judge: (facts) => this.judge(facts, scope.projectId),
-      // A write counts as a message sent, a rewrite too; a refused or identical send does not.
-      beforeWrite: () => this.limits.enforce('message.send', userId),
     });
     if (!('answer' in result)) throw refused(result.status);
     // After the commit. An unchanged answer tells nobody anything.
