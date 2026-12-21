@@ -8,7 +8,7 @@ import {
   isAllowedFileType,
   type UploadUrlResponse,
 } from '@app/contracts';
-import { filesComplete, filesCreateUploadUrl } from '@/shared/api';
+import { filesComplete, filesCreateUploadUrl, getApiErrorCode, isApiError } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { apiUploadFailure, canRetry, type UploadFailure } from './upload-errors';
 
@@ -51,6 +51,14 @@ export interface PutOptions {
   onProgress?: (percent: number) => void;
   /** Aborts the PUT: the file was removed from the list, or the composer left the channel. */
   signal?: AbortSignal;
+}
+
+/** An upload that may continue an earlier attempt of the same file (UL-827). */
+export interface UploadOptions extends PutOptions {
+  /** The file of an earlier attempt whose bytes the store took: only `complete` is left. */
+  uploadedId?: string;
+  /** Called once the store took the bytes, with the id to continue from if `complete` fails. */
+  onUploaded?: (fileId: string) => void;
 }
 
 /** The upload was cancelled by its owner: not an error to show. */
@@ -167,12 +175,16 @@ export class FileTypeNotAllowedError extends Error {
 /**
  * Uploads one file for its owner: `upload-url`, the PUT straight to S3, then `complete`. A file
  * over the limit is refused here, before any request; the api checks again on both calls.
+ *
+ * With `uploadedId` it asks for `complete` of that file first: the api answers a file it already
+ * finished as it is, so an answer that was lost costs no second copy. Only when the api has no use
+ * for that file does the upload start over.
  */
 export async function uploadFile(
   owner: UploadOwner,
   file: File,
   transport: UploadTransport = defaultTransport,
-  options: PutOptions = {},
+  options: UploadOptions = {},
 ): Promise<FileResponse> {
   if (file.size > FILE_MAX_SIZE_BYTES) {
     throw new FileTooLargeError();
@@ -180,6 +192,16 @@ export async function uploadFile(
   const mime = fileTypeOf(file);
   if (!isAllowedFileType(mime.toLowerCase())) {
     throw new FileTypeNotAllowedError();
+  }
+  if (options.uploadedId !== undefined) {
+    options.onProgress?.(100);
+    try {
+      return await transport.complete(options.uploadedId);
+    } catch (error) {
+      if (!needsNewUpload(error)) throw error;
+    }
+    if (options.signal?.aborted) throw new UploadAbortedError();
+    options.onProgress?.(0);
   }
   const issued = await transport.createUploadUrl({
     ...owner,
@@ -190,7 +212,15 @@ export async function uploadFile(
   if (options.signal?.aborted) throw new UploadAbortedError();
   await transport.put(issued.uploadUrl, issued.uploadHeaders, file, options);
   if (options.signal?.aborted) throw new UploadAbortedError();
+  options.onUploaded?.(issued.file.id);
   return transport.complete(issued.file.id);
+}
+
+/** Whether `complete` says that the file is gone, never arrived or was refused for good. */
+function needsNewUpload(error: unknown): boolean {
+  if (!isApiError(error)) return false;
+  const code = getApiErrorCode(error)?.code;
+  return error.status === 404 || code === 'file.not_uploaded' || code === 'file.rejected';
 }
 
 /** A file over `FILE_MAX_SIZE_BYTES`, refused before any request. */
@@ -248,7 +278,11 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
   // The rows whose failure a retry can fix: read by `retry` without depending on the list.
   const retryableRef = useRef(new Set<string>());
 
+  // The api's ids of the files whose bytes the store took, by localId: "Retry" only completes them.
+  const uploadedRef = useRef(new Map<string, string>());
+
   useEffect(() => {
+    const uploaded = uploadedRef.current;
     const controllers = runningRef.current;
     const files = filesRef.current;
     const retryable = retryableRef.current;
@@ -257,6 +291,7 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
       controllers.clear();
       files.clear();
       retryable.clear();
+      uploaded.clear();
     };
   }, [ownerKey]);
 
@@ -274,7 +309,7 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
     [],
   );
 
-  /** Runs one upload of `file` as the row `localId` of `startedFor`, from upload-url on. */
+  /** Runs one upload of `file` as the row `localId` of `startedFor`, from where it got to. */
   const start = useCallback(
     (startedFor: string, localId: string, file: File) => {
       const base = { localId, name: file.name, size: file.size };
@@ -293,10 +328,18 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
       const onProgress = (percent: number) => {
         update((item) => (item.status === 'uploading' ? { ...item, progress: percent } : item));
       };
-      uploadFile(ownerRef.current, file, transport, { onProgress, signal: controller.signal })
+      uploadFile(ownerRef.current, file, transport, {
+        onProgress,
+        signal: controller.signal,
+        uploadedId: uploadedRef.current.get(localId),
+        onUploaded: (fileId) => {
+          uploadedRef.current.set(localId, fileId);
+        },
+      })
         .then(
           (stored) => {
             filesRef.current.delete(localId);
+            uploadedRef.current.delete(localId);
             update(() => ({ ...base, status: 'ready', file: stored }));
           },
           (error: unknown) => {
@@ -330,8 +373,8 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
   );
 
   /**
-   * Uploads a failed file again from the start: a new upload-url (the old link may have
-   * expired), the same File. Nothing happens for a failure a retry cannot fix (size, type).
+   * Uploads a failed file again: a new upload-url (the old link may have expired), the same File.
+   * If the store already took its bytes, only `complete` is asked again (UL-827). Nothing happens for a failure a retry cannot fix (size, type).
    */
   const retry = useCallback(
     (localId: string) => {
@@ -356,6 +399,7 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
       runningRef.current.delete(localId);
       filesRef.current.delete(localId);
       retryableRef.current.delete(localId);
+      uploadedRef.current.delete(localId);
       change(ownerKey, (items) => items.filter((item) => item.localId !== localId));
     },
     [change, ownerKey],
@@ -365,6 +409,7 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
   const clear = useCallback(() => {
     filesRef.current.clear();
     retryableRef.current.clear();
+    uploadedRef.current.clear();
     change(ownerKey, () => []);
   }, [change, ownerKey]);
 
