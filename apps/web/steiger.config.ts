@@ -84,6 +84,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // Asking the assistant (UL-401) lives in the header panel today; the live answer, citations and
+    // error states (UL-402..UL-404) and the catch-up (UL-405) build on the same slice.
+    files: ['./src/features/ask-ai/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],
