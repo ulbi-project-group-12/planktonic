@@ -411,6 +411,13 @@ import type {
   DecisionList401,
   DecisionList403,
   DecisionList404,
+  DecisionSupersede201,
+  DecisionSupersede400,
+  DecisionSupersede401,
+  DecisionSupersede403,
+  DecisionSupersede404,
+  DecisionSupersede409,
+  DecisionSupersedeBody,
   DndClear200,
   DndClear401,
   DndGet200,
@@ -16709,6 +16716,18 @@ export const getDecisionCreateResponseMock = (
     },
     null,
   ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -16729,6 +16748,18 @@ export const getDecisionCreateResponseMock201 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
   ...overrideResponse,
@@ -16835,6 +16866,18 @@ export const getDecisionListResponseMock = (): DecisionList200Item[] =>
       },
       null,
     ]),
+    supersedes: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
+    supersedeReason: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    supersededBy: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
   }));
 
 export const getDecisionListResponseMock200 = (): DecisionList200Item[] =>
@@ -16858,6 +16901,18 @@ export const getDecisionListResponseMock200 = (): DecisionList200Item[] =>
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
       },
+      null,
+    ]),
+    supersedes: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+      null,
+    ]),
+    supersedeReason: faker.helpers.arrayElement([
+      faker.string.alpha({ length: { min: 10, max: 20 } }),
+      null,
+    ]),
+    supersededBy: faker.helpers.arrayElement([
+      { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
       null,
     ]),
   }));
@@ -16959,6 +17014,18 @@ export const getDecisionGetByIdResponseMock = (
     },
     null,
   ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -16979,6 +17046,18 @@ export const getDecisionGetByIdResponseMock200 = (
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
     null,
   ]),
   ...overrideResponse,
@@ -17044,6 +17123,173 @@ export const getDecisionGetByIdResponseMock403 = (
 export const getDecisionGetByIdResponseMock404 = (
   overrideResponse: Partial<Extract<DecisionGetById404, object>> = {},
 ): DecisionGetById404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionSupersedeResponseMock = (
+  overrideResponse: Partial<Extract<DecisionSupersede201, object>> = {},
+): DecisionSupersede201 => ({
+  id: faker.string.uuid(),
+  projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PROPOSED', 'ACCEPTED', 'SUPERSEDED', 'DEPRECATED'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getDecisionSupersedeResponseMock201 = (
+  overrideResponse: Partial<Extract<DecisionSupersede201, object>> = {},
+): DecisionSupersede201 => ({
+  id: faker.string.uuid(),
+  projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  status: faker.helpers.arrayElement(['PROPOSED', 'ACCEPTED', 'SUPERSEDED', 'DEPRECATED'] as const),
+  author: { id: faker.string.uuid(), name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  sourceMessage: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      deleted: faker.datatype.boolean(),
+      channelReadable: faker.datatype.boolean(),
+    },
+    null,
+  ]),
+  supersedes: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  supersedeReason: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  supersededBy: faker.helpers.arrayElement([
+    { id: faker.string.uuid(), title: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getDecisionSupersedeResponseMock400 = (
+  overrideResponse: Partial<Extract<DecisionSupersede400, object>> = {},
+): DecisionSupersede400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getDecisionSupersedeResponseMock401 = (
+  overrideResponse: Partial<Extract<DecisionSupersede401, object>> = {},
+): DecisionSupersede401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionSupersedeResponseMock403 = (
+  overrideResponse: Partial<Extract<DecisionSupersede403, object>> = {},
+): DecisionSupersede403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionSupersedeResponseMock404 = (
+  overrideResponse: Partial<Extract<DecisionSupersede404, object>> = {},
+): DecisionSupersede404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionSupersedeResponseMock409 = (
+  overrideResponse: Partial<Extract<DecisionSupersede409, object>> = {},
+): DecisionSupersede409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -40224,6 +40470,258 @@ export const getDecisionGetByIdMockHandler404 = (
   );
 };
 
+export const getDecisionSupersedeMockHandler = (
+  overrideResponse?:
+    | DecisionSupersede201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; decisionId: string },
+            DecisionSupersedeBody
+          >
+        >[0],
+      ) => Promise<DecisionSupersede201> | DecisionSupersede201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; decisionId: string }, DecisionSupersedeBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/supersede',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; decisionId: string },
+          DecisionSupersedeBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionSupersedeResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionSupersedeMockHandler201 = (
+  overrideResponse?:
+    | DecisionSupersede201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; decisionId: string },
+            DecisionSupersedeBody
+          >
+        >[0],
+      ) => Promise<DecisionSupersede201> | DecisionSupersede201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; decisionId: string }, DecisionSupersedeBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/supersede',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; decisionId: string },
+          DecisionSupersedeBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionSupersedeResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionSupersedeMockHandler400 = (
+  overrideResponse?:
+    | DecisionSupersede400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; decisionId: string },
+            DecisionSupersedeBody
+          >
+        >[0],
+      ) => Promise<DecisionSupersede400> | DecisionSupersede400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; decisionId: string }, DecisionSupersedeBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/supersede',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; decisionId: string },
+          DecisionSupersedeBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionSupersedeResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionSupersedeMockHandler401 = (
+  overrideResponse?:
+    | DecisionSupersede401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; decisionId: string },
+            DecisionSupersedeBody
+          >
+        >[0],
+      ) => Promise<DecisionSupersede401> | DecisionSupersede401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; decisionId: string }, DecisionSupersedeBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/supersede',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; decisionId: string },
+          DecisionSupersedeBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionSupersedeResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionSupersedeMockHandler403 = (
+  overrideResponse?:
+    | DecisionSupersede403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; decisionId: string },
+            DecisionSupersedeBody
+          >
+        >[0],
+      ) => Promise<DecisionSupersede403> | DecisionSupersede403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; decisionId: string }, DecisionSupersedeBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/supersede',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; decisionId: string },
+          DecisionSupersedeBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionSupersedeResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionSupersedeMockHandler404 = (
+  overrideResponse?:
+    | DecisionSupersede404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; decisionId: string },
+            DecisionSupersedeBody
+          >
+        >[0],
+      ) => Promise<DecisionSupersede404> | DecisionSupersede404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; decisionId: string }, DecisionSupersedeBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/supersede',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; decisionId: string },
+          DecisionSupersedeBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionSupersedeResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionSupersedeMockHandler409 = (
+  overrideResponse?:
+    | DecisionSupersede409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { slug: string; key: string; decisionId: string },
+            DecisionSupersedeBody
+          >
+        >[0],
+      ) => Promise<DecisionSupersede409> | DecisionSupersede409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string; decisionId: string }, DecisionSupersedeBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions/:decisionId/supersede',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { slug: string; key: string; decisionId: string },
+          DecisionSupersedeBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionSupersedeResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAiRequestCreateMockHandler = (
   overrideResponse?:
     | AiRequest
@@ -44178,6 +44676,7 @@ export const getApiMock = () => [
   getDecisionCreateMockHandler(),
   getDecisionListMockHandler(),
   getDecisionGetByIdMockHandler(),
+  getDecisionSupersedeMockHandler(),
   getAiRequestCreateMockHandler(),
   getAiRequestGetMockHandler(),
   getAiRequestCancelMockHandler(),

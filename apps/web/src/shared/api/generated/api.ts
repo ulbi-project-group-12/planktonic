@@ -422,6 +422,13 @@ import type {
   DecisionList401,
   DecisionList403,
   DecisionList404,
+  DecisionSupersede201,
+  DecisionSupersede400,
+  DecisionSupersede401,
+  DecisionSupersede403,
+  DecisionSupersede404,
+  DecisionSupersede409,
+  DecisionSupersedeBody,
   DndClear200,
   DndClear401,
   DndGet200,
@@ -18377,6 +18384,139 @@ export function useDecisionGetById<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getDecisionSupersedeUrl = (slug: string, key: string, decisionId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/decisions/${encodeURIComponent(String(decisionId))}/supersede`;
+};
+
+/**
+ * @summary Replace a decision with a new one and explain why
+ */
+export const decisionSupersede = async (
+  slug: string,
+  key: string,
+  decisionId: string,
+  decisionSupersedeBody: DecisionSupersedeBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DecisionSupersede201> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<DecisionSupersede201>(getDecisionSupersedeUrl(slug, key, decisionId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(decisionSupersedeBody),
+  });
+};
+
+export const getDecisionSupersedeMutationKey = () => ['decisionSupersede'] as const;
+
+export const getDecisionSupersedeMutationOptions = <
+  TError = ErrorType<
+    | DecisionSupersede400
+    | DecisionSupersede401
+    | DecisionSupersede403
+    | DecisionSupersede404
+    | DecisionSupersede409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decisionSupersede>>,
+    TError,
+    DecisionSupersedeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decisionSupersede>>,
+  TError,
+  DecisionSupersedeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecisionSupersedeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decisionSupersede>>,
+    DecisionSupersedeMutationVariables
+  > = (props) => {
+    const { slug, key, decisionId, data } = props ?? {};
+
+    return decisionSupersede(slug, key, decisionId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecisionSupersedeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof decisionSupersede>>
+>;
+export type DecisionSupersedeMutationBody = DecisionSupersedeBody;
+export type DecisionSupersedeMutationError = ErrorType<
+  | DecisionSupersede400
+  | DecisionSupersede401
+  | DecisionSupersede403
+  | DecisionSupersede404
+  | DecisionSupersede409
+>;
+export type DecisionSupersedeMutationVariables = {
+  slug: string;
+  key: string;
+  decisionId: string;
+  data: DecisionSupersedeBody;
+};
+
+/** @summary Replace a decision with a new one and explain why */
+export const useDecisionSupersede = <
+  TError = ErrorType<
+    | DecisionSupersede400
+    | DecisionSupersede401
+    | DecisionSupersede403
+    | DecisionSupersede404
+    | DecisionSupersede409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decisionSupersede>>,
+      TError,
+      DecisionSupersedeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decisionSupersede>>,
+  TError,
+  DecisionSupersedeMutationVariables,
+  TContext
+> => {
+  return useMutation(getDecisionSupersedeMutationOptions(options), queryClient);
+};
 
 export const getAiRequestCreateUrl = () => {
   return `/api/ai/requests`;

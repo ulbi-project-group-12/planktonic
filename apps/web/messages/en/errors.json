@@ -281,7 +281,8 @@
       "not_found": "Decision not found.",
       "read_forbidden": "You cannot see the decisions of this project.",
       "write_forbidden": "You cannot save decisions in this project.",
-      "source_message_forbidden": "This message cannot be saved as a decision of the project."
+      "source_message_forbidden": "This message cannot be saved as a decision of the project.",
+      "already_superseded": "This decision has already been replaced."
     },
     "settings": {
       "unknown_key": "There is no such setting.",

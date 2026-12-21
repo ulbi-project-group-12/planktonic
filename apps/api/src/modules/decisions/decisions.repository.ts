@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateDecisionRequest } from '@app/contracts';
+import type { CreateDecisionRequest, SupersedeDecisionRequest } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { DecisionStatus, ProjectRole, WsRole } from '../../generated/prisma/client.js';
+import {
+  type DecisionStatus,
+  Prisma,
+  type ProjectRole,
+  type WsRole,
+} from '../../generated/prisma/client.js';
 
 export interface DecisionRow {
   id: string;
@@ -12,14 +17,58 @@ export interface DecisionRow {
   sourceMessageId: string | null;
   project: { key: string };
   author: { id: string; name: string };
+  supersedes: { id: string; title: string } | null;
+  supersedeReason: string | null;
+  supersededBy: { id: string; title: string } | null;
 }
 
 const decisionInclude = {
   project: { select: { key: true } },
   author: { select: { id: true, name: true } },
+  // Prisma loads a relation for all rows at once, so a list costs two more queries, not two per row.
+  supersedes: { select: { id: true, title: true } },
+  supersededBy: { select: { id: true, title: true } },
 } as const;
 
-export type CreateDecisionResult = DecisionRow | 'project_not_found' | 'forbidden' | 'source_gone';
+/** The write rule of AccessService, applied to the roles re-read under the row locks. */
+type CanWrite = (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean;
+
+type WriteRefusal = 'project_not_found' | 'forbidden';
+
+export type CreateDecisionResult = DecisionRow | WriteRefusal | 'source_gone';
+
+export type SupersedeDecisionResult =
+  DecisionRow | WriteRefusal | 'decision_not_found' | 'already_superseded';
+
+/**
+ * Re-reads the author's membership facts under row locks, as for tasks, so a member removed
+ * between the access check and the insert cannot write. `null` means the write may go on.
+ */
+async function refuseWrite(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  projectId: string,
+  userId: string,
+  canWrite: CanWrite,
+): Promise<WriteRefusal | null> {
+  const workspaceMembers = await tx.$queryRaw<{ role: WsRole }[]>`
+    SELECT role FROM workspace_members
+    WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
+    FOR SHARE
+  `;
+  const workspaceRole = workspaceMembers[0]?.role;
+  if (workspaceRole === undefined) return 'project_not_found';
+
+  const projectMembers = await tx.$queryRaw<{ role: ProjectRole }[]>`
+    SELECT pm.role FROM project_members pm
+    JOIN users u ON u.id = pm.user_id
+    WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
+      AND u.deactivated_at IS NULL
+    FOR SHARE OF pm, u
+  `;
+  if (!canWrite(workspaceRole, projectMembers[0]?.role ?? null)) return 'forbidden';
+  return null;
+}
 
 /** Prisma access for project decisions (STACK §3.1). */
 @Injectable()
@@ -74,35 +123,20 @@ export class DecisionsRepository {
   }
 
   /**
-   * Saves a decision. The membership facts are re-read under row locks inside the transaction,
-   * as for tasks, so a member removed between the access check and the insert cannot write; the
-   * source message row is locked too, so a concurrent delete either happens before (the save is
-   * refused) or after (the link survives as a tombstone, like any later delete).
+   * Saves a decision. The membership facts are re-read under row locks inside the transaction
+   * (`refuseWrite`); the source message row is locked too, so a concurrent delete either happens
+   * before (the save is refused) or after (the link survives as a tombstone, like any later delete).
    */
   createDecision(
     workspaceId: string,
     projectId: string,
     { title, body, sourceMessageId }: CreateDecisionRequest,
     userId: string,
-    canWrite: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
+    canWrite: CanWrite,
   ): Promise<CreateDecisionResult> {
     return this.prisma.$transaction(async (tx) => {
-      const workspaceMembers = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT role FROM workspace_members
-        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
-        FOR SHARE
-      `;
-      const workspaceRole = workspaceMembers[0]?.role;
-      if (workspaceRole === undefined) return 'project_not_found';
-
-      const projectMembers = await tx.$queryRaw<{ role: ProjectRole }[]>`
-        SELECT pm.role FROM project_members pm
-        JOIN users u ON u.id = pm.user_id
-        WHERE pm.project_id = ${projectId}::uuid AND pm.user_id = ${userId}::uuid
-          AND u.deactivated_at IS NULL
-        FOR SHARE OF pm, u
-      `;
-      if (!canWrite(workspaceRole, projectMembers[0]?.role ?? null)) return 'forbidden';
+      const refusal = await refuseWrite(tx, workspaceId, projectId, userId, canWrite);
+      if (refusal !== null) return refusal;
 
       const sources = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM messages
@@ -116,5 +150,55 @@ export class DecisionsRepository {
         include: decisionInclude,
       });
     });
+  }
+
+  /**
+   * Replaces a decision: inserts the new one and marks the old one SUPERSEDED, both or neither.
+   * The old row is locked first, so of two simultaneous replacements the second waits, then reads
+   * the status the first one wrote and is refused. The unique index on `supersedes_id` is the
+   * second line: should the lock ever go, its violation is the same refusal and not a 500.
+   */
+  async supersedeDecision(
+    workspaceId: string,
+    projectId: string,
+    decisionId: string,
+    { title, body, reason }: SupersedeDecisionRequest,
+    userId: string,
+    canWrite: CanWrite,
+  ): Promise<SupersedeDecisionResult> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const refusal = await refuseWrite(tx, workspaceId, projectId, userId, canWrite);
+        if (refusal !== null) return refusal;
+
+        const replaced = await tx.$queryRaw<{ status: DecisionStatus }[]>`
+          SELECT status FROM decisions
+          WHERE id = ${decisionId}::uuid AND project_id = ${projectId}::uuid
+          FOR UPDATE
+        `;
+        if (replaced[0] === undefined) return 'decision_not_found';
+        if (replaced[0].status !== 'ACCEPTED') return 'already_superseded';
+
+        // No source message: it comes from a decision, and the chain leads back to the discussion.
+        const decision = await tx.decision.create({
+          data: {
+            projectId,
+            title,
+            body,
+            authorId: userId,
+            supersedesId: decisionId,
+            supersedeReason: reason,
+          },
+          include: decisionInclude,
+        });
+        await tx.decision.update({ where: { id: decisionId }, data: { status: 'SUPERSEDED' } });
+        return decision;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return 'already_superseded';
+      }
+      throw error;
+    }
   }
 }
