@@ -23,7 +23,10 @@ export function TaskAssignee({ assignee, className }: TaskAssigneeProps) {
   }
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
-      <Avatar name={assignee.name} size="s" />
+      {/* The initials repeat the name next to them: a screen reader would read «AL Ann Lee». */}
+      <span aria-hidden className="contents">
+        <Avatar name={assignee.name} size="s" />
+      </span>
       <Typography as="span" className="truncate">
         {assignee.name}
       </Typography>
