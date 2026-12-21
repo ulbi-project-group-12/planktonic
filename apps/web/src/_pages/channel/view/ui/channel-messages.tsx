@@ -1109,6 +1109,18 @@ export function ChannelMessages({
     unseenStore.getState().clear();
   }, [scrollListTo, unseenStore]);
 
+  // The reader asked for the newest messages. A window that has not loaded is given up: it would
+  // take them away again. A history page does not have the newest messages, so it is left too.
+  const goToLatest = () => {
+    if (windowMissing) leaveWindowAt();
+    if (viewingHistory) {
+      returnToLatestMessages(queryClient, channelId);
+    } else {
+      forgetReaderInput();
+      scrollToNewest();
+    }
+  };
+
   const followNewest = useCallback(() => {
     scrollToNewest();
     const scroller = scrollerRef.current;
@@ -1469,13 +1481,16 @@ export function ChannelMessages({
     </p>
   );
 
+  // The Retry of a refused channel asks for its window again as well.
+  const retryBusy = messages.isFetching || (inUnreadWindow && unreadWindow.isFetching);
+
   // The first-load state (loading, failed, offline) has its own live source, mounted in every
   // branch before the state changes: the visible loading and error screens replace each other, and a
   // live region that appears already filled is not reliably announced.
   let feedStatusText = '';
   if (accessDenied || firstLoadFailed) {
     feedStatusText =
-      messages.isFetching && !messages.isPaused
+      retryBusy && !messages.isPaused
         ? t('loading')
         : messages.isPaused
           ? `${t('loadFailed')} ${t('offlineHint')}`
@@ -1645,7 +1660,7 @@ export function ChannelMessages({
         <Button
           type="button"
           variant="secondary"
-          loading={messages.isFetching}
+          loading={retryBusy}
           onClick={() => {
             void messages.refetch();
             if (inUnreadWindow) void unreadWindow.refetch();
@@ -1829,16 +1844,7 @@ export function ChannelMessages({
               >
                 {tCommon('retry')}
               </Button>
-              <Button
-                type="button"
-                size="s"
-                variant="subtle"
-                onClick={() => {
-                  leaveWindowAt();
-                  forgetReaderInput();
-                  scrollToNewest();
-                }}
-              >
+              <Button type="button" size="s" variant="subtle" onClick={goToLatest}>
                 {t('backToLatest')}
               </Button>
             </>
@@ -1852,15 +1858,7 @@ export function ChannelMessages({
           type="button"
           size="s"
           className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-md"
-          onClick={() => {
-            if (viewingHistory) {
-              returnToLatestMessages(queryClient, channelId);
-              unseenStore.getState().clear();
-            } else {
-              forgetReaderInput();
-              scrollToNewest();
-            }
-          }}
+          onClick={goToLatest}
         >
           <ArrowDown className="size-4" aria-hidden />
           {unseenCount > 0 ? t('newMessages', { count: unseenCount }) : t('backToLatest')}

@@ -8,7 +8,8 @@ import { server } from '@/shared/api-mocks-node';
 import { createQueryClient, sessionStore } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
-import { applyMessageNewEvent } from '../model/messages';
+import { applyMessageNewEvent, messagesQueryKey } from '../model/messages';
+import { getNewMessagesStore } from '../model/new-messages';
 import { ChannelMessages } from './channel-messages';
 
 // In its mock context the list scrolls only in its own state: `scrollToIndex` moves the element as
@@ -31,7 +32,9 @@ vi.mock('react-virtuoso', async (importOriginal) => {
           const list = document.querySelector('[data-virtuoso-scroller]');
           if (!list || typeof location !== 'object' || !('index' in location)) return;
           const end = list.scrollHeight - list.clientHeight;
-          list.scrollTop = location.index === 'LAST' ? end : Math.min(end, location.index * 50);
+          list.scrollTo({
+            top: location.index === 'LAST' ? end : Math.min(end, location.index * 50),
+          });
         },
       };
     });
@@ -166,7 +169,7 @@ async function serveChannel({
       return HttpResponse.json({ messages: rows.slice(liveFrom - 1), hasMore: liveFrom > 1 });
     }),
   );
-  return { channel, window };
+  return { channel, window, rows };
 }
 
 describe('ChannelMessages scroll (UL-830)', () => {
@@ -547,16 +550,19 @@ describe('ChannelMessages scroll (UL-830)', () => {
   /** The live rows are on screen when the sidebar list arrives and sends the feed to a window. */
   async function openWindowOverLiveRows() {
     const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
-    const { channel, window } = await serveChannel({
+    const { channel, window, rows } = await serveChannel({
       count: 100,
       lastReadSeq: 20,
       liveFrom: 51,
       listHeld,
     });
-    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    const { queryClient } = renderWithApi(subject(channel.id), {
+      queryClient: createQueryClient({ retry: false }),
+    });
     expect(await screen.findByText('foreign 100')).toBeInTheDocument();
     releaseList(undefined);
-    return { window, retry: await screen.findByRole('button', { name: 'Retry' }) };
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    return { channel, window, rows, queryClient, retry };
   }
 
   it('keeps the live rows on screen when the unread window fails, and retries on demand', async () => {
@@ -631,6 +637,43 @@ describe('ChannelMessages scroll (UL-830)', () => {
     window.status = 200;
     await userEvent.setup().click(retry);
     expect(await screen.findByText('foreign 21')).toBeInTheDocument();
+  });
+
+  it('keeps the Retry of a refused channel busy until its window has answered too', async () => {
+    const { channel, window } = await serveChannel({ count: 100, lastReadSeq: 20, liveFrom: 51 });
+    window.status = 200;
+    const { queryClient } = renderWithApi(subject(channel.id), {
+      queryClient: createQueryClient({ retry: false }),
+    });
+    expect(await screen.findByText('foreign 21')).toBeInTheDocument();
+    // Access is lost with the window open: it keeps its rows, and its error while it asks again.
+    window.status = 403;
+    void queryClient.invalidateQueries();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const status = screen.getByRole('status', { name: 'Message feed status' });
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    const asked = window.requests;
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    window.held = held;
+
+    await userEvent.setup().click(retry);
+    // The live feed answers first: only the window is still on its way.
+    await waitFor(() => {
+      expect(window.requests).toBe(asked + 1);
+      expect(queryClient.isFetching({ queryKey: messagesQueryKey(channel.id), exact: true })).toBe(
+        0,
+      );
+    });
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(status).toHaveTextContent('Loading messages');
+
+    answer(undefined);
+    await waitFor(() => {
+      expect(retry).not.toHaveAttribute('aria-busy', 'true');
+    });
+    expect(status).toHaveTextContent("Couldn't load messages.");
   });
 
   it('marks nothing read while a window loads over live rows or has failed', async () => {
@@ -708,6 +751,76 @@ describe('ChannelMessages scroll (UL-830)', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Back to latest messages' }));
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.getByText('foreign 100')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the failed window', 'Back to latest messages'],
+    ['the new messages count', '1 new message'],
+  ])('leaves a history page for the newest messages from %s', async (_, name) => {
+    const { channel, rows, queryClient } = await openWindowOverLiveRows();
+    // The reader is away from the end of a full page: the next message pins the page as history.
+    getNewMessagesStore(queryClient, channel.id).setState({ isReadingHistory: true });
+    const arrived = message(101, channel.id);
+    rows.push(arrived);
+    act(() => {
+      applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+    });
+    await screen.findByRole('button', { name: '1 new message' });
+    expect(screen.queryByText('foreign 101')).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name }));
+    expect(await screen.findByText('foreign 101')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    // The feed is live again: the next message is shown, not only counted.
+    act(() => {
+      const next = message(102, channel.id);
+      applyMessageNewEvent(queryClient, channel.id, { message: next }, 'someone-else');
+    });
+    expect(await screen.findByText('foreign 102')).toBeInTheDocument();
+  });
+
+  it('gives up a window still loading when the reader asks for the new messages', async () => {
+    const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    // Not a full live page: the next message is added to it, and it does not become history.
+    const { channel, window } = await serveChannel({
+      count: 20,
+      lastReadSeq: 2,
+      liveFrom: 11,
+      listHeld,
+    });
+    window.status = 200;
+    window.held = held;
+    const view = await openAtEnd(channel.id);
+    try {
+      releaseList(undefined);
+      await waitFor(() => {
+        expect(window.requests).toBe(1);
+      });
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.scrollTo(300);
+      view.arrive(21);
+      const pill = await screen.findByRole('button', { name: '1 new message' });
+      const status = screen.getByRole('status', { name: 'Message feed status' });
+      expect(status).toHaveTextContent('Loading messages');
+
+      await userEvent.setup().click(pill);
+      expect(view.feed.scrollTop).toBe(700);
+      expect(status).toBeEmptyDOMElement();
+
+      // The window answers after all: the reader stays with the newest messages.
+      answer(undefined);
+      await waitFor(() => {
+        expect(view.queryClient.isFetching()).toBe(0);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.getByText('foreign 21')).toBeInTheDocument();
+      expect(screen.queryByText('foreign 3')).not.toBeInTheDocument();
+      expect(screen.getByRole('log', { name: 'Channel messages' })).toBe(view.feed);
+      expect(view.feed.scrollTop).toBe(700);
+    } finally {
+      view.restore();
+    }
   });
 
   it('does not show the newest messages first when a channel opens in a window', async () => {
