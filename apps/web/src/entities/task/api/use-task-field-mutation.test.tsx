@@ -5,7 +5,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { TaskResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
-import { createQueryClient, sessionStore } from '@/shared/api';
+import { createQueryClient, sessionStore, signIn } from '@/shared/api';
 import { taskAssigneeField } from '../model/assignee-field';
 import {
   type TaskFieldConfig,
@@ -307,6 +307,64 @@ describe('useTaskFieldMutation rollback after a read during the save (UL-817)', 
   });
 });
 
+describe('useTaskFieldMutation rollback of a whole field (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('restores a column the save config does not know from the newest server task', async () => {
+    const failHeld = deferred();
+    const doing = {
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea3',
+      name: 'Doing',
+      category: 'IN_PROGRESS' as const,
+    };
+    // Created by somebody else during the save: the config of the save never heard of it.
+    const review = {
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c876ea4',
+      name: 'Review',
+      category: 'IN_PROGRESS' as const,
+    };
+    let served: TaskResponse | undefined = task;
+    server.use(
+      http.get(URL, () =>
+        served
+          ? HttpResponse.json(served)
+          : HttpResponse.json({ message: 'down' }, { status: 503 }),
+      ),
+      http.patch(URL, async () => {
+        await failHeld.promise;
+        return HttpResponse.json({ message: 'down' }, { status: 503 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskStatusField([task.column, doing]) }),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.save(doing.id, { version: 4, value: task.column.id });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.column).toEqual(doing);
+    });
+    served = { ...task, status: 'IN_PROGRESS', column: review, version: 5 };
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    served = undefined;
+
+    failHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(detailKey)?.fetchStatus).toBe('idle');
+    });
+    expect(cached(queryClient)).toMatchObject({ column: review, version: 5 });
+  });
+});
+
 describe('useTaskFieldMutation and "My work" (UL-310)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
@@ -420,5 +478,75 @@ describe('useTaskFieldMutation and a cleared cache (UL-817)', () => {
     await waitFor(() => {
       expect(card.result.current.data).toMatchObject({ title: 'Ship it', version: 4 });
     });
+  });
+});
+
+describe('useTaskFieldMutation and the session (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('drops the unsent edits of an account when another signs in without a sign-out', async () => {
+    server.use(
+      http.get(URL, () => HttpResponse.json(task)),
+      http.post('/api/auth/login', () => HttpResponse.json({ accessToken: 'second-account' })),
+      // Never answers: the first account's save is still in flight while the second reads.
+      http.patch(URL, () => new Promise<never>(() => undefined)),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const save = renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), {
+      wrapper,
+    });
+    act(() => {
+      save.result.current.save('Unsent draft', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Unsent draft');
+    });
+
+    // Another account signs in here. The pending edits must not hang on the removal of the
+    // queries that finishes a sign-in: the card is read again with the cache as it is.
+    await act(async () => {
+      await signIn({ email: 'bob@example.com', password: 'correct horse' });
+    });
+    expect(queryClient.isMutating()).toBe(1);
+    const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+
+    await waitFor(() => {
+      expect(card.result.current.data).toMatchObject({ title: 'Ship it', version: 4 });
+    });
+    expect(cached(queryClient)?.title).toBe('Ship it');
+  });
+
+  it('writes nothing of a save that answers after the sign-out', async () => {
+    const answerHeld = deferred();
+    server.use(
+      http.patch(URL, async () => {
+        await answerHeld.promise;
+        return HttpResponse.json({ ...task, title: 'Mine', version: 5 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+
+    // What the sign-out does.
+    clearPendingTaskEdits(queryClient);
+    queryClient.clear();
+    answerHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('idle');
+    });
+
+    expect(cached(queryClient)).toBeUndefined();
   });
 });

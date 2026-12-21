@@ -15,7 +15,7 @@ import {
   useTaskList,
   useTaskListMine,
 } from '@/shared/api';
-import { withPendingEdits } from './pending-task-edits';
+import { forgetTaskCard, withPendingEdits } from './pending-task-edits';
 import { taskMentionKeys } from './task-mentions';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
@@ -104,14 +104,25 @@ export function refreshMyTasks(queryClient: QueryClient, slug: string): Promise<
  */
 export function useTask(slug: string, key: string, taskKey: string) {
   const queryClient = useQueryClient();
+  const detailKey = taskKeys.detail(slug, key, taskKey);
   return useTaskGetByKey(slug, key, taskKey, {
     query: {
-      queryFn: async ({ signal }) =>
-        withPendingEdits(
-          queryClient,
-          taskKeys.detail(slug, key, taskKey),
-          await taskGetByKey(slug, key, taskKey, { signal }),
-        ),
+      queryFn: async ({ signal }) => {
+        try {
+          return withPendingEdits(
+            queryClient,
+            detailKey,
+            await taskGetByKey(slug, key, taskKey, { signal }),
+          );
+        } catch (error) {
+          // A refusal: nothing of the card may stay behind, the server task kept for a rollback
+          // included.
+          if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) {
+            forgetTaskCard(queryClient, detailKey);
+          }
+          throw error;
+        }
+      },
     },
   });
 }
